@@ -1045,9 +1045,27 @@ function get_media_upload_dir(): string
 /**
  * Generates a tamper-proof HMAC signature for short-lived private media access
  */
+/**
+ * The secret used to sign media URLs. Null when no real secret is
+ * configured — the placeholder worker token ships in this public repo,
+ * so it must never sign anything.
+ */
+function media_signing_secret(): ?string
+{
+    $secret = trim((string) (app_config('security.worker_token') ?: ''));
+    if ($secret === '' || $secret === 'change-this-worker-token-before-production') {
+        return null;
+    }
+    return $secret;
+}
+
 function generate_media_signature(string $filename, int $userId, int $expires): string
 {
-    $secret = (string) (app_config('security.worker_token') ?: 'whatsgateway-media-key');
+    $secret = media_signing_secret();
+    if ($secret === null) {
+        // Fail closed: a publicly-known placeholder must never sign URLs.
+        throw new \RuntimeException('Media signing requires a configured WORKER_TOKEN.');
+    }
     return hash_hmac('sha256', "media:{$filename}:{$userId}:{$expires}", $secret);
 }
 
@@ -1059,7 +1077,11 @@ function verify_media_signature(string $filename, int $userId, int $expires, str
     if (time() > $expires) {
         return false;
     }
-    $expected = generate_media_signature($filename, $userId, $expires);
+    $secret = media_signing_secret();
+    if ($secret === null) {
+        return false;
+    }
+    $expected = hash_hmac('sha256', "media:{$filename}:{$userId}:{$expires}", $secret);
     return hash_equals($expected, $signature);
 }
 
