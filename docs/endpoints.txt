@@ -65,7 +65,8 @@ Method 1 (Header - Standard):
 Method 2 (Header - Meta Cloud API Bearer Token):
   Authorization: Bearer wa_live_YOUR_API_KEY_HERE
 
-Method 3 (Query Parameter):
+Method 3 (Query Parameter -- only when ALLOW_QUERY_AUTH=true; it is
+false by default, so prefer Method 1 or 2):
   https://whatsgateway.onrender.com/api/send.php?access_token=wa_live_YOUR_API_KEY_HERE
 
 
@@ -142,7 +143,7 @@ HTTP 200 OK:
   "ok": true,
   "status": "queued",
   "message_id": 142,
-  "request_id": "req_671e8845f7b67",
+  "request_id": "9f2c41ab77d03e58a1c94d20",
   "recipient": "919876543210",
   "messaging_product": "whatsapp",
   "contacts": [
@@ -153,7 +154,7 @@ HTTP 200 OK:
   ],
   "messages": [
     {
-      "id": "wamid.2bad39f34245353e31eeeec923ce4aa5",
+      "id": "142",
       "message_status": "accepted"
     }
   ]

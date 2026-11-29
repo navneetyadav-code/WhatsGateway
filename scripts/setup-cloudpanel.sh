@@ -116,6 +116,7 @@ fi
 
 WORKER_TOKEN=$(openssl rand -hex 24)
 SYSTEM_API_SECRET=$(openssl rand -hex 32)
+APP_KEY=$(openssl rand -hex 32)
 
 SITE_DIR="/home/${SITE_USER}/htdocs/${DOMAIN}"
 
@@ -176,7 +177,7 @@ clpctl db:add \
 if [ -f "${SITE_DIR}/schema.sql" ]; then
   mysql -u "${DB_USER}" -p"${DB_PASS}" "${DB_NAME}" < "${SITE_DIR}/schema.sql" || {
     echo -e "${YELLOW}Warning: Direct user import failed, attempting root MySQL import...${NC}"
-    mysql "${DB_NAME}" < "${SITE_DIR}/schema.sql" || true
+    mysql "${DB_NAME}" < "${SITE_DIR}/schema.sql"
   }
 fi
 
@@ -185,6 +186,7 @@ echo -e "${BLUE}[5/7] Creating production .env file...${NC}"
 cat > "${SITE_DIR}/.env" <<EOF
 # Generated automatically by setup-cloudpanel.sh
 APP_ENV=production
+APP_KEY=${APP_KEY}
 APP_NAME="WhatsGateway"
 APP_PUBLIC_URL=https://${DOMAIN}
 APP_BASE_PATH=
@@ -192,7 +194,7 @@ APP_SESSION_NAME=wa_api_hub
 APP_SECURE_COOKIES=true
 ENABLE_REGISTRATION=false
 DISABLE_PASSWORD_LOGIN=false
-ALLOW_NEW_DEVICES=true
+ALLOW_NEW_DEVICES=false
 
 DB_HOST=127.0.0.1
 DB_PORT=3306
@@ -213,6 +215,15 @@ LOG_LEVEL=warn
 
 SYSTEM_API_SECRET=${SYSTEM_API_SECRET}
 EOF
+
+# Step 5b: Bring the database to the full canonical schema.
+# schema.sql imported above is only a 22-table bootstrap snapshot; the
+# migrations add the remaining tables (AI tools/knowledge/memory, groups,
+# WhatsApp auth keys, ...). scripts/migrate.php is idempotent and verifies
+# the schema, so a failure here must stop the installer (set -e) instead of
+# shipping a half-migrated database. Requires the PHP CLI on PATH.
+echo -e "${BLUE}[5b/7] Running database migrations to the full schema...${NC}"
+php "${SITE_DIR}/scripts/migrate.php"
 
 # Step 6: Configure Nginx Vhost for Clean URLs and Meta Cloud API
 echo -e "${BLUE}[6/7] Configuring Nginx Vhost and routing...${NC}"

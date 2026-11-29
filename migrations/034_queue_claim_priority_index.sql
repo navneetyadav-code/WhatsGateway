@@ -1,0 +1,13 @@
+-- 034: Cover the worker's queue-claim ORDER BY so the per-tick claim
+-- (SELECT ... WHERE status = 'queued' AND available_at <= NOW()
+--  ORDER BY priority DESC, available_at ASC, id ASC LIMIT 1
+--  FOR UPDATE SKIP LOCKED) can use an index instead of sorting all queued
+-- rows. None of the existing indexes can serve this ordering:
+-- idx_message_queue_worker_priority is (status, priority, available_at,
+-- locked_at) all-ASC, and MySQL can only satisfy a mixed-direction ORDER BY
+-- with a backward scan when ALL directions reverse; idx_queue_priority_tenant
+-- is (status, user_id, priority, available_at, id), so the user_id column
+-- breaks the ordering for the global (no user_id) claim. MySQL 8 supports
+-- DESC index parts. Re-running is safe: migrate.php ignores duplicate-key
+-- error 1061 if the index already exists.
+ALTER TABLE `message_queue` ADD KEY `idx_message_queue_claim_order` (`status`, `priority` DESC, `available_at` ASC, `id` ASC);
