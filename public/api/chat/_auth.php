@@ -42,7 +42,16 @@ function normalize_chat_phone(string $rawPhone, int $userId = 1): string
 
     // WhatsApp LIDs are typically 14-15 digits (e.g. 28343109968029)
     if (strlen($digits) > 12) {
-        $sessionDir = 'C:/xampp/whatsapp-api-data/sessions/user_' . $userId;
+        // Mirror the worker's session dir: WA_SESSION_DIR when set (no
+        // backslashes, same rule as worker/server.mjs), otherwise the
+        // repo-local whatsapp-api-data/sessions directory. Never a
+        // hardcoded OS path — the old C:/xampp path can never exist on
+        // the Linux deployment, so LID resolution silently never ran.
+        $sessionRoot = getenv('WA_SESSION_DIR');
+        if (!is_string($sessionRoot) || $sessionRoot === '' || str_contains($sessionRoot, '\\')) {
+            $sessionRoot = dirname(__DIR__, 3) . '/whatsapp-api-data/sessions';
+        }
+        $sessionDir = rtrim($sessionRoot, '/\\') . '/user_' . $userId;
         $revFile = $sessionDir . '/lid-mapping-' . $digits . '_reverse.json';
         if (file_exists($revFile)) {
             $content = trim((string) @file_get_contents($revFile));
