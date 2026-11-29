@@ -64,7 +64,7 @@ test_assert(
     'Direct connection from untrusted IP must NOT trust HTTP_CF_CONNECTING_IP'
 );
 
-// 4. Trusted reverse proxy (e.g. local container proxy or Cloudflare proxy 127.0.0.1 / 10.x.x.x)
+// 4. Trusted reverse proxy & verified Cloudflare IP checks
 simulate_request('127.0.0.1', [
     'HTTP_X_FORWARDED_FOR' => '198.51.100.99, 10.0.0.1',
 ]);
@@ -73,13 +73,34 @@ test_assert(
     'Trusted reverse proxy (127.0.0.1) forwarding must extract the genuine client IP'
 );
 
+// Unverified RFC1918 host without TRUSTED_PROXIES must NOT trust CF-Connecting-IP
+simulate_request('10.0.0.2', [
+    'HTTP_CF_CONNECTING_IP' => '203.0.113.77',
+]);
+test_assert(
+    client_ip() === '10.0.0.2',
+    'Unverified RFC1918 proxy without TRUSTED_PROXIES must NOT trust HTTP_CF_CONNECTING_IP'
+);
+
+// Verified Cloudflare edge CIDR must extract HTTP_CF_CONNECTING_IP
+simulate_request('104.16.0.1', [
+    'HTTP_CF_CONNECTING_IP' => '203.0.113.77',
+]);
+test_assert(
+    client_ip() === '203.0.113.77',
+    'Verified Cloudflare edge IP must extract HTTP_CF_CONNECTING_IP'
+);
+
+// Explicitly configured TRUSTED_PROXIES must extract X-Real-IP and CF-Connecting-IP
+putenv('TRUSTED_PROXIES=10.0.0.2');
 simulate_request('10.0.0.2', [
     'HTTP_CF_CONNECTING_IP' => '203.0.113.77',
 ]);
 test_assert(
     client_ip() === '203.0.113.77',
-    'Trusted private proxy (10.0.0.2) must extract HTTP_CF_CONNECTING_IP'
+    'Explicitly trusted proxy (10.0.0.2) must extract HTTP_CF_CONNECTING_IP'
 );
+putenv('TRUSTED_PROXIES=');
 
 // 5. Genuine local request
 simulate_request('127.0.0.1');

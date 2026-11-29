@@ -50,9 +50,10 @@ function user_owns_media_file(int $userId, string $filename): bool
 {
     // DB-03: Query indexed media_assets first (indexed by user_id, storage_key, and file_path)
     // to prevent full-table JSON scans on message_queue for every media view.
+    $likePattern = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $filename);
     $pdo = Database::pdo();
-    $assetCheck = $pdo->prepare("SELECT 1 FROM media_assets WHERE user_id = ? AND (storage_key = ? OR file_path LIKE ?) LIMIT 1");
-    $assetCheck->execute([$userId, $filename, '%' . $filename]);
+    $assetCheck = $pdo->prepare("SELECT 1 FROM media_assets WHERE user_id = ? AND (storage_key = ? OR file_path LIKE ? ESCAPE '!') LIMIT 1");
+    $assetCheck->execute([$userId, $filename, $likePattern]);
     if ($assetCheck->fetchColumn()) {
         return true;
     }
@@ -62,12 +63,12 @@ function user_owns_media_file(int $userId, string $filename): bool
         "SELECT 1 FROM message_queue 
          WHERE user_id = ? 
            AND (
-             JSON_UNQUOTE(JSON_EXTRACT(payload, '$.attachment.path')) LIKE ?
+             JSON_UNQUOTE(JSON_EXTRACT(payload, '$.attachment.path')) LIKE ? ESCAPE '!'
              OR JSON_UNQUOTE(JSON_EXTRACT(payload, '$.attachment.name')) = ?
            )
          LIMIT 1"
     );
-    $ownerCheck->execute([$userId, '%' . $filename, $filename]);
+    $ownerCheck->execute([$userId, $likePattern, $filename]);
     return (bool) $ownerCheck->fetchColumn();
 }
 

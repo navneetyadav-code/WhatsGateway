@@ -2125,9 +2125,14 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                             if (isAdminCaller) {
                               callerRole = 'admin';
                             } else {
+                              const last10 = cleanPhone.length >= 10 ? cleanPhone.slice(-10) : null;
+                              const suffixClause = last10 !== null
+                                ? ' OR (CHAR_LENGTH(normalized_phone) >= 10 AND RIGHT(normalized_phone, 10) = ?)'
+                                : '';
+                              const suffixParams = last10 !== null ? [last10] : [];
                               const [custRows] = await db.execute(
-                                'SELECT id FROM contacts WHERE user_id = ? AND (phone = ? OR phone LIKE ?) LIMIT 1',
-                                [userId, senderPhone, `%${cleanPhone.slice(-10)}%`]
+                                `SELECT id FROM contacts WHERE user_id = ? AND (phone = ? OR normalized_phone = ?${suffixClause}) LIMIT 1`,
+                                [userId, senderPhone, senderPhone, ...suffixParams]
                               );
                               if (custRows && custRows.length > 0) {
                                 callerRole = 'customer';

@@ -42,7 +42,10 @@ if ($message === '' && $attachment === null) {
 }
 
 $messageType = $attachment ? ($attachment['type'] ?? 'document') : 'text';
-$mediaUrl = $attachment['url'] ?? $attachment['path'] ?? null;
+$mediaUrl = null;
+if ($attachment !== null && !empty($attachment['path'])) {
+    $mediaUrl = media_secure_url((string) $attachment['path'], $userId);
+}
 $messagePreview = $message !== '' ? $message : "[{$messageType}]";
 
 // 2. Upsert conversation
