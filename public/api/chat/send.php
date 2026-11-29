@@ -42,7 +42,15 @@ if ($message === '' && $attachment === null) {
 }
 
 $messageType = $attachment ? ($attachment['type'] ?? 'document') : 'text';
-$mediaUrl = $attachment['url'] ?? $attachment['path'] ?? null;
+// Store a signed, viewable media.php URL — never the raw server path.
+// The media helpers return only 'path' (no 'url' key), so the old
+// `$attachment['url'] ?? $attachment['path']` always stored an absolute
+// filesystem path that nothing can render (and that disclosed the server
+// layout). The worker still gets the on-disk path via $payload['attachment'].
+$mediaUrl = null;
+if ($attachment !== null && !empty($attachment['path'])) {
+    $mediaUrl = media_secure_url((string) $attachment['path'], $userId);
+}
 $messagePreview = $message !== '' ? $message : "[{$messageType}]";
 
 // 2. Upsert conversation
