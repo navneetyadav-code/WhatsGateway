@@ -30,7 +30,7 @@ if ($method === 'GET') {
         json_response(['ok' => false, 'error' => 'Parameter "id" is required.'], 400);
     }
 
-    $pdo = db();
+    $pdo = Database::pdo();
     $stmt = $pdo->prepare(
         'SELECT id, status, recipient, message_type, provider_message_id, attempts, sent_at, delivered_at, read_at, error_message, created_at
          FROM message_queue
