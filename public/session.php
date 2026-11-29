@@ -78,6 +78,17 @@ if ($action === 'pair-code') {
 if ($action === 'logout') {
     $response = worker_request('POST', "sessions/{$userId}/logout", [], 5);
 
+    // F-WA-12: never report a logout that did not happen. If the worker is
+    // unreachable its in-memory socket keeps running (and its DB auth keys
+    // remain), so the session would resurrect on the next worker restart while
+    // the user believes they logged out. Fail honestly instead.
+    if (empty($response['ok'])) {
+        json_response([
+            'ok' => false,
+            'error' => 'WhatsApp worker did not confirm logout: ' . (string) ($response['error'] ?? 'worker unavailable') . '. Your session is still active; please try again.',
+        ], 502);
+    }
+
     try {
         $pdo = Database::pdo();
         $pdo->prepare(
@@ -91,22 +102,7 @@ if ($action === 'logout') {
         @rmdir($localAuthDir);
     }
 
-    if (empty($response['ok'])) {
-        $response = [
-            'ok' => true,
-            'session' => [
-                'userId' => (string) $userId,
-                'state' => 'idle',
-                'sleeping' => false,
-                'phone' => null,
-                'pushName' => null,
-                'qr' => null,
-                'hasQr' => false,
-            ],
-        ];
-    } else {
-        sync_session_status($userId, $response['session'] ?? ['state' => 'idle']);
-    }
+    sync_session_status($userId, $response['session'] ?? ['state' => 'idle']);
     json_response($response, 200);
 }
 

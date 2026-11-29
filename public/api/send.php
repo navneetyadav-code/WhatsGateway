@@ -151,7 +151,11 @@ if (!empty($data['campaign_id'])) {
     $payload['campaign_id'] = (int) $data['campaign_id'];
 }
 
-$messageId = enqueue_message((int) $user['user_id'], (int) $user['id'], $to, $message, $payload, $priority);
+$idempotencyKey = trim((string) ($_SERVER['HTTP_IDEMPOTENCY_KEY'] ?? ''));
+if ($idempotencyKey !== '' && preg_match('/^[A-Za-z0-9_\-]{1,80}$/', $idempotencyKey) !== 1) {
+    $idempotencyKey = '';
+}
+$messageId = enqueue_message((int) $user['user_id'], (int) $user['id'], $to, $message, $payload, $priority, $idempotencyKey !== '' ? $idempotencyKey : null);
 $requestId = log_api_request((int) $user['user_id'], (int) $user['id'], 'send', 200);
 
 $cleanTo = preg_replace('/\D/', '', $to);

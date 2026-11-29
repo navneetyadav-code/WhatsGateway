@@ -23,8 +23,8 @@ if ($statusFilter === 'open' || $statusFilter === 'closed' || $statusFilter === 
 }
 
 if ($search !== '') {
-    $sql .= ' AND (phone LIKE ? OR contact_name LIKE ? OR last_message LIKE ?)';
-    $like = '%' . $search . '%';
+    $sql .= ' AND (phone LIKE ? ESCAPE \'!\' OR contact_name LIKE ? ESCAPE \'!\' OR last_message LIKE ? ESCAPE \'!\')';
+    $like = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search) . '%';
     $params[] = $like;
     $params[] = $like;
     $params[] = $like;

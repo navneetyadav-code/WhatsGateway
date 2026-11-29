@@ -2,24 +2,54 @@
 
 declare(strict_types=1);
 
-function enqueue_message(int $userId, ?int $apiKeyId, string $to, string $message, array $payload = [], int $priority = 5): int
+function enqueue_message(int $userId, ?int $apiKeyId, string $to, string $message, array $payload = [], int $priority = 5, ?string $idempotencyKey = null): int
 {
     $effectivePriority = isset($payload['priority']) ? (int) $payload['priority'] : $priority;
     $effectivePriority = max(1, min(100, $effectivePriority));
 
-    $stmt = Database::pdo()->prepare(
-        'INSERT INTO message_queue (user_id, api_key_id, recipient, message_type, body, payload, priority)
-         VALUES (?, ?, ?, ?, ?, ?, ?)'
-    );
-    $stmt->execute([
-        $userId,
-        $apiKeyId,
-        trim($to),
-        $payload['type'] ?? 'text',
-        $message,
-        json_encode($payload, JSON_UNESCAPED_SLASHES),
-        $effectivePriority,
-    ]);
+    // F-WA-13: honour a caller-supplied idempotency key. A retried API request
+    // returns the original queue id instead of enqueueing a duplicate message.
+    $idempotencyKey = ($idempotencyKey !== null && $idempotencyKey !== '') ? substr($idempotencyKey, 0, 80) : null;
+    if ($idempotencyKey !== null) {
+        $existing = Database::pdo()->prepare(
+            'SELECT id FROM message_queue WHERE user_id = ? AND idempotency_key = ? LIMIT 1'
+        );
+        $existing->execute([$userId, $idempotencyKey]);
+        $row = $existing->fetch();
+        if ($row) {
+            return (int) $row['id'];
+        }
+    }
+
+    try {
+        $stmt = Database::pdo()->prepare(
+            'INSERT INTO message_queue (user_id, api_key_id, recipient, message_type, body, payload, priority, idempotency_key)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        );
+        $stmt->execute([
+            $userId,
+            $apiKeyId,
+            trim($to),
+            $payload['type'] ?? 'text',
+            $message,
+            json_encode($payload, JSON_UNESCAPED_SLASHES),
+            $effectivePriority,
+            $idempotencyKey,
+        ]);
+    } catch (Throwable $e) {
+        // Concurrent identical retry: the unique key rejected the second insert.
+        if ($idempotencyKey !== null && str_contains($e->getMessage(), 'uq_message_queue_idempotency')) {
+            $existing = Database::pdo()->prepare(
+                'SELECT id FROM message_queue WHERE user_id = ? AND idempotency_key = ? LIMIT 1'
+            );
+            $existing->execute([$userId, $idempotencyKey]);
+            $row = $existing->fetch();
+            if ($row) {
+                return (int) $row['id'];
+            }
+        }
+        throw $e;
+    }
 
     $insertId = (int) Database::pdo()->lastInsertId();
 
