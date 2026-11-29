@@ -23,19 +23,12 @@ declare(strict_types=1);
 
 $user = $user ?? require_auth();
 $pdo = Database::pdo();
-$agentMode = 'support';
-$workspaceMode = (string) ($user['workspace_mode'] ?? '');
-try {
-    $modeStmt = $pdo->prepare('SELECT agent_mode FROM ai_agent_settings WHERE user_id = ? LIMIT 1');
-    $modeStmt->execute([(int) $user['id']]);
-    $agentMode = (string) ($modeStmt->fetchColumn() ?: 'support');
-} catch (\Throwable $e) {}
-if ($workspaceMode === '') {
-    $workspaceMode = ($agentMode === 'personal') ? 'personal' : 'support';
-}
-$isPersonalMode = ($workspaceMode === 'personal');
-$isApiOnly = ($workspaceMode === 'api_only');
-$isSupportMode = ($workspaceMode === 'support');
+$ctx = DashboardContext::forUser($user);
+$agentMode = $ctx['agentMode'];
+$workspaceMode = $ctx['workspaceMode'];
+$isPersonalMode = $ctx['isPersonalMode'];
+$isApiOnly = $ctx['isApiOnly'];
+$isSupportMode = $ctx['isSupportMode'];
 $section = (string) ($page ?? ($_GET['page'] ?? 'dashboard'));
 
 // REST API & Webhooks Only Guard: Redirect away if user visits AI or live chat pages

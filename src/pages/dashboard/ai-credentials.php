@@ -13,6 +13,36 @@ $activeAiKeys = count(array_filter($allKeys, fn($k) => (int) ($k['is_active'] ??
 $totalSmtp = count($smtpServers);
 $activeSmtp = count(array_filter($smtpServers, fn($s) => (int) ($s['is_active'] ?? 0) === 1));
 $providerPriority = strtoupper((string) ($aiSettings['provider_priority'] ?? 'GEMINI'));
+
+// Precompute display metadata once for both mobile cards and desktop table rows
+$preparedAiKeys = array_map(static function (array $k): array {
+    $prov = $k['provider'];
+    $badgeClass = match ($prov) {
+        'gemini' => 'bg-indigo-50 text-indigo-700 border-indigo-200',
+        'groq' => 'bg-amber-50 text-amber-700 border-amber-200',
+        'custom', 'openrouter' => 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        default => 'bg-slate-100 text-slate-700 border-slate-200',
+    };
+    $provLabel = match ($prov) {
+        'gemini' => 'Gemini',
+        'groq' => 'Groq',
+        'custom', 'openrouter' => 'Custom API',
+        default => strtoupper($prov),
+    };
+    $rawKey = (string) $k['api_key'];
+    $cleanKey = str_starts_with($rawKey, 'enc:v1:') ? decrypt_credential($rawKey) : $rawKey;
+    $maskedKey = (strlen($cleanKey) > 11)
+        ? (substr($cleanKey, 0, 7) . '••••••••' . substr($cleanKey, -4))
+        : (strlen($cleanKey) > 4 ? substr($cleanKey, 0, 3) . '••••' : '••••••••');
+    return [
+        'row' => $k,
+        'prov' => $prov,
+        'badgeClass' => $badgeClass,
+        'provLabel' => $provLabel,
+        'cleanKey' => $cleanKey,
+        'maskedKey' => $maskedKey,
+    ];
+}, $allKeys);
 ?>
 
 <style>
@@ -91,24 +121,14 @@ $providerPriority = strtoupper((string) ($aiSettings['provider_priority'] ?? 'GE
         <?php else: ?>
             <!-- Mobile Card View (sm:hidden) -->
             <div class="sm:hidden space-y-3">
-                <?php foreach ($allKeys as $idx => $k): ?>
+                <?php foreach ($preparedAiKeys as $idx => $item): ?>
                     <?php
-                    $prov = $k['provider'];
-                    $badgeClass = match($prov) {
-                        'gemini'     => 'bg-indigo-50 text-indigo-700 border-indigo-200',
-                        'groq'       => 'bg-amber-50 text-amber-700 border-amber-200',
-                        'custom', 'openrouter' => 'bg-emerald-50 text-emerald-700 border-emerald-200',
-                        default      => 'bg-slate-100 text-slate-700 border-slate-200',
-                    };
-                    $provLabel = match($prov) {
-                        'gemini'     => 'Gemini',
-                        'groq'       => 'Groq',
-                        'custom', 'openrouter' => 'Custom API',
-                        default      => strtoupper($prov),
-                    };
-                    $rawKey = (string)$k['api_key'];
-                    $cleanKey = str_starts_with($rawKey, 'enc:v1:') ? decrypt_credential($rawKey) : $rawKey;
-                    $maskedKey = (strlen($cleanKey) > 11) ? (substr($cleanKey, 0, 7) . '••••••••' . substr($cleanKey, -4)) : (strlen($cleanKey) > 4 ? substr($cleanKey, 0, 3) . '••••' : '••••••••');
+                    $k = $item['row'];
+                    $prov = $item['prov'];
+                    $badgeClass = $item['badgeClass'];
+                    $provLabel = $item['provLabel'];
+                    $cleanKey = $item['cleanKey'];
+                    $maskedKey = $item['maskedKey'];
                     ?>
                     <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs space-y-3">
                         <div class="flex items-center justify-between gap-2">
@@ -233,24 +253,14 @@ $providerPriority = strtoupper((string) ($aiSettings['provider_priority'] ?? 'GE
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-100 font-normal">
-                            <?php foreach ($allKeys as $idx => $k): ?>
+                            <?php foreach ($preparedAiKeys as $idx => $item): ?>
                                 <?php
-                                $prov = $k['provider'];
-                                $badgeClass = match($prov) {
-                                    'gemini'     => 'bg-indigo-50 text-indigo-700 border-indigo-200',
-                                    'groq'       => 'bg-amber-50 text-amber-700 border-amber-200',
-                                    'custom', 'openrouter' => 'bg-emerald-50 text-emerald-700 border-emerald-200',
-                                    default      => 'bg-slate-100 text-slate-700 border-slate-200',
-                                };
-                                $provLabel = match($prov) {
-                                    'gemini'     => 'Gemini',
-                                    'groq'       => 'Groq',
-                                    'custom', 'openrouter' => 'Custom API',
-                                    default      => strtoupper($prov),
-                                };
-                                $rawKey = (string)$k['api_key'];
-                                $cleanKey = str_starts_with($rawKey, 'enc:v1:') ? decrypt_credential($rawKey) : $rawKey;
-                                $maskedKey = (strlen($cleanKey) > 11) ? (substr($cleanKey, 0, 7) . '••••••••' . substr($cleanKey, -4)) : (strlen($cleanKey) > 4 ? substr($cleanKey, 0, 3) . '••••' : '••••••••');
+                                $k = $item['row'];
+                                $prov = $item['prov'];
+                                $badgeClass = $item['badgeClass'];
+                                $provLabel = $item['provLabel'];
+                                $cleanKey = $item['cleanKey'];
+                                $maskedKey = $item['maskedKey'];
                                 ?>
                                 <tr class="hover:bg-slate-50/60 transition-colors">
                                     <!-- Provider & Label -->
@@ -800,601 +810,24 @@ $providerPriority = strtoupper((string) ($aiSettings['provider_priority'] ?? 'GE
 
 <!-- ================= JAVASCRIPT CONTROLLERS ================= -->
 <script>
-(function() {
-    const CSRF_TOKEN = '<?= e(csrf_token()) ?>';
-
-    function apiFetch(url, options = {}) {
-        options.headers = {
-            'Content-Type': 'application/json',
-            'X-CSRF-TOKEN': CSRF_TOKEN,
-            'X-Requested-With': 'XMLHttpRequest',
-            ...(options.headers || {})
-        };
-        return fetch(url, options);
-    }
-
-    // 1. Two-Tab Switcher
-    window.switchMainTab = function(tab) {
-        const btnAi = document.getElementById('mainTabBtn-ai');
-        const btnSmtp = document.getElementById('mainTabBtn-smtp');
-        const panelAi = document.getElementById('panel-ai');
-        const panelSmtp = document.getElementById('panel-smtp');
-
-        if (tab === 'ai') {
-            btnAi.className = 'main-tab-btn active pb-2.5 text-slate-900 border-b-2 border-slate-900 flex items-center gap-2 cursor-pointer font-bold';
-            btnSmtp.className = 'main-tab-btn pb-2.5 text-slate-500 hover:text-slate-800 border-b-2 border-transparent flex items-center gap-2 cursor-pointer font-medium transition-colors';
-            panelAi.classList.remove('hidden');
-            panelSmtp.classList.add('hidden');
-        } else {
-            btnSmtp.className = 'main-tab-btn active pb-2.5 text-slate-900 border-b-2 border-slate-900 flex items-center gap-2 cursor-pointer font-bold';
-            btnAi.className = 'main-tab-btn pb-2.5 text-slate-500 hover:text-slate-800 border-b-2 border-transparent flex items-center gap-2 cursor-pointer font-medium transition-colors';
-            panelSmtp.classList.remove('hidden');
-            panelAi.classList.add('hidden');
+    window.AiCredentialsConfig = {
+        defaultModels: {
+            gemini: <?= json_encode($aiSettings['gemini_model'] ?? 'gemini-3.5-flash') ?>,
+            groq: <?= json_encode($aiSettings['groq_model'] ?? 'openai/gpt-oss-120b') ?>,
+            custom: <?= json_encode($aiSettings['custom_model'] ?? ($aiSettings['openrouter_model'] ?? 'gpt-4o')) ?>
+        },
+        customEndpoint: <?= json_encode((string) ($aiSettings['custom_endpoint'] ?? 'https://api.openai.com/v1')) ?>,
+        defaultFromName: <?= json_encode(($aiSettings['owner_name'] ?? 'AI Assistant') . ' Assistant') ?>,
+        urls: {
+            saveAiKey: <?= json_encode(base_url('api/credentials/save-ai-key.php')) ?>,
+            testAiKey: <?= json_encode(base_url('api/credentials/test-ai-key.php')) ?>,
+            toggleAiKey: <?= json_encode(base_url('api/credentials/toggle-ai-key.php')) ?>,
+            deleteAiKey: <?= json_encode(base_url('api/credentials/delete-ai-key.php')) ?>,
+            saveSmtp: <?= json_encode(base_url('api/credentials/save-smtp.php')) ?>,
+            testSmtp: <?= json_encode(base_url('api/credentials/test-smtp.php')) ?>,
+            toggleSmtp: <?= json_encode(base_url('api/credentials/toggle-smtp.php')) ?>,
+            deleteSmtp: <?= json_encode(base_url('api/credentials/delete-smtp.php')) ?>
         }
     };
-
-    // 2. Clipboard Copy Helper
-    window.copyKeyText = function(text, btn) {
-        if (!navigator.clipboard) return;
-        navigator.clipboard.writeText(text).then(function() {
-            const orig = btn.innerHTML;
-            btn.innerHTML = '<svg class="w-3.5 h-3.5 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>';
-            setTimeout(function() { btn.innerHTML = orig; }, 1800);
-        });
-    };
-
-    // 2.5 Action Menu Dropdown Controller
-    window.toggleActionMenu = function(btn, event) {
-        if (event) {
-            event.stopPropagation();
-        }
-        const scope = btn.closest('[data-dropdown-scope]');
-        if (!scope) return;
-        const menu = scope.querySelector('.action-dropdown');
-        const caret = scope.querySelector('.dropdown-caret');
-        if (!menu) return;
-
-        const isCurrentlyOpen = !menu.classList.contains('hidden');
-
-        // Close all open menus first
-        window.closeAllActionMenus();
-
-        if (!isCurrentlyOpen) {
-            menu.classList.remove('hidden');
-            if (caret) caret.classList.add('rotate-180');
-        }
-    };
-
-    window.closeAllActionMenus = function() {
-        document.querySelectorAll('.action-dropdown').forEach(function(m) {
-            m.classList.add('hidden');
-        });
-        document.querySelectorAll('.dropdown-caret').forEach(function(c) {
-            c.classList.remove('rotate-180');
-        });
-    };
-
-    document.addEventListener('click', function(e) {
-        if (!e.target.closest('[data-dropdown-scope]')) {
-            window.closeAllActionMenus();
-        }
-    });
-
-    // 3. Password Visibility Toggle
-    window.togglePasswordVisibility = function(fieldId) {
-        const field = document.getElementById(fieldId);
-        if (!field) return;
-        field.type = field.type === 'password' ? 'text' : 'password';
-    };
-
-    // 4. Default Models
-    const defaultBackendModels = {
-        gemini: <?= json_encode($aiSettings['gemini_model'] ?? 'gemini-3.5-flash') ?>,
-        groq: <?= json_encode($aiSettings['groq_model'] ?? 'openai/gpt-oss-120b') ?>,
-        custom: <?= json_encode($aiSettings['custom_model'] ?? ($aiSettings['openrouter_model'] ?? 'gpt-4o')) ?>
-    };
-
-    window.selectAiProvider = function(prov) {
-        const input = document.getElementById('keyProvider');
-        if (input) input.value = prov;
-        onKeyProviderChange();
-    };
-
-    function onKeyProviderChange() {
-        const prov = document.getElementById('keyProvider').value;
-        document.querySelectorAll('.ai-prov-pill').forEach(btn => {
-            const active = btn.dataset.prov === prov;
-            btn.className = active
-                ? 'ai-prov-pill px-2.5 py-1.5 rounded-md text-[11px] font-bold bg-white text-slate-900 shadow-xs transition-all cursor-pointer'
-                : 'ai-prov-pill px-2.5 py-1.5 rounded-md text-[11px] font-medium text-slate-600 hover:text-slate-900 transition-all cursor-pointer';
-        });
-        const modelInput = document.getElementById('keyModel');
-        if (modelInput) {
-            modelInput.value = defaultBackendModels[prov] || '';
-        }
-        const endpointCont = document.getElementById('endpointContainer');
-        if (endpointCont) {
-            if (prov === 'custom') {
-                endpointCont.classList.remove('hidden');
-            } else {
-                endpointCont.classList.add('hidden');
-            }
-        }
-    }
-
-    document.addEventListener('DOMContentLoaded', function() {
-        const providerSelect = document.getElementById('keyProvider');
-        if (providerSelect) {
-            providerSelect.addEventListener('change', onKeyProviderChange);
-        }
-    });
-
-    // 5. AI Key Modal Controls
-    window.openAddAiKeyModal = function(provider = 'gemini') {
-        document.getElementById('keyRecordId').value = '';
-        document.getElementById('keyProvider').value = provider;
-        document.getElementById('keyLabel').value = '';
-        document.getElementById('keyString').value = '';
-        document.getElementById('keyModel').value = defaultBackendModels[provider] || '';
-        document.getElementById('keyPriority').value = '1';
-        const endpointInput = document.getElementById('keyEndpoint');
-        if (endpointInput) {
-            endpointInput.value = '<?= e($aiSettings['custom_endpoint'] ?? 'https://api.openai.com/v1') ?>';
-        }
-        onKeyProviderChange();
-        document.getElementById('modalKeyTitle').innerText = 'Add ' + (provider === 'custom' ? 'Custom API' : provider.toUpperCase()) + ' Key';
-        document.getElementById('keyOptionalNotice').classList.add('hidden');
-        document.getElementById('keyString').required = true;
-        document.getElementById('modalAiTestResult').classList.add('hidden');
-        document.getElementById('aiKeyModal').classList.remove('hidden');
-    };
-
-    window.editAiKey = function(keyData) {
-        document.getElementById('keyRecordId').value = keyData.id || '';
-        const prov = keyData.provider === 'openrouter' ? 'custom' : (keyData.provider || 'gemini');
-        document.getElementById('keyProvider').value = prov;
-        document.getElementById('keyLabel').value = keyData.label || '';
-        document.getElementById('keyString').value = '';
-        document.getElementById('keyModel').value = keyData.model || defaultBackendModels[prov] || '';
-        document.getElementById('keyPriority').value = keyData.priority || '1';
-        const endpointInput = document.getElementById('keyEndpoint');
-        if (endpointInput) {
-            endpointInput.value = keyData.endpoint || '<?= e($aiSettings['custom_endpoint'] ?? 'https://api.openai.com/v1') ?>';
-        }
-        onKeyProviderChange();
-        document.getElementById('modalKeyTitle').innerText = 'Edit ' + (prov === 'custom' ? 'Custom API' : prov.toUpperCase()) + ' Key';
-        document.getElementById('keyOptionalNotice').classList.remove('hidden');
-        document.getElementById('keyString').required = false;
-        document.getElementById('modalAiTestResult').classList.add('hidden');
-        document.getElementById('aiKeyModal').classList.remove('hidden');
-    };
-
-    window.closeAiKeyModal = function() {
-        document.getElementById('aiKeyModal').classList.add('hidden');
-    };
-
-    window.handleSaveAiKey = async function(e) {
-        e.preventDefault();
-        const btn = document.getElementById('btnSaveAiKey');
-        btn.disabled = true;
-        btn.innerText = 'Saving...';
-
-        const payload = {
-            id: document.getElementById('keyRecordId').value || null,
-            provider: document.getElementById('keyProvider').value,
-            label: document.getElementById('keyLabel').value.trim(),
-            api_key: document.getElementById('keyString').value.trim(),
-            model: document.getElementById('keyModel').value.trim(),
-            endpoint: document.getElementById('keyEndpoint') ? document.getElementById('keyEndpoint').value.trim() : '',
-            priority: parseInt(document.getElementById('keyPriority').value, 10) || 1
-        };
-
-        try {
-            const res = await apiFetch('<?= e(base_url('api/credentials/save-ai-key.php')) ?>', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
-            });
-            const data = await res.json();
-            if (data.ok) {
-                window.location.reload();
-            } else {
-                alert('Error: ' + (data.error || 'Failed to save key'));
-                btn.disabled = false;
-                btn.innerText = 'Save Key';
-            }
-        } catch (err) {
-            alert('Network error: ' + err.message);
-            btn.disabled = false;
-            btn.innerText = 'Save Key';
-        }
-    };
-
-    window.testModalAiKey = async function() {
-        const btn = document.getElementById('btnModalTestAi');
-        const resultBox = document.getElementById('modalAiTestResult');
-        const apiKey = document.getElementById('keyString').value.trim();
-        const provider = document.getElementById('keyProvider').value;
-        const model = document.getElementById('keyModel').value.trim();
-        const endpoint = document.getElementById('keyEndpoint') ? document.getElementById('keyEndpoint').value.trim() : '';
-        const keyId = document.getElementById('keyRecordId').value || null;
-
-        if (!apiKey && !keyId) {
-            alert('Please enter an API key to test.');
-            return;
-        }
-
-        btn.disabled = true;
-        btn.innerText = 'Testing...';
-        resultBox.classList.remove('hidden');
-        resultBox.className = 'p-2.5 rounded-lg text-[11px] font-mono leading-relaxed bg-slate-100 text-slate-700';
-        resultBox.innerText = `Connecting to ${provider.toUpperCase()}...`;
-
-        try {
-            const res = await apiFetch('<?= e(base_url('api/credentials/test-ai-key.php')) ?>', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id: keyId, provider, api_key: apiKey, model, endpoint })
-            });
-            const data = await res.json();
-            if (data.ok) {
-                resultBox.className = 'p-2.5 rounded-lg text-[11px] font-mono leading-relaxed bg-emerald-50 border border-emerald-200 text-emerald-800';
-                resultBox.innerText = data.message || `✓ Success (${data.latency_ms}ms)`;
-            } else {
-                resultBox.className = 'p-2.5 rounded-lg text-[11px] font-mono leading-relaxed bg-rose-50 border border-rose-200 text-rose-800';
-                resultBox.innerText = `✗ Failed: ${data.error || 'Unknown error'}`;
-            }
-        } catch (err) {
-            resultBox.className = 'p-2.5 rounded-lg text-[11px] font-mono leading-relaxed bg-rose-50 border border-rose-200 text-rose-800';
-            resultBox.innerText = `✗ Connection error: ${err.message}`;
-        } finally {
-            btn.disabled = false;
-            btn.innerText = 'Test Authentication';
-        }
-    };
-
-    window.testAiKey = async function(id, provider) {
-        const btn = document.getElementById('btn-test-' + id);
-        const btnM = document.getElementById('btn-test-m-' + id);
-        if (btn) {
-            btn.disabled = true;
-            btn.innerHTML = 'Testing...';
-        }
-        if (btnM) {
-            btnM.disabled = true;
-            btnM.innerHTML = 'Testing...';
-        }
-
-        try {
-            const res = await apiFetch('<?= e(base_url('api/credentials/test-ai-key.php')) ?>', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id, provider })
-            });
-            const data = await res.json();
-            if (data.ok) {
-                alert(data.message || `✓ ${provider} key is active and healthy (${data.latency_ms}ms)`);
-                window.location.reload();
-            } else {
-                alert(`✗ Test Failed: ${data.error || 'Unable to authenticate'}`);
-                window.location.reload();
-            }
-        } catch (err) {
-            alert('Network test error: ' + err.message);
-        } finally {
-            if (btn) {
-                btn.disabled = false;
-                btn.innerHTML = 'Test';
-            }
-            if (btnM) {
-                btnM.disabled = false;
-                btnM.innerHTML = 'Test';
-            }
-        }
-    };
-
-    window.toggleKeyActive = async function(id, newActive) {
-        try {
-            const res = await apiFetch('<?= e(base_url('api/credentials/toggle-ai-key.php')) ?>', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id, is_active: newActive })
-            });
-            const data = await res.json();
-            if (data.ok) {
-                window.location.reload();
-            } else {
-                alert('Error: ' + (data.error || 'Failed to toggle status'));
-            }
-        } catch (err) {
-            alert('Network error: ' + err.message);
-        }
-    };
-
-    window.deleteAiKey = async function(id, label) {
-        if (!confirm(`Delete key "${label}"?`)) return;
-
-        try {
-            const res = await apiFetch('<?= e(base_url('api/credentials/delete-ai-key.php')) ?>', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id })
-            });
-            const data = await res.json();
-            if (data.ok) {
-                window.location.reload();
-            } else {
-                alert('Error: ' + (data.error || 'Failed to delete key'));
-            }
-        } catch (err) {
-            alert('Network error: ' + err.message);
-        }
-    };
-
-    // 6. SMTP Modal Controls
-    window.openAddSmtpModal = function() {
-        document.getElementById('smtpRecordId').value = '';
-        document.getElementById('smtpLabel').value = '';
-        document.getElementById('smtpHost').value = 'smtp.gmail.com';
-        document.getElementById('smtpPort').value = '587';
-        document.getElementById('smtpEncryption').value = 'tls';
-        document.getElementById('smtpUsername').value = '';
-        document.getElementById('smtpPassword').value = '';
-        document.getElementById('smtpFromEmail').value = '';
-        document.getElementById('smtpFromName').value = '<?= e($aiSettings['owner_name'] ?? 'AI Assistant') ?> Assistant';
-        document.getElementById('smtpPriority').value = '1';
-        document.getElementById('modalSmtpTitle').innerText = 'Configure SMTP Relay';
-        document.getElementById('smtpOptionalNotice').classList.add('hidden');
-        document.getElementById('smtpPassword').required = true;
-        document.getElementById('modalSmtpTestResult').classList.add('hidden');
-        document.getElementById('smtpModal').classList.remove('hidden');
-    };
-
-    window.editSmtp = function(smtpData) {
-        document.getElementById('smtpRecordId').value = smtpData.id || '';
-        document.getElementById('smtpLabel').value = smtpData.label || '';
-        document.getElementById('smtpHost').value = smtpData.host || '';
-        document.getElementById('smtpPort').value = smtpData.port || 587;
-        document.getElementById('smtpEncryption').value = smtpData.encryption || 'tls';
-        document.getElementById('smtpUsername').value = smtpData.username || '';
-        document.getElementById('smtpPassword').value = '';
-        document.getElementById('smtpFromEmail').value = smtpData.from_email || '';
-        document.getElementById('smtpFromName').value = smtpData.from_name || 'AI Assistant';
-        document.getElementById('smtpPriority').value = smtpData.priority || 1;
-        document.getElementById('modalSmtpTitle').innerText = 'Edit SMTP Relay Configuration';
-        document.getElementById('smtpOptionalNotice').classList.remove('hidden');
-        document.getElementById('smtpPassword').required = false;
-        document.getElementById('modalSmtpTestResult').classList.add('hidden');
-        document.getElementById('smtpModal').classList.remove('hidden');
-    };
-
-    window.closeSmtpModal = function() {
-        document.getElementById('smtpModal').classList.add('hidden');
-    };
-
-    window.handleSaveSmtp = async function(e) {
-        e.preventDefault();
-        const btn = document.getElementById('btnSaveSmtp');
-        btn.disabled = true;
-        btn.innerText = 'Saving...';
-
-        const payload = {
-            id: document.getElementById('smtpRecordId').value || null,
-            label: document.getElementById('smtpLabel').value.trim(),
-            host: document.getElementById('smtpHost').value.trim(),
-            port: parseInt(document.getElementById('smtpPort').value, 10) || 587,
-            encryption: document.getElementById('smtpEncryption').value,
-            username: document.getElementById('smtpUsername').value.trim(),
-            password: document.getElementById('smtpPassword').value,
-            from_email: document.getElementById('smtpFromEmail').value.trim(),
-            from_name: document.getElementById('smtpFromName').value.trim(),
-            priority: parseInt(document.getElementById('smtpPriority').value, 10) || 1
-        };
-
-        try {
-            const res = await apiFetch('<?= e(base_url('api/credentials/save-smtp.php')) ?>', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
-            });
-            const data = await res.json();
-            if (data.ok) {
-                window.location.reload();
-            } else {
-                alert('Error: ' + (data.error || 'Failed to save SMTP'));
-                btn.disabled = false;
-                btn.innerText = 'Save SMTP Relay';
-            }
-        } catch (err) {
-            alert('Network error: ' + err.message);
-            btn.disabled = false;
-            btn.innerText = 'Save SMTP Relay';
-        }
-    };
-
-    window.testModalSmtpConn = async function() {
-        const btn = document.getElementById('btnModalTestSmtp');
-        const resultBox = document.getElementById('modalSmtpTestResult');
-        const host = document.getElementById('smtpHost').value.trim();
-        const port = parseInt(document.getElementById('smtpPort').value, 10) || 587;
-        const encryption = document.getElementById('smtpEncryption').value;
-        const username = document.getElementById('smtpUsername').value.trim();
-        const password = document.getElementById('smtpPassword').value;
-        const id = document.getElementById('smtpRecordId').value || null;
-
-        if (!host || !username) {
-            alert('Please fill Host and Username first.');
-            return;
-        }
-
-        btn.disabled = true;
-        btn.innerText = 'Connecting...';
-        resultBox.classList.remove('hidden');
-        resultBox.className = 'p-2.5 rounded-lg text-[11px] font-mono leading-relaxed bg-slate-100 text-slate-700';
-        resultBox.innerText = `Connecting to ${host}:${port}...`;
-
-        try {
-            const res = await apiFetch('<?= e(base_url('api/credentials/test-smtp.php')) ?>', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id, host, port, encryption, username, password })
-            });
-            const data = await res.json();
-            if (data.ok) {
-                resultBox.className = 'p-2.5 rounded-lg text-[11px] font-mono leading-relaxed bg-emerald-50 border border-emerald-200 text-emerald-800';
-                resultBox.innerText = data.message || `✓ SMTP Handshake succeeded in ${data.latency_ms}ms`;
-            } else {
-                resultBox.className = 'p-2.5 rounded-lg text-[11px] font-mono leading-relaxed bg-rose-50 border border-rose-200 text-rose-800';
-                resultBox.innerText = `✗ Failed: ${data.error || 'Connection rejected'}`;
-            }
-        } catch (err) {
-            resultBox.className = 'p-2.5 rounded-lg text-[11px] font-mono leading-relaxed bg-rose-50 border border-rose-200 text-rose-800';
-            resultBox.innerText = `✗ Socket error: ${err.message}`;
-        } finally {
-            btn.disabled = false;
-            btn.innerText = 'Test Socket Handshake';
-        }
-    };
-
-    window.testSmtp = async function(id) {
-        const btn = document.getElementById('btn-test-smtp-' + id);
-        const btnM = document.getElementById('btn-test-smtp-m-' + id);
-        if (btn) {
-            btn.disabled = true;
-            btn.innerHTML = 'Testing...';
-        }
-        if (btnM) {
-            btnM.disabled = true;
-            btnM.innerHTML = 'Testing...';
-        }
-
-        try {
-            const res = await apiFetch('<?= e(base_url('api/credentials/test-smtp.php')) ?>', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id })
-            });
-            const data = await res.json();
-            if (data.ok) {
-                alert(data.message || `✓ Connection verified (${data.latency_ms}ms)`);
-                window.location.reload();
-            } else {
-                alert(`✗ Test Failed: ${data.error || 'Authentication rejected'}`);
-                window.location.reload();
-            }
-        } catch (err) {
-            alert('Network test error: ' + err.message);
-        } finally {
-            if (btn) {
-                btn.disabled = false;
-                btn.innerHTML = 'Test Conn';
-            }
-            if (btnM) {
-                btnM.disabled = false;
-                btnM.innerHTML = 'Test Conn';
-            }
-        }
-    };
-
-    window.promptSendTestEmail = function(id, fromEmail) {
-        document.getElementById('sendTestSmtpId').value = id;
-        document.getElementById('testEmailRecipient').value = fromEmail || '';
-        document.getElementById('sendTestEmailResult').classList.add('hidden');
-        document.getElementById('sendTestEmailModal').classList.remove('hidden');
-    };
-
-    window.closeSendTestEmailModal = function() {
-        document.getElementById('sendTestEmailModal').classList.add('hidden');
-    };
-
-    window.handleSendRealTestEmail = async function(e) {
-        e.preventDefault();
-        const btn = document.getElementById('btnSubmitSendTestEmail');
-        const resultBox = document.getElementById('sendTestEmailResult');
-        const id = document.getElementById('sendTestSmtpId').value;
-        const recipient = document.getElementById('testEmailRecipient').value.trim();
-
-        if (!recipient) {
-            alert('Please enter a recipient email.');
-            return;
-        }
-
-        btn.disabled = true;
-        btn.innerText = 'Sending...';
-        resultBox.classList.remove('hidden');
-        resultBox.className = 'p-2.5 rounded-lg text-[11px] font-mono leading-relaxed bg-slate-100 text-slate-700';
-        resultBox.innerText = `Dispatching test email to ${recipient}...`;
-
-        try {
-            const res = await apiFetch('<?= e(base_url('api/credentials/test-smtp.php')) ?>', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id, test_recipient: recipient })
-            });
-            const data = await res.json();
-            if (data.ok) {
-                resultBox.className = 'p-2.5 rounded-lg text-[11px] font-mono leading-relaxed bg-emerald-50 border border-emerald-200 text-emerald-800';
-                resultBox.innerText = data.message || `✓ Test email delivered to ${recipient}`;
-                setTimeout(function() { closeSendTestEmailModal(); }, 2000);
-            } else {
-                resultBox.className = 'p-2.5 rounded-lg text-[11px] font-mono leading-relaxed bg-rose-50 border border-rose-200 text-rose-800';
-                resultBox.innerText = `✗ Send Failed: ${data.error || 'Delivery rejected'}`;
-            }
-        } catch (err) {
-            resultBox.className = 'p-2.5 rounded-lg text-[11px] font-mono leading-relaxed bg-rose-50 border border-rose-200 text-rose-800';
-            resultBox.innerText = `✗ Error: ${err.message}`;
-        } finally {
-            btn.disabled = false;
-            btn.innerText = 'Send Real Email';
-        }
-    };
-
-    window.toggleSmtpActive = async function(id, newActive) {
-        try {
-            const res = await apiFetch('<?= e(base_url('api/credentials/toggle-smtp.php')) ?>', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id, is_active: newActive })
-            });
-            const data = await res.json();
-            if (data.ok) {
-                window.location.reload();
-            } else {
-                alert('Error: ' + (data.error || 'Failed to toggle status'));
-            }
-        } catch (err) {
-            alert('Network error: ' + err.message);
-        }
-    };
-
-    window.deleteSmtp = async function(id, label) {
-        if (!confirm(`Delete SMTP server "${label}"?`)) return;
-
-        try {
-            const res = await apiFetch('<?= e(base_url('api/credentials/delete-smtp.php')) ?>', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id })
-            });
-            const data = await res.json();
-            if (data.ok) {
-                window.location.reload();
-            } else {
-                alert('Error: ' + (data.error || 'Failed to delete SMTP server'));
-            }
-        } catch (err) {
-            alert('Network error: ' + err.message);
-        }
-    };
-
-    // 7. Escape key closes modals and dropdowns
-    window.addEventListener('keydown', function(e) {
-        if (e.key === 'Escape') {
-            window.closeAllActionMenus();
-            closeAiKeyModal();
-            closeSmtpModal();
-            closeSendTestEmailModal();
-        }
-    });
-})();
 </script>
+<script src="<?= e(base_url('assets/pages/ai-credentials.js')) ?>?v=<?= @filemtime(dirname(__DIR__, 3) . '/public/assets/pages/ai-credentials.js') ?: 1 ?>"></script>

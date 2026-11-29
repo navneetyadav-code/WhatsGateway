@@ -5,29 +5,17 @@ declare(strict_types=1);
 require_once dirname(__DIR__, 3) . '/src/bootstrap.php';
 
 // Authenticate caller (Dashboard Session or API Key)
-$user = current_user();
-if (!$user) {
-    $apiUser = authenticate_api_request();
-    if ($apiUser && !empty($apiUser['user_id'])) {
-        $stmt = Database::pdo()->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
-        $stmt->execute([(int) $apiUser['user_id']]);
-        $user = $stmt->fetch();
-    }
-}
-
-if (!$user) {
-    json_response([
-        'ok' => false,
-        'error' => 'Unauthorized. Please log in to your dashboard to use the AI Tool Generator.'
-    ], 401);
-    exit;
-}
+$user = ApiHelper::authenticateSessionOrApiKey([
+    'order' => 'session_first',
+    'fetch_full_user' => true,
+    'unauthorized_error' => 'Unauthorized. Please log in to your dashboard to use the AI Tool Generator.',
+]);
 
 $userId = (int) $user['id'];
 $pdo = Database::pdo();
 
 // Read JSON input
-$input = json_decode(file_get_contents('php://input'), true) ?: ($_POST ?? []);
+$input = ApiHelper::jsonInput();
 $rawContent = trim((string) ($input['raw_content'] ?? ''));
 $inputType = trim((string) ($input['input_type'] ?? 'auto')); // auto | curl | prompt | docs | shared | shared_hosting
 $selectedKeyId = trim((string) ($input['selected_key_id'] ?? 'auto'));
@@ -74,61 +62,16 @@ if (in_array($selectedKeyId, ['offline', 'curl', 'offline_curl'], true)) {
 // -----------------------------------------------------------------------------
 // STEP 2: AI COPILOT SYNTHESIS (GEMINI -> GROQ -> OPENROUTER CASCADE)
 // -----------------------------------------------------------------------------
-// 1. Fetch active user AI credentials from dedicated table (from /ai-credentials)
-$keysStmt = $pdo->prepare(
-    'SELECT id, provider, label, api_key, model, priority, is_active
-     FROM ai_provider_keys
-     WHERE user_id = ? AND is_active = 1
-     ORDER BY priority ASC, id ASC'
-);
-$keysStmt->execute([$userId]);
-$dbKeys = $keysStmt->fetchAll(PDO::FETCH_ASSOC);
-
-$keysByProvider = [
-    'gemini' => [],
-    'groq' => [],
-    'openrouter' => []
-];
-foreach ($dbKeys as $k) {
-    $prov = strtolower(trim((string) $k['provider']));
-    if (isset($keysByProvider[$prov])) {
-        $keysByProvider[$prov][] = $k;
-    }
-}
-
-// 2. Fetch AI agent settings (for legacy single-key fallback & priority)
+// 1. Fetch AI agent settings & active user AI credentials
 $settingsStmt = $pdo->prepare('SELECT * FROM ai_agent_settings WHERE user_id = ? LIMIT 1');
 $settingsStmt->execute([$userId]);
 $aiSettings = $settingsStmt->fetch(PDO::FETCH_ASSOC) ?: [];
 
-if (empty($keysByProvider['gemini']) && !empty($aiSettings['gemini_api_key'])) {
-    $keysByProvider['gemini'][] = [
-        'api_key' => $aiSettings['gemini_api_key'],
-        'model' => $aiSettings['gemini_model'] ?? 'gemini-3.5-flash',
-        'label' => 'Legacy Gemini Key'
-    ];
-}
-if (empty($keysByProvider['groq']) && !empty($aiSettings['groq_api_key'])) {
-    $keysByProvider['groq'][] = [
-        'api_key' => $aiSettings['groq_api_key'],
-        'model' => $aiSettings['groq_model'] ?? 'openai/gpt-oss-120b',
-        'label' => 'Legacy Groq Key'
-    ];
-}
-if (empty($keysByProvider['openrouter']) && !empty($aiSettings['openrouter_api_key'])) {
-    $keysByProvider['openrouter'][] = [
-        'api_key' => $aiSettings['openrouter_api_key'],
-        'model' => $aiSettings['openrouter_model'] ?? 'meta-llama/llama-3.3-70b-instruct:free',
-        'label' => 'Legacy OpenRouter Key'
-    ];
-}
+$loadedKeys = AiProviderClient::loadUserKeysByProvider($pdo, $userId, $aiSettings);
+$dbKeys = $loadedKeys['db_keys'];
+$keysByProvider = $loadedKeys['keys_by_provider'];
 
-$priority = strtolower(trim((string) ($aiSettings['provider_priority'] ?? 'gemini')));
-$providerOrder = match ($priority) {
-    'groq' => ['groq', 'gemini', 'openrouter'],
-    'openrouter' => ['openrouter', 'gemini', 'groq'],
-    default => ['gemini', 'groq', 'openrouter']
-};
+$providerOrder = AiProviderClient::providerOrder((string) ($aiSettings['provider_priority'] ?? 'gemini'));
 
 // Check if user requested a specific AI key & model from /ai-credentials
 $targetKey = null;
@@ -281,6 +224,13 @@ PROMPT;
 
     // Execute Multi-Provider & Multi-Key Auto-Failover Cascade
     $isSpecificKey = ($targetKey !== null);
+    $defaultModels = [
+        'gemini' => (string) (config_env('DEFAULT_GEMINI_MODEL') ?: 'gemini-2.5-flash'),
+        'groq' => (string) (config_env('DEFAULT_GROQ_MODEL') ?: 'llama-3.3-70b-versatile'),
+        'openrouter' => (string) (config_env('DEFAULT_OPENROUTER_MODEL') ?: 'meta-llama/llama-3.3-70b-instruct'),
+    ];
+    $providerLabels = ['gemini' => 'Google Gemini', 'groq' => 'Groq', 'openrouter' => 'OpenRouter'];
+
     foreach ($providerOrder as $prov) {
         if ($aiResult !== null) break;
         $keys = $keysByProvider[$prov] ?? [];
@@ -290,132 +240,37 @@ PROMPT;
             $apiKey = trim((string) ($kRecord['api_key'] ?? ''));
             if ($apiKey === '') continue;
 
+            $settingModelKey = $prov === 'openrouter' ? ($aiSettings['custom_model'] ?? ($aiSettings['openrouter_model'] ?? '')) : ($aiSettings["{$prov}_model"] ?? '');
+            $candModel = trim((string) ($kRecord['model'] ?? $settingModelKey)) ?: $defaultModels[$prov];
+
+            $opts = [
+                'temperature' => 0.2,
+                'max_tokens' => 1500,
+                'timeout' => 20,
+                'endpoint' => (string) ($kRecord['endpoint'] ?? ''),
+            ];
             if ($prov === 'gemini') {
-                $candModel = trim((string) ($kRecord['model'] ?? ($aiSettings['gemini_model'] ?? ''))) ?: (config_env('DEFAULT_GEMINI_MODEL') ?: 'gemini-2.5-flash');
-                try {
-                    $url = "https://generativelanguage.googleapis.com/v1beta/models/{$candModel}:generateContent?key={$apiKey}";
-                    $ch = curl_init($url);
-                    curl_setopt_array($ch, [
-                        CURLOPT_POST => true,
-                        CURLOPT_RETURNTRANSFER => true,
-                        CURLOPT_TIMEOUT => 20,
-                        CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
-                        CURLOPT_POSTFIELDS => json_encode([
-                            'contents' => [
-                                ['parts' => [['text' => $promptPayload]]]
-                            ],
-                            'generationConfig' => [
-                                'temperature' => 0.2,
-                                'maxOutputTokens' => 1500,
-                                'responseMimeType' => 'application/json'
-                            ]
-                        ])
-                    ]);
-                    $resp = curl_exec($ch);
-                    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-                    curl_close($ch);
-
-                    if ($code === 200 && $resp) {
-                        $json = json_decode($resp, true);
-                        $content = $json['candidates'][0]['content']['parts'][0]['text'] ?? '';
-                        $parsed = json_decode(trim($content), true);
-                        if (is_array($parsed) && !empty($parsed['tool_slug']) && !empty($parsed['execution_config'])) {
-                            $aiResult = $parsed;
-                            $usedProvider = "Google Gemini ({$candModel})";
-                            break 2;
-                        }
-                    } else {
-                        $errJson = json_decode((string) $resp, true);
-                        $lastAiError = $errJson['error']['message'] ?? "Gemini HTTP $code";
-                    }
-                } catch (\Throwable $e) {
-                    $lastAiError = $e->getMessage();
-                }
+                $opts['response_mime_type'] = 'application/json';
             } elseif ($prov === 'groq') {
-                $candModel = trim((string) ($kRecord['model'] ?? ($aiSettings['groq_model'] ?? ''))) ?: (config_env('DEFAULT_GROQ_MODEL') ?: 'llama-3.3-70b-versatile');
-                try {
-                    $ch = curl_init('https://api.groq.com/openai/v1/chat/completions');
-                    curl_setopt_array($ch, [
-                        CURLOPT_POST => true,
-                        CURLOPT_RETURNTRANSFER => true,
-                        CURLOPT_TIMEOUT => 20,
-                        CURLOPT_HTTPHEADER => [
-                            'Content-Type: application/json',
-                            "Authorization: Bearer {$apiKey}"
-                        ],
-                        CURLOPT_POSTFIELDS => json_encode([
-                            'model' => $candModel,
-                            'messages' => [
-                                ['role' => 'user', 'content' => $promptPayload]
-                            ],
-                            'temperature' => 0.2,
-                            'max_tokens' => 1500,
-                            'response_format' => ['type' => 'json_object']
-                        ])
-                    ]);
-                    $resp = curl_exec($ch);
-                    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-                    curl_close($ch);
+                $opts['response_format_json'] = true;
+            }
 
-                    if ($code === 200 && $resp) {
-                        $json = json_decode($resp, true);
-                        $content = $json['choices'][0]['message']['content'] ?? '';
-                        $parsed = json_decode(trim($content), true);
-                        if (is_array($parsed) && !empty($parsed['tool_slug']) && !empty($parsed['execution_config'])) {
-                            $aiResult = $parsed;
-                            $usedProvider = "Groq ({$candModel})";
-                            break 2;
-                        }
-                    } else {
-                        $errJson = json_decode((string) $resp, true);
-                        $lastAiError = $errJson['error']['message'] ?? "Groq HTTP $code";
+            try {
+                $res = AiProviderClient::call($prov, $apiKey, $candModel, $promptPayload, $opts);
+                if ($res['ok'] && $res['text'] !== '') {
+                    $content = preg_replace('/^```(?:json)?\s*/i', '', trim($res['text']));
+                    $content = preg_replace('/\s*```$/', '', (string) $content);
+                    $parsed = json_decode(trim((string) $content), true);
+                    if (is_array($parsed) && !empty($parsed['tool_slug']) && !empty($parsed['execution_config'])) {
+                        $aiResult = $parsed;
+                        $usedProvider = "{$providerLabels[$prov]} ({$candModel})";
+                        break 2;
                     }
-                } catch (\Throwable $e) {
-                    $lastAiError = $e->getMessage();
+                } else {
+                    $lastAiError = $res['error'] ?: "{$providerLabels[$prov]} HTTP {$res['status']}";
                 }
-            } elseif ($prov === 'openrouter') {
-                $candModel = trim((string) ($kRecord['model'] ?? ($aiSettings['openrouter_model'] ?? ''))) ?: (config_env('DEFAULT_OPENROUTER_MODEL') ?: 'meta-llama/llama-3.3-70b-instruct');
-                try {
-                    $ch = curl_init('https://openrouter.ai/api/v1/chat/completions');
-                    curl_setopt_array($ch, [
-                        CURLOPT_POST => true,
-                        CURLOPT_RETURNTRANSFER => true,
-                        CURLOPT_TIMEOUT => 20,
-                        CURLOPT_HTTPHEADER => [
-                            'Content-Type: application/json',
-                            "Authorization: Bearer {$apiKey}"
-                        ],
-                        CURLOPT_POSTFIELDS => json_encode([
-                            'model' => $candModel,
-                            'messages' => [
-                                ['role' => 'user', 'content' => $promptPayload]
-                            ],
-                            'temperature' => 0.2,
-                            'max_tokens' => 1500
-                        ])
-                    ]);
-                    $resp = curl_exec($ch);
-                    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-                    curl_close($ch);
-
-                    if ($code === 200 && $resp) {
-                        $json = json_decode($resp, true);
-                        $content = $json['choices'][0]['message']['content'] ?? '';
-                        $content = preg_replace('/^\`\`\`(?:json)?\s*/i', '', trim($content));
-                        $content = preg_replace('/\s*\`\`\`$/', '', $content);
-                        $parsed = json_decode(trim($content), true);
-                        if (is_array($parsed) && !empty($parsed['tool_slug']) && !empty($parsed['execution_config'])) {
-                            $aiResult = $parsed;
-                            $usedProvider = "OpenRouter ({$candModel})";
-                            break 2;
-                        }
-                    } else {
-                        $errJson = json_decode((string) $resp, true);
-                        $lastAiError = $errJson['error']['message'] ?? "OpenRouter HTTP $code";
-                    }
-                } catch (\Throwable $e) {
-                    $lastAiError = $e->getMessage();
-                }
+            } catch (\Throwable $e) {
+                $lastAiError = $e->getMessage();
             }
         }
     }

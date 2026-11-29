@@ -9,74 +9,9 @@
  * - Large-scale (> 20 to 100+ facts): Semantic Vector Cosine Similarity retrieval (top-3 facts)
  */
 
-const STOP_WORDS = new Set([
-  'a', 'about', 'above', 'after', 'again', 'against', 'all', 'am', 'an', 'and', 'any', 'are', 'as', 'at',
-  'be', 'because', 'been', 'before', 'being', 'below', 'between', 'both', 'but', 'by',
-  'can', 'could', 'did', 'do', 'does', 'doing', 'down', 'during',
-  'each', 'few', 'for', 'from', 'further',
-  'had', 'has', 'have', 'having', 'he', 'her', 'here', 'hers', 'herself', 'him', 'himself', 'his', 'how',
-  'i', 'if', 'in', 'into', 'is', 'it', 'its', 'itself',
-  'just', 'me', 'more', 'most', 'my', 'myself',
-  'no', 'nor', 'not', 'now', 'of', 'off', 'on', 'once', 'only', 'or', 'other', 'our', 'ours', 'ourselves', 'out', 'over', 'own',
-  'same', 'she', 'should', 'so', 'some', 'such',
-  'than', 'that', 'the', 'their', 'theirs', 'them', 'themselves', 'then', 'there', 'these', 'they', 'this', 'those', 'through', 'to', 'too',
-  'under', 'until', 'up', 'very',
-  'was', 'we', 'were', 'what', 'when', 'where', 'which', 'while', 'who', 'whom', 'why', 'with', 'would',
-  'you', 'your', 'yours', 'yourself', 'yourselves'
-]);
+import { tokenize, buildTfVector, cosineSimilarity } from './lib/vector-search.mjs';
 
-/**
- * Fast unicode-aware tokenization
- */
-export function tokenize(text) {
-  if (!text || typeof text !== 'string') return [];
-  return text
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-    .split(/\s+/)
-    .filter(token => token.length > 1 && !STOP_WORDS.has(token));
-}
-
-/**
- * Build Term-Frequency (TF) sparse vector
- */
-export function buildTfVector(tokens) {
-  const tf = {};
-  if (!tokens || tokens.length === 0) return tf;
-  for (const t of tokens) {
-    tf[t] = (tf[t] || 0) + 1;
-  }
-  const total = tokens.length;
-  for (const t in tf) {
-    tf[t] = tf[t] / total;
-  }
-  return tf;
-}
-
-/**
- * Cosine similarity between two sparse TF vectors
- */
-export function cosineSimilarity(vecA, vecB) {
-  let dotProduct = 0;
-  let normA = 0;
-  let normB = 0;
-
-  for (const key in vecA) {
-    const valA = vecA[key];
-    normA += valA * valA;
-    if (key in vecB) {
-      dotProduct += valA * vecB[key];
-    }
-  }
-
-  for (const key in vecB) {
-    const valB = vecB[key];
-    normB += valB * valB;
-  }
-
-  if (normA === 0 || normB === 0) return 0;
-  return dotProduct / (Math.sqrt(normA) * Math.sqrt(normB));
-}
+export { tokenize, buildTfVector, cosineSimilarity };
 
 export class ChatFactMemory {
   /**

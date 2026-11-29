@@ -1,0 +1,489 @@
+/**
+ * AI Provider Keys & SMTP Relay Controller
+ * Uses shared window.WGCore utilities for CSRF headers, clipboard copy, and fetches.
+ */
+(function (window, document) {
+    'use strict';
+
+    const cfg = window.AiCredentialsConfig || {};
+    const urls = cfg.urls || {};
+    const defaultBackendModels = cfg.defaultModels || {
+        gemini: 'gemini-3.5-flash',
+        groq: 'openai/gpt-oss-120b',
+        custom: 'gpt-4o'
+    };
+
+    async function postJson(url, payload) {
+        if (window.WGCore && typeof window.WGCore.apiFetch === 'function') {
+            return window.WGCore.apiFetch(url, {
+                method: 'POST',
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                body: JSON.stringify(payload)
+            });
+        }
+        const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+        const res = await fetch(url, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': csrf,
+                'X-Requested-With': 'XMLHttpRequest'
+            },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json().catch(() => ({}));
+        return { res, data };
+    }
+
+    function setModalResult(resultBox, variant, text) {
+        resultBox.classList.remove('hidden');
+        const styles = {
+            pending: 'p-2.5 rounded-lg text-[11px] font-mono leading-relaxed bg-slate-100 text-slate-700',
+            success: 'p-2.5 rounded-lg text-[11px] font-mono leading-relaxed bg-emerald-50 border border-emerald-200 text-emerald-800',
+            error: 'p-2.5 rounded-lg text-[11px] font-mono leading-relaxed bg-rose-50 border border-rose-200 text-rose-800'
+        };
+        resultBox.className = styles[variant] || styles.pending;
+        resultBox.innerText = text;
+    }
+
+    async function saveRecord({ btnId, resetLabel, url, payload, fallbackError }) {
+        const btn = document.getElementById(btnId);
+        if (btn) {
+            btn.disabled = true;
+            btn.innerText = 'Saving...';
+        }
+        try {
+            const { data } = await postJson(url, payload);
+            if (data.ok) {
+                window.location.reload();
+                return;
+            }
+            alert('Error: ' + (data.error || fallbackError));
+        } catch (err) {
+            alert('Network error: ' + err.message);
+        }
+        if (btn) {
+            btn.disabled = false;
+            btn.innerText = resetLabel;
+        }
+    }
+
+    async function toggleRecordActive(url, id, newActive) {
+        try {
+            const { data } = await postJson(url, { id, is_active: newActive });
+            if (data.ok) {
+                window.location.reload();
+            } else {
+                alert('Error: ' + (data.error || 'Failed to toggle status'));
+            }
+        } catch (err) {
+            alert('Network error: ' + err.message);
+        }
+    }
+
+    async function deleteRecord(url, id, confirmMessage, fallbackError) {
+        if (!confirm(confirmMessage)) return;
+        try {
+            const { data } = await postJson(url, { id });
+            if (data.ok) {
+                window.location.reload();
+            } else {
+                alert('Error: ' + (data.error || fallbackError));
+            }
+        } catch (err) {
+            alert('Network error: ' + err.message);
+        }
+    }
+
+    async function testSavedCredential({ desktopPrefix, mobilePrefix, id, resetLabel, url, payload, okMessage, failFallback }) {
+        const btn = document.getElementById(desktopPrefix + id);
+        const btnM = document.getElementById(mobilePrefix + id);
+        [btn, btnM].forEach((b) => {
+            if (b) {
+                b.disabled = true;
+                b.innerHTML = 'Testing...';
+            }
+        });
+        try {
+            const { data } = await postJson(url, payload);
+            if (data.ok) {
+                alert(data.message || okMessage(data));
+                window.location.reload();
+            } else {
+                alert(`✗ Test Failed: ${data.error || failFallback}`);
+                window.location.reload();
+            }
+        } catch (err) {
+            alert('Network test error: ' + err.message);
+        } finally {
+            [btn, btnM].forEach((b) => {
+                if (b) {
+                    b.disabled = false;
+                    b.innerHTML = resetLabel;
+                }
+            });
+        }
+    }
+
+    // 1. Two-Tab Switcher
+    window.switchMainTab = function (tab) {
+        const btnAi = document.getElementById('mainTabBtn-ai');
+        const btnSmtp = document.getElementById('mainTabBtn-smtp');
+        const panelAi = document.getElementById('panel-ai');
+        const panelSmtp = document.getElementById('panel-smtp');
+        const activeCls = 'main-tab-btn active pb-2.5 text-slate-900 border-b-2 border-slate-900 flex items-center gap-2 cursor-pointer font-bold';
+        const idleCls = 'main-tab-btn pb-2.5 text-slate-500 hover:text-slate-800 border-b-2 border-transparent flex items-center gap-2 cursor-pointer font-medium transition-colors';
+
+        const showAi = tab === 'ai';
+        btnAi.className = showAi ? activeCls : idleCls;
+        btnSmtp.className = showAi ? idleCls : activeCls;
+        panelAi.classList.toggle('hidden', !showAi);
+        panelSmtp.classList.toggle('hidden', showAi);
+    };
+
+    // 2. Clipboard Copy Helper
+    window.copyKeyText = function (text, btn) {
+        if (window.WGCore && typeof window.WGCore.copyText === 'function') {
+            window.WGCore.copyText(text, btn, '');
+            return;
+        }
+        if (!navigator.clipboard) return;
+        navigator.clipboard.writeText(text).then(function () {
+            const orig = btn.innerHTML;
+            btn.innerHTML = '<svg class="w-3.5 h-3.5 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>';
+            setTimeout(function () { btn.innerHTML = orig; }, 1800);
+        });
+    };
+
+    // 2.5 Action Menu Dropdown Controller
+    window.toggleActionMenu = function (btn, event) {
+        if (event) event.stopPropagation();
+        const scope = btn.closest('[data-dropdown-scope]');
+        if (!scope) return;
+        const menu = scope.querySelector('.action-dropdown');
+        const caret = scope.querySelector('.dropdown-caret');
+        if (!menu) return;
+
+        const isCurrentlyOpen = !menu.classList.contains('hidden');
+        window.closeAllActionMenus();
+        if (!isCurrentlyOpen) {
+            menu.classList.remove('hidden');
+            if (caret) caret.classList.add('rotate-180');
+        }
+    };
+
+    window.closeAllActionMenus = function () {
+        document.querySelectorAll('.action-dropdown').forEach((m) => m.classList.add('hidden'));
+        document.querySelectorAll('.dropdown-caret').forEach((c) => c.classList.remove('rotate-180'));
+    };
+
+    document.addEventListener('click', function (e) {
+        if (!e.target.closest('[data-dropdown-scope]')) {
+            window.closeAllActionMenus();
+        }
+    });
+
+    // 3. Password Visibility Toggle
+    window.togglePasswordVisibility = function (fieldId) {
+        const field = document.getElementById(fieldId);
+        if (field) field.type = field.type === 'password' ? 'text' : 'password';
+    };
+
+    // 4. Provider switcher inside AI Key modal
+    window.selectAiProvider = function (prov) {
+        const input = document.getElementById('keyProvider');
+        if (input) input.value = prov;
+        onKeyProviderChange();
+    };
+
+    function onKeyProviderChange() {
+        const prov = document.getElementById('keyProvider').value;
+        document.querySelectorAll('.ai-prov-pill').forEach((btn) => {
+            const active = btn.dataset.prov === prov;
+            btn.className = active
+                ? 'ai-prov-pill px-2.5 py-1.5 rounded-md text-[11px] font-bold bg-white text-slate-900 shadow-xs transition-all cursor-pointer'
+                : 'ai-prov-pill px-2.5 py-1.5 rounded-md text-[11px] font-medium text-slate-600 hover:text-slate-900 transition-all cursor-pointer';
+        });
+        const modelInput = document.getElementById('keyModel');
+        if (modelInput) modelInput.value = defaultBackendModels[prov] || '';
+        const endpointCont = document.getElementById('endpointContainer');
+        if (endpointCont) endpointCont.classList.toggle('hidden', prov !== 'custom');
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        const providerSelect = document.getElementById('keyProvider');
+        if (providerSelect) providerSelect.addEventListener('change', onKeyProviderChange);
+    });
+
+    // 5. AI Key Modal & Actions
+    window.openAddAiKeyModal = function (provider = 'gemini') {
+        document.getElementById('keyRecordId').value = '';
+        document.getElementById('keyProvider').value = provider;
+        document.getElementById('keyLabel').value = '';
+        document.getElementById('keyString').value = '';
+        document.getElementById('keyModel').value = defaultBackendModels[provider] || '';
+        document.getElementById('keyPriority').value = '1';
+        const endpointInput = document.getElementById('keyEndpoint');
+        if (endpointInput) endpointInput.value = cfg.customEndpoint || 'https://api.openai.com/v1';
+        onKeyProviderChange();
+        document.getElementById('modalKeyTitle').innerText = 'Add ' + (provider === 'custom' ? 'Custom API' : provider.toUpperCase()) + ' Key';
+        document.getElementById('keyOptionalNotice').classList.add('hidden');
+        document.getElementById('keyString').required = true;
+        document.getElementById('modalAiTestResult').classList.add('hidden');
+        document.getElementById('aiKeyModal').classList.remove('hidden');
+    };
+
+    window.editAiKey = function (keyData) {
+        document.getElementById('keyRecordId').value = keyData.id || '';
+        const prov = keyData.provider === 'openrouter' ? 'custom' : (keyData.provider || 'gemini');
+        document.getElementById('keyProvider').value = prov;
+        document.getElementById('keyLabel').value = keyData.label || '';
+        document.getElementById('keyString').value = '';
+        document.getElementById('keyModel').value = keyData.model || defaultBackendModels[prov] || '';
+        document.getElementById('keyPriority').value = keyData.priority || '1';
+        const endpointInput = document.getElementById('keyEndpoint');
+        if (endpointInput) endpointInput.value = keyData.endpoint || cfg.customEndpoint || 'https://api.openai.com/v1';
+        onKeyProviderChange();
+        document.getElementById('modalKeyTitle').innerText = 'Edit ' + (prov === 'custom' ? 'Custom API' : prov.toUpperCase()) + ' Key';
+        document.getElementById('keyOptionalNotice').classList.remove('hidden');
+        document.getElementById('keyString').required = false;
+        document.getElementById('modalAiTestResult').classList.add('hidden');
+        document.getElementById('aiKeyModal').classList.remove('hidden');
+    };
+
+    window.closeAiKeyModal = function () {
+        document.getElementById('aiKeyModal').classList.add('hidden');
+    };
+
+    window.handleSaveAiKey = function (e) {
+        e.preventDefault();
+        return saveRecord({
+            btnId: 'btnSaveAiKey',
+            resetLabel: 'Save Key',
+            url: urls.saveAiKey,
+            fallbackError: 'Failed to save key',
+            payload: {
+                id: document.getElementById('keyRecordId').value || null,
+                provider: document.getElementById('keyProvider').value,
+                label: document.getElementById('keyLabel').value.trim(),
+                api_key: document.getElementById('keyString').value.trim(),
+                model: document.getElementById('keyModel').value.trim(),
+                endpoint: document.getElementById('keyEndpoint') ? document.getElementById('keyEndpoint').value.trim() : '',
+                priority: parseInt(document.getElementById('keyPriority').value, 10) || 1
+            }
+        });
+    };
+
+    window.testModalAiKey = async function () {
+        const btn = document.getElementById('btnModalTestAi');
+        const resultBox = document.getElementById('modalAiTestResult');
+        const apiKey = document.getElementById('keyString').value.trim();
+        const provider = document.getElementById('keyProvider').value;
+        const model = document.getElementById('keyModel').value.trim();
+        const endpoint = document.getElementById('keyEndpoint') ? document.getElementById('keyEndpoint').value.trim() : '';
+        const keyId = document.getElementById('keyRecordId').value || null;
+
+        if (!apiKey && !keyId) {
+            alert('Please enter an API key to test.');
+            return;
+        }
+
+        btn.disabled = true;
+        btn.innerText = 'Testing...';
+        setModalResult(resultBox, 'pending', `Connecting to ${provider.toUpperCase()}...`);
+        try {
+            const { data } = await postJson(urls.testAiKey, { id: keyId, provider, api_key: apiKey, model, endpoint });
+            if (data.ok) {
+                setModalResult(resultBox, 'success', data.message || `✓ Success (${data.latency_ms}ms)`);
+            } else {
+                setModalResult(resultBox, 'error', `✗ Failed: ${data.error || 'Unknown error'}`);
+            }
+        } catch (err) {
+            setModalResult(resultBox, 'error', `✗ Connection error: ${err.message}`);
+        } finally {
+            btn.disabled = false;
+            btn.innerText = 'Test Authentication';
+        }
+    };
+
+    window.testAiKey = function (id, provider) {
+        return testSavedCredential({
+            desktopPrefix: 'btn-test-',
+            mobilePrefix: 'btn-test-m-',
+            id,
+            resetLabel: 'Test',
+            url: urls.testAiKey,
+            payload: { id, provider },
+            okMessage: (d) => `✓ ${provider} key is active and healthy (${d.latency_ms}ms)`,
+            failFallback: 'Unable to authenticate'
+        });
+    };
+
+    window.toggleKeyActive = (id, newActive) => toggleRecordActive(urls.toggleAiKey, id, newActive);
+    window.deleteAiKey = (id, label) => deleteRecord(urls.deleteAiKey, id, `Delete key "${label}"?`, 'Failed to delete key');
+
+    // 6. SMTP Modal & Actions
+    window.openAddSmtpModal = function () {
+        document.getElementById('smtpRecordId').value = '';
+        document.getElementById('smtpLabel').value = '';
+        document.getElementById('smtpHost').value = 'smtp.gmail.com';
+        document.getElementById('smtpPort').value = '587';
+        document.getElementById('smtpEncryption').value = 'tls';
+        document.getElementById('smtpUsername').value = '';
+        document.getElementById('smtpPassword').value = '';
+        document.getElementById('smtpFromEmail').value = '';
+        document.getElementById('smtpFromName').value = cfg.defaultFromName || 'AI Assistant Assistant';
+        document.getElementById('smtpPriority').value = '1';
+        document.getElementById('modalSmtpTitle').innerText = 'Configure SMTP Relay';
+        document.getElementById('smtpOptionalNotice').classList.add('hidden');
+        document.getElementById('smtpPassword').required = true;
+        document.getElementById('modalSmtpTestResult').classList.add('hidden');
+        document.getElementById('smtpModal').classList.remove('hidden');
+    };
+
+    window.editSmtp = function (smtpData) {
+        document.getElementById('smtpRecordId').value = smtpData.id || '';
+        document.getElementById('smtpLabel').value = smtpData.label || '';
+        document.getElementById('smtpHost').value = smtpData.host || '';
+        document.getElementById('smtpPort').value = smtpData.port || 587;
+        document.getElementById('smtpEncryption').value = smtpData.encryption || 'tls';
+        document.getElementById('smtpUsername').value = smtpData.username || '';
+        document.getElementById('smtpPassword').value = '';
+        document.getElementById('smtpFromEmail').value = smtpData.from_email || '';
+        document.getElementById('smtpFromName').value = smtpData.from_name || 'AI Assistant';
+        document.getElementById('smtpPriority').value = smtpData.priority || 1;
+        document.getElementById('modalSmtpTitle').innerText = 'Edit SMTP Relay Configuration';
+        document.getElementById('smtpOptionalNotice').classList.remove('hidden');
+        document.getElementById('smtpPassword').required = false;
+        document.getElementById('modalSmtpTestResult').classList.add('hidden');
+        document.getElementById('smtpModal').classList.remove('hidden');
+    };
+
+    window.closeSmtpModal = function () {
+        document.getElementById('smtpModal').classList.add('hidden');
+    };
+
+    window.handleSaveSmtp = function (e) {
+        e.preventDefault();
+        return saveRecord({
+            btnId: 'btnSaveSmtp',
+            resetLabel: 'Save SMTP Relay',
+            url: urls.saveSmtp,
+            fallbackError: 'Failed to save SMTP',
+            payload: {
+                id: document.getElementById('smtpRecordId').value || null,
+                label: document.getElementById('smtpLabel').value.trim(),
+                host: document.getElementById('smtpHost').value.trim(),
+                port: parseInt(document.getElementById('smtpPort').value, 10) || 587,
+                encryption: document.getElementById('smtpEncryption').value,
+                username: document.getElementById('smtpUsername').value.trim(),
+                password: document.getElementById('smtpPassword').value,
+                from_email: document.getElementById('smtpFromEmail').value.trim(),
+                from_name: document.getElementById('smtpFromName').value.trim(),
+                priority: parseInt(document.getElementById('smtpPriority').value, 10) || 1
+            }
+        });
+    };
+
+    window.testModalSmtpConn = async function () {
+        const btn = document.getElementById('btnModalTestSmtp');
+        const resultBox = document.getElementById('modalSmtpTestResult');
+        const host = document.getElementById('smtpHost').value.trim();
+        const port = parseInt(document.getElementById('smtpPort').value, 10) || 587;
+        const encryption = document.getElementById('smtpEncryption').value;
+        const username = document.getElementById('smtpUsername').value.trim();
+        const password = document.getElementById('smtpPassword').value;
+        const id = document.getElementById('smtpRecordId').value || null;
+
+        if (!host || !username) {
+            alert('Please fill Host and Username first.');
+            return;
+        }
+
+        btn.disabled = true;
+        btn.innerText = 'Connecting...';
+        setModalResult(resultBox, 'pending', `Connecting to ${host}:${port}...`);
+        try {
+            const { data } = await postJson(urls.testSmtp, { id, host, port, encryption, username, password });
+            if (data.ok) {
+                setModalResult(resultBox, 'success', data.message || `✓ SMTP Handshake succeeded in ${data.latency_ms}ms`);
+            } else {
+                setModalResult(resultBox, 'error', `✗ Failed: ${data.error || 'Connection rejected'}`);
+            }
+        } catch (err) {
+            setModalResult(resultBox, 'error', `✗ Socket error: ${err.message}`);
+        } finally {
+            btn.disabled = false;
+            btn.innerText = 'Test Socket Handshake';
+        }
+    };
+
+    window.testSmtp = function (id) {
+        return testSavedCredential({
+            desktopPrefix: 'btn-test-smtp-',
+            mobilePrefix: 'btn-test-smtp-m-',
+            id,
+            resetLabel: 'Test Conn',
+            url: urls.testSmtp,
+            payload: { id },
+            okMessage: (d) => `✓ Connection verified (${d.latency_ms}ms)`,
+            failFallback: 'Authentication rejected'
+        });
+    };
+
+    window.promptSendTestEmail = function (id, fromEmail) {
+        document.getElementById('sendTestSmtpId').value = id;
+        document.getElementById('testEmailRecipient').value = fromEmail || '';
+        document.getElementById('sendTestEmailResult').classList.add('hidden');
+        document.getElementById('sendTestEmailModal').classList.remove('hidden');
+    };
+
+    window.closeSendTestEmailModal = function () {
+        document.getElementById('sendTestEmailModal').classList.add('hidden');
+    };
+
+    window.handleSendRealTestEmail = async function (e) {
+        e.preventDefault();
+        const btn = document.getElementById('btnSubmitSendTestEmail');
+        const resultBox = document.getElementById('sendTestEmailResult');
+        const id = document.getElementById('sendTestSmtpId').value;
+        const recipient = document.getElementById('testEmailRecipient').value.trim();
+
+        if (!recipient) {
+            alert('Please enter a recipient email.');
+            return;
+        }
+
+        btn.disabled = true;
+        btn.innerText = 'Sending...';
+        setModalResult(resultBox, 'pending', `Dispatching test email to ${recipient}...`);
+        try {
+            const { data } = await postJson(urls.testSmtp, { id, test_recipient: recipient });
+            if (data.ok) {
+                setModalResult(resultBox, 'success', data.message || `✓ Test email delivered to ${recipient}`);
+                setTimeout(function () { closeSendTestEmailModal(); }, 2000);
+            } else {
+                setModalResult(resultBox, 'error', `✗ Send Failed: ${data.error || 'Delivery rejected'}`);
+            }
+        } catch (err) {
+            setModalResult(resultBox, 'error', `✗ Error: ${err.message}`);
+        } finally {
+            btn.disabled = false;
+            btn.innerText = 'Send Real Email';
+        }
+    };
+
+    window.toggleSmtpActive = (id, newActive) => toggleRecordActive(urls.toggleSmtp, id, newActive);
+    window.deleteSmtp = (id, label) => deleteRecord(urls.deleteSmtp, id, `Delete SMTP server "${label}"?`, 'Failed to delete SMTP server');
+
+    // 7. Escape key closes modals and dropdowns
+    window.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') {
+            window.closeAllActionMenus();
+            closeAiKeyModal();
+            closeSmtpModal();
+            closeSendTestEmailModal();
+        }
+    });
+})(window, document);
+

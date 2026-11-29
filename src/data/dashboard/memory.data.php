@@ -4,10 +4,7 @@ declare(strict_types=1);
 $userId = (int) ($user['id'] ?? ($_SESSION['user_id'] ?? 1));
 
 // 1. WhatsApp Connection Status
-$sessionStmt = $pdo->prepare('SELECT * FROM whatsapp_sessions WHERE user_id = ? LIMIT 1');
-$sessionStmt->execute([$userId]);
-$waSession = $sessionStmt->fetch() ?: ['status' => 'idle'];
-$deviceConnected = (($waSession['status'] ?? 'idle') === 'connected') || (!empty($waSession['sleeping']) && (!empty($waSession['phone']) || !empty($waSession['push_name'])));
+['session' => $waSession, 'deviceConnected' => $deviceConnected] = DashboardContext::deviceSession($userId);
 $devicePhone = $waSession['phone'] ?? null;
 
 // 2. Load Agent Mode

@@ -46,34 +46,37 @@ if (!empty($_GET['sig']) && !empty($_GET['expires']) && isset($_GET['u'])) {
     }
 }
 
+function user_owns_media_file(int $userId, string $filename): bool
+{
+    // DB-03: Query indexed media_assets first (indexed by user_id, storage_key, and file_path)
+    // to prevent full-table JSON scans on message_queue for every media view.
+    $pdo = Database::pdo();
+    $assetCheck = $pdo->prepare("SELECT 1 FROM media_assets WHERE user_id = ? AND (storage_key = ? OR file_path LIKE ?) LIMIT 1");
+    $assetCheck->execute([$userId, $filename, '%' . $filename]);
+    if ($assetCheck->fetchColumn()) {
+        return true;
+    }
+
+    // Fallback for legacy messages sent before media_assets tracking existed
+    $ownerCheck = $pdo->prepare(
+        "SELECT 1 FROM message_queue 
+         WHERE user_id = ? 
+           AND (
+             JSON_UNQUOTE(JSON_EXTRACT(payload, '$.attachment.path')) LIKE ?
+             OR JSON_UNQUOTE(JSON_EXTRACT(payload, '$.attachment.name')) = ?
+           )
+         LIMIT 1"
+    );
+    $ownerCheck->execute([$userId, '%' . $filename, $filename]);
+    return (bool) $ownerCheck->fetchColumn();
+}
+
 // 2. Check Active Dashboard Session
 if (!$isAuthorized) {
     $sessionUser = current_user();
     if ($sessionUser) {
         $authorizedUserId = (int) $sessionUser['id'];
-        // DB-03: Query indexed media_assets first (indexed by user_id, storage_key, and file_path)
-        // to prevent full-table JSON scans on message_queue for every media view.
-        $pdo = Database::pdo();
-        $assetCheck = $pdo->prepare("SELECT 1 FROM media_assets WHERE user_id = ? AND (storage_key = ? OR file_path LIKE ?) LIMIT 1");
-        $assetCheck->execute([$authorizedUserId, $filename, '%' . $filename]);
-        if ($assetCheck->fetchColumn()) {
-            $isAuthorized = true;
-        } else {
-            // Fallback for legacy messages sent before media_assets tracking existed
-            $ownerCheck = $pdo->prepare(
-                "SELECT 1 FROM message_queue 
-                 WHERE user_id = ? 
-                   AND (
-                     JSON_UNQUOTE(JSON_EXTRACT(payload, '$.attachment.path')) LIKE ?
-                     OR JSON_UNQUOTE(JSON_EXTRACT(payload, '$.attachment.name')) = ?
-                   )
-                 LIMIT 1"
-            );
-            $ownerCheck->execute([$authorizedUserId, '%' . $filename, $filename]);
-            if ($ownerCheck->fetchColumn()) {
-                $isAuthorized = true;
-            }
-        }
+        $isAuthorized = user_owns_media_file($authorizedUserId, $filename);
     }
 }
 
@@ -82,27 +85,7 @@ if (!$isAuthorized) {
     $apiUser = authenticate_api_request();
     if ($apiUser) {
         $authorizedUserId = (int) $apiUser['user_id'];
-        // DB-03: Query indexed media_assets first for API users
-        $pdo = Database::pdo();
-        $assetCheck = $pdo->prepare("SELECT 1 FROM media_assets WHERE user_id = ? AND (storage_key = ? OR file_path LIKE ?) LIMIT 1");
-        $assetCheck->execute([$authorizedUserId, $filename, '%' . $filename]);
-        if ($assetCheck->fetchColumn()) {
-            $isAuthorized = true;
-        } else {
-            $ownerCheck = $pdo->prepare(
-                "SELECT 1 FROM message_queue 
-                 WHERE user_id = ? 
-                   AND (
-                     JSON_UNQUOTE(JSON_EXTRACT(payload, '$.attachment.path')) LIKE ?
-                     OR JSON_UNQUOTE(JSON_EXTRACT(payload, '$.attachment.name')) = ?
-                   )
-                 LIMIT 1"
-            );
-            $ownerCheck->execute([$authorizedUserId, '%' . $filename, $filename]);
-            if ($ownerCheck->fetchColumn()) {
-                $isAuthorized = true;
-            }
-        }
+        $isAuthorized = user_owns_media_file($authorizedUserId, $filename);
     }
 }
 

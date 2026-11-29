@@ -34,23 +34,41 @@ function sanitizeJsonSchemaForOpenAi(schema) {
 }
 
 /**
+ * Load user tools and compile role-filtered declarations once per LLM call.
+ */
+async function loadToolDeclarations(toolsContext, providerLabel) {
+  if (!toolsContext || !toolsContext.userId || !toolsContext.db) {
+    return { userTools: [], declarations: [] };
+  }
+  try {
+    const userTools = toolsContext.scopedTools || await UniversalToolsRegistry.loadUserTools(toolsContext.userId, toolsContext.db);
+    const callerRole = toolsContext.callerRole || 'guest';
+    const declarations = UniversalToolsRegistry.compileDeclarationsForRole(userTools, callerRole);
+    return { userTools, declarations };
+  } catch (e) {
+    console.error(`[LLM Dispatcher] Failed to compile ${providerLabel} tools:`, e.message);
+    return { userTools: [], declarations: [] };
+  }
+}
+
+/**
+ * Execute a single tool call after checking caller ACL.
+ */
+async function executeToolWithAcl(fnName, fnArgs, userTools, toolsContext) {
+  const aclCheck = validateToolAcl(fnName, toolsContext.callerRole || 'guest');
+  if (!aclCheck.allowed) {
+    return { error: aclCheck.reason };
+  }
+  return await UniversalToolsRegistry.executeTool(fnName, fnArgs, userTools, toolsContext);
+}
+
+/**
  * Call Google Gemini API with Autonomous Multi-Turn Function Calling Support
  */
 async function callGemini(apiKey, model, systemPrompt, userMessage, temperature = 0.4, maxTokens = 500, conversationHistory = [], toolsContext = null) {
   const modelName = (model && String(model).trim()) || process.env.DEFAULT_GEMINI_MODEL || 'gemini-3.5-flash';
   const contents = ChatMemoryEngine.buildGeminiContents(systemPrompt, conversationHistory, userMessage);
-
-  let toolDeclarations = [];
-  let userTools = [];
-  if (toolsContext && toolsContext.userId && toolsContext.db) {
-    try {
-      userTools = toolsContext.scopedTools || await UniversalToolsRegistry.loadUserTools(toolsContext.userId, toolsContext.db);
-      const callerRole = toolsContext.callerRole || 'guest';
-      toolDeclarations = UniversalToolsRegistry.compileDeclarationsForRole(userTools, callerRole);
-    } catch (e) {
-      console.error('[LLM Dispatcher] Failed to compile tool declarations:', e.message);
-    }
-  }
+  const { userTools, declarations: toolDeclarations } = await loadToolDeclarations(toolsContext, 'Gemini');
 
   const maxTurns = 4;
   let turn = 0;
@@ -127,15 +145,7 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
       for (const call of functionCalls) {
         const fnName = call.functionCall.name;
         const fnArgs = call.functionCall.args || {};
-
-        // Security check: Validate Tool ACL
-        const aclCheck = validateToolAcl(fnName, toolsContext.callerRole || 'guest');
-        let structuredResponse;
-        if (!aclCheck.allowed) {
-          structuredResponse = { error: aclCheck.reason };
-        } else {
-          structuredResponse = await UniversalToolsRegistry.executeTool(fnName, fnArgs, toolsContext);
-        }
+        const structuredResponse = await executeToolWithAcl(fnName, fnArgs, userTools, toolsContext);
 
         const respPart = {
           functionResponse: {
@@ -168,141 +178,32 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
 }
 
 /**
- * Call Groq API (OpenAI compatible with full Function Calling loop)
+ * Shared OpenAI-compatible Chat Completions caller with autonomous tool calling
+ * (used by both Groq and Custom/OpenRouter providers).
  */
-async function callGroq(apiKey, model, systemPrompt, userMessage, temperature = 0.4, maxTokens = 500, conversationHistory = [], toolsContext = null) {
-  const modelName = model || process.env.DEFAULT_GROQ_MODEL || 'openai/gpt-oss-120b';
-  const url = 'https://api.groq.com/openai/v1/chat/completions';
-
+async function callOpenAiCompatible({
+  providerLabel,
+  url,
+  apiKey,
+  modelName,
+  systemPrompt,
+  userMessage,
+  temperature = 0.4,
+  maxTokens = 500,
+  conversationHistory = [],
+  toolsContext = null,
+  fallbackWithoutToolsOnRejection = false
+}) {
   const messages = ChatMemoryEngine.buildOpenAiMessages(systemPrompt, conversationHistory, userMessage);
-
-  let openAiTools = [];
-  if (toolsContext && toolsContext.userId && toolsContext.db) {
-    try {
-      const userTools = toolsContext.scopedTools || await UniversalToolsRegistry.loadUserTools(toolsContext.userId, toolsContext.db);
-      const callerRole = toolsContext.callerRole || 'guest';
-      const geminiDecls = UniversalToolsRegistry.compileDeclarationsForRole(userTools, callerRole);
-
-      openAiTools = geminiDecls.map(decl => ({
-        type: 'function',
-        function: {
-          name: decl.name,
-          description: decl.description || '',
-          parameters: sanitizeJsonSchemaForOpenAi(decl.parameters)
-        }
-      }));
-    } catch (e) {
-      console.error('[LLM Dispatcher] Failed to compile Groq tools:', e.message);
+  const { userTools, declarations } = await loadToolDeclarations(toolsContext, providerLabel);
+  const openAiTools = declarations.map(decl => ({
+    type: 'function',
+    function: {
+      name: decl.name,
+      description: decl.description || '',
+      parameters: sanitizeJsonSchemaForOpenAi(decl.parameters)
     }
-  }
-
-  const maxTurns = 4;
-  let turn = 0;
-
-  while (turn < maxTurns) {
-    turn++;
-    const payload = {
-      model: modelName,
-      messages,
-      temperature: Number(temperature) || 0.4,
-      max_tokens: Math.max(Number(maxTokens) || 1200, 1000)
-    };
-
-    if (openAiTools.length > 0 && turn < maxTurns) {
-      payload.tools = openAiTools;
-      payload.tool_choice = 'auto';
-    }
-
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`
-      },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(45000)
-    });
-
-    if (!response.ok) {
-      const errText = await response.text();
-      throw new Error(`Groq API error (${response.status}): ${errText}`);
-    }
-
-    const data = await response.json();
-    const choice = data.choices?.[0];
-    if (!choice || !choice.message) {
-      throw new Error('Groq API returned no valid message choices');
-    }
-
-    const assistantMsg = choice.message;
-    messages.push(assistantMsg);
-
-    if (assistantMsg.tool_calls && assistantMsg.tool_calls.length > 0 && toolsContext) {
-      for (const tCall of assistantMsg.tool_calls) {
-        const fnName = tCall.function.name;
-        let fnArgs = {};
-        try {
-          fnArgs = JSON.parse(tCall.function.arguments || '{}');
-        } catch (_) {}
-
-        // Security check: Validate Tool ACL
-        const aclCheck = validateToolAcl(fnName, toolsContext.callerRole || 'guest');
-        let structuredResult;
-        if (!aclCheck.allowed) {
-          structuredResult = { error: aclCheck.reason };
-        } else {
-          structuredResult = await UniversalToolsRegistry.executeTool(fnName, fnArgs, toolsContext);
-        }
-
-        messages.push({
-          role: 'tool',
-          tool_call_id: tCall.id,
-          name: fnName,
-          content: JSON.stringify(structuredResult)
-        });
-      }
-    } else {
-      const text = (assistantMsg.content || '').trim();
-      if (!text) {
-        throw new Error('Groq API returned empty text');
-      }
-      return scrubSecrets(text);
-    }
-  }
-
-  throw new Error('Groq function calling loop exceeded max turns');
-}
-
-/**
- * Call Custom API (OpenAI Compatible) with Autonomous Tool Execution
- */
-async function callCustomApi(apiKey, model, endpoint, systemPrompt, userMessage, temperature = 0.4, maxTokens = 500, conversationHistory = [], toolsContext = null) {
-  const modelName = model || process.env.DEFAULT_CUSTOM_MODEL || 'gpt-4o';
-  let baseEndpoint = (endpoint && String(endpoint).trim()) || process.env.DEFAULT_CUSTOM_ENDPOINT || 'https://api.openai.com/v1';
-  baseEndpoint = baseEndpoint.replace(/\/+$/, '');
-  const url = baseEndpoint.endsWith('/chat/completions') ? baseEndpoint : `${baseEndpoint}/chat/completions`;
-
-  const messages = ChatMemoryEngine.buildOpenAiMessages(systemPrompt, conversationHistory, userMessage);
-
-  let openAiTools = [];
-  if (toolsContext && toolsContext.userId && toolsContext.db) {
-    try {
-      const userTools = toolsContext.scopedTools || await UniversalToolsRegistry.loadUserTools(toolsContext.userId, toolsContext.db);
-      const callerRole = toolsContext.callerRole || 'guest';
-      const geminiDecls = UniversalToolsRegistry.compileDeclarationsForRole(userTools, callerRole);
-
-      openAiTools = geminiDecls.map(decl => ({
-        type: 'function',
-        function: {
-          name: decl.name,
-          description: decl.description || '',
-          parameters: sanitizeJsonSchemaForOpenAi(decl.parameters)
-        }
-      }));
-    } catch (e) {
-      console.error('[LLM Dispatcher] Failed to compile Custom API tools:', e.message);
-    }
-  }
+  }));
 
   const maxTurns = 4;
   let turn = 0;
@@ -323,8 +224,8 @@ async function callCustomApi(apiKey, model, endpoint, systemPrompt, userMessage,
     }
 
     const headers = { 'Content-Type': 'application/json' };
-    if (apiKey && apiKey.trim()) {
-      headers['Authorization'] = `Bearer ${apiKey.trim()}`;
+    if (apiKey && String(apiKey).trim()) {
+      headers['Authorization'] = `Bearer ${String(apiKey).trim()}`;
     }
 
     let response = await fetch(url, {
@@ -334,11 +235,10 @@ async function callCustomApi(apiKey, model, endpoint, systemPrompt, userMessage,
       signal: AbortSignal.timeout(45000)
     });
 
-    // If endpoint fails because it does not support tools/function-calling, retry cleanly without tools
-    if (!response.ok && allowTools && turn === 1) {
+    if (fallbackWithoutToolsOnRejection && !response.ok && allowTools && turn === 1) {
       const errPeek = await response.text();
       if (/tool|function|parameter/i.test(errPeek)) {
-        console.warn(`[Custom API] Endpoint does not support tools (${response.status}), retrying without tools...`);
+        console.warn(`[${providerLabel}] Endpoint does not support tools (${response.status}), retrying without tools...`);
         allowTools = false;
         delete payload.tools;
         delete payload.tool_choice;
@@ -349,19 +249,19 @@ async function callCustomApi(apiKey, model, endpoint, systemPrompt, userMessage,
           signal: AbortSignal.timeout(45000)
         });
       } else {
-        throw new Error(`Custom API error (${response.status}): ${errPeek}`);
+        throw new Error(`${providerLabel} error (${response.status}): ${errPeek}`);
       }
     }
 
     if (!response.ok) {
       const errText = await response.text();
-      throw new Error(`Custom API error (${response.status}): ${errText}`);
+      throw new Error(`${providerLabel} error (${response.status}): ${errText}`);
     }
 
     const data = await response.json();
     const choice = data.choices?.[0];
     if (!choice || !choice.message) {
-      throw new Error('Custom API returned no valid message choices');
+      throw new Error(`${providerLabel} returned no valid message choices`);
     }
 
     const assistantMsg = choice.message;
@@ -375,15 +275,7 @@ async function callCustomApi(apiKey, model, endpoint, systemPrompt, userMessage,
           fnArgs = JSON.parse(tCall.function.arguments || '{}');
         } catch (_) {}
 
-        // Security check: Validate Tool ACL
-        const aclCheck = validateToolAcl(fnName, toolsContext.callerRole || 'guest');
-        let structuredResult;
-        if (!aclCheck.allowed) {
-          structuredResult = { error: aclCheck.reason };
-        } else {
-          structuredResult = await UniversalToolsRegistry.executeTool(fnName, fnArgs, toolsContext);
-        }
-
+        const structuredResult = await executeToolWithAcl(fnName, fnArgs, userTools, toolsContext);
         messages.push({
           role: 'tool',
           tool_call_id: tCall.id,
@@ -394,13 +286,49 @@ async function callCustomApi(apiKey, model, endpoint, systemPrompt, userMessage,
     } else {
       const text = (assistantMsg.content || '').trim();
       if (!text) {
-        throw new Error('Custom API returned empty text');
+        throw new Error(`${providerLabel} returned empty text`);
       }
       return scrubSecrets(text);
     }
   }
 
-  throw new Error('Custom API function calling loop exceeded max turns');
+  throw new Error(`${providerLabel} function calling loop exceeded max turns`);
+}
+
+async function callGroq(apiKey, model, systemPrompt, userMessage, temperature = 0.4, maxTokens = 500, conversationHistory = [], toolsContext = null) {
+  return await callOpenAiCompatible({
+    providerLabel: 'Groq API',
+    url: 'https://api.groq.com/openai/v1/chat/completions',
+    apiKey,
+    modelName: model || process.env.DEFAULT_GROQ_MODEL || 'openai/gpt-oss-120b',
+    systemPrompt,
+    userMessage,
+    temperature,
+    maxTokens,
+    conversationHistory,
+    toolsContext,
+    fallbackWithoutToolsOnRejection: false
+  });
+}
+
+async function callCustomApi(apiKey, model, endpoint, systemPrompt, userMessage, temperature = 0.4, maxTokens = 500, conversationHistory = [], toolsContext = null) {
+  let baseEndpoint = (endpoint && String(endpoint).trim()) || process.env.DEFAULT_CUSTOM_ENDPOINT || 'https://api.openai.com/v1';
+  baseEndpoint = baseEndpoint.replace(/\/+$/, '');
+  const url = baseEndpoint.endsWith('/chat/completions') ? baseEndpoint : `${baseEndpoint}/chat/completions`;
+
+  return await callOpenAiCompatible({
+    providerLabel: 'Custom API',
+    url,
+    apiKey,
+    modelName: model || process.env.DEFAULT_CUSTOM_MODEL || 'gpt-4o',
+    systemPrompt,
+    userMessage,
+    temperature,
+    maxTokens,
+    conversationHistory,
+    toolsContext,
+    fallbackWithoutToolsOnRejection: true
+  });
 }
 
 /**

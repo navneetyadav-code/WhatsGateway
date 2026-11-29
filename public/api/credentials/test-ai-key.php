@@ -81,103 +81,42 @@ if ($model === '') {
     exit;
 }
 
-$startTime = microtime(true);
-$httpCode = 0;
-$responseBody = '';
-$curlError = '';
-
-$ch = curl_init();
-curl_setopt_array($ch, [
-    CURLOPT_RETURNTRANSFER => true,
-    CURLOPT_TIMEOUT => 15,
-    CURLOPT_CONNECTTIMEOUT => 7,
-    CURLOPT_SSL_VERIFYPEER => true,
-    CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
-]);
-
-if ($provider === 'gemini') {
-    $cleanKey = trim($apiKey);
-    $cleanModel = preg_replace('/^models\//', '', $model);
-    $url = 'https://generativelanguage.googleapis.com/v1beta/models/' . urlencode($cleanModel) . ':generateContent?key=' . urlencode($cleanKey);
-    $payload = json_encode([
-        'contents' => [
-            ['parts' => [['text' => 'ping']]]
-        ],
-        'generationConfig' => [
-            'maxOutputTokens' => 3
-        ]
-    ]);
-    curl_setopt($ch, CURLOPT_URL, $url);
-    curl_setopt($ch, CURLOPT_POST, true);
-    curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
-} elseif ($provider === 'groq') {
-    $url = 'https://api.groq.com/openai/v1/chat/completions';
-    $payload = json_encode([
-        'model' => $model,
-        'messages' => [['role' => 'user', 'content' => 'ping']],
-        'max_tokens' => 3
-    ]);
-    curl_setopt($ch, CURLOPT_URL, $url);
-    curl_setopt($ch, CURLOPT_POST, true);
-    curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, [
-        'Content-Type: application/json',
-        'Authorization: Bearer ' . trim($apiKey)
-    ]);
-} elseif ($provider === 'custom') {
+$endpoint = '';
+if ($provider === 'custom') {
     $endpoint = trim((string) ($keyEndpoint ?: ($input['endpoint'] ?? ($aiSettings['custom_endpoint'] ?? 'https://api.openai.com/v1'))));
     if ($endpoint === '') {
         $endpoint = 'https://api.openai.com/v1';
     }
-    $endpoint = rtrim($endpoint, '/');
-    if (!str_ends_with($endpoint, '/chat/completions')) {
-        $url = $endpoint . '/chat/completions';
-    } else {
-        $url = $endpoint;
-    }
-    $payload = json_encode([
-        'model' => $model,
-        'messages' => [['role' => 'user', 'content' => 'ping']],
-        'max_tokens' => 3
-    ]);
-    curl_setopt($ch, CURLOPT_URL, $url);
-    curl_setopt($ch, CURLOPT_POST, true);
-    curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, [
-        'Content-Type: application/json',
-        'Authorization: Bearer ' . trim($apiKey)
-    ]);
 }
 
-$responseBody = (string) curl_exec($ch);
-$httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-$curlError = curl_error($ch);
-curl_close($ch);
+$callResult = AiProviderClient::call($provider, $apiKey, $model, 'ping', [
+    'max_tokens' => 3,
+    'timeout' => 15,
+    'connect_timeout' => 7,
+    'endpoint' => $endpoint,
+]);
 
-$latencyMs = round((microtime(true) - $startTime) * 1000);
+$latencyMs = $callResult['latency_ms'];
+$httpCode = $callResult['status'];
+$responseBody = $callResult['raw'];
+$isSuccess = $callResult['ok'];
+$errorMessage = $callResult['error'];
 
-$isSuccess = ($httpCode >= 200 && $httpCode < 300);
-$errorMessage = null;
-
-if (!$isSuccess) {
-    if ($curlError !== '') {
-        $errorMessage = "Network/cURL Error: {$curlError}";
+if (!$isSuccess && $errorMessage === null) {
+    $decoded = json_decode($responseBody, true);
+    if ($provider === 'gemini') {
+        $errorMessage = $decoded['error']['message'] ?? null;
     } else {
-        $decoded = json_decode($responseBody, true);
-        if ($provider === 'gemini') {
-            $errorMessage = $decoded['error']['message'] ?? null;
-        } elseif ($provider === 'groq' || $provider === 'custom' || $provider === 'openrouter') {
-            $errorMessage = $decoded['error']['message'] ?? ($decoded['error'] ?? ($decoded['detail'] ?? ($decoded['message'] ?? null)));
-            if (is_array($errorMessage)) {
-                $errorMessage = json_encode($errorMessage);
-            }
+        $errorMessage = $decoded['error']['message'] ?? ($decoded['error'] ?? ($decoded['detail'] ?? ($decoded['message'] ?? null)));
+        if (is_array($errorMessage)) {
+            $errorMessage = json_encode($errorMessage);
         }
-        if (!$errorMessage) {
-            $cleanBody = preg_replace('/<style\b[^>]*>(.*?)<\/style>/is', '', $responseBody);
-            $cleanBody = preg_replace('/<script\b[^>]*>(.*?)<\/script>/is', '', $cleanBody);
-            $cleanBody = trim(preg_replace('/\s+/', ' ', strip_tags($cleanBody)));
-            $errorMessage = "HTTP {$httpCode}: " . ($cleanBody !== '' ? substr($cleanBody, 0, 160) : 'Server returned an error');
-        }
+    }
+    if (!$errorMessage) {
+        $cleanBody = preg_replace('/<style\b[^>]*>(.*?)<\/style>/is', '', $responseBody);
+        $cleanBody = preg_replace('/<script\b[^>]*>(.*?)<\/script>/is', '', $cleanBody);
+        $cleanBody = trim(preg_replace('/\s+/', ' ', strip_tags($cleanBody)));
+        $errorMessage = "HTTP {$httpCode}: " . ($cleanBody !== '' ? substr($cleanBody, 0, 160) : 'Server returned an error');
     }
 }
 

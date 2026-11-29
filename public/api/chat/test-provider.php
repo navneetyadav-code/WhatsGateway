@@ -61,145 +61,33 @@ if ($model === '') {
 }
 
 $prompt = "Ping test. Reply with 'OK' and nothing else.";
-$startTime = microtime(true);
+$targetModel = $provider === 'gemini' ? preg_replace('/^models\//', '', trim($model)) : $model;
 
-if ($provider === 'gemini') {
-    // Strip leading models/ if entered by user, but preserve the exact requested model
-    $targetModel = preg_replace('/^models\//', '', trim($model));
+$result = AiProviderClient::call($provider, $apiKey, $targetModel, $prompt, [
+    'temperature' => 0.1,
+    'max_tokens' => $provider === 'gemini' ? 60 : 10,
+    'timeout' => 12,
+]);
 
-    $url = "https://generativelanguage.googleapis.com/v1beta/models/{$targetModel}:generateContent?key={$apiKey}";
-    $ch = curl_init($url);
-    curl_setopt_array($ch, [
-        CURLOPT_POST => true,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 12,
-        CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
-        CURLOPT_POSTFIELDS => json_encode([
-            'contents' => [
-                ['parts' => [['text' => $prompt]]]
-            ],
-            'generationConfig' => [
-                'temperature' => 0.1,
-                'maxOutputTokens' => 60,
-            ]
-        ])
+if (str_starts_with((string) $result['error'], 'Network/cURL Error:')) {
+    json_response(['ok' => false, 'error' => str_replace('Network/cURL Error:', 'Network error:', (string) $result['error'])], 502);
+}
+
+if ($result['ok']) {
+    $reply = $result['text'] !== '' ? $result['text'] : ($provider === 'gemini' ? 'OK (Connected)' : 'OK');
+    $label = match ($provider) {
+        'gemini' => 'Gemini',
+        'groq' => 'Groq',
+        default => 'OpenRouter',
+    };
+    json_response([
+        'ok' => true,
+        'provider' => $provider,
+        'model' => $targetModel,
+        'latency_ms' => $result['latency_ms'],
+        'reply' => $reply,
+        'message' => "{$label} is working! ({$result['latency_ms']}ms)",
     ]);
-    $resp = curl_exec($ch);
-    $curlErr = curl_error($ch);
-    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
-    $latencyMs = (int) round((microtime(true) - $startTime) * 1000);
-
-    if ($curlErr) {
-        json_response(['ok' => false, 'error' => "Network error: {$curlErr}"], 502);
-    }
-
-    $data = json_decode((string) $resp, true);
-    if ($httpCode >= 200 && $httpCode < 300) {
-        $reply = trim((string) ($data['candidates'][0]['content']['parts'][0]['text'] ?? ''));
-        if ($reply === '') {
-            $reply = 'OK (Connected)';
-        }
-        json_response([
-            'ok' => true,
-            'provider' => 'gemini',
-            'model' => $targetModel,
-            'latency_ms' => $latencyMs,
-            'reply' => $reply,
-            'message' => "Gemini is working! ({$latencyMs}ms)"
-        ]);
-    } else {
-        $errMsg = $data['error']['message'] ?? "HTTP {$httpCode} error from Gemini API";
-        json_response(['ok' => false, 'error' => $errMsg, 'status' => $httpCode], 400);
-    }
-} elseif ($provider === 'groq') {
-    $url = 'https://api.groq.com/openai/v1/chat/completions';
-    $ch = curl_init($url);
-    curl_setopt_array($ch, [
-        CURLOPT_POST => true,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 12,
-        CURLOPT_HTTPHEADER => [
-            'Content-Type: application/json',
-            "Authorization: Bearer {$apiKey}"
-        ],
-        CURLOPT_POSTFIELDS => json_encode([
-            'model' => $model,
-            'messages' => [
-                ['role' => 'user', 'content' => $prompt]
-            ],
-            'temperature' => 0.1,
-            'max_tokens' => 10,
-        ])
-    ]);
-    $resp = curl_exec($ch);
-    $curlErr = curl_error($ch);
-    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
-    $latencyMs = (int) round((microtime(true) - $startTime) * 1000);
-
-    if ($curlErr) {
-        json_response(['ok' => false, 'error' => "Network error: {$curlErr}"], 502);
-    }
-
-    $data = json_decode((string) $resp, true);
-    if ($httpCode >= 200 && $httpCode < 300) {
-        $reply = trim((string) ($data['choices'][0]['message']['content'] ?? 'OK'));
-        json_response([
-            'ok' => true,
-            'provider' => 'groq',
-            'model' => $model,
-            'latency_ms' => $latencyMs,
-            'reply' => $reply,
-            'message' => "Groq is working! ({$latencyMs}ms)"
-        ]);
-    } else {
-        $errMsg = $data['error']['message'] ?? "HTTP {$httpCode} error from Groq API";
-        json_response(['ok' => false, 'error' => $errMsg, 'status' => $httpCode], 400);
-    }
-} elseif ($provider === 'openrouter') {
-    $url = 'https://openrouter.ai/api/v1/chat/completions';
-    $ch = curl_init($url);
-    curl_setopt_array($ch, [
-        CURLOPT_POST => true,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 12,
-        CURLOPT_HTTPHEADER => [
-            'Content-Type: application/json',
-            "Authorization: Bearer {$apiKey}"
-        ],
-        CURLOPT_POSTFIELDS => json_encode([
-            'model' => $model,
-            'messages' => [
-                ['role' => 'user', 'content' => $prompt]
-            ],
-            'temperature' => 0.1,
-            'max_tokens' => 10,
-        ])
-    ]);
-    $resp = curl_exec($ch);
-    $curlErr = curl_error($ch);
-    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
-    $latencyMs = (int) round((microtime(true) - $startTime) * 1000);
-
-    if ($curlErr) {
-        json_response(['ok' => false, 'error' => "Network error: {$curlErr}"], 502);
-    }
-
-    $data = json_decode((string) $resp, true);
-    if ($httpCode >= 200 && $httpCode < 300) {
-        $reply = trim((string) ($data['choices'][0]['message']['content'] ?? 'OK'));
-        json_response([
-            'ok' => true,
-            'provider' => 'openrouter',
-            'model' => $model,
-            'latency_ms' => $latencyMs,
-            'reply' => $reply,
-            'message' => "OpenRouter is working! ({$latencyMs}ms)"
-        ]);
-    } else {
-        $errMsg = $data['error']['message'] ?? "HTTP {$httpCode} error from OpenRouter API";
-        json_response(['ok' => false, 'error' => $errMsg, 'status' => $httpCode], 400);
-    }
+} else {
+    json_response(['ok' => false, 'error' => $result['error'], 'status' => $result['status']], 400);
 }

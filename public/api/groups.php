@@ -4,36 +4,15 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__, 2) . '/src/bootstrap.php';
 
-header('Content-Type: application/json; charset=utf-8');
-header('X-Content-Type-Options: nosniff');
-header('X-Frame-Options: DENY');
+ApiHelper::sendSecurityHeaders();
+ApiHelper::requireMethod('GET', 'Method not allowed. Use GET.');
 
-$method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
-if ($method !== 'GET') {
-    json_response(['ok' => false, 'error' => 'Method not allowed. Use GET.'], 405);
-}
-
-// 1. Authenticate Request (API Key / Bearer Token or Authenticated Web Session)
-$user = authenticate_api_request();
-$isSessionUser = false;
-
-if (!$user) {
-    $sessionUser = current_user();
-    if ($sessionUser) {
-        $user = $sessionUser;
-        $isSessionUser = true;
-    } else {
-        json_response([
-            'ok' => false,
-            'error' => 'Invalid API key, access token, or active session.',
-            'meta_error' => [
-                'message' => 'Invalid OAuth access token or API key.',
-                'type' => 'OAuthException',
-                'code' => 190,
-            ],
-        ], 401);
-    }
-}
+$user = ApiHelper::authenticateSessionOrApiKey([
+    'order' => 'api_first',
+    'include_meta_error' => true,
+    'unauthorized_error' => 'Invalid API key, access token, or active session.',
+]);
+$isSessionUser = empty($user['id']);
 
 $userId = (int) ($user['user_id'] ?? $user['id']);
 $forceRefresh = !empty($_GET['refresh']) && ($_GET['refresh'] === '1' || strtolower((string) $_GET['refresh']) === 'true');

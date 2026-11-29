@@ -815,11 +815,9 @@
             if (copyBtn) {
                 copyBtn.addEventListener('click', () => {
                     const snippet = snippets[currentLang] || snippets.curl;
-                    navigator.clipboard.writeText(snippet.raw).then(() => {
+                    WGCore.copyText(snippet.raw, null, `${currentLang.toUpperCase()} snippet copied to clipboard!`).then((ok) => {
+                        if (!ok) return;
                         if (copyLabel) copyLabel.textContent = 'Copied!';
-                        if (typeof showToast === 'function') {
-                            showToast(`${currentLang.toUpperCase()} snippet copied to clipboard!`, 'success');
-                        }
                         setTimeout(() => {
                             if (copyLabel) copyLabel.textContent = 'Copy Code';
                         }, 2000);
@@ -842,7 +840,7 @@
 
         function updateTelemetryRail(t) {
             if (!t) return;
-            const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+            const esc = (window.WGCore && window.WGCore.escapeHtml) || ((s) => String(s ?? ''));
             const fmt = (n) => Number(n || 0).toLocaleString();
 
             const badgeWrap = document.getElementById('railDeviceBadgeWrap');

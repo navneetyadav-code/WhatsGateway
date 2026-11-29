@@ -23,6 +23,35 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/src/bootstrap.php';
 
+if (!function_exists('index_is_ajax')) {
+    function index_is_ajax(bool $includeContentType = true): bool
+    {
+        if (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower((string) $_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest') {
+            return true;
+        }
+        if (isset($_SERVER['HTTP_ACCEPT']) && str_contains((string) $_SERVER['HTTP_ACCEPT'], 'application/json')) {
+            return true;
+        }
+        return $includeContentType
+            && !empty($_SERVER['CONTENT_TYPE'])
+            && str_contains((string) $_SERVER['CONTENT_TYPE'], 'application/json');
+    }
+}
+
+if (!function_exists('index_verify_reauth')) {
+    function index_verify_reauth(int $userId, array $sec, string $password, string $totpCode): bool
+    {
+        $stmt = Database::pdo()->prepare('SELECT password_hash FROM users WHERE id = ? LIMIT 1');
+        $stmt->execute([$userId]);
+        $currUser = $stmt->fetch();
+
+        if (!empty($currUser['password_hash']) && password_verify($password, (string) $currUser['password_hash'])) {
+            return true;
+        }
+        return !empty($sec['totp_secret']) && totp_verify((string) $sec['totp_secret'], $totpCode);
+    }
+}
+
 // Determine requested route from clean URL path or fallback to query parameter
 $requestUri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '/';
 $basePath = rtrim((string) app_config('app.base_path'), '/');
@@ -250,18 +279,17 @@ if ($page === 'message-cancel' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 if ($page === 'contact-create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
-    $stmt = Database::pdo()->prepare(
-        'INSERT INTO contacts (user_id, name, phone, opt_in, notes) VALUES (?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE name = VALUES(name), opt_in = VALUES(opt_in), notes = VALUES(notes)'
-    );
-    $stmt->execute([
-        (int) $user['id'],
-        trim((string) ($_POST['name'] ?? 'Contact')),
-        trim((string) ($_POST['phone'] ?? '')),
-        isset($_POST['opt_in']) ? 1 : 0,
-        trim((string) ($_POST['notes'] ?? '')) ?: null,
-    ]);
-    flash('success', 'Contact saved.');
+    try {
+        ContactService::upsert((int) $user['id'], [
+            'name' => trim((string) ($_POST['name'] ?? 'Contact')),
+            'phone' => trim((string) ($_POST['phone'] ?? '')),
+            'opt_in' => isset($_POST['opt_in']) ? 1 : 0,
+            'notes' => trim((string) ($_POST['notes'] ?? '')) ?: null,
+        ]);
+        flash('success', 'Contact saved.');
+    } catch (Throwable $e) {
+        flash('error', $e->getMessage());
+    }
     redirect_to('index.php?page=contacts');
 }
 
@@ -900,9 +928,7 @@ if ($page === 'custom-tool-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         flash('success', $flashMsg);
     }
 
-    $isAjax = (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest')
-        || (isset($_SERVER['HTTP_ACCEPT']) && strpos($_SERVER['HTTP_ACCEPT'], 'application/json') !== false)
-        || (!empty($_SERVER['CONTENT_TYPE']) && strpos($_SERVER['CONTENT_TYPE'], 'application/json') !== false);
+    $isAjax = index_is_ajax();
 
     if ($isAjax) {
         $fetchStmt = $pdo->prepare('SELECT * FROM ai_custom_tools WHERE tool_slug = ? AND user_id = ? LIMIT 1');
@@ -954,9 +980,7 @@ if ($page === 'custom-tool-toggle' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $isActive = (int) ($row['is_active'] ?? 0);
     $displayName = $row['display_name'] ?? 'Tool';
 
-    $isAjax = (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest')
-        || (isset($_SERVER['HTTP_ACCEPT']) && strpos($_SERVER['HTTP_ACCEPT'], 'application/json') !== false)
-        || (!empty($_SERVER['CONTENT_TYPE']) && strpos($_SERVER['CONTENT_TYPE'], 'application/json') !== false);
+    $isAjax = index_is_ajax();
 
     if ($isAjax) {
         json_response([
@@ -997,9 +1021,7 @@ if ($page === 'custom-tool-delete' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $stmt->execute($params);
     }
 
-    $isAjax = (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest')
-        || (isset($_SERVER['HTTP_ACCEPT']) && strpos($_SERVER['HTTP_ACCEPT'], 'application/json') !== false)
-        || (!empty($_SERVER['CONTENT_TYPE']) && strpos($_SERVER['CONTENT_TYPE'], 'application/json') !== false);
+    $isAjax = index_is_ajax();
 
     $count = count($ids);
     $msg = $count === 1 ? 'Tool removed from account catalog.' : "Successfully deleted $count tools.";
@@ -1260,9 +1282,7 @@ if ($page === 'ai-tools-config-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $updateStmt = $pdo->prepare('UPDATE ai_agent_settings SET tools_config = ? WHERE user_id = ?');
     $updateStmt->execute([json_encode($existing, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), $userId]);
 
-    $isAjax = (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest')
-        || (isset($_SERVER['HTTP_ACCEPT']) && strpos($_SERVER['HTTP_ACCEPT'], 'application/json') !== false)
-        || (!empty($_SERVER['CONTENT_TYPE']) && strpos($_SERVER['CONTENT_TYPE'], 'application/json') !== false);
+    $isAjax = index_is_ajax();
 
     if ($isAjax) {
         json_response([
@@ -1633,18 +1653,7 @@ if (($page === 'settings-security' || $page === 'security' || ($page === 'settin
         $password = (string) ($_POST['password'] ?? '');
         $code = trim((string) ($_POST['totp_code'] ?? ''));
 
-        $stmt = Database::pdo()->prepare('SELECT password_hash FROM users WHERE id = ? LIMIT 1');
-        $stmt->execute([$userId]);
-        $currUser = $stmt->fetch();
-
-        $authorized = false;
-        if (!empty($currUser['password_hash']) && password_verify($password, (string) $currUser['password_hash'])) {
-            $authorized = true;
-        } elseif (!empty($sec['totp_secret']) && totp_verify($sec['totp_secret'], $code)) {
-            $authorized = true;
-        }
-
-        if (!$authorized) {
+        if (!index_verify_reauth($userId, $sec, $password, $code)) {
             flash('error', 'Confirmation failed. Enter your current password or an authenticator code to disable 2FA.');
             redirect_to('index.php?page=settings&tab=security');
         }
@@ -1663,18 +1672,7 @@ if (($page === 'settings-security' || $page === 'security' || ($page === 'settin
         $password = (string) ($_POST['password'] ?? '');
         $code = trim((string) ($_POST['totp_code'] ?? ''));
 
-        $stmt = Database::pdo()->prepare('SELECT password_hash FROM users WHERE id = ? LIMIT 1');
-        $stmt->execute([$userId]);
-        $currUser = $stmt->fetch();
-
-        $authorized = false;
-        if (!empty($currUser['password_hash']) && password_verify($password, (string) $currUser['password_hash'])) {
-            $authorized = true;
-        } elseif (!empty($sec['totp_secret']) && totp_verify($sec['totp_secret'], $code)) {
-            $authorized = true;
-        }
-
-        if (!$authorized) {
+        if (!index_verify_reauth($userId, $sec, $password, $code)) {
             flash('error', 'Confirmation failed. Enter your password or 6-digit TOTP code to regenerate recovery codes.');
             redirect_to('index.php?page=settings&tab=security');
         }

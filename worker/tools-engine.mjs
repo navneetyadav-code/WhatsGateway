@@ -820,6 +820,44 @@ async function resolveProxyCookie(targetUrl, forceRefresh = false, challengeHtml
   }
 }
 
+/**
+ * Shared HTTP fetch executor with automatic shared-hosting anti-bot challenge solving
+ * and optional Apache FastCGI Authorization -> X-Api-Key fallback.
+ */
+async function fetchWithAntiBotRetry(finalUrl, reqOptions, { allowLoopback = false, rawAuth = '', retryFastCgiAuth = false } = {}) {
+  let res = await fetch(finalUrl, reqOptions);
+  let rawText = await res.text();
+
+  if (isAntiBotChallenge(rawText)) {
+    const solved = await resolveProxyCookie(finalUrl, true, rawText, allowLoopback);
+    if (solved) {
+      reqOptions.headers = injectOrReplaceTestCookie(reqOptions.headers, solved);
+      if (rawAuth && !reqOptions.headers['X-Api-Key'] && !reqOptions.headers['x-api-key']) {
+        const match = rawAuth.match(/Bearer\s+(.+)/i);
+        if (match) {
+          reqOptions.headers['X-Api-Key'] = match[1].trim();
+        }
+      }
+      res = await fetch(finalUrl, reqOptions);
+      rawText = await res.text();
+    }
+  }
+
+  if (retryFastCgiAuth && (res.status === 401 || res.status === 403) && rawAuth && !reqOptions.headers['X-Api-Key'] && !reqOptions.headers['x-api-key']) {
+    const match = rawAuth.match(/Bearer\s+(.+)/i);
+    if (match) {
+      reqOptions.headers['X-Api-Key'] = match[1].trim();
+      const retryRes = await fetch(finalUrl, reqOptions);
+      if (retryRes.ok) {
+        res = retryRes;
+        rawText = await retryRes.text();
+      }
+    }
+  }
+
+  return { res, rawText };
+}
+
 async function executeCustomRestApi(executionConfig, args = {}) {
   const rawUrl = executionConfig.url || '';
   if (!rawUrl) {
@@ -909,26 +947,11 @@ async function executeCustomRestApi(executionConfig, args = {}) {
   }
 
   try {
-    let res = await fetch(finalUrl, reqOptions);
-    let rawText = await res.text();
-
-    // Auto-detect & bypass ByetHost / InfinityFree / Epizy aes.js anti-bot challenge
-    if (isAntiBotChallenge(rawText)) {
-      const solved = await resolveProxyCookie(finalUrl, true, rawText, Boolean(executionConfig.__allow_test_mock));
-      if (solved) {
-        reqOptions.headers = injectOrReplaceTestCookie(reqOptions.headers, solved);
-        // If an anti-bot challenge occurred, the remote host is free shared hosting;
-        // mirror Authorization to X-Api-Key if not already present.
-        if (rawAuth && !reqOptions.headers['X-Api-Key'] && !reqOptions.headers['x-api-key']) {
-          const match = rawAuth.match(/Bearer\s+(.+)/i);
-          if (match) {
-            reqOptions.headers['X-Api-Key'] = match[1].trim();
-          }
-        }
-        res = await fetch(finalUrl, reqOptions);
-        rawText = await res.text();
-      }
-    }
+    let { res, rawText } = await fetchWithAntiBotRetry(finalUrl, reqOptions, {
+      allowLoopback: Boolean(executionConfig.__allow_test_mock),
+      rawAuth,
+      retryFastCgiAuth: true
+    });
 
     // Safety guard: If still an unresolved anti-bot challenge, do NOT treat as success
     if (isAntiBotChallenge(rawText)) {
@@ -938,21 +961,6 @@ async function executeCustomRestApi(executionConfig, args = {}) {
         error: 'Target host anti-bot challenge was not accepted. Ensure host allows automated API traffic.',
         details: { challenge: true }
       };
-    }
-
-    // Dynamic Apache FastCGI Authorization Fallback (Zero Hardcoded Domains):
-    // If the remote server rejected Bearer authorization (401 or 403), retry once with X-Api-Key
-    // in case an Apache/FastCGI proxy stripped the standard Authorization header.
-    if ((res.status === 401 || res.status === 403) && rawAuth && !reqOptions.headers['X-Api-Key'] && !reqOptions.headers['x-api-key']) {
-      const match = rawAuth.match(/Bearer\s+(.+)/i);
-      if (match) {
-        reqOptions.headers['X-Api-Key'] = match[1].trim();
-        const retryRes = await fetch(finalUrl, reqOptions);
-        if (retryRes.ok) {
-          res = retryRes;
-          rawText = await retryRes.text();
-        }
-      }
     }
 
     let responseData = null;
@@ -1117,18 +1125,10 @@ async function executeSharedEnvApi(executionConfig, args = {}) {
       reqOptions.headers = injectOrReplaceTestCookie(reqOptions.headers, testCookie);
     }
 
-    let res = await fetch(finalUrl, reqOptions);
-    let rawText = await res.text();
+    const { res, rawText } = await fetchWithAntiBotRetry(finalUrl, reqOptions, {
+      allowLoopback: Boolean(executionConfig.__allow_test_mock)
+    });
     let data = null;
-
-    if (isAntiBotChallenge(rawText)) {
-      const solved = await resolveProxyCookie(finalUrl, true, rawText);
-      if (solved) {
-        reqOptions.headers = injectOrReplaceTestCookie(reqOptions.headers, solved);
-        res = await fetch(finalUrl, reqOptions);
-        rawText = await res.text();
-      }
-    }
 
     try {
       data = JSON.parse(rawText);

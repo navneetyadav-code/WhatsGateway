@@ -9,7 +9,9 @@
  *  3. Generic Two-Phase Action Protocol: Dynamic staging and confirmation of high-impact tools.
  */
 
-const STOP_WORDS = new Set([
+import { tokenize } from './lib/vector-search.mjs';
+
+const ROUTER_STOP_WORDS = new Set([
   'a', 'an', 'the', 'is', 'are', 'was', 'were', 'am', 'and', 'or', 'to', 'in', 'on', 'at', 'by',
   'for', 'with', 'about', 'of', 'from', 'it', 'this', 'that', 'these', 'those', 'please', 'can',
   'could', 'would', 'should', 'will', 'do', 'does', 'did', 'bhai', 'yrr', 'hai', 'ho', 'bhi', 'se', 'ko', 'ki', 'ka', 'ke'
@@ -19,12 +21,7 @@ const STOP_WORDS = new Set([
  * Tokenize text into normalized searchable tokens
  */
 export function tokenizeText(text) {
-  if (!text || typeof text !== 'string') return [];
-  return text
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-    .split(/\s+/)
-    .filter(t => t.length > 1 && !STOP_WORDS.has(t));
+  return tokenize(text, ROUTER_STOP_WORDS);
 }
 
 /**
