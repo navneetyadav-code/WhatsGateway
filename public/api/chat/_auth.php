@@ -55,6 +55,27 @@ function normalize_chat_phone(string $rawPhone, int $userId = 1): string
                 return $pn;
             }
         }
+        // F-WA-17: forward-scan fallback, mirroring the worker's LID resolution
+        // (worker/server.mjs resolveJidToPhone step 3c). Without it a contact
+        // whose reverse mapping is missing gets a conversation keyed by raw LID
+        // digits while the worker keys it by the resolved phone.
+        $forwardFiles = glob($sessionDir . '/lid-mapping-*.json') ?: [];
+        foreach ($forwardFiles as $forwardFile) {
+            $base = basename((string) $forwardFile);
+            if (str_ends_with($base, '_reverse.json')) {
+                continue;
+            }
+            $content = trim((string) @file_get_contents($forwardFile));
+            if ($content !== '' && str_contains($content, $digits)) {
+                if (preg_match('/^lid-mapping-(\d+)\.json$/', $base, $m)) {
+                    $pn = $m[1];
+                    if (strlen($pn) === 10) {
+                        $pn = '91' . $pn;
+                    }
+                    return $pn;
+                }
+            }
+        }
     }
 
     return $digits;

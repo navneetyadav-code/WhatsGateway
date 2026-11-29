@@ -105,8 +105,15 @@ function scheduleNextQueuePoll(delayMs = null) {
 }
 const defaultSessionDir = process.platform === 'win32'
   ? resolve(__dirname, '..', '..', '..', 'whatsapp-api-data', 'sessions')
-  : '/var/www/html/whatsapp-api-data/sessions';
-const SESSION_DIR = process.env.WA_SESSION_DIR && !process.env.WA_SESSION_DIR.includes('\\')
+  // F-WA-24: derive the Linux default from the repo location, like PHP's
+  // whatsapp_session_dir(). The old hardcoded /var/www/html/... only agreed
+  // with PHP when the repo lived at /var/www/html; elsewhere the worker and
+  // PHP resolved different session dirs and LID mappings were missed.
+  : resolve(__dirname, '..', 'whatsapp-api-data', 'sessions');
+// A Windows-style env path (backslashes) is only meaningful on Windows; on
+// Linux such a value is silently ignored, which used to discard the variable.
+const SESSION_DIR = process.env.WA_SESSION_DIR
+  && (process.platform === 'win32' || !process.env.WA_SESSION_DIR.includes('\\'))
   ? resolve(process.env.WA_SESSION_DIR)
   : defaultSessionDir;
 const sessions = new Map();
@@ -169,7 +176,8 @@ async function storeBaileysMessage(userId, remoteJid, messageId, fromMe, partici
       const oldestKey = memoryMessageStore.keys().next().value;
       memoryMessageStore.delete(oldestKey);
     }
-    memoryMessageStore.set(messageId, messageProto);
+    // F-WA-14: scope the in-memory store by tenant (was keyed by message id alone).
+    memoryMessageStore.set(`${userId}:${messageId}`, messageProto);
 
     const dataStr = JSON.stringify(messageProto);
     await db.execute(
@@ -183,25 +191,39 @@ async function storeBaileysMessage(userId, remoteJid, messageId, fromMe, partici
   }
 }
 
-async function getBaileysMessage(key) {
+async function getBaileysMessage(key, userId = null) {
   if (!key?.id) return undefined;
-  if (memoryMessageStore.has(key.id)) {
-    return memoryMessageStore.get(key.id);
+  // F-WA-14: scope lookups by tenant. The store was keyed by message id alone
+  // and the SQL had no user_id filter, so one tenant's quoted-message lookup
+  // could return another tenant's message.
+  const cacheKey = (userId !== null && userId !== undefined) ? `${userId}:${key.id}` : key.id;
+  if (memoryMessageStore.has(cacheKey)) {
+    return memoryMessageStore.get(cacheKey);
   }
 
   try {
-    const [rows] = await db.execute(
-      'SELECT message_data FROM baileys_message_store WHERE message_id = ? AND remote_jid = ? LIMIT 1',
-      [key.id, key.remoteJid || '']
-    );
+    const [rows] = (userId !== null && userId !== undefined)
+      ? await db.execute(
+          'SELECT message_data FROM baileys_message_store WHERE user_id = ? AND message_id = ? AND remote_jid = ? LIMIT 1',
+          [userId, key.id, key.remoteJid || '']
+        )
+      : await db.execute(
+          'SELECT message_data FROM baileys_message_store WHERE message_id = ? AND remote_jid = ? LIMIT 1',
+          [key.id, key.remoteJid || '']
+        );
     if (rows && rows[0]?.message_data) {
       return typeof rows[0].message_data === 'string' ? JSON.parse(rows[0].message_data) : rows[0].message_data;
     }
 
-    const [queueRows] = await db.execute(
-      'SELECT body FROM message_queue WHERE provider_message_id = ? LIMIT 1',
-      [key.id]
-    );
+    const [queueRows] = (userId !== null && userId !== undefined)
+      ? await db.execute(
+          'SELECT body FROM message_queue WHERE provider_message_id = ? AND user_id = ? LIMIT 1',
+          [key.id, userId]
+        )
+      : await db.execute(
+          'SELECT body FROM message_queue WHERE provider_message_id = ? LIMIT 1',
+          [key.id]
+        );
     if (queueRows && queueRows[0]?.body) {
       return { conversation: String(queueRows[0].body) };
     }
@@ -211,8 +233,10 @@ async function getBaileysMessage(key) {
   return undefined;
 }
 
-async function verifyRecipientLookup(sock, recipientJid, cleanPhone) {
-  const cacheKey = cleanPhone || recipientJid;
+async function verifyRecipientLookup(userId, sock, recipientJid, cleanPhone) {
+  // F-WA-15: scope the cache by tenant (was keyed by phone alone, so a result
+  // from one user's session was reused for another user's send).
+  const cacheKey = `${userId}:${cleanPhone || recipientJid}`;
   const cached = recipientLookupCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     return cached;
@@ -629,8 +653,10 @@ async function resolveJidToPhone(userId, jid, session = null) {
       return digits;
     }
 
-    // Fallback: digits from the lid
-    return lidUser;
+    // F-WA-17: keep an unresolvable LID as a LID JID. Returning bare LID digits
+    // makes the caller build <lid>@s.whatsapp.net, a phone JID that does not
+    // exist, so replies to LID-only contacts fail as "not registered".
+    return rawJid;
   }
 
   // 4. Raw digits or general phone input (also handles raw LID digits like 28343109968029)
@@ -771,7 +797,7 @@ async function recordWebhookDelivery(webhook, payload, status, error, attempt) {
   }
 }
 
-function destroySocket(session) {
+function destroySocket(session, { releaseLease = true } = {}) {
   if (session?.userId) {
     activeUserRunners.delete(String(session.userId));
   }
@@ -792,7 +818,7 @@ function destroySocket(session) {
     clearInterval(session.leaseHeartbeat);
     session.leaseHeartbeat = null;
   }
-  if (session.userId) {
+  if (session.userId && releaseLease) {
     releaseSessionLease(session.userId, WORKER_ID).catch(() => {});
   }
 }
@@ -860,8 +886,10 @@ async function acquireSessionLease(userId, workerId, leaseSeconds = 30) {
     }
     return false;
   } catch (err) {
-    logger.warn({ err: err.message, userId }, 'Error checking session lease, allowing local session startup');
-    return true;
+    // F-WA-06: fail CLOSED on lease errors. Failing open lets two workers run
+    // sockets for the same user during a DB outage (connectionReplaced storms).
+    logger.error({ err: err.message, userId }, 'Error checking session lease; refusing session startup');
+    return false;
   }
 }
 
@@ -923,7 +951,11 @@ async function startSession(userId, force = false, waitForReady = true) {
     return session;
   }
 
-  destroySocket(session);
+  // F-WA-07: do NOT release the lease here. destroySocket's release is async and
+  // unawaited, so it could land AFTER the fresh acquire below and clear the new
+  // lease (same worker id, no fencing token). The acquire's WHERE clause already
+  // lets this worker renew its own lease.
+  destroySocket(session, { releaseLease: false });
   session.starting = null;
 
   // DIST-02: Multi-worker collision guard with retry for rolling deployment handover
@@ -931,9 +963,22 @@ async function startSession(userId, force = false, waitForReady = true) {
   if (!hasLease) {
     logger.warn({ userId, workerId: WORKER_ID }, 'Skipping session startup: active lease held by another worker replica');
     session.state = 'disconnected';
-    session.error = 'Session is active on another worker instance.';
+    session.error = 'Session lease could not be acquired (another worker may hold it, or the database is unavailable).';
     return session;
   }
+
+  // F-WA-06: renew the lease from acquisition onward — not only once connected.
+  // The QR/connecting phase can last minutes; without a heartbeat the 30s lease
+  // expires mid-scan and a second replica can start a competing socket.
+  if (session.leaseHeartbeat) clearInterval(session.leaseHeartbeat);
+  session.leaseHeartbeat = setInterval(() => {
+    if (session.state === 'connecting' || session.state === 'qr' || session.state === 'connected') {
+      acquireSessionLease(userId, WORKER_ID, 30).catch(() => {});
+    } else {
+      clearInterval(session.leaseHeartbeat);
+      session.leaseHeartbeat = null;
+    }
+  }, 10000);
 
   session.state = 'connecting';
   session.sleeping = false;
@@ -959,6 +1004,7 @@ async function startSession(userId, force = false, waitForReady = true) {
   }
 
   session.starting = (async () => {
+    try {
     // Restore session keys from MySQL if local files were wiped (e.g. Render redeploy)
     await restoreSessionFromDb(userId, authDir, db, logger);
 
@@ -967,8 +1013,16 @@ async function startSession(userId, force = false, waitForReady = true) {
     
     let version;
     try {
-      const versionInfo = await fetchLatestBaileysVersion();
-      version = versionInfo?.version;
+      let versionTimer;
+      try {
+        const versionInfo = await Promise.race([
+          fetchLatestBaileysVersion(),
+          new Promise((_, reject) => { versionTimer = setTimeout(() => reject(new Error('Baileys version fetch timed out')), 10000); }),
+        ]);
+        version = versionInfo?.version;
+      } finally {
+        if (versionTimer) clearTimeout(versionTimer);
+      }
     } catch (e) {
       logger.warn('Failed to fetch latest Baileys version online, using default.');
     }
@@ -986,7 +1040,7 @@ async function startSession(userId, force = false, waitForReady = true) {
       connectTimeoutMs: 60000,
       defaultQueryTimeoutMs: 60000,
       keepAliveIntervalMs: 25000,
-      getMessage: async (key) => await getBaileysMessage(key),
+      getMessage: async (key) => await getBaileysMessage(key, userId),
       msgRetryCounterCache,
       ...(version ? { version } : {})
     });
@@ -1040,16 +1094,7 @@ async function startSession(userId, force = false, waitForReady = true) {
         if (connection === 'open') {
           session.starting = null;
           session.state = 'connected';
-          // DIST-02: Maintain lease heartbeat every 10s while connected
-          if (session.leaseHeartbeat) clearInterval(session.leaseHeartbeat);
-          session.leaseHeartbeat = setInterval(() => {
-            if (session.state === 'connected' && session.sock) {
-              acquireSessionLease(userId, WORKER_ID, 30).catch(() => {});
-            } else {
-              clearInterval(session.leaseHeartbeat);
-              session.leaseHeartbeat = null;
-            }
-          }, 10000);
+          // (Lease heartbeat is maintained centrally from acquisition; see startSession.)
           session.sleeping = false;
           session.qr = null;
           session.hasQr = false;
@@ -1219,15 +1264,39 @@ async function queueBotReply(userId, remoteJid, senderPhone, body, convId, sessi
   return { chatMessageId, queueId: queueInsert.insertId };
 }
 
+async function updateMessageLogByProvider(userId, providerMessageId, msg, status) {
+  const recipient = msg.normalized_recipient || msg.recipient;
+  const prevStatuses = status === 'read' ? ['queued', 'sent', 'delivered'] : ['queued', 'sent'];
+  const placeholders = prevStatuses.map(() => '?').join(',');
+  // F-WA-04: attribute the receipt to the exact message. Rows created before
+  // migration 028 have no provider_message_id, so fall back to the legacy
+  // newest-for-recipient match when nothing matches by provider id.
+  try {
+    const [res] = await db.execute(
+      `UPDATE message_logs SET status = ? WHERE user_id = ? AND provider_message_id = ? AND status IN (${placeholders})`,
+      [status, userId, providerMessageId, ...prevStatuses]
+    );
+    if (res.affectedRows > 0) return;
+  } catch (_) { /* column missing pre-migration: use legacy match below */ }
+  await db.execute(
+    `UPDATE message_logs SET status = ? WHERE user_id = ? AND recipient = ? AND status IN (${placeholders}) ORDER BY id DESC LIMIT 1`,
+    [status, userId, recipient, ...prevStatuses]
+  );
+}
+
 async function handleMessageStatusUpdate(userId, providerMessageId, newStatus, timestamp = null) {
   if (!providerMessageId) return;
   const occurredAt = timestamp ? new Date(Number(timestamp) * 1000).toISOString() : new Date().toISOString();
+  // Monotonic rank for the chat_messages guard below (failed is terminal-ish: -1).
+  const newRank = { pending: 0, queued: 1, sent: 2, delivered: 3, read: 4 }[newStatus] ?? -1;
+  const CHAT_RANK_SQL = `(CASE status WHEN 'pending' THEN 0 WHEN 'queued' THEN 1 WHEN 'sent' THEN 2 WHEN 'delivered' THEN 3 WHEN 'read' THEN 4 ELSE -1 END)`;
 
-  // Sync status to native chat_messages table
+  // Sync status to native chat_messages table (monotonic only: a late 'delivered'
+  // receipt must never downgrade a message already 'read' — F-WA-04).
   try {
     const [res] = await db.execute(
-      'UPDATE chat_messages SET status = ? WHERE wa_message_id = ? AND user_id = ?',
-      [newStatus, providerMessageId, userId]
+      `UPDATE chat_messages SET status = ? WHERE wa_message_id = ? AND user_id = ? AND ${CHAT_RANK_SQL} < ?`,
+      [newStatus, providerMessageId, userId, newRank]
     );
     if (res.affectedRows === 0) {
       const [qRows] = await db.execute(
@@ -1238,8 +1307,8 @@ async function handleMessageStatusUpdate(userId, providerMessageId, newStatus, t
         const p = typeof qRows[0].payload === 'string' ? JSON.parse(qRows[0].payload) : qRows[0].payload;
         if (p?.chat_message_id) {
           await db.execute(
-            'UPDATE chat_messages SET status = ?, wa_message_id = ? WHERE id = ? AND user_id = ?',
-            [newStatus, providerMessageId, p.chat_message_id, userId]
+            `UPDATE chat_messages SET status = ?, wa_message_id = ? WHERE id = ? AND user_id = ? AND ${CHAT_RANK_SQL} < ?`,
+            [newStatus, providerMessageId, p.chat_message_id, userId, newRank]
           );
         }
       }
@@ -1277,13 +1346,7 @@ async function handleMessageStatusUpdate(userId, providerMessageId, newStatus, t
     );
 
     if (res.affectedRows > 0) {
-      await db.execute(
-        `UPDATE message_logs
-         SET status = 'delivered'
-         WHERE user_id = ? AND recipient = ? AND status IN ('queued', 'sent')
-         ORDER BY id DESC LIMIT 1`,
-        [userId, msg.normalized_recipient || msg.recipient]
-      );
+      await updateMessageLogByProvider(userId, providerMessageId, msg, 'delivered');
 
       await enqueueWebhookEvent(userId, 'message.delivered', {
         message_id: msg.id,
@@ -1304,13 +1367,7 @@ async function handleMessageStatusUpdate(userId, providerMessageId, newStatus, t
     );
 
     if (res.affectedRows > 0) {
-      await db.execute(
-        `UPDATE message_logs
-         SET status = 'read'
-         WHERE user_id = ? AND recipient = ? AND status IN ('queued', 'sent', 'delivered')
-         ORDER BY id DESC LIMIT 1`,
-        [userId, msg.normalized_recipient || msg.recipient]
-      );
+      await updateMessageLogByProvider(userId, providerMessageId, msg, 'read');
 
       await enqueueWebhookEvent(userId, 'message.read', {
         message_id: msg.id,
@@ -1331,7 +1388,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
   const participant = msg.key?.participant || null;
   const senderName = msg.pushName || null;
   const timestamp = Number(msg.messageTimestamp) || Math.floor(Date.now() / 1000);
-  const eventId = `evt_${crypto.randomUUID()}`;
+  const eventId = messageId ? `evt_${userId}_${messageId}` : `evt_${crypto.randomUUID()}`;
 
   let messageType = 'text';
   let body = '';
@@ -1494,6 +1551,36 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
           const norm = normalizeInboundMessage(userId, msg, session, senderPhone);
           const senderName = norm.senderName || msg.pushName || null;
           const messagePreview = norm.body || (norm.messageType !== 'text' ? `[${norm.messageType}]` : '');
+
+          // F-WA-05: inbound idempotency. Baileys can redeliver a message
+          // (reconnect / history replay). Claim (user_id, message_id) exactly
+          // once via the unique key on inbound_messages; a redelivery is
+          // skipped here, before any side effect (chat row, webhook, AI reply).
+          // INSERT ... ON DUPLICATE KEY UPDATE id = id reports affectedRows 0
+          // when the row already exists (no values change).
+          try {
+            const [dedupRes] = await db.execute(
+              `INSERT INTO inbound_messages
+               (user_id, remote_jid, message_id, message_type, sender_name, body, payload, message_timestamp)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+               ON DUPLICATE KEY UPDATE id = id`,
+              [
+                userId,
+                norm.remoteJid,
+                norm.messageId,
+                norm.messageType,
+                norm.senderName,
+                norm.body,
+                JSON.stringify(norm.payload),
+                norm.timestamp
+              ]
+            );
+            if (norm.messageId && dedupRes && dedupRes.affectedRows === 0) {
+              continue;
+            }
+          } catch (dedupErr) {
+            logger.warn({ dedupErr: dedupErr.message, userId }, 'Inbound dedup check failed; processing message anyway');
+          }
           let isBotPaused = 0;
           let feedbackHandled = false;
           let convStatus = 'open';
@@ -1527,23 +1614,28 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                 const rawBody = (norm.body || '').trim();
                 let parsedRating = null;
 
-                // 1. Star emoji count (⭐ or ★)
-                const starMatches = rawBody.match(/⭐|★/g);
-                if (starMatches && starMatches.length >= 1 && starMatches.length <= 5) {
-                  parsedRating = starMatches.length;
+                // F-WA-18: a rating is only a rating when the whole message IS the
+                // rating. The old patterns matched a digit/word anywhere, so
+                // "I have 2 questions" was recorded as 2/5, the conversation was
+                // closed, and the real question was swallowed (feedbackHandled
+                // skips AI processing).
+                // 1. Star emojis only (e.g. "⭐⭐⭐")
+                const starOnly = rawBody.match(/^(?:⭐|★){1,5}$/);
+                if (starOnly) {
+                  parsedRating = (rawBody.match(/⭐|★/g) || []).length;
                 }
 
-                // 2. Numeric rating 1-5 (e.g. "5", "5/5", "4 stars", "rating: 5", "5 - good")
+                // 2. Numeric rating only (e.g. "5", "5/5", "4 stars", "rating: 5")
                 if (!parsedRating) {
-                  const numMatch = rawBody.match(/(?:^|\b|\s)([1-5])(?:\s*(?:\/5|stars?|★|⭐)?)(?:\b|\s|$)/i);
+                  const numMatch = rawBody.match(/^(?:rating\s*[:\-]?\s*)?([1-5])(?:\s*(?:\/5|stars?|★|⭐))?$/i);
                   if (numMatch) {
                     parsedRating = parseInt(numMatch[1], 10);
                   }
                 }
 
-                // 3. Word representations
+                // 3. Word representation only (e.g. "five")
                 if (!parsedRating) {
-                  const wordMatch = rawBody.toLowerCase().match(/\b(one|two|three|four|five)\b/);
+                  const wordMatch = rawBody.toLowerCase().match(/^(one|two|three|four|five)$/);
                   if (wordMatch) {
                     const wordMap = { one: 1, two: 2, three: 3, four: 4, five: 5 };
                     parsedRating = wordMap[wordMatch[1]];
@@ -1629,30 +1721,9 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
             }
           }
 
-          // 2. Persist inbound message to database before acknowledging
-          try {
-            await db.execute(
-              `INSERT INTO inbound_messages
-               (user_id, remote_jid, message_id, message_type, sender_name, body, payload, message_timestamp)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-               ON DUPLICATE KEY UPDATE
-                 sender_name = COALESCE(VALUES(sender_name), sender_name),
-                 body = COALESCE(VALUES(body), body),
-                 payload = COALESCE(VALUES(payload), payload)`,
-              [
-                userId,
-                norm.remoteJid,
-                norm.messageId,
-                norm.messageType,
-                norm.senderName,
-                norm.body,
-                JSON.stringify(norm.payload),
-                norm.timestamp
-              ]
-            );
-          } catch (dbErr) {
-            logger.warn({ dbErr: dbErr.message, userId }, 'Failed to persist inbound message');
-          }
+          // 2. (moved) Inbound persistence now happens before conversation handling
+          // (see the F-WA-05 dedup claim above): the same INSERT both records the
+          // message and — via ON DUPLICATE KEY — detects Baileys redeliveries.
 
           // 3. Enqueue inbound webhook event asynchronously (non-blocking)
           await enqueueWebhookEvent(userId, 'message.received', {
@@ -1662,7 +1733,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
               phone: session.phone || null
             },
             message: norm.payload
-          }, norm.messageId);
+          });
 
           // 4. Persist message representation for Signal retry handling
           if (msg.key?.id && msg.message) {
@@ -1883,7 +1954,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
 
                 const handoverMsg = 'I understand you need assistance from our team. I have escalated this conversation to our support representatives and paused automated replies. A team member will join you shortly. 🔔';
                 try {
-                  await queueBotReply(userId, msg.key.remoteJid, senderPhone, handoverMsg, convId, activeSessionUuid, 'Support System');
+                  await queueBotReply(userId, msg.key.remoteJid, senderPhone, handoverMsg, convId, currentSessionUuid, 'Support System');
                 } catch (sendErr) {
                   logger.warn({ sendErr: sendErr.message }, 'Failed to dispatch handover confirmation');
                 }
@@ -1910,7 +1981,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
             isBotPaused = 0;
             convStatus = 'open';
 
-            const contactName = (conv && conv.contact_name) ? conv.contact_name : (msg.pushName || 'there');
+            const contactName = senderName || msg.pushName || 'there';
             const callerSalute = isAdminCaller ? ownerName : contactName;
             const welcomeText = isPersonalMode
               ? (isAdminCaller
@@ -1943,7 +2014,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
 
             const resetSalute = isAdminCaller
               ? (ownerName ? `, ${ownerName}` : '')
-              : ((conv && conv.contact_name) || msg.pushName ? `, ${(conv && conv.contact_name) || msg.pushName}` : '');
+              : (senderName ? `, ${senderName}` : '');
             const resetReplyText = isPersonalMode
               ? (isAdminCaller
                   ? `🧹 *Working Context Cleared!*\nStarting a fresh topic session. How can I assist you now${resetSalute}?`
@@ -2235,6 +2306,15 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
             tracker.count += 1;
             chatbotReplyTracker.set(chatbotCooldownKey, tracker);
 
+            // F-WA-16: the tracker is otherwise unbounded (one entry per
+            // (user, chat) forever). Sweep expired windows when it grows.
+            if (chatbotReplyTracker.size > 1000) {
+              const sweepNow = Date.now();
+              for (const [key, entry] of chatbotReplyTracker) {
+                if (sweepNow > entry.resetAt) chatbotReplyTracker.delete(key);
+              }
+            }
+
             const payload = JSON.stringify({ source: 'chatbot', rule_id: matchedRule.id, type: 'text' });
             await db.execute(
               `INSERT INTO message_queue (user_id, api_key_id, recipient, message_type, body, payload, priority) VALUES (?, NULL, ?, 'text', ?, ?, 5)`,
@@ -2287,20 +2367,31 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
     });
 
     return session;
+    } catch (setupErr) {
+      // F-WA-08: a setup failure (corrupt auth dir, Baileys boot error) must not
+      // wedge the session in 'connecting' with a poisoned `starting` promise
+      // that makes every later startSession throw or early-return. Leave the
+      // session in a clean, retryable 'error' state and free the lease.
+      session.starting = null;
+      session.state = 'error';
+      session.error = setupErr?.message || 'Session startup failed.';
+      try { await updateSessionRecord(userId, session); } catch (_) {}
+      try { await releaseSessionLease(userId, WORKER_ID); } catch (_) {}
+      throw setupErr;
+    }
   })();
 
-  try {
-    if (waitForReady) {
-      await session.starting;
-    } else {
-      session.starting.catch((error) => {
-        logger.error({ error, userId }, 'Session startup failed');
-      });
-    }
-  } finally {
-    if (waitForReady) {
-      session.starting = null;
-    }
+  // F-WA-09: do NOT null `starting` here. The promise is the guard that stops a
+  // second startSession from destroying a socket that is mid-QR/mid-connect;
+  // nulling it after setup (while state is still 'qr'/'connecting') made every
+  // queued message restart the socket and regenerate the QR. It is cleared by
+  // the connection open/close handlers, and by the setup catch (F-WA-08).
+  if (waitForReady) {
+    await session.starting;
+  } else {
+    session.starting.catch((error) => {
+      logger.error({ error, userId }, 'Session startup failed');
+    });
   }
 
   return session;
@@ -2373,7 +2464,13 @@ async function safelyCleanupAttachment(message, payload) {
   }
 }
 
+let lastLeaseCleanupAt = 0;
 async function cleanupExpiredLeases() {
+  // F-WA-20: this runs on every claim and every poll tick; the three full-table
+  // UPDATEs only need to run about every 30s (leases are 5 minutes long).
+  const nowMs = Date.now();
+  if (nowMs - lastLeaseCleanupAt < 30000) return;
+  lastLeaseCleanupAt = nowMs;
   try {
     await db.execute(
       `UPDATE message_queue
@@ -2471,13 +2568,16 @@ async function claimNextMessage(userId = null) {
   }
 }
 
-async function releaseMessageToQueue(message) {
-  await db.execute(
-    `UPDATE message_queue
-     SET status = 'queued', locked_at = NULL, locked_by = NULL
-     WHERE id = ?`,
-    [message.id]
-  );
+
+// F-WA-19: bound an otherwise unbounded await. A hung Baileys send would hold
+// the per-user queue runner forever AND outlive the 5-minute claim lease, so
+// cleanupExpiredLeases() would reschedule the row for a duplicate send.
+function withTimeout(promise, ms, label) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
 async function sendQueuedMessage(message) {
@@ -2599,7 +2699,7 @@ async function sendQueuedMessage(message) {
   await new Promise((resolve) => setTimeout(resolve, SEND_DELAY_MS));
 
   if (!recipient.isGroup && !recipient.isLid && typeof session.sock.onWhatsApp === 'function') {
-    const verified = await verifyRecipientLookup(session.sock, recipient.jid, recipient.normalizedTo);
+    const verified = await verifyRecipientLookup(message.user_id, session.sock, recipient.jid, recipient.normalizedTo);
     if (!verified.exists && !verified.transientError) {
       await markMessageFailed(message, `The number ${recipient.normalizedTo} is not registered on WhatsApp.`, recipient.normalizedTo);
       return;
@@ -2702,7 +2802,7 @@ async function sendQueuedMessage(message) {
   session.lastActivityAt = Date.now();
   let result;
   try {
-    result = await session.sock.sendMessage(recipient.jid, outgoingMessage, { messageId: clientMessageId });
+    result = await withTimeout(session.sock.sendMessage(recipient.jid, outgoingMessage, { messageId: clientMessageId }), 120000, 'WhatsApp sendMessage');
     if (result?.key?.id && result?.message) {
       await storeBaileysMessage(message.user_id, recipient.jid, result.key.id, true, null, result.message);
     }
@@ -2713,7 +2813,7 @@ async function sendQueuedMessage(message) {
   await markMessageSent(message, result, recipient.normalizedTo);
 }
 
-async function enqueueWebhookEvent(userId, event, payload, messageId = null) {
+async function enqueueWebhookEvent(userId, event, payload) {
   try {
     const [rows] = await db.execute(
       'SELECT id, target_url, secret, secret_alt, enabled FROM webhooks WHERE user_id = ? AND enabled = 1 AND target_url IS NOT NULL LIMIT 1',
@@ -2799,6 +2899,15 @@ async function deliverWebhookJob(job) {
   if (webhook.secret_alt) {
     const oldSig = crypto.createHmac('sha256', webhook.secret_alt).update(bodyString).digest('hex');
     headers['X-WA-Hub-Signature-Old'] = oldSig;
+  }
+
+  // F-WA-21: the v1 signature covers the body only, so a captured delivery can
+  // be replayed indefinitely (the X-WA-Hub-Timestamp header is unsigned).
+  // v2 binds the timestamp to the body; receivers can reject stale replays.
+  // v1 headers are kept unchanged for backward compatibility.
+  if (webhook.secret) {
+    const sigV2 = crypto.createHmac('sha256', webhook.secret).update(`${timestamp}.${bodyString}`).digest('hex');
+    headers['X-WA-Hub-Signature-V2'] = `sha256=${sigV2}`;
   }
 
   const currentAttempt = (Number(job.attempts) || 0) + 1;
@@ -2956,7 +3065,7 @@ async function processWebhookQueueOnce() {
 }
 
 async function sendWebhook(userId, payload) {
-  return enqueueWebhookEvent(userId, payload?.event || 'message.event', payload, payload?.message_id || null);
+  return enqueueWebhookEvent(userId, payload?.event || 'message.event', payload);
 }
 
 async function markMessageSent(message, result, normalizedTo) {
@@ -2969,9 +3078,9 @@ async function markMessageSent(message, result, normalizedTo) {
     [normalizedTo, result?.key?.id || null, response, message.id]
   );
   await db.execute(
-    `INSERT INTO message_logs (user_id, recipient, message_preview, status, provider_response)
-     VALUES (?, ?, ?, 'sent', ?)`,
-    [message.user_id, normalizedTo, String(message.body).slice(0, 255), response]
+    `INSERT INTO message_logs (user_id, recipient, message_preview, status, provider_response, provider_message_id)
+     VALUES (?, ?, ?, 'sent', ?, ?)`,
+    [message.user_id, normalizedTo, String(message.body).slice(0, 255), response, result?.key?.id || null]
   );
   await sendWebhook(message.user_id, {
     event: 'message.sent',
@@ -3576,9 +3685,10 @@ app.post('/sessions/:userId/send', async (req, res) => {
     return;
   }
 
+  let queueId = null;
   try {
     if (!recipient.isGroup && !recipient.isLid && typeof session.sock.onWhatsApp === 'function') {
-      const verified = await verifyRecipientLookup(session.sock, recipient.jid, recipient.normalizedTo);
+      const verified = await verifyRecipientLookup(req.params.userId, session.sock, recipient.jid, recipient.normalizedTo);
 
       if (!verified.exists && !verified.transientError) {
         res.status(404).json({
@@ -3596,17 +3706,17 @@ app.post('/sessions/:userId/send', async (req, res) => {
     // 2. Centralized dispatch pipeline integration: record job in message_queue with priority 10
     const payload = JSON.stringify({ source: 'direct_send', type: 'text' });
     const [insertResult] = await db.execute(
-      `INSERT INTO message_queue (user_id, api_key_id, recipient, normalized_recipient, message_type, body, payload, priority, status)
-       VALUES (?, NULL, ?, ?, 'text', ?, ?, 10, 'processing')`,
-      [req.params.userId, recipient.jid, recipient.normalizedTo, message, payload]
+      `INSERT INTO message_queue (user_id, api_key_id, recipient, normalized_recipient, message_type, body, payload, priority, status, locked_at, locked_by)
+       VALUES (?, NULL, ?, ?, 'text', ?, ?, 10, 'processing', NOW(), ?)`,
+      [req.params.userId, recipient.jid, recipient.normalizedTo, message, payload, WORKER_ID]
     );
-    const queueId = insertResult.insertId;
+    queueId = insertResult.insertId;
 
     session.activeOperations = (session.activeOperations || 0) + 1;
     session.lastActivityAt = Date.now();
     let result;
     try {
-      result = await session.sock.sendMessage(recipient.jid, { text: message });
+      result = await withTimeout(session.sock.sendMessage(recipient.jid, { text: message }), 120000, 'WhatsApp sendMessage');
       if (result?.key?.id && result?.message) {
         await storeBaileysMessage(req.params.userId, recipient.jid, result.key.id, true, null, result.message);
       }
@@ -3631,6 +3741,21 @@ app.post('/sessions/:userId/send', async (req, res) => {
 
     res.json({ ok: true, messageId: providerMessageId, queueId, normalizedTo: recipient.normalizedTo });
   } catch (error) {
+    // F-WA-01: never leave a direct-send row in 'processing' with a NULL lock.
+    // cleanupExpiredLeases() reschedules exactly such rows, so the queue engine
+    // would send a second copy of this message. Return it to the normal queue
+    // with one attempt already consumed instead.
+    if (queueId) {
+      try {
+        await db.execute(
+          `UPDATE message_queue
+           SET status = 'queued', attempts = 1, locked_at = NULL, locked_by = NULL,
+               error_message = ?, available_at = DATE_ADD(NOW(), INTERVAL 30 SECOND)
+           WHERE id = ? AND status = 'processing'`,
+          [String(error?.message || 'Direct send failed.'), queueId]
+        );
+      } catch (_) {}
+    }
     res.status(500).json({ ok: false, error: error.message, normalizedTo: recipient.normalizedTo });
   }
 });
@@ -3678,19 +3803,34 @@ async function startWorker() {
     logger.warn({ err: err.message }, 'Failed to pre-load sessions from database on worker startup');
   }
 
+  let webhookInterval = null;
   const server = app.listen(PORT, '127.0.0.1', () => {
     console.info(`[worker] listener=http://127.0.0.1:${PORT} health_route=GET /health database=ready`);
     // Adaptive queue polling loop (legacy compatibility: setInterval(processQueueOnce, QUEUE_POLL_MS))
     scheduleNextQueuePoll(0);
-    setInterval(processWebhookQueueOnce, QUEUE_POLL_MS);
+    webhookInterval = setInterval(processWebhookQueueOnce, QUEUE_POLL_MS);
   });
   attachClientErrorDiagnostics(server, logger);
 
   // DIST-04: Graceful shutdown hook - flush in-flight debouncer, back up sessions, and release leases before exit
   const handleGracefulShutdown = async (signal) => {
     logger.info({ signal }, 'Received termination signal, starting graceful shutdown...');
+    // F-WA-11: stop accepting new work first, then drain in-flight queue sends
+    // (bounded) before releasing leases — otherwise a redeploy cuts a send
+    // mid-flight and the message is resent after the 5-minute lease expiry.
+    try { if (queuePollTimer) { clearTimeout(queuePollTimer); queuePollTimer = null; } } catch (_) {}
+    try { if (webhookInterval) clearInterval(webhookInterval); } catch (_) {}
     try {
       await globalDebouncer.flushAll();
+    } catch (e) {}
+    try {
+      const runners = Array.from(activeUserRunners.values());
+      if (runners.length > 0) {
+        await Promise.race([
+          Promise.allSettled(runners),
+          new Promise((resolve) => setTimeout(resolve, 15000)),
+        ]);
+      }
     } catch (e) {}
     try {
       for (const [uid, sess] of sessions.entries()) {
@@ -3705,6 +3845,7 @@ async function startWorker() {
         [WORKER_ID]
       );
     } catch (e) {}
+    try { server.close(); } catch (_) {}
     process.exit(0);
   };
   process.on('SIGTERM', () => handleGracefulShutdown('SIGTERM'));
