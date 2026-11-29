@@ -1,70 +1,62 @@
-    <!-- Page Header & Live Pip -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-        <div>
-            <div class="flex items-center gap-2.5">
-                <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Message Queue</h1>
-                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80 shadow-subtle flex items-center gap-1.5">
-                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span> Live Auto-Refresh
+    <!-- Page Header -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+        <div class="flex flex-wrap items-center gap-2.5">
+            <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Message Queue</h1>
+            <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
+                <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200/80">
+                    Queued: <strong id="liveQueuedCount" class="tabular-nums"><?= $queuedCount ?></strong>
+                </span>
+                <span class="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200/80">
+                    Processing: <strong id="liveProcessingCount" class="tabular-nums"><?= $processingCount ?></strong>
+                </span>
+                <span class="px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200/80">
+                    Failed: <strong id="liveQueueFailedCount" class="tabular-nums"><?= $failedCount ?></strong>
                 </span>
             </div>
-            <p class="text-[13px] text-slate-500 mt-0.5 font-medium">Real-time pipeline monitoring for queued, processing, delivered, and failed transmissions.</p>
         </div>
+
+        <a href="<?= e(base_url('index.php?page=message')) ?>" class="px-4 py-2 text-[12px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-subtle transition-all inline-flex items-center justify-center gap-1.5 btn-tactile active:scale-[0.98] touch-manipulation self-start sm:self-auto">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path></svg>
+            <span>Send Message</span>
+        </a>
     </div>
-    
-    <!-- Integrated Telemetry Ribbon -->
-    <div class="bg-white rounded-xl border border-slate-200/80 shadow-subtle mb-6 overflow-hidden">
-        <div class="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-slate-100">
-            <div class="p-4 flex items-center justify-between">
-                <div>
-                    <div class="text-[11px] font-semibold text-slate-500 tracking-tight">Queued In Buffer</div>
-                    <div class="text-xl font-bold text-slate-900 font-mono tabular-nums tracking-tight mt-0.5" id="liveQueuedCount"><?= $queuedCount ?></div>
-                    <div class="text-[11px] text-slate-400 mt-0.5">Pending worker ingestion</div>
+
+    <!-- Queue Table -->
+    <section class="bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden">
+        <div class="px-4 sm:px-5 py-3 border-b border-slate-100 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <h2 class="text-[13px] font-bold text-slate-900 tracking-tight">Recent Dispatches</h2>
+
+            <div class="flex flex-wrap items-center gap-2">
+                <div class="relative flex-1 sm:flex-initial sm:w-56 min-w-[160px]">
+                    <input id="queueSearchInput" type="text" autocomplete="off" data-lpignore="true" oninput="filterQueueRows()" placeholder="Search recipient or text..." class="w-full pl-8 pr-3 py-1.5 text-[12px] placeholder:text-[11px] placeholder:text-slate-400 border border-slate-200 rounded-lg bg-white shadow-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
+                    <svg class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
                 </div>
-                <div class="w-8 h-8 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center text-slate-500 shrink-0">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                </div>
-            </div>
-            <div class="p-4 flex items-center justify-between">
-                <div>
-                    <div class="text-[11px] font-semibold text-slate-500 tracking-tight">In-Flight Processing</div>
-                    <div class="text-xl font-bold text-blue-600 font-mono tabular-nums tracking-tight mt-0.5" id="liveProcessingCount"><?= $processingCount ?></div>
-                    <div class="text-[11px] text-slate-400 mt-0.5">Active socket transmission</div>
-                </div>
-                <div class="w-8 h-8 rounded-lg bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shrink-0">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
-                </div>
-            </div>
-            <div class="p-4 flex items-center justify-between">
-                <div>
-                    <div class="text-[11px] font-semibold text-slate-500 tracking-tight">Terminal Failures</div>
-                    <div class="text-xl font-bold text-rose-600 font-mono tabular-nums tracking-tight mt-0.5" id="liveQueueFailedCount"><?= $failedCount ?></div>
-                    <div class="text-[11px] text-slate-400 mt-0.5">Requires retry or review</div>
-                </div>
-                <div class="w-8 h-8 rounded-lg bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600 shrink-0">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+
+                <div class="inline-flex items-center p-0.5 bg-slate-100 rounded-lg border border-slate-200/80 text-[11px] font-semibold shrink-0">
+                    <button type="button" onclick="setQueueStatusFilter('all', this)" class="queue-filter-btn px-2.5 py-1 rounded-md bg-white shadow-xs text-slate-900 cursor-pointer">All</button>
+                    <button type="button" onclick="setQueueStatusFilter('queued', this)" class="queue-filter-btn px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 cursor-pointer">Queued</button>
+                    <button type="button" onclick="setQueueStatusFilter('sent', this)" class="queue-filter-btn px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 cursor-pointer">Sent</button>
+                    <button type="button" onclick="setQueueStatusFilter('failed', this)" class="queue-filter-btn px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 cursor-pointer">Failed</button>
                 </div>
             </div>
         </div>
-    </div>
-    
-    <!-- Ledger Table -->
-    <section class="bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden mb-8">
+
         <div class="overflow-x-auto">
-            <table class="w-full text-left border-collapse">
+            <table class="w-full text-left border-collapse whitespace-nowrap">
                 <thead>
-                    <tr class="bg-slate-50/70 text-[11px] font-semibold text-slate-400 uppercase tracking-wider border-b border-slate-100">
-                        <th class="px-5 py-3 font-semibold">ID</th>
-                        <th class="px-5 py-3 font-semibold">Recipient</th>
-                        <th class="px-5 py-3 font-semibold">Status</th>
-                        <th class="px-5 py-3 font-semibold">Attempts</th>
-                        <th class="px-5 py-3 font-semibold">Message Payload</th>
-                        <th class="px-5 py-3 font-semibold">Diagnostics / Error</th>
-                        <th class="px-5 py-3 font-semibold text-right">Actions</th>
+                    <tr class="bg-slate-50/70 text-[10px] font-bold text-slate-400 uppercase tracking-widest border-b border-slate-100 font-mono">
+                        <th class="px-4 sm:px-5 py-3">ID</th>
+                        <th class="px-4 sm:px-5 py-3">Recipient</th>
+                        <th class="px-4 sm:px-5 py-3">Status</th>
+                        <th class="px-4 sm:px-5 py-3">Attempts</th>
+                        <th class="px-4 sm:px-5 py-3">Message</th>
+                        <th class="px-4 sm:px-5 py-3">Error</th>
+                        <th class="px-4 sm:px-5 py-3 text-right">Actions</th>
                     </tr>
                 </thead>
                 <tbody id="liveQueueTable" class="divide-y divide-slate-100">
                     <?php foreach ($queueMessages as $message): ?>
-                        <?php 
+                        <?php
                             $statusColors = [
                                 'queued' => 'bg-slate-100 text-slate-700 border-slate-200',
                                 'processing' => 'bg-blue-50 text-blue-700 border-blue-200',
@@ -76,7 +68,7 @@
                             ];
                             $dotColors = [
                                 'queued' => 'bg-slate-500',
-                                'processing' => 'bg-blue-500 animate-pulse',
+                                'processing' => 'bg-blue-500',
                                 'sent' => 'bg-emerald-500',
                                 'delivered' => 'bg-teal-500',
                                 'read' => 'bg-indigo-500',
@@ -85,33 +77,34 @@
                             ];
                             $sc = $statusColors[$message['status']] ?? 'bg-slate-100 text-slate-700 border-slate-200';
                             $dc = $dotColors[$message['status']] ?? 'bg-slate-500';
+                            $recipientText = (string) ($message['normalized_recipient'] ?: $message['recipient']);
                         ?>
-                        <tr class="hover:bg-slate-50/60 transition-colors">
-                            <td class="px-5 py-3.5 text-[12px] font-mono text-slate-500 tabular-nums">#<?= (int) $message['id'] ?></td>
-                            <td class="px-5 py-3.5 text-[13px] font-mono font-medium text-slate-900 tabular-nums"><?= e($message['normalized_recipient'] ?: $message['recipient']) ?></td>
-                            <td class="px-5 py-3.5">
-                                <span class="px-2 py-0.5 text-[10px] font-semibold rounded-md border shadow-subtle inline-flex items-center gap-1.5 <?= $sc ?>">
+                        <tr class="queue-row hover:bg-slate-50/60 transition-colors" data-status="<?= e($message['status']) ?>" data-search="<?= e(strtolower($recipientText . ' ' . ($message['body'] ?? ''))) ?>">
+                            <td class="px-4 sm:px-5 py-3 text-[12px] font-mono text-slate-500 tabular-nums">#<?= (int) $message['id'] ?></td>
+                            <td class="px-4 sm:px-5 py-3 text-[12px] font-mono font-medium text-slate-900 tabular-nums"><?= e($recipientText) ?></td>
+                            <td class="px-4 sm:px-5 py-3">
+                                <span class="px-2 py-0.5 text-[10px] font-semibold rounded-md border inline-flex items-center gap-1.5 <?= $sc ?>">
                                     <span class="w-1.5 h-1.5 rounded-full <?= $dc ?>"></span>
                                     <?= e(ucfirst($message['status'])) ?>
                                 </span>
                             </td>
-                            <td class="px-5 py-3.5 text-[12px] text-slate-600 font-mono tabular-nums"><?= (int) $message['attempts'] ?>/<?= (int) $message['max_attempts'] ?></td>
-                            <td class="px-5 py-3.5 text-[12px] text-slate-600 truncate max-w-xs" title="<?= e($message['body']) ?>"><?= e(mb_substr($message['body'], 0, 60)) ?><?= mb_strlen($message['body']) > 60 ? '...' : '' ?></td>
-                            <td class="px-5 py-3.5 text-[11px] text-rose-600 font-mono max-w-xs truncate" title="<?= e($message['error_message'] ?? '') ?>"><?= e($message['error_message'] ?? '—') ?></td>
-                            <td class="px-5 py-3.5 text-right">
+                            <td class="px-4 sm:px-5 py-3 text-[12px] text-slate-600 font-mono tabular-nums"><?= (int) $message['attempts'] ?>/<?= (int) $message['max_attempts'] ?></td>
+                            <td class="px-4 sm:px-5 py-3 text-[12px] text-slate-600 truncate max-w-[220px] sm:max-w-xs" title="<?= e($message['body']) ?>"><?= e(mb_substr($message['body'], 0, 60)) ?><?= mb_strlen($message['body']) > 60 ? '...' : '' ?></td>
+                            <td class="px-4 sm:px-5 py-3 text-[11px] text-rose-600 font-mono max-w-[180px] sm:max-w-xs truncate" title="<?= e($message['error_message'] ?? '') ?>"><?= e($message['error_message'] ?: '—') ?></td>
+                            <td class="px-4 sm:px-5 py-3 text-right">
                                 <div class="flex items-center justify-end gap-1.5">
                                     <?php if ($message['status'] === 'queued'): ?>
                                         <form method="post" action="<?= e(base_url('index.php?page=message-cancel')) ?>">
                                             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                             <input type="hidden" name="id" value="<?= (int) $message['id'] ?>">
-                                            <button type="submit" class="px-2.5 py-1 text-[11px] font-semibold text-rose-700 bg-white border border-rose-200 rounded-md hover:bg-rose-50 transition-colors shadow-subtle btn-tactile active:scale-[0.98]">Cancel</button>
+                                            <button type="submit" class="px-2.5 py-1 text-[11px] font-semibold text-rose-700 bg-white border border-rose-200 rounded-md hover:bg-rose-50 transition-colors cursor-pointer">Cancel</button>
                                         </form>
                                     <?php endif; ?>
                                     <?php if (in_array($message['status'], ['failed', 'cancelled'], true)): ?>
                                         <form method="post" action="<?= e(base_url('index.php?page=message-retry')) ?>">
                                             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                             <input type="hidden" name="id" value="<?= (int) $message['id'] ?>">
-                                            <button type="submit" class="px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 transition-colors shadow-subtle btn-tactile active:scale-[0.98]">Retry</button>
+                                            <button type="submit" class="px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 transition-colors cursor-pointer">Retry</button>
                                         </form>
                                     <?php endif; ?>
                                 </div>
@@ -119,31 +112,35 @@
                         </tr>
                     <?php endforeach; ?>
                     <?php if (!$queueMessages): ?>
-                        <tr><td colspan="7" class="px-5 py-12 text-center text-[13px] text-slate-500">The message queue is currently empty. Incoming API dispatches will stream here.</td></tr>
+                        <tr class="whitespace-normal"><td colspan="7" class="px-5 py-12 text-center text-[13px] text-slate-500">
+                            <p class="font-semibold text-slate-700">No messages in queue</p>
+                            <p class="text-[12px] text-slate-400 mt-1">Sent and queued messages will appear here.</p>
+                        </td></tr>
                     <?php endif; ?>
+                    <tr id="noQueueFilterRow" class="hidden whitespace-normal">
+                        <td colspan="7" class="px-5 py-8 text-center text-[12px] text-slate-500">No messages match your filter.</td>
+                    </tr>
                 </tbody>
             </table>
         </div>
-        
-        <!-- Pagination Controls -->
+
+        <!-- Pagination -->
         <?php if ($totalPages > 1): ?>
-        <div class="px-5 py-3.5 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between">
+        <div class="px-4 sm:px-5 py-3 border-t border-slate-100 bg-slate-50/50 flex flex-wrap items-center justify-between gap-2">
             <div class="text-[12px] text-slate-500 font-medium">
-                Showing <strong class="text-slate-900 font-mono tabular-nums"><?= (($queuePage - 1) * $queuePerPage) + 1 ?></strong> to <strong class="text-slate-900 font-mono tabular-nums"><?= min($totalQueueMessages, $queuePage * $queuePerPage) ?></strong> of <strong class="text-slate-900 font-mono tabular-nums"><?= $totalQueueMessages ?></strong> messages
+                Showing <strong class="text-slate-900 font-mono tabular-nums"><?= (($queuePage - 1) * $queuePerPage) + 1 ?></strong>–<strong class="text-slate-900 font-mono tabular-nums"><?= min($totalQueueMessages, $queuePage * $queuePerPage) ?></strong> of <strong class="text-slate-900 font-mono tabular-nums"><?= $totalQueueMessages ?></strong>
             </div>
             <div class="flex items-center gap-1.5">
                 <?php if ($queuePage > 1): ?>
-                    <a href="<?= e(base_url('index.php?page=queue&p=' . ($queuePage - 1))) ?>" class="px-3 py-1.5 text-[12px] font-semibold text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 transition-colors shadow-subtle btn-tactile active:scale-[0.98]">Previous</a>
+                    <a href="<?= e(base_url('index.php?page=queue&p=' . ($queuePage - 1))) ?>" class="px-3 py-1.5 text-[12px] font-semibold text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 transition-colors">Prev</a>
                 <?php else: ?>
-                    <button disabled class="px-3 py-1.5 text-[12px] font-semibold text-slate-400 bg-slate-50 border border-slate-200/60 rounded-md cursor-not-allowed">Previous</button>
+                    <button disabled class="px-3 py-1.5 text-[12px] font-semibold text-slate-400 bg-slate-50 border border-slate-200/60 rounded-md cursor-not-allowed">Prev</button>
                 <?php endif; ?>
-                
-                <div class="px-2.5 text-[12px] font-semibold text-slate-700 font-mono tabular-nums">
-                    Page <?= $queuePage ?> / <?= $totalPages ?>
-                </div>
+
+                <span class="px-2 text-[12px] font-semibold text-slate-700 font-mono tabular-nums"><?= $queuePage ?> / <?= $totalPages ?></span>
 
                 <?php if ($queuePage < $totalPages): ?>
-                    <a href="<?= e(base_url('index.php?page=queue&p=' . ($queuePage + 1))) ?>" class="px-3 py-1.5 text-[12px] font-semibold text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 transition-colors shadow-subtle btn-tactile active:scale-[0.98]">Next</a>
+                    <a href="<?= e(base_url('index.php?page=queue&p=' . ($queuePage + 1))) ?>" class="px-3 py-1.5 text-[12px] font-semibold text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 transition-colors">Next</a>
                 <?php else: ?>
                     <button disabled class="px-3 py-1.5 text-[12px] font-semibold text-slate-400 bg-slate-50 border border-slate-200/60 rounded-md cursor-not-allowed">Next</button>
                 <?php endif; ?>
@@ -152,3 +149,32 @@
         <?php endif; ?>
     </section>
 
+    <script>
+        let activeQueueStatus = 'all';
+
+        function setQueueStatusFilter(status, btn) {
+            activeQueueStatus = status;
+            document.querySelectorAll('.queue-filter-btn').forEach(b => {
+                b.className = 'queue-filter-btn px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 cursor-pointer';
+            });
+            btn.className = 'queue-filter-btn px-2.5 py-1 rounded-md bg-white shadow-xs text-slate-900 cursor-pointer';
+            filterQueueRows();
+        }
+
+        function filterQueueRows() {
+            const q = (document.getElementById('queueSearchInput')?.value || '').toLowerCase().trim();
+            const rows = document.querySelectorAll('.queue-row');
+            let visible = 0;
+
+            rows.forEach(row => {
+                const status = row.dataset.status || '';
+                const text = row.dataset.search || '';
+                const show = (!q || text.includes(q)) && (activeQueueStatus === 'all' || status === activeQueueStatus);
+                row.classList.toggle('hidden', !show);
+                if (show) visible++;
+            });
+
+            const emptyFilter = document.getElementById('noQueueFilterRow');
+            if (emptyFilter) emptyFilter.classList.toggle('hidden', !(visible === 0 && rows.length > 0));
+        }
+    </script>

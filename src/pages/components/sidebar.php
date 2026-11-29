@@ -469,7 +469,7 @@ $renderItem = static function (array $item, string $type = 'normal') use ($isAct
     id="sidebar"
     class="bg-[#F8FAFC] border-r border-slate-200/80 text-slate-600
     w-[280px] lg:w-[288px] flex-shrink-0 flex flex-col z-30
-    h-screen max-h-screen min-h-0 overflow-hidden
+    h-screen h-[100dvh] max-h-[100dvh] min-h-0 overflow-hidden
     fixed inset-y-0 left-0 -translate-x-full
     md:relative md:translate-x-0 select-none transition-transform duration-200"
     aria-label="Application sidebar"
