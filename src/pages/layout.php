@@ -4,25 +4,13 @@ $isAuthed = (bool) $userForLayout;
 $currentPage = $page ?? ($_GET['page'] ?? 'dashboard');
 $seo = seo_meta($currentPage);
 $isPublicDocs = !$isAuthed && $currentPage === 'docs';
-$initials = 'AD';
-$agentMode = 'support';
-$workspaceMode = 'support';
-if ($userForLayout) {
-    $parts = preg_split('/\s+/', trim((string) $userForLayout['name'])) ?: [];
-    $initials = strtoupper(substr($parts[0] ?? 'A', 0, 1) . substr($parts[1] ?? 'D', 0, 1));
-    $workspaceMode = (string) ($userForLayout['workspace_mode'] ?? '');
-    try {
-        $modeStmt = Database::pdo()->prepare('SELECT agent_mode FROM ai_agent_settings WHERE user_id = ? LIMIT 1');
-        $modeStmt->execute([(int) $userForLayout['id']]);
-        $agentMode = (string) ($modeStmt->fetchColumn() ?: 'support');
-    } catch (\Throwable $e) {}
-    if ($workspaceMode === '') {
-        $workspaceMode = ($agentMode === 'personal') ? 'personal' : 'support';
-    }
-}
-$isPersonalMode = ($workspaceMode === 'personal');
-$isApiOnly = ($workspaceMode === 'api_only');
-$isSupportMode = ($workspaceMode === 'support');
+$ctx = DashboardContext::forUser($userForLayout);
+$initials = $ctx['initials'];
+$agentMode = $ctx['agentMode'];
+$workspaceMode = $ctx['workspaceMode'];
+$isPersonalMode = $ctx['isPersonalMode'];
+$isApiOnly = $ctx['isApiOnly'];
+$isSupportMode = $ctx['isSupportMode'];
 ?>
 <!doctype html>
 <html lang="en">
@@ -128,6 +116,7 @@ $isSupportMode = ($workspaceMode === 'support');
             agentMode: "<?= e($agentMode) ?>"
         };
     </script>
+    <script src="<?= e(base_url('assets/core.js')) ?>?v=<?= @filemtime(dirname(__DIR__, 2) . '/public/assets/core.js') ?: 1 ?>"></script>
     <style>
         .iti { width: 100%; }
         body {

@@ -29,11 +29,7 @@
                 <div>
                     <div class="text-[11px] font-semibold text-slate-500 tracking-tight">Trailing 24-Hour Ingestion</div>
                     <div class="text-xl font-bold text-blue-600 font-mono tabular-nums tracking-tight mt-0.5">
-                        <?php
-                        $last24hStmt = $pdo->prepare('SELECT COUNT(*) FROM api_request_logs WHERE user_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 1 DAY)');
-                        $last24hStmt->execute([$user['id']]);
-                        echo number_format((int) $last24hStmt->fetchColumn());
-                        ?>
+                        <?= number_format($auditLast24hCount) ?>
                     </div>
                     <div class="text-[11px] text-slate-400 mt-0.5">Recent API calls</div>
                 </div>
@@ -45,11 +41,7 @@
                 <div>
                     <div class="text-[11px] font-semibold text-slate-500 tracking-tight">Rate-Limited & Blocked</div>
                     <div class="text-xl font-bold text-rose-600 font-mono tabular-nums tracking-tight mt-0.5">
-                        <?php
-                        $blockedStmt = $pdo->prepare('SELECT COUNT(*) FROM api_request_logs WHERE user_id = ? AND status_code IN (401, 403, 429)');
-                        $blockedStmt->execute([$user['id']]);
-                        echo number_format((int) $blockedStmt->fetchColumn());
-                        ?>
+                        <?= number_format($auditBlockedCount) ?>
                     </div>
                     <div class="text-[11px] text-slate-400 mt-0.5">HTTP 401, 403, 429</div>
                 </div>

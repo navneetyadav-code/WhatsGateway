@@ -97,6 +97,9 @@
     // Helper: Escapes HTML to prevent XSS
     function escapeHtml(str) {
         if (!str) return '';
+        if (window.WGCore && typeof window.WGCore.escapeHtml === 'function') {
+            return window.WGCore.escapeHtml(str);
+        }
         const div = document.createElement('div');
         div.textContent = str;
         return div.innerHTML;
@@ -151,15 +154,11 @@
     // =========================================================================
 
     function initAudioContext() {
-        if (!audioCtx) {
-            const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-            if (AudioContextClass) {
-                audioCtx = new AudioContextClass();
-            }
+        const coreAudio = window.WGCore && window.WGCore.AudioAlerts;
+        if (coreAudio) {
+            return coreAudio.initAudioContext();
         }
-        if (audioCtx && audioCtx.state === 'suspended') {
-            audioCtx.resume();
-        }
+        return null;
     }
 
     /**
@@ -167,31 +166,9 @@
      */
     function playBuzzerTone() {
         if (state.buzzerMuted) return;
-        try {
-            initAudioContext();
-            if (!audioCtx || audioCtx.state !== 'running') return;
-
-            const now = audioCtx.currentTime;
-            const osc = audioCtx.createOscillator();
-            const gain = audioCtx.createGain();
-
-            osc.type = 'square';
-            // Dual-tone frequency jump: 880Hz (A5) -> 1320Hz (E6)
-            osc.frequency.setValueAtTime(880, now);
-            osc.frequency.setValueAtTime(1320, now + 0.16);
-
-            // Envelope: ramp up and smooth decay to prevent harsh audio clicks
-            gain.gain.setValueAtTime(0.001, now);
-            gain.gain.exponentialRampToValueAtTime(0.35, now + 0.05);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
-
-            osc.connect(gain);
-            gain.connect(audioCtx.destination);
-
-            osc.start(now);
-            osc.stop(now + 0.40);
-        } catch (e) {
-            console.warn('[WebAudio Buzzer Error]:', e);
+        const coreAudio = window.WGCore && window.WGCore.AudioAlerts;
+        if (coreAudio) {
+            coreAudio.playBuzzerTone(state.buzzerMuted);
         }
     }
 

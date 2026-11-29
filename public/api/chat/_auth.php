@@ -10,29 +10,16 @@ require_once dirname(__DIR__, 3) . '/src/bootstrap.php';
  */
 function get_chat_authenticated_user(): array
 {
-    $user = current_user();
-    if ($user) {
-        if (in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['POST', 'PUT', 'DELETE', 'PATCH'], true)) {
-            verify_api_csrf();
-        }
-        return $user;
+    if (current_user() && in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['POST', 'PUT', 'DELETE', 'PATCH'], true)) {
+        verify_api_csrf();
     }
 
-    $apiUser = authenticate_api_request();
-    if ($apiUser && !empty($apiUser['user_id'])) {
-        $stmt = Database::pdo()->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
-        $stmt->execute([(int) $apiUser['user_id']]);
-        $row = $stmt->fetch();
-        if ($row) {
-            return $row;
-        }
-    }
-
-    json_response([
-        'ok' => false,
-        'error' => 'Unauthorized. Please log in or provide a valid X-API-Key header.',
-    ], 401);
-    exit;
+    return ApiHelper::authenticateSessionOrApiKey([
+        'order' => 'session_first',
+        'enforce_session_csrf' => 'none',
+        'fetch_full_user' => true,
+        'unauthorized_error' => 'Unauthorized. Please log in or provide a valid X-API-Key header.',
+    ]);
 }
 
 /**

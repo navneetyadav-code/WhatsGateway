@@ -4,36 +4,14 @@ declare(strict_types=1);
 
 $currentPage = $page ?? ($_GET['page'] ?? 'dashboard');
 $userForSidebar = $user ?? current_user();
-$userId = (int) ($userForSidebar['id'] ?? 0);
-
-$agentMode = 'support';
-$workspaceMode = (string) ($userForSidebar['workspace_mode'] ?? '');
-if ($userId > 0) {
-    try {
-        $pdo = Database::pdo();
-        if ($workspaceMode === '') {
-            $stmt = $pdo->prepare('SELECT workspace_mode FROM users WHERE id = ? LIMIT 1');
-            $stmt->execute([$userId]);
-            $workspaceMode = (string) ($stmt->fetchColumn() ?: '');
-        }
-        $stmt = $pdo->prepare('SELECT agent_mode FROM ai_agent_settings WHERE user_id = ? LIMIT 1');
-        $stmt->execute([$userId]);
-        $agentMode = (string) ($stmt->fetchColumn() ?: 'support');
-    } catch (\Throwable $e) {}
-}
-
-if (!in_array($workspaceMode, ['personal', 'support', 'api_only'], true)) {
-    $workspaceMode = ($agentMode === 'personal') ? 'personal' : 'support';
-}
-
-$isPersonalMode = ($workspaceMode === 'personal');
-$isApiOnly = ($workspaceMode === 'api_only');
-$isSupportMode = ($workspaceMode === 'support');
-
-if (!isset($initials)) {
-    $nameParts = preg_split('/\s+/', trim((string) ($userForSidebar['name'] ?? 'Admin'))) ?: [];
-    $initials = strtoupper(substr($nameParts[0] ?? 'A', 0, 1) . substr($nameParts[1] ?? 'D', 0, 1));
-}
+$ctx = DashboardContext::forUser($userForSidebar);
+$userId = $ctx['userId'];
+$agentMode = $ctx['agentMode'];
+$workspaceMode = $ctx['workspaceMode'];
+$isPersonalMode = $ctx['isPersonalMode'];
+$isApiOnly = $ctx['isApiOnly'];
+$isSupportMode = $ctx['isSupportMode'];
+$initials = $initials ?? $ctx['initials'];
 
 $isActive = static function (array $pages) use ($currentPage): bool {
     return in_array($currentPage, $pages, true);

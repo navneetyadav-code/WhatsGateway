@@ -50,10 +50,7 @@ if (($aiSettings['openrouter_api_key'] ?? '') === '********') {
 }
 
 // 2. WhatsApp Gateway Connection Status
-$sessionStmt = $pdo->prepare('SELECT * FROM whatsapp_sessions WHERE user_id = ? LIMIT 1');
-$sessionStmt->execute([$userId]);
-$waSession = $sessionStmt->fetch() ?: ['status' => 'idle'];
-$deviceConnected = (($waSession['status'] ?? 'idle') === 'connected') || (!empty($waSession['sleeping']) && (!empty($waSession['phone']) || !empty($waSession['push_name'])));
+['session' => $waSession, 'deviceConnected' => $deviceConnected] = DashboardContext::deviceSession($userId);
 $devicePhone = $waSession['phone'] ?? null;
 
 // 2. Counts for Quick Status Reference

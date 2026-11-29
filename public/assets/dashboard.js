@@ -1,4 +1,4 @@
-const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+const csrf = (window.WGCore && window.WGCore.csrfToken()) || document.querySelector('meta[name="csrf-token"]')?.content || '';
 const statusBadge = document.querySelector('#statusBadge');
 const qrImage = document.querySelector('#qrImage');
 const qrPlaceholder = document.querySelector('#qrPlaceholder');
@@ -598,30 +598,11 @@ const resetBtn = document.getElementById('resetBtn');
 
 
 
-// Animated Toast UI
+// Animated Toast UI (delegates to shared WGCore engine)
 window.showToast = function(message, type = 'error') {
-    const toast = document.createElement('div');
-    const isError = type === 'error';
-    const borderColor = isError ? 'border-rose-500' : 'border-emerald-500';
-    const iconColor = isError ? 'text-rose-500 bg-rose-100' : 'text-emerald-500 bg-emerald-100';
-    const svgIcon = isError 
-        ? '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>'
-        : '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>';
-    
-    toast.className = 'fixed top-4 right-4 z-50 flex items-center w-full max-w-sm p-3.5 mb-3 text-slate-800 bg-white rounded-xl shadow-elevated border border-slate-200/90 transition-all duration-200 transform translate-y-[-8px] opacity-0';
-    
-    toast.innerHTML = '<div class="inline-flex items-center justify-center flex-shrink-0 w-8 h-8 rounded-lg ' + iconColor + '">' + svgIcon + '</div><div class="ml-3 text-[13px] font-medium text-slate-800">' + message + '</div>';
-    
-    document.body.appendChild(toast);
-    
-    setTimeout(() => {
-        toast.classList.remove('translate-y-[-8px]', 'opacity-0');
-    }, 10);
-    
-    setTimeout(() => {
-        toast.classList.add('translate-y-[-8px]', 'opacity-0');
-        setTimeout(() => toast.remove(), 300);
-    }, 4000);
+    if (window.WGCore && typeof window.WGCore.showToast === 'function') {
+        return window.WGCore.showToast(message, type);
+    }
 };
 
 // Replace old alert with toast for phone validation
@@ -853,9 +834,10 @@ const initQueueLivePolling = () => {
                         const sc = statusColors[msg.status] || 'bg-slate-100 text-slate-700 border-slate-200';
                         const dc = dotColors[msg.status] || 'bg-slate-500';
                         const capStatus = msg.status.charAt(0).toUpperCase() + msg.status.slice(1);
-                        const safeBody = (msg.body || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+                        const esc = (window.WGCore && window.WGCore.escapeHtml) || (s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'));
+                        const safeBody = esc(msg.body || '');
                         const previewBody = safeBody.length > 60 ? safeBody.substring(0, 60) + '...' : safeBody;
-                        const safeError = (msg.error_message || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+                        const safeError = esc(msg.error_message || '');
 
                         let actions = '';
                         if (msg.status === 'queued') {
@@ -910,7 +892,8 @@ const initQueueLivePolling = () => {
                         } else {
                             badge = `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200/70 shadow-subtle font-mono"><span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span> ${msg.status.charAt(0).toUpperCase() + msg.status.slice(1)}</span>`;
                         }
-                        const safeBody = (msg.body || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+                        const esc = (window.WGCore && window.WGCore.escapeHtml) || (s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'));
+                        const safeBody = esc(msg.body || '');
                         const previewBody = safeBody.length > 48 ? safeBody.substring(0, 48) + '...' : safeBody;
                         const time = msg.created_at ? msg.created_at.substring(11, 19) : '';
 

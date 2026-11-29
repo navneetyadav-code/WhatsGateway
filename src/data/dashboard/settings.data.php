@@ -15,14 +15,11 @@ if (!in_array($activeTab, ['session', 'security'], true)) {
 // --------------------------------------------------------------------------
 // 1. WhatsApp Session Memory Storage & Durability
 // --------------------------------------------------------------------------
-$sessionStmt = $pdo->prepare('SELECT * FROM whatsapp_sessions WHERE user_id = ? LIMIT 1');
-$sessionStmt->execute([$userId]);
-$session = $sessionStmt->fetch() ?: [
-    'status' => 'idle',
+['session' => $session, 'deviceConnected' => $deviceConnected] = DashboardContext::deviceSession($userId, [
     'storage_driver' => 'database_encrypted',
     'auto_sleep_enabled' => 1,
     'auto_sleep_timeout_seconds' => 60,
-];
+]);
 
 $storageDriver = (string) ($session['storage_driver'] ?? 'database_encrypted');
 
@@ -31,7 +28,6 @@ $keysStmt = $pdo->prepare('SELECT COUNT(*) FROM whatsapp_auth_keys WHERE user_id
 $keysStmt->execute([$userId]);
 $storedKeyCount = (int) $keysStmt->fetchColumn();
 
-$deviceConnected = (($session['status'] ?? 'idle') === 'connected');
 $devicePhone = $session['phone'] ?? null;
 $devicePushName = $session['push_name'] ?? null;
 

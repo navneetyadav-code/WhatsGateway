@@ -1,0 +1,94 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Shared Dashboard Request Context
+ *
+ * Memoizes per-request user workspace mode, initials, and WhatsApp session status
+ * so layout, sidebar, dispatcher, and data loaders never re-query identical rows.
+ */
+final class DashboardContext
+{
+    /** @var array<int, array<string, mixed>> */
+    private static array $userContextCache = [];
+
+    /** @var array<int, array<string, mixed>> */
+    private static array $deviceSessionCache = [];
+
+    public static function forUser(?array $user): array
+    {
+        $userId = (int) ($user['id'] ?? 0);
+        if ($userId <= 0) {
+            return [
+                'userId' => 0,
+                'initials' => 'AD',
+                'agentMode' => 'support',
+                'workspaceMode' => 'support',
+                'isPersonalMode' => false,
+                'isApiOnly' => false,
+                'isSupportMode' => true,
+            ];
+        }
+
+        if (isset(self::$userContextCache[$userId])) {
+            return self::$userContextCache[$userId];
+        }
+
+        $parts = preg_split('/\s+/', trim((string) ($user['name'] ?? 'Admin'))) ?: [];
+        $initials = strtoupper(substr($parts[0] ?? 'A', 0, 1) . substr($parts[1] ?? 'D', 0, 1));
+
+        $pdo = Database::pdo();
+        $workspaceMode = (string) ($user['workspace_mode'] ?? '');
+        $agentMode = 'support';
+
+        try {
+            if ($workspaceMode === '') {
+                $uStmt = $pdo->prepare('SELECT workspace_mode FROM users WHERE id = ? LIMIT 1');
+                $uStmt->execute([$userId]);
+                $workspaceMode = (string) ($uStmt->fetchColumn() ?: '');
+            }
+            $modeStmt = $pdo->prepare('SELECT agent_mode FROM ai_agent_settings WHERE user_id = ? LIMIT 1');
+            $modeStmt->execute([$userId]);
+            $agentMode = (string) ($modeStmt->fetchColumn() ?: 'support');
+        } catch (\Throwable) {
+        }
+
+        if (!in_array($workspaceMode, ['personal', 'support', 'api_only'], true)) {
+            $workspaceMode = ($agentMode === 'personal') ? 'personal' : 'support';
+        }
+
+        return self::$userContextCache[$userId] = [
+            'userId' => $userId,
+            'initials' => $initials,
+            'agentMode' => $agentMode,
+            'workspaceMode' => $workspaceMode,
+            'isPersonalMode' => ($workspaceMode === 'personal'),
+            'isApiOnly' => ($workspaceMode === 'api_only'),
+            'isSupportMode' => ($workspaceMode === 'support'),
+        ];
+    }
+
+    public static function deviceSession(int $userId, array $defaults = []): array
+    {
+        if (isset(self::$deviceSessionCache[$userId])) {
+            return self::$deviceSessionCache[$userId];
+        }
+
+        $stmt = Database::pdo()->prepare('SELECT * FROM whatsapp_sessions WHERE user_id = ? LIMIT 1');
+        $stmt->execute([$userId]);
+        $session = $stmt->fetch() ?: array_merge(['status' => 'idle'], $defaults);
+
+        $sleeping = !empty($session['sleeping']);
+        $hasIdentity = !empty($session['phone']) || !empty($session['push_name']);
+        $connected = (($session['status'] ?? 'idle') === 'connected') || ($sleeping && $hasIdentity);
+
+        return self::$deviceSessionCache[$userId] = [
+            'session' => $session,
+            'deviceSleeping' => $sleeping,
+            'deviceHasIdentity' => $hasIdentity,
+            'deviceConnected' => $connected,
+        ];
+    }
+}
+

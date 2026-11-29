@@ -289,44 +289,7 @@ function validate_webhook_url(?string $url): ?string
         return null;
     }
 
-    if (!filter_var($url, FILTER_VALIDATE_URL)) {
-        throw new InvalidArgumentException('Enter a valid webhook URL.');
-    }
-
-    $parts = parse_url($url);
-    $scheme = strtolower((string) ($parts['scheme'] ?? ''));
-    $host = strtolower((string) ($parts['host'] ?? ''));
-
-    if ($scheme !== 'https') {
-        throw new InvalidArgumentException('Webhook URL must use HTTPS.');
-    }
-
-    if ($host === '' || in_array($host, ['localhost', '127.0.0.1', '::1'], true) || str_ends_with($host, '.local')) {
-        throw new InvalidArgumentException('Webhook URL cannot point to localhost or private hosts.');
-    }
-
-    $addresses = [];
-    if (filter_var($host, FILTER_VALIDATE_IP)) {
-        $addresses[] = $host;
-    } else {
-        foreach (dns_get_record($host, DNS_A | DNS_AAAA) ?: [] as $record) {
-            $address = $record['ip'] ?? $record['ipv6'] ?? null;
-            if ($address) {
-                $addresses[] = $address;
-            }
-        }
-    }
-
-    if (!$addresses) {
-        throw new InvalidArgumentException('Webhook URL host could not be resolved safely.');
-    }
-
-    foreach ($addresses as $address) {
-        if (is_private_ip($address)) {
-            throw new InvalidArgumentException('Webhook URL cannot resolve to a private or reserved IP address.');
-        }
-    }
-
+    assert_safe_outbound_url($url, true);
     return $url;
 }
 
@@ -735,24 +698,13 @@ function seo_meta(?string $page): array {
     return $defaults;
 }
 
-function send_brevo_api_email(string $apiKey, string $from, string $fromName, string $to, string $subject, string $body): bool
+function send_json_api_email(string $url, array $headers, array $payload, string $providerLabel): bool
 {
-    $payload = [
-        'sender' => ['name' => $fromName, 'email' => $from],
-        'to' => [['email' => $to]],
-        'subject' => $subject,
-        'textContent' => $body,
-    ];
-
-    $ch = curl_init('https://api.brevo.com/v3/smtp/email');
+    $ch = curl_init($url);
     curl_setopt_array($ch, [
         CURLOPT_POST => true,
         CURLOPT_POSTFIELDS => json_encode($payload),
-        CURLOPT_HTTPHEADER => [
-            'api-key: ' . $apiKey,
-            'Content-Type: application/json',
-            'Accept: application/json',
-        ],
+        CURLOPT_HTTPHEADER => $headers,
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_TIMEOUT => 10,
     ]);
@@ -763,45 +715,48 @@ function send_brevo_api_email(string $apiKey, string $from, string $fromName, st
     curl_close($ch);
 
     if ($error || $httpCode < 200 || $httpCode >= 300) {
-        error_log("Brevo API Email Failed: HTTP {$httpCode} - {$response} ({$error})");
+        error_log("{$providerLabel} Email Failed: HTTP {$httpCode} - {$response} ({$error})");
         return false;
     }
 
     return true;
 }
 
+function send_brevo_api_email(string $apiKey, string $from, string $fromName, string $to, string $subject, string $body): bool
+{
+    return send_json_api_email(
+        'https://api.brevo.com/v3/smtp/email',
+        [
+            'api-key: ' . $apiKey,
+            'Content-Type: application/json',
+            'Accept: application/json',
+        ],
+        [
+            'sender' => ['name' => $fromName, 'email' => $from],
+            'to' => [['email' => $to]],
+            'subject' => $subject,
+            'textContent' => $body,
+        ],
+        'Brevo API'
+    );
+}
+
 function send_resend_api_email(string $apiKey, string $from, string $to, string $subject, string $body): bool
 {
-    $payload = [
-        'from' => $from,
-        'to' => [$to],
-        'subject' => $subject,
-        'text' => $body,
-    ];
-
-    $ch = curl_init('https://api.resend.com/emails');
-    curl_setopt_array($ch, [
-        CURLOPT_POST => true,
-        CURLOPT_POSTFIELDS => json_encode($payload),
-        CURLOPT_HTTPHEADER => [
+    return send_json_api_email(
+        'https://api.resend.com/emails',
+        [
             'Authorization: Bearer ' . $apiKey,
             'Content-Type: application/json',
         ],
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 10,
-    ]);
-
-    $response = curl_exec($ch);
-    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $error = curl_error($ch);
-    curl_close($ch);
-
-    if ($error || $httpCode < 200 || $httpCode >= 300) {
-        error_log("Resend API Email Failed: HTTP {$httpCode} - {$response} ({$error})");
-        return false;
-    }
-
-    return true;
+        [
+            'from' => $from,
+            'to' => [$to],
+            'subject' => $subject,
+            'text' => $body,
+        ],
+        'Resend API'
+    );
 }
 
 function send_smtp_email(string $to, string $subject, string $body): bool {
@@ -956,52 +911,8 @@ function get_allowed_media_types(): array
  */
 function assert_safe_media_url(string $url): string
 {
-    $url = trim($url);
-    if (!filter_var($url, FILTER_VALIDATE_URL)) {
-        throw new InvalidArgumentException('Invalid media URL provided.');
-    }
-
-    $parts = parse_url($url);
-    $scheme = strtolower((string) ($parts['scheme'] ?? ''));
-    $host = strtolower((string) ($parts['host'] ?? ''));
-
-    if (!in_array($scheme, ['http', 'https'], true)) {
-        throw new InvalidArgumentException('Media URL must use HTTP or HTTPS.');
-    }
-
-    $cleanHost = trim($host, '[]');
-    if ($cleanHost === '' || in_array($cleanHost, ['localhost', '127.0.0.1', '::1', '0.0.0.0', '::'], true) || str_ends_with($cleanHost, '.local')) {
-        throw new InvalidArgumentException('Media URL cannot point to localhost or loopback.');
-    }
-
-    if (str_starts_with($cleanHost, '169.254.') || $cleanHost === 'metadata.google.internal' || $cleanHost === '100.100.100.200') {
-        throw new InvalidArgumentException('Media URL cannot point to cloud metadata endpoints.');
-    }
-
-    $addresses = [];
-    if (filter_var($cleanHost, FILTER_VALIDATE_IP)) {
-        $addresses[] = $cleanHost;
-    } else {
-        $records = dns_get_record($cleanHost, DNS_A | DNS_AAAA) ?: [];
-        foreach ($records as $r) {
-            $addr = $r['ip'] ?? $r['ipv6'] ?? null;
-            if ($addr) {
-                $addresses[] = $addr;
-            }
-        }
-    }
-
-    if (empty($addresses)) {
-        throw new InvalidArgumentException('Could not resolve hostname for media URL.');
-    }
-
-    foreach ($addresses as $ip) {
-        if (is_private_ip($ip)) {
-            throw new InvalidArgumentException('Media URL cannot resolve to a private or reserved network IP address.');
-        }
-    }
-
-    return $url;
+    assert_safe_outbound_url($url, false);
+    return trim($url);
 }
 
 /**
@@ -1157,50 +1068,22 @@ function download_remote_media(string $url, int $maxBytes = 20971520): array
         $realMime = explode(';', $contentType)[0];
     }
 
-    $allowedMap = get_allowed_media_types();
-    $matchedExt = null;
-    $mediaType = 'document';
-
-    foreach ($allowedMap as $ext => $info) {
-        if (strcasecmp($info['mime'], $realMime) === 0) {
-            $matchedExt = $ext;
-            $mediaType = $info['type'];
-            break;
-        }
-    }
-
-    if (!$matchedExt) {
-        $urlPath = parse_url($safeUrl, PHP_URL_PATH) ?? '';
-        $pathExt = strtolower(pathinfo($urlPath, PATHINFO_EXTENSION));
-        if (isset($allowedMap[$pathExt])) {
-            $matchedExt = $pathExt;
-            $mediaType = $allowedMap[$pathExt]['type'];
-        }
-    }
-
-    if (!$matchedExt) {
-        if (file_exists($tmpPath)) {
-            unlink($tmpPath);
-        }
-        throw new RuntimeException("Unsupported media type ({$realMime}). Allowed: JPG, PNG, WEBP, GIF, PDF, MP4, MP3, DOCX, etc.");
-    }
-
-    $finalFilename = 'media_' . bin2hex(random_bytes(16)) . '.' . $matchedExt;
-    $finalPath = $uploadDir . $finalFilename;
-    if (!rename($tmpPath, $finalPath)) {
-        if (file_exists($tmpPath)) {
-            unlink($tmpPath);
-        }
-        throw new RuntimeException('Failed to finalize downloaded media storage.');
-    }
-
-    $originalName = basename(parse_url($safeUrl, PHP_URL_PATH) ?: ('file.' . $matchedExt));
+    $urlPath = parse_url($safeUrl, PHP_URL_PATH) ?? '';
+    $finalized = finalize_temp_media_file(
+        $tmpPath,
+        $uploadDir,
+        $realMime,
+        $urlPath,
+        null,
+        "Unsupported media type ({$realMime}). Allowed: JPG, PNG, WEBP, GIF, PDF, MP4, MP3, DOCX, etc."
+    );
+    $originalName = basename($urlPath ?: ('file.' . $finalized['ext']));
 
     return [
-        'path' => $finalPath,
+        'path' => $finalized['path'],
         'name' => $originalName,
-        'type' => $mediaType,
-        'mime' => $allowedMap[$matchedExt]['mime'] ?? $realMime,
+        'type' => $finalized['type'],
+        'mime' => $finalized['mime'],
         'size' => $fileSize,
         'is_temp' => true,
     ];
@@ -1237,54 +1120,14 @@ function save_base64_media(string $base64Data, ?string $filename = null, ?string
     $realMime = finfo_file($finfo, $tmpPath) ?: ($detectedMime ?: 'application/octet-stream');
     finfo_close($finfo);
 
-    $allowedMap = get_allowed_media_types();
-    $matchedExt = null;
-    $mediaType = 'document';
-
-    foreach ($allowedMap as $ext => $info) {
-        if (strcasecmp($info['mime'], $realMime) === 0) {
-            $matchedExt = $ext;
-            $mediaType = $info['type'];
-            break;
-        }
-    }
-
-    if (!$matchedExt && $filename) {
-        $pathExt = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
-        if (isset($allowedMap[$pathExt])) {
-            $matchedExt = $pathExt;
-            $mediaType = $allowedMap[$pathExt]['type'];
-        }
-    }
-
-    if (!$matchedExt && $declaredType && isset($allowedMap[$declaredType])) {
-        $matchedExt = $declaredType;
-        $mediaType = $allowedMap[$declaredType]['type'];
-    }
-
-    if (!$matchedExt) {
-        if (file_exists($tmpPath)) {
-            unlink($tmpPath);
-        }
-        throw new InvalidArgumentException("Unsupported media type ({$realMime}).");
-    }
-
-    $finalFilename = 'media_' . bin2hex(random_bytes(16)) . '.' . $matchedExt;
-    $finalPath = $uploadDir . $finalFilename;
-    if (!rename($tmpPath, $finalPath)) {
-        if (file_exists($tmpPath)) {
-            unlink($tmpPath);
-        }
-        throw new RuntimeException('Failed to finalize base64 media storage.');
-    }
-
-    $originalName = $filename ? basename($filename) : ('file_' . time() . '.' . $matchedExt);
+    $finalized = finalize_temp_media_file($tmpPath, $uploadDir, $realMime, $filename, $declaredType);
+    $originalName = $filename ? basename($filename) : ('file_' . time() . '.' . $finalized['ext']);
 
     return [
-        'path' => $finalPath,
+        'path' => $finalized['path'],
         'name' => $originalName,
-        'type' => $mediaType,
-        'mime' => $allowedMap[$matchedExt]['mime'] ?? $realMime,
+        'type' => $finalized['type'],
+        'mime' => $finalized['mime'],
         'size' => strlen($binary),
         'is_temp' => true,
     ];
@@ -1354,6 +1197,89 @@ function save_uploaded_media(array $fileInfo, ?string $declaredType = null, int 
 }
 
 /**
+ * Helper to resolve MIME type, validate against allowed media types, and atomically move temp file.
+ */
+function finalize_temp_media_file(
+    string $tmpPath,
+    string $uploadDir,
+    string $realMime,
+    ?string $fallbackPathOrName = null,
+    ?string $declaredType = null,
+    ?string $errorMessageOverride = null
+): array {
+    $allowedMap = get_allowed_media_types();
+    $matchedExt = null;
+    $mediaType = 'document';
+
+    foreach ($allowedMap as $ext => $info) {
+        if (strcasecmp($info['mime'], $realMime) === 0) {
+            $matchedExt = $ext;
+            $mediaType = $info['type'];
+            break;
+        }
+    }
+
+    if (!$matchedExt && $fallbackPathOrName) {
+        $pathExt = strtolower(pathinfo($fallbackPathOrName, PATHINFO_EXTENSION));
+        if (isset($allowedMap[$pathExt])) {
+            $matchedExt = $pathExt;
+            $mediaType = $allowedMap[$pathExt]['type'];
+        }
+    }
+
+    if (!$matchedExt && $declaredType && isset($allowedMap[$declaredType])) {
+        $matchedExt = $declaredType;
+        $mediaType = $allowedMap[$declaredType]['type'];
+    }
+
+    if (!$matchedExt) {
+        if (file_exists($tmpPath)) {
+            unlink($tmpPath);
+        }
+        $msg = $errorMessageOverride ?? "Unsupported media type ({$realMime}).";
+        throw new InvalidArgumentException($msg);
+    }
+
+    $finalFilename = 'media_' . bin2hex(random_bytes(16)) . '.' . $matchedExt;
+    $finalPath = $uploadDir . $finalFilename;
+    if (!rename($tmpPath, $finalPath)) {
+        if (file_exists($tmpPath)) {
+            unlink($tmpPath);
+        }
+        throw new RuntimeException('Failed to finalize media storage.');
+    }
+
+    return [
+        'path' => $finalPath,
+        'ext' => $matchedExt,
+        'type' => $mediaType,
+        'mime' => $allowedMap[$matchedExt]['mime'] ?? $realMime,
+    ];
+}
+
+function resolve_media_from_object(array $mediaObj, string $forcedType): ?array
+{
+    $link = trim((string) ($mediaObj['link'] ?? $mediaObj['url'] ?? ''));
+    $base64 = trim((string) ($mediaObj['base64'] ?? $mediaObj['data'] ?? ''));
+    $filename = trim((string) ($mediaObj['filename'] ?? $mediaObj['name'] ?? ''));
+
+    if ($link !== '') {
+        $attachment = download_remote_media($link);
+        if ($filename !== '') {
+            $attachment['name'] = $filename;
+        }
+        $attachment['type'] = $forcedType;
+        return $attachment;
+    }
+
+    if ($base64 !== '') {
+        return save_base64_media($base64, $filename, $forcedType);
+    }
+
+    return null;
+}
+
+/**
  * Universal media detector: parses multipart uploads, Meta Cloud API objects, and Hub flat JSON
  */
 function parse_api_media_payload(array $data, array $files = []): ?array
@@ -1367,51 +1293,25 @@ function parse_api_media_payload(array $data, array $files = []): ?array
         }
     }
 
-    // 2. Meta WhatsApp Cloud API format:
-    // e.g. {"type": "image", "image": {"link": "...", "caption": "..."}}
+    // 2. Meta WhatsApp Cloud API format (explicit type or root object)
     $metaType = strtolower((string) ($data['type'] ?? ''));
     if (in_array($metaType, ['image', 'document', 'video', 'audio'], true) && !empty($data[$metaType]) && is_array($data[$metaType])) {
-        $metaObj = $data[$metaType];
-        $link = trim((string) ($metaObj['link'] ?? $metaObj['url'] ?? ''));
-        $base64 = trim((string) ($metaObj['base64'] ?? $metaObj['data'] ?? ''));
-        $filename = trim((string) ($metaObj['filename'] ?? $metaObj['name'] ?? ''));
-
-        if ($link !== '') {
-            $attachment = download_remote_media($link);
-            if ($filename !== '') {
-                $attachment['name'] = $filename;
-            }
-            $attachment['type'] = $metaType;
-            return $attachment;
-        }
-
-        if ($base64 !== '') {
-            return save_base64_media($base64, $filename, $metaType);
+        $resolved = resolve_media_from_object($data[$metaType], $metaType);
+        if ($resolved !== null) {
+            return $resolved;
         }
     }
 
-    // Check if type field was omitted but image/document/video/audio objects exist in root
     foreach (['image', 'document', 'video', 'audio'] as $t) {
         if (!empty($data[$t]) && is_array($data[$t])) {
-            $link = trim((string) ($data[$t]['link'] ?? $data[$t]['url'] ?? ''));
-            $base64 = trim((string) ($data[$t]['base64'] ?? $data[$t]['data'] ?? ''));
-            $filename = trim((string) ($data[$t]['filename'] ?? $data[$t]['name'] ?? ''));
-            if ($link !== '') {
-                $attachment = download_remote_media($link);
-                if ($filename !== '') {
-                    $attachment['name'] = $filename;
-                }
-                $attachment['type'] = $t;
-                return $attachment;
-            }
-            if ($base64 !== '') {
-                return save_base64_media($base64, $filename, $t);
+            $resolved = resolve_media_from_object($data[$t], $t);
+            if ($resolved !== null) {
+                return $resolved;
             }
         }
     }
 
-    // 3. Standard Hub flat JSON:
-    // media_url, url, media, file_url, attachment_url
+    // 3. Standard Hub flat JSON: media_url, url, media, file_url, attachment_url
     $url = trim((string) ($data['media_url'] ?? $data['url'] ?? $data['media'] ?? $data['file_url'] ?? $data['attachment_url'] ?? ''));
     if ($url !== '' && filter_var($url, FILTER_VALIDATE_URL)) {
         $attachment = download_remote_media($url);

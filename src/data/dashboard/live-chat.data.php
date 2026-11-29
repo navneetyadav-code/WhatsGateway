@@ -23,7 +23,4 @@ $unreadStmt->execute([$userId]);
 $totalChatUnread = (int) $unreadStmt->fetchColumn();
 
 // 3. WhatsApp connection status check
-$deviceStmt = $pdo->prepare('SELECT status, phone, push_name FROM whatsapp_sessions WHERE user_id = ? LIMIT 1');
-$deviceStmt->execute([$userId]);
-$chatDeviceSession = $deviceStmt->fetch() ?: null;
-$isDeviceConnected = ($chatDeviceSession['status'] ?? '') === 'connected';
+['session' => $chatDeviceSession, 'deviceConnected' => $isDeviceConnected] = DashboardContext::deviceSession($userId);

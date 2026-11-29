@@ -43,6 +43,11 @@
     // =========================================================================
 
     function initAudioContext() {
+        const coreAudio = window.WGCore && window.WGCore.AudioAlerts;
+        if (coreAudio) {
+            audioCtx = coreAudio.initAudioContext();
+            return audioCtx;
+        }
         if (!audioCtx) {
             const AudioContextClass = window.AudioContext || window.webkitAudioContext;
             if (AudioContextClass) {
@@ -58,9 +63,6 @@
     // Unlock audio context on ANY user gesture across the entire dashboard
     function unlockAudioOnGesture() {
         initAudioContext();
-        if (audioCtx && audioCtx.state === 'suspended') {
-            audioCtx.resume().catch(() => {});
-        }
     }
     ['click', 'keydown', 'touchstart'].forEach(evt => {
         document.addEventListener(evt, unlockAudioOnGesture, { passive: true });
@@ -71,31 +73,9 @@
      */
     function playBuzzerTone() {
         if (isBuzzerMuted) return;
-        try {
-            initAudioContext();
-            if (!audioCtx || audioCtx.state !== 'running') return;
-
-            const now = audioCtx.currentTime;
-            const osc = audioCtx.createOscillator();
-            const gain = audioCtx.createGain();
-
-            osc.type = 'square';
-            // Dual-tone frequency jump: 880Hz -> 1320Hz
-            osc.frequency.setValueAtTime(880, now);
-            osc.frequency.setValueAtTime(1320, now + 0.16);
-
-            // Envelope: ramp up and smooth decay
-            gain.gain.setValueAtTime(0.001, now);
-            gain.gain.exponentialRampToValueAtTime(0.35, now + 0.05);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
-
-            osc.connect(gain);
-            gain.connect(audioCtx.destination);
-
-            osc.start(now);
-            osc.stop(now + 0.40);
-        } catch (e) {
-            console.warn('[WhatsAlerts Audio Error]:', e);
+        const coreAudio = window.WGCore && window.WGCore.AudioAlerts;
+        if (coreAudio) {
+            coreAudio.playBuzzerTone(isBuzzerMuted);
         }
     }
 
@@ -104,29 +84,9 @@
      */
     function playMessageChime() {
         if (isBuzzerMuted) return;
-        try {
-            initAudioContext();
-            if (!audioCtx || audioCtx.state !== 'running') return;
-
-            const now = audioCtx.currentTime;
-            const osc = audioCtx.createOscillator();
-            const gain = audioCtx.createGain();
-
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(523.25, now); // C5
-            osc.frequency.setValueAtTime(783.99, now + 0.10); // G5
-
-            gain.gain.setValueAtTime(0.001, now);
-            gain.gain.exponentialRampToValueAtTime(0.20, now + 0.04);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
-
-            osc.connect(gain);
-            gain.connect(audioCtx.destination);
-
-            osc.start(now);
-            osc.stop(now + 0.48);
-        } catch (e) {
-            console.warn('[WhatsAlerts Chime Error]:', e);
+        const coreAudio = window.WGCore && window.WGCore.AudioAlerts;
+        if (coreAudio) {
+            coreAudio.playMessageChime(isBuzzerMuted);
         }
     }
 

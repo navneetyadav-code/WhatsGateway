@@ -6,10 +6,4 @@ $allowNewDevices = (bool) app_config('app.allow_new_devices');
 $isOwner = function_exists('is_owner') ? is_owner($user) : false;
 $restrictedNotice = (string) (app_config('app.restricted_notice') ?: 'This action is not allowed. Please contact your administrator.');
 
-$sessionStmt = $pdo->prepare('SELECT * FROM whatsapp_sessions WHERE user_id = ? LIMIT 1');
-$sessionStmt->execute([$user['id']]);
-$session = $sessionStmt->fetch() ?: ['status' => 'idle'];
-
-$deviceSleeping = !empty($session['sleeping']);
-$deviceHasIdentity = !empty($session['phone']) || !empty($session['push_name']);
-$deviceConnected = (($session['status'] ?? 'idle') === 'connected') || ($deviceSleeping && $deviceHasIdentity);
+['session' => $session, 'deviceSleeping' => $deviceSleeping, 'deviceHasIdentity' => $deviceHasIdentity, 'deviceConnected' => $deviceConnected] = DashboardContext::deviceSession((int) $user['id']);
