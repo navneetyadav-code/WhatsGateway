@@ -183,10 +183,25 @@ function flashes(): array
     return $messages;
 }
 
+function send_http_security_headers(bool $isApi = false): void
+{
+    if (PHP_SAPI === 'cli' || headers_sent()) {
+        return;
+    }
+
+    header('X-Content-Type-Options: nosniff');
+    header('X-Frame-Options: ' . ($isApi ? 'DENY' : 'SAMEORIGIN'));
+    header('Referrer-Policy: strict-origin-when-cross-origin');
+    header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
+}
+
 function json_response(array $payload, int $status = 200): never
 {
     http_response_code($status);
-    header('Content-Type: application/json');
+    if (!headers_sent()) {
+        header('Content-Type: application/json');
+    }
+    send_http_security_headers(true);
     echo json_encode($payload, JSON_UNESCAPED_SLASHES);
     exit;
 }

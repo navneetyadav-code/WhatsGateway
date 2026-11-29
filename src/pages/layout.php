@@ -1,4 +1,5 @@
 <?php
+send_http_security_headers(false);
 $userForLayout = current_user();
 $isAuthed = (bool) $userForLayout;
 $currentPage = $page ?? ($_GET['page'] ?? 'dashboard');

@@ -22,10 +22,25 @@ final class Crypto
      */
     private static function getKey(): string
     {
-        $raw = getenv('APP_KEY')
-            ?: getenv('SYSTEM_API_SECRET')
-            ?: getenv('WORKER_TOKEN')
-            ?: 'default-whats-gateway-secure-key-32b';
+        $appEnv = strtolower(trim((string) (getenv('APP_ENV') ?: ($_ENV['APP_ENV'] ?? 'local'))));
+        $appKey = trim((string) (getenv('APP_KEY') ?: ($_ENV['APP_KEY'] ?? '')));
+        $sysSecret = trim((string) (getenv('SYSTEM_API_SECRET') ?: ($_ENV['SYSTEM_API_SECRET'] ?? '')));
+        $workerToken = trim((string) (getenv('WORKER_TOKEN') ?: ($_ENV['WORKER_TOKEN'] ?? '')));
+
+        $usableWorkerToken = ($workerToken !== '' && $workerToken !== 'change-this-worker-token-before-production' && strlen($workerToken) >= 32)
+            ? $workerToken
+            : '';
+
+        $raw = $appKey !== ''
+            ? $appKey
+            : ($sysSecret !== '' ? $sysSecret : $usableWorkerToken);
+
+        if ($raw === '') {
+            if ($appEnv === 'production') {
+                throw new RuntimeException('APP_KEY (or SYSTEM_API_SECRET / strong WORKER_TOKEN) must be configured in production.');
+            }
+            $raw = $workerToken !== '' ? $workerToken : 'default-whats-gateway-secure-key-32b';
+        }
 
         return hash('sha256', (string) $raw, true);
     }

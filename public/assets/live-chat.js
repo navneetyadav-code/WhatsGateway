@@ -407,7 +407,7 @@
                                 ${isEscalated ? '<span class="px-1.5 py-0.2 rounded text-[9px] font-bold bg-rose-600 text-white shadow-2xs">🚨 ESCALATED</span>' : ''}
                                 ${c.is_auto_closed ? '<span class="px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200" title="' + escapeHtml(c.resolution_remark || 'Auto-resolved by AI') + '">✨ Auto-Closed</span>' : (isClosed ? '<span class="px-1 py-0.2 rounded text-[9px] font-bold bg-slate-100 text-slate-600 border border-slate-200">Closed</span>' : '')}
                                 ${isBotPaused && !isClosed && !isEscalated ? '<span class="px-1 py-0.2 rounded text-[9px] font-bold bg-amber-50 text-amber-700 border border-amber-200">⏸️ Takeover</span>' : ''}
-                                ${c.unread_count > 0 ? `<span class="px-1.5 py-0.2 rounded-full bg-emerald-500 text-white text-[10px] font-bold font-mono shadow-2xs">${c.unread_count}</span>` : ''}
+                                ${Number(c.unread_count || 0) > 0 ? `<span class="px-1.5 py-0.2 rounded-full bg-emerald-500 text-white text-[10px] font-bold font-mono shadow-2xs">${Number(c.unread_count)}</span>` : ''}
                             </div>
                         </div>
                     </div>

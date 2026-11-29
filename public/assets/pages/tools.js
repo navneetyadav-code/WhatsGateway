@@ -1362,7 +1362,7 @@
                 const paramsCount = Object.keys(t.parameters_schema?.properties || {}).length;
 
                 return `
-                    <div class="import-tool-row p-3 rounded-xl border transition-all cursor-pointer flex items-start gap-3 select-none ${isSelected ? 'border-indigo-400 bg-indigo-50/30' : 'border-slate-200 bg-white hover:border-slate-300'}" data-slug="${escapeHtml(t.tool_slug)}" onclick="toggleImportItem('${escapeHtml(t.tool_slug)}')">
+                    <div class="import-tool-row p-3 rounded-xl border transition-all cursor-pointer flex items-start gap-3 select-none ${isSelected ? 'border-indigo-400 bg-indigo-50/30' : 'border-slate-200 bg-white hover:border-slate-300'}" data-slug="${escapeHtml(t.tool_slug)}" onclick="toggleImportItem(${escapeHtml(JSON.stringify(String(t.tool_slug || '')))})">
                         <div class="pt-0.5 shrink-0">
                             <div class="import-radio-circle w-5 h-5 rounded-full border-2 flex items-center justify-center transition-all ${isSelected ? 'border-indigo-600 bg-indigo-600 shadow-2xs' : 'border-slate-300 bg-white'}">
                                 <svg class="w-3 h-3 text-white import-check-svg ${isSelected ? '' : 'hidden'}" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>
@@ -1381,7 +1381,7 @@
                             <div class="flex items-center gap-2 text-[10px] text-slate-400 font-mono">
                                 <span>${paramsCount} parameter${paramsCount === 1 ? '' : 's'}</span>
                                 <span>•</span>
-                                <span>Roles: ${(t.rbac_roles || ['guest', 'customer', 'admin']).join(', ')}</span>
+                                <span>Roles: ${(Array.isArray(t.rbac_roles) ? t.rbac_roles : ['guest', 'customer', 'admin']).map(r => escapeHtml(r)).join(', ')}</span>
                             </div>
                         </div>
                     </div>
@@ -1985,7 +1985,7 @@
         const jsonStr = escapeHtml(JSON.stringify(tool));
 
         return `
-        <div class="tool-card bg-white rounded-xl border border-slate-200/90 hover:border-slate-300 p-3.5 shadow-2xs hover:shadow-card transition-all flex flex-col justify-between group relative" data-tool-id="${tool.id}" data-tool-slug="${escapeHtml(tool.tool_slug)}" data-category="${escapeHtml(cat)}" data-tool="${jsonStr}" onclick="handleCardClick(this, event)">
+        <div class="tool-card bg-white rounded-xl border border-slate-200/90 hover:border-slate-300 p-3.5 shadow-2xs hover:shadow-card transition-all flex flex-col justify-between group relative" data-tool-id="${Number(tool.id) || 0}" data-tool-slug="${escapeHtml(tool.tool_slug)}" data-category="${escapeHtml(cat)}" data-tool="${jsonStr}" onclick="handleCardClick(this, event)">
             <div>
                 <div class="flex items-start justify-between gap-2 mb-2">
                     <div class="flex items-center gap-1.5 min-w-0 flex-1">
@@ -1998,7 +1998,7 @@
                     </div>
 
                     <div class="flex items-center gap-1 shrink-0">
-                        <button type="button" onclick="handleToolToggle(${tool.id}, this, event)" class="tool-toggle-btn inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border transition-colors cursor-pointer ${isActive ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100' : 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200'}" data-active="${isActive ? '1' : '0'}" title="${isActive ? 'Disable tool' : 'Enable tool'}">
+                        <button type="button" onclick="handleToolToggle(${Number(tool.id) || 0}, this, event)" class="tool-toggle-btn inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border transition-colors cursor-pointer ${isActive ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100' : 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200'}" data-active="${isActive ? '1' : '0'}" title="${isActive ? 'Disable tool' : 'Enable tool'}">
                             <span class="w-1.5 h-1.5 rounded-full ${isActive ? 'bg-emerald-500' : 'bg-slate-400'}"></span>
                             <span class="toggle-status-text">${isActive ? 'Active' : 'Off'}</span>
                         </button>
@@ -2052,7 +2052,7 @@
                         <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
                         <span>Edit</span>
                     </button>
-                    <button type="button" onclick="handleSingleToolDelete(${tool.id}, '${escapeHtml(tool.display_name)}', this, event)" class="w-6 h-6 inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors cursor-pointer" title="Delete tool">
+                    <button type="button" onclick="handleSingleToolDelete(${Number(tool.id) || 0}, ${escapeHtml(JSON.stringify(String(tool.display_name || '')))}, this, event)" class="w-6 h-6 inline-flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors cursor-pointer" title="Delete tool">
                         <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
                     </button>
                 </div>

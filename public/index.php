@@ -22,6 +22,7 @@ declare(strict_types=1);
 // PERF-01: Persistent OPcache bytecode caching enabled (opcache_reset removed)
 
 require_once dirname(__DIR__) . '/src/bootstrap.php';
+send_http_security_headers(false);
 
 if (!function_exists('index_is_ajax')) {
     function index_is_ajax(bool $includeContentType = true): bool

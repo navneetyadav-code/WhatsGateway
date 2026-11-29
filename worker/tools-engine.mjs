@@ -14,7 +14,8 @@
 import crypto from 'crypto';
 import nodemailer from 'nodemailer';
 import { ChatFactMemory } from './chat-fact-memory.mjs';
-import { assertSafeWebhookUrl, assertSafeHostTarget } from './ssrf-validator.mjs';
+import { assertSafeWebhookUrl } from './ssrf-validator.mjs';
+import { assertSafeHostTarget } from './ssrf-validator.mjs';
 
 // ---------------------------------------------------------------------------
 // 1. BUILT-IN CORE UTILITIES
