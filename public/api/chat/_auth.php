@@ -42,7 +42,7 @@ function normalize_chat_phone(string $rawPhone, int $userId = 1): string
 
     // WhatsApp LIDs are typically 14-15 digits (e.g. 28343109968029)
     if (strlen($digits) > 12) {
-        $sessionDir = 'C:/xampp/whatsapp-api-data/sessions/user_' . $userId;
+        $sessionDir = whatsapp_session_dir($userId);
         $revFile = $sessionDir . '/lid-mapping-' . $digits . '_reverse.json';
         if (file_exists($revFile)) {
             $content = trim((string) @file_get_contents($revFile));

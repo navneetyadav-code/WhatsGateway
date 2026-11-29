@@ -1029,6 +1029,22 @@ function assert_safe_media_url(string $url): string
 /**
  * Securely download remote media with timeouts, size bounds, and magic-byte inspection
  */
+function whatsapp_session_dir(int $userId): string
+{
+    $envDir = getenv('WA_SESSION_DIR');
+    if (is_string($envDir) && $envDir !== '' && !str_contains($envDir, '\\')) {
+        $baseDir = rtrim($envDir, '/\\');
+    } elseif (PHP_OS_FAMILY === 'Windows') {
+        $winParent = dirname(__DIR__, 4) . DIRECTORY_SEPARATOR . 'whatsapp-api-data' . DIRECTORY_SEPARATOR . 'sessions';
+        $repoLocal = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'whatsapp-api-data' . DIRECTORY_SEPARATOR . 'sessions';
+        $baseDir = is_dir($winParent) ? $winParent : (is_dir($repoLocal) ? $repoLocal : $winParent);
+    } else {
+        $baseDir = dirname(__DIR__, 2) . '/whatsapp-api-data/sessions';
+    }
+
+    return rtrim($baseDir, '/\\') . '/user_' . $userId;
+}
+
 /**
  * Returns the sanitized, hardened upload directory for media attachments.
  */
@@ -1042,12 +1058,35 @@ function get_media_upload_dir(): string
     return rtrim($uploadDir, '/\\') . DIRECTORY_SEPARATOR;
 }
 
+function media_signing_secret(): ?string
+{
+    $workerToken = trim((string) (app_config('security.worker_token') ?: ''));
+    if ($workerToken !== '' && $workerToken !== 'change-this-worker-token-before-production') {
+        return $workerToken;
+    }
+
+    $appKey = trim((string) (getenv('APP_KEY') ?: ($_ENV['APP_KEY'] ?? '')));
+    if ($appKey !== '') {
+        return $appKey;
+    }
+
+    $sysSecret = trim((string) (getenv('SYSTEM_API_SECRET') ?: ($_ENV['SYSTEM_API_SECRET'] ?? '')));
+    if ($sysSecret !== '') {
+        return $sysSecret;
+    }
+
+    return null;
+}
+
 /**
  * Generates a tamper-proof HMAC signature for short-lived private media access
  */
 function generate_media_signature(string $filename, int $userId, int $expires): string
 {
-    $secret = (string) (app_config('security.worker_token') ?: 'whatsgateway-media-key');
+    $secret = media_signing_secret();
+    if ($secret === null) {
+        throw new \RuntimeException('Media signing requires a configured WORKER_TOKEN (or APP_KEY).');
+    }
     return hash_hmac('sha256', "media:{$filename}:{$userId}:{$expires}", $secret);
 }
 
@@ -1059,7 +1098,11 @@ function verify_media_signature(string $filename, int $userId, int $expires, str
     if (time() > $expires) {
         return false;
     }
-    $expected = generate_media_signature($filename, $userId, $expires);
+    $secret = media_signing_secret();
+    if ($secret === null) {
+        return false;
+    }
+    $expected = hash_hmac('sha256', "media:{$filename}:{$userId}:{$expires}", $secret);
     return hash_equals($expected, $signature);
 }
 

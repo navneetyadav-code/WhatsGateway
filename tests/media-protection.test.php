@@ -10,6 +10,8 @@ function media_test_assert(bool $condition, string $message): void
     }
 }
 
+// Ensure a valid non-placeholder signing secret is active for test runs
+putenv('WORKER_TOKEN=test-media-signing-secret-32bytes-minimum');
 require_once dirname(__DIR__) . '/src/bootstrap.php';
 
 echo "Running Media Protection & Streaming tests (Fix 1)...\n";

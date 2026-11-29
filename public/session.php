@@ -85,7 +85,7 @@ if ($action === 'logout') {
         )->execute([$userId]);
     } catch (Throwable) {}
 
-    $localAuthDir = dirname(__DIR__) . "/whatsapp-api-data/sessions/user_{$userId}";
+    $localAuthDir = whatsapp_session_dir($userId);
     if (is_dir($localAuthDir)) {
         @array_map('unlink', glob("{$localAuthDir}/*") ?: []);
         @rmdir($localAuthDir);

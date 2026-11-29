@@ -126,14 +126,15 @@ try {
     // 3. STARTTLS if port 587 or tls encryption
     if (($port === 587 || $encryption === 'tls') && $encryption !== 'ssl' && $port !== 465) {
         [$ok, $code, $resp] = smtp_cmd($socket, "STARTTLS", [220]);
-        if ($ok) {
-            $crypto = @stream_socket_enable_crypto($socket, true, STREAM_CRYPTO_METHOD_TLS_CLIENT);
-            if (!$crypto) {
-                throw new \Exception("TLS Handshake negotiation failed on {$host}:{$port}.");
-            }
-            [$ok, $code, $resp] = smtp_cmd($socket, "EHLO localhost", [250]);
-            if (!$ok) throw new \Exception("EHLO after STARTTLS failed: [{$code}] {$resp}");
+        if (!$ok) {
+            throw new \Exception("STARTTLS rejected by {$host}:{$port} ([{$code}] {$resp}). Refusing to authenticate without TLS.");
         }
+        $crypto = @stream_socket_enable_crypto($socket, true, STREAM_CRYPTO_METHOD_TLS_CLIENT);
+        if (!$crypto) {
+            throw new \Exception("TLS Handshake negotiation failed on {$host}:{$port}.");
+        }
+        [$ok, $code, $resp] = smtp_cmd($socket, "EHLO localhost", [250]);
+        if (!$ok) throw new \Exception("EHLO after STARTTLS failed: [{$code}] {$resp}");
     }
 
     // 4. AUTH LOGIN

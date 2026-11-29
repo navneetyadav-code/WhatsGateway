@@ -152,6 +152,54 @@ function api_key_ip_allowed(array $apiKey, string $ip): bool
     return in_array($ip, $allowed, true);
 }
 
+function cloudflare_ip_ranges(): array
+{
+    return [
+        '173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22',
+        '141.101.64.0/18', '108.162.192.0/18', '190.93.240.0/20', '188.114.96.0/20',
+        '197.234.240.0/22', '198.41.128.0/17', '162.158.0.0/15', '104.16.0.0/13',
+        '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22',
+        '2400:cb00::/32', '2606:4700::/32', '2803:f800::/32', '2405:b500::/32',
+        '2405:8100::/32', '2a06:98c0::/29', '2c0f:f248::/32',
+    ];
+}
+
+function ip_in_cidr(string $ip, string $cidr): bool
+{
+    if (!str_contains($cidr, '/')) {
+        return $ip === $cidr;
+    }
+    [$subnet, $bits] = explode('/', $cidr, 2);
+    $bits = (int) $bits;
+    $ipBin = @inet_pton($ip);
+    $subBin = @inet_pton($subnet);
+    if ($ipBin === false || $subBin === false || strlen($ipBin) !== strlen($subBin)) {
+        return false;
+    }
+    $fullBytes = intdiv($bits, 8);
+    $remBits = $bits % 8;
+    if ($fullBytes > 0 && substr($ipBin, 0, $fullBytes) !== substr($subBin, 0, $fullBytes)) {
+        return false;
+    }
+    if ($remBits > 0) {
+        $mask = (0xFF << (8 - $remBits)) & 0xFF;
+        if ((ord($ipBin[$fullBytes]) & $mask) !== (ord($subBin[$fullBytes]) & $mask)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function remote_is_cloudflare_ip(string $remote): bool
+{
+    foreach (cloudflare_ip_ranges() as $range) {
+        if (ip_in_cidr($remote, $range)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 function client_ip(): string
 {
     $remote = (string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
@@ -160,45 +208,41 @@ function client_ip(): string
     $customProxies = function_exists('app_config')
         ? app_config('security.trusted_proxies')
         : (getenv('TRUSTED_PROXIES') ?: null);
-    $isProxy = false;
+    if (($customProxies === null || $customProxies === '') && getenv('TRUSTED_PROXIES') !== false) {
+        $customProxies = (string) getenv('TRUSTED_PROXIES');
+    }
+
+    $trustedList = [];
     if ($customProxies !== null && $customProxies !== '') {
         $trustedList = array_filter(array_map('trim', explode(',', (string) $customProxies)));
-        $isProxy = in_array($remote, $trustedList, true);
-    } else {
+    }
+    $isTrustedProxy = in_array($remote, $trustedList, true);
+    $isProxy = $isTrustedProxy;
+    if (!$isProxy) {
         $isProxy = in_array($remote, ['127.0.0.1', '::1'], true)
             || str_starts_with($remote, '10.')
             || (filter_var($remote, FILTER_VALIDATE_IP) !== false && filter_var($remote, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false)
             || str_starts_with($remote, '192.168.');
     }
 
+    // 1. Cloudflare Connecting IP — only trusted from Cloudflare ranges or explicitly configured proxies
+    if (!empty($_SERVER['HTTP_CF_CONNECTING_IP']) && ($isTrustedProxy || remote_is_cloudflare_ip($remote))) {
+        $cfIp = trim((string) $_SERVER['HTTP_CF_CONNECTING_IP']);
+        if (filter_var($cfIp, FILTER_VALIDATE_IP)) {
+            return $cfIp;
+        }
+    }
+
     if ($isProxy) {
-        // 1. Cloudflare Connecting IP (authenticated by edge)
-        if (!empty($_SERVER['HTTP_CF_CONNECTING_IP'])) {
-            $cfIp = trim((string) $_SERVER['HTTP_CF_CONNECTING_IP']);
-            if (filter_var($cfIp, FILTER_VALIDATE_IP)) {
-                return $cfIp;
-            }
-        }
-
-        // 2. X-Real-IP (set by Nginx proxy_set_header X-Real-IP $remote_addr)
-        if (!empty($_SERVER['HTTP_X_REAL_IP'])) {
-            $realIp = trim((string) $_SERVER['HTTP_X_REAL_IP']);
-            if (filter_var($realIp, FILTER_VALIDATE_IP)) {
-                return $realIp;
-            }
-        }
-
-        // 3. X-Forwarded-For: Right-to-left evaluation to prevent client header injection
+        // 2. X-Forwarded-For: Right-to-left evaluation to prevent client header injection
         if (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
             $rawIps = array_filter(array_map('trim', explode(',', (string) $_SERVER['HTTP_X_FORWARDED_FOR'])));
             if (!empty($rawIps)) {
-                // Traverse right-to-left, skipping intermediate private/reserved proxy hops
                 $selectedIp = null;
                 for ($i = count($rawIps) - 1; $i >= 0; $i--) {
                     $candidate = $rawIps[$i];
                     if (filter_var($candidate, FILTER_VALIDATE_IP)) {
                         $selectedIp = $candidate;
-                        // Stop at the first non-private public IP
                         if (function_exists('is_private_ip') && !is_private_ip($candidate)) {
                             return $candidate;
                         }
@@ -209,8 +253,17 @@ function client_ip(): string
                 }
             }
         }
+    }
 
-        // 4. Client-IP fallback
+    // 3. X-Real-IP and Client-IP only trusted from explicitly configured proxies
+    if ($isTrustedProxy) {
+        if (!empty($_SERVER['HTTP_X_REAL_IP'])) {
+            $realIp = trim((string) $_SERVER['HTTP_X_REAL_IP']);
+            if (filter_var($realIp, FILTER_VALIDATE_IP)) {
+                return $realIp;
+            }
+        }
+
         if (!empty($_SERVER['HTTP_CLIENT_IP'])) {
             $clientIp = trim((string) $_SERVER['HTTP_CLIENT_IP']);
             if (filter_var($clientIp, FILTER_VALIDATE_IP)) {
