@@ -8,10 +8,11 @@ $searchQuery = trim((string) ($_GET['q'] ?? ''));
 if ($searchQuery !== '') {
     $chunkStmt = $pdo->prepare(
         'SELECT * FROM ai_knowledge_chunks 
-         WHERE user_id = ? AND (title LIKE ? OR content LIKE ?) 
+         WHERE user_id = ? AND (title LIKE ? ESCAPE \'!\' OR content LIKE ? ESCAPE \'!\')
          ORDER BY id DESC'
     );
-    $like = '%' . $searchQuery . '%';
+    // F-FN-11: escape LIKE wildcards in the search term.
+    $like = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $searchQuery) . '%';
     $chunkStmt->execute([$userId, $like, $like]);
 } else {
     $chunkStmt = $pdo->prepare('SELECT * FROM ai_knowledge_chunks WHERE user_id = ? ORDER BY id DESC');

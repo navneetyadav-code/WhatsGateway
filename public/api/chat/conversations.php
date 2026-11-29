@@ -23,8 +23,10 @@ if ($statusFilter === 'open' || $statusFilter === 'closed' || $statusFilter === 
 }
 
 if ($search !== '') {
-    $sql .= ' AND (phone LIKE ? OR contact_name LIKE ? OR last_message LIKE ?)';
-    $like = '%' . $search . '%';
+    // F-FN-11: '%'/'_' in the search term previously acted as LIKE wildcards
+    // (same class as F-OLD-07, which fixed only media.php). Escape them.
+    $sql .= ' AND (phone LIKE ? ESCAPE \'!\' OR contact_name LIKE ? ESCAPE \'!\' OR last_message LIKE ? ESCAPE \'!\')';
+    $like = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search) . '%';
     $params[] = $like;
     $params[] = $like;
     $params[] = $like;

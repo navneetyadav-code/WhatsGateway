@@ -262,12 +262,16 @@ curl -X POST "http://localhost:8080/api/send.php" \
   ],
   "messages": [
     {
-      "id": "wamid.2bad39f34245353e31eeeec923ce4aa5",
+      "id": "142",
       "message_status": "accepted"
     }
   ]
 }
 ```
+
+> `messages[0].id` is the numeric queue id; `provider_message_id` is `null`
+> until the worker actually sends the message (no `wamid.*` id exists at
+> queue time).
 
 ---
 
@@ -779,7 +783,7 @@ WhatsGateway connects directly to WhatsApp Web's multi-device protocol via [Whis
 <details>
 <summary><strong>Q3: Can I drop WhatsGateway into existing codebases built for Meta Cloud API?</strong></summary>
 
-Yes! The endpoint `POST /v20.0/{phone_number_id}/messages` accepts official Meta Graph API JSON payloads (`messaging_product: "whatsapp"`, `recipient_type: "individual"`, `text.body`, etc.) and returns compliant `wamid` response structures.
+Yes! The endpoint `POST /v20.0/{phone_number_id}/messages` accepts official Meta Graph API JSON payloads (`messaging_product: "whatsapp"`, `recipient_type: "individual"`, `text.body`, etc.) and returns a queued response with a numeric `message_id` (`provider_message_id` is `null` until the worker sends it — no `wamid.*` id exists at queue time).
 </details>
 
 <details>

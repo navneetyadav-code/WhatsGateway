@@ -54,7 +54,14 @@ if ($method === 'GET') {
 
     // Paginated directory listing with search & opt-in filtering
     $search = (string) ($_GET['search'] ?? $_GET['q'] ?? '');
-    $optIn = isset($_GET['opt_in']) && $_GET['opt_in'] !== '' ? (int) $_GET['opt_in'] : null;
+    // F-FN-13: (int)'false' is 0, so ?opt_in=false silently filtered to the
+    // opted-OUT list, and any garbage string did the same. Parse as boolean;
+    // unrecognised values mean "no filter".
+    $optIn = null;
+    if (isset($_GET['opt_in']) && $_GET['opt_in'] !== '') {
+        $optInParsed = filter_var($_GET['opt_in'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+        $optIn = $optInParsed === null ? null : ($optInParsed ? 1 : 0);
+    }
     $limit = (int) ($_GET['limit'] ?? 50);
     $offset = (int) ($_GET['offset'] ?? 0);
 
@@ -101,7 +108,11 @@ if ($method === 'POST') {
                 ],
             ], 413);
         } catch (Throwable $e) {
-            json_response(['ok' => false, 'error' => $e->getMessage()], 422);
+            // F-FN-12: a database failure is a 500, not a 422, and the raw
+            // exception text must not leak to the client (contacts-batch.php
+            // already uses 500 for the same failure).
+            error_log('[api/contacts.php] Batch upsert failed: ' . $e->getMessage());
+            json_response(['ok' => false, 'error' => 'Failed to save contacts.'], 500);
         }
     }
 

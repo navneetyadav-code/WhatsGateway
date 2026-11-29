@@ -390,11 +390,13 @@ if ($category === 'rest_api') {
         'data' => json_decode($responseBody ?: '', true) ?? $responseBody
     ]);
 } else {
+    // F-FN-24: unknown categories (e.g. 'webhook', or a typo) previously
+    // returned ok:true without testing anything. Fail loudly instead; add a
+    // real handler for the category rather than simulating success.
     json_response([
-        'ok' => true,
-        'status' => 200,
-        'latency_ms' => 5,
-        'message' => 'Built-in handler simulated successfully.',
-        'data' => $args
-    ]);
+        'ok' => false,
+        'status' => 422,
+        'latency_ms' => round((microtime(true) - $startTime) * 1000),
+        'error' => "Tool category '{$category}' is not supported for live testing."
+    ], 422);
 }

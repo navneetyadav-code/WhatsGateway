@@ -242,7 +242,12 @@ PROMPT;
         if (empty($keys)) continue;
 
         foreach ($keys as $kRecord) {
-            $apiKey = trim((string) ($kRecord['api_key'] ?? ''));
+            // F-FN-03: ai_provider_keys.api_key is stored encrypted
+            // (enc:v1:...). The ciphertext was previously sent to the provider
+            // as the API key, so the AI cascade always failed for saved keys.
+            // decrypt_credential() returns plaintext unchanged when the value
+            // has no enc:v1: prefix, matching enhance-prompt.php.
+            $apiKey = decrypt_credential(trim((string) ($kRecord['api_key'] ?? '')));
             if ($apiKey === '') continue;
 
             $settingModelKey = $prov === 'openrouter' ? ($aiSettings['custom_model'] ?? ($aiSettings['openrouter_model'] ?? '')) : ($aiSettings["{$prov}_model"] ?? '');

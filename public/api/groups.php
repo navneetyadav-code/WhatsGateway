@@ -56,9 +56,11 @@ $sql = 'SELECT group_jid AS id, subject, participants_count, is_admin, announce,
 $params = [$userId];
 
 if ($search !== '') {
-    $sql .= ' AND (subject LIKE ? OR group_jid LIKE ?)';
-    $params[] = '%' . $search . '%';
-    $params[] = '%' . $search . '%';
+    // F-FN-11: escape LIKE wildcards in the search term (see conversations.php).
+    $sql .= ' AND (subject LIKE ? ESCAPE \'!\' OR group_jid LIKE ? ESCAPE \'!\')';
+    $escapedSearch = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search) . '%';
+    $params[] = $escapedSearch;
+    $params[] = $escapedSearch;
 }
 
 $sql .= ' ORDER BY subject ASC';
