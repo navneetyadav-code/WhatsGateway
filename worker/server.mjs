@@ -120,8 +120,20 @@ function isMissingSleepingColumnError(error) {
 }
 const logger = pino({ level: process.env.LOG_LEVEL || 'warn' });
 
-if (APP_ENV === 'production' && (WORKER_TOKEN.length < 32 || WORKER_TOKEN === 'change-this-worker-token-before-production')) {
-  throw new Error('Set a random WORKER_TOKEN of at least 32 characters before running the worker in production.');
+if (APP_ENV === 'production') {
+  // F-SEC-01: reject every published placeholder/default, not just the config
+  // default — a length check alone passes the .env.example (35 chars) and
+  // docker-compose.yml (44 chars) defaults.
+  const DENIED_SECRETS = new Set([
+    'change-this-worker-token-before-production',
+    'generate-a-strong-secret-token-here',
+    'generate-a-strong-secret-token-32-chars-long',
+    'generate-a-strong-32-char-encryption-key-for-credentials-at-rest',
+    'default-whats-gateway-secure-key-32b',
+  ]);
+  if (WORKER_TOKEN.length < 32 || DENIED_SECRETS.has(WORKER_TOKEN)) {
+    throw new Error('Set a random WORKER_TOKEN of at least 32 characters before running the worker in production. Do not use a value published in .env.example or docker-compose.yml.');
+  }
 }
 
 mkdirSync(SESSION_DIR, { recursive: true });

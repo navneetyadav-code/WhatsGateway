@@ -54,12 +54,25 @@ $appEnv = config_env('APP_ENV', 'local');
 $workerToken = config_env('WORKER_TOKEN', 'change-this-worker-token-before-production');
 $workerPort = config_env('WORKER_PORT', '3107');
 
+// F-SEC-01: Values published in the public repo (.env.example, docker-compose.yml,
+// config defaults). Production must refuse ALL of them, not just the config
+// default — a length check alone passes the 35/44-char published defaults.
+// Keep in sync with Crypto::DENIED_SECRETS, crypto-helper.mjs and
+// media_signing_secret().
+$deniedSecrets = [
+    'change-this-worker-token-before-production',
+    'generate-a-strong-secret-token-here',
+    'generate-a-strong-secret-token-32-chars-long',
+    'generate-a-strong-32-char-encryption-key-for-credentials-at-rest',
+    'default-whats-gateway-secure-key-32b',
+];
+
 if (!ctype_digit((string) $workerPort) || (int) $workerPort < 1 || (int) $workerPort > 65535) {
     throw new RuntimeException('WORKER_PORT must be a valid TCP port number.');
 }
 
-if ($appEnv === 'production' && (strlen($workerToken) < 32 || $workerToken === 'change-this-worker-token-before-production')) {
-    throw new RuntimeException('Set a random WORKER_TOKEN of at least 32 characters before running in production.');
+if ($appEnv === 'production' && (strlen($workerToken) < 32 || in_array($workerToken, $deniedSecrets, true))) {
+    throw new RuntimeException('Set a random WORKER_TOKEN of at least 32 characters before running in production. Do not use a value published in .env.example or docker-compose.yml.');
 }
 
 $dbHost = config_env('DB_HOST', '127.0.0.1');

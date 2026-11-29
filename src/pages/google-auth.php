@@ -135,6 +135,7 @@ if (isset($_GET['code'])) {
         }
 
         $_SESSION['user_id'] = (int) $user['id'];
+        bind_session_to_password($user);
         if ((int) ($user['onboarding_completed'] ?? 1) === 0) {
             redirect_to('index.php?page=onboarding');
         }

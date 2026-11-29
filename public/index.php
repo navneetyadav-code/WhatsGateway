@@ -1616,6 +1616,15 @@ if (($page === 'settings-security' || $page === 'security' || ($page === 'settin
     }
 
     if ($action === 'set_password') {
+        // F-SEC-06: set_password is only for Google-only accounts, which have
+        // password_set = 0 (their users.password_hash is a random value the
+        // user never knew). An account that already has a password must use
+        // change_password, which verifies the current password.
+        if (!empty($sec['password_set'])) {
+            flash('error', 'Your account already has a password. Use Change Password to update it.');
+            redirect_to('index.php?page=settings&tab=security');
+        }
+
         $newPassword = (string) ($_POST['new_password'] ?? '');
         $confirmPassword = (string) ($_POST['confirm_password'] ?? '');
 

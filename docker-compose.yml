@@ -43,7 +43,7 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:-gateway_user_password}
       DEFAULT_COUNTRY_CODE: in
       WORKER_PORT: 3107
-      WORKER_TOKEN: ${WORKER_TOKEN:-generate-a-strong-secret-token-32-chars-long}
+      WORKER_TOKEN: ${WORKER_TOKEN:?Set a strong WORKER_TOKEN before starting the stack (e.g. export WORKER_TOKEN=$(openssl rand -hex 32))}
     volumes:
       - whatsgateway_sessions:/var/www/html/whatsapp-api-data/sessions
       - whatsgateway_uploads:/var/www/html/public/uploads

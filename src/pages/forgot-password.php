@@ -49,11 +49,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $activeCooldown = $stmtCooldown->fetch();
         if ($activeCooldown) {
             $waitLeft = max(1, (int) $activeCooldown['rem_sec'] - (14 * 60));
-            json_response([
-                'ok' => false, 
-                'error' => "Please wait {$waitLeft} seconds before requesting a new OTP.",
-                'cooldown' => $waitLeft
-            ], 429);
+            // F-SEC-07: answer with a uniform success + cooldown instead of
+            // 429 — the 429 only fires for addresses that recently received an
+            // OTP, so it leaks account existence. The JS already starts the
+            // resend cooldown from data.cooldown on success.
+            json_response(['ok' => true, 'cooldown' => $waitLeft]);
         }
 
         // 2. Rate Limit: Max 5 OTP requests per 15 minutes per email account
@@ -85,10 +85,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $targetUserId = (int) $user['id'];
         $userId = $targetUserId;
         $phone = $user['phone'] ?? '';
+        // F-SEC-07: do NOT delete previous OTP rows here. Deleting them made
+        // the 5-per-15-min limit above unreachable (the count could never
+        // exceed 1) and let an attacker invalidate the victim's current OTP
+        // on every re-request. Rows now coexist; verify_otp accepts any
+        // unexpired code, and expired rows are purged by DatabaseMaintenance.
         $otp = sprintf('%06d', random_int(0, 999999));
-
-        // Purge previous active tokens for this email before inserting the new one
-        $pdo->prepare("DELETE FROM password_resets WHERE email = ?")->execute([$email]);
 
         $stmt = $pdo->prepare("INSERT INTO password_resets (email, phone, otp, expires_at) VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL 15 MINUTE))");
         $stmt->execute([$email, $phone, hash('sha256', $otp)]);
@@ -205,12 +207,23 @@ It expires in 15 minutes.";
         }
 
         $pdo = Database::pdo();
-        $stmt = $pdo->prepare("SELECT * FROM password_resets WHERE email = ? AND expires_at > NOW() ORDER BY expires_at DESC LIMIT 1");
+        // F-SEC-07: accept ANY unexpired code for this email, not just the
+        // latest — otherwise an attacker's re-request invalidates the
+        // victim's current OTP (reset DoS). Rows are bounded by the
+        // 5-per-15-min limit in request_otp.
+        $stmt = $pdo->prepare("SELECT * FROM password_resets WHERE email = ? AND expires_at > NOW() ORDER BY expires_at DESC");
         $stmt->execute([$email]);
-        $reset = $stmt->fetch();
+        $resets = $stmt->fetchAll();
 
         $submittedHash = hash('sha256', $otp);
-        $isValidOtp = $reset && (hash_equals((string) $reset['otp'], $submittedHash) || hash_equals((string) $reset['otp'], $otp));
+        $reset = null;
+        foreach ($resets as $candidate) {
+            if (hash_equals((string) $candidate['otp'], $submittedHash) || hash_equals((string) $candidate['otp'], $otp)) {
+                $reset = $candidate;
+                break;
+            }
+        }
+        $isValidOtp = $reset !== null;
         if (!$reset || !$isValidOtp) {
             record_failed_login($email);
 
