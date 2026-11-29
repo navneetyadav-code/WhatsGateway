@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   # MySQL Database Service
   db:
@@ -16,7 +14,8 @@ services:
     ports:
       - "3306:3306"
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-proot_secure_password"]
+      # Use the configured root password (MYSQL_PWD avoids putting it in argv).
+      test: ["CMD-SHELL", "MYSQL_PWD=$${MYSQL_ROOT_PASSWORD:-root_secure_password} mysqladmin ping -h localhost -u root"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -48,6 +47,15 @@ services:
       - whatsgateway_sessions:/var/www/html/whatsapp-api-data/sessions
       - whatsgateway_uploads:/var/www/html/public/uploads
       - whatsgateway_backups:/var/www/html/storage/backups
+    # The image has no HEALTHCHECK; this probes the same endpoint Render uses
+    # so `docker compose ps` reports the app as healthy only when PHP, the
+    # database schema and the worker are all up (health.php returns 503 else).
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1/api/health.php"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
 
 volumes:
   whatsgateway_mysql_data:

@@ -8,8 +8,14 @@ export WORKER_PORT="${WORKER_PORT:-3107}"
 # URL here so PHP cannot accidentally probe the public site or another handler.
 export WORKER_URL="http://127.0.0.1:${WORKER_PORT}"
 
-# Pass defined environment variables to Apache mod_php cleanly without AH01506 warnings
-CANDIDATE_VARS="DB_HOST DB_PORT DB_USER DB_PASSWORD DB_NAME DB_DSN DB_SSL DB_SSL_CA APP_ENV APP_KEY WORKER_URL WORKER_PORT WORKER_TOKEN WA_SESSION_DIR DEFAULT_COUNTRY_CODE APP_PUBLIC_URL APP_BASE_PATH CUSTOM_API_KEY CUSTOM_MODEL CUSTOM_ENDPOINT GEMINI_API_KEY GROQ_API_KEY ALLOW_GLOBAL_AI_FALLBACK INITIAL_ADMIN_EMAIL INITIAL_ADMIN_PASSWORD INITIAL_ADMIN_NAME"
+# Pass defined environment variables to Apache mod_php cleanly without AH01506 warnings.
+# APP_KEY is always passed (see the echo below); the Node worker does NOT need
+# PassEnv — supervisord children inherit the container environment directly, so
+# the worker-only vars (CUSTOM_*, GEMINI/GROQ/OPENROUTER keys,
+# ALLOW_GLOBAL_AI_FALLBACK, DEFAULT_*_MODEL) are listed here only so that any
+# future PHP reader sees them. Keep this list in sync with the variables PHP
+# actually reads (config/app.php, src/lib/*) and with .env.example.
+CANDIDATE_VARS="DB_HOST DB_PORT DB_USER DB_PASSWORD DB_NAME DB_DSN DB_SSL DB_SSL_CA APP_ENV WORKER_URL WORKER_PORT WORKER_TOKEN WA_SESSION_DIR DEFAULT_COUNTRY_CODE APP_PUBLIC_URL APP_URL APP_BASE_PATH APP_NAME APP_SESSION_NAME APP_SECURE_COOKIES APP_TIMEZONE APP_AUTHOR_NAME APP_SUPPORT_EMAIL APP_REPO_URL APP_RESTRICTED_NOTICE ENABLE_TEST_PAGE ENABLE_REGISTRATION DISABLE_PASSWORD_LOGIN ALLOW_NEW_DEVICES ALLOW_QUERY_AUTH ADMIN_EMAIL LOGIN_MAX_ATTEMPTS LOGIN_LOCKOUT_MINUTES OTP_VIA_EMAIL OTP_VIA_PHONE SYSTEM_API_KEY SYSTEM_API_SECRET SMTP_HOST SMTP_PORT SMTP_USER SMTP_PASS SMTP_FROM SMTP_FROM_NAME RESEND_API_KEY BREVO_API_KEY GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET TRUSTED_PROXIES CUSTOM_API_KEY CUSTOM_MODEL CUSTOM_ENDPOINT GEMINI_API_KEY GROQ_API_KEY OPENROUTER_API_KEY ALLOW_GLOBAL_AI_FALLBACK INITIAL_ADMIN_EMAIL INITIAL_ADMIN_PASSWORD INITIAL_ADMIN_NAME"
 ACTIVE_PASS_VARS=""
 for VAR in $CANDIDATE_VARS; do
     if [ -n "${!VAR+x}" ]; then
@@ -35,9 +41,15 @@ php /var/www/html/scripts/migrate.php
 
 # Optional private first-account bootstrap. Credentials are read only from the
 # deployment environment and are never written to logs or passed as arguments.
-if [[ -n "${INITIAL_ADMIN_EMAIL:-}" || -n "${INITIAL_ADMIN_PASSWORD:-}" ]]; then
+# Both values are required: create-initial-admin.php exits non-zero when either
+# is missing, and with `set -e` that would abort container startup (restart
+# loop) if only one of them were set, so do not start the bootstrap on a
+# half-configured pair — warn and continue without an admin account instead.
+if [[ -n "${INITIAL_ADMIN_EMAIL:-}" && -n "${INITIAL_ADMIN_PASSWORD:-}" ]]; then
     export INITIAL_ADMIN_EMAIL INITIAL_ADMIN_PASSWORD INITIAL_ADMIN_NAME
     php /var/www/html/scripts/create-initial-admin.php
+elif [[ -n "${INITIAL_ADMIN_EMAIL:-}" || -n "${INITIAL_ADMIN_PASSWORD:-}" ]]; then
+    echo "[entrypoint] WARNING: only one of INITIAL_ADMIN_EMAIL / INITIAL_ADMIN_PASSWORD is set; skipping initial-admin bootstrap (both are required)." >&2
 fi
 
 exec /usr/bin/supervisord -c /etc/supervisor/conf.d/supervisord.conf

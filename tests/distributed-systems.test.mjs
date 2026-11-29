@@ -108,9 +108,9 @@ test('DIST-02: worker/server.mjs implements distributed session leasing and rele
   );
 
   assert.equal(
-    serverSource.includes('const hasLease = await acquireSessionLease(userId, WORKER_ID, 30)'),
+    serverSource.includes('const hasLease = await acquireSessionLeaseWithRetry(userId, WORKER_ID, 30)'),
     true,
-    'startSession must guard socket creation with acquireSessionLease'
+    'startSession must guard socket creation with acquireSessionLeaseWithRetry'
   );
 
   assert.equal(
@@ -193,9 +193,9 @@ test('DIST-03: worker/server.mjs eliminates global webhook lock and uses concurr
   );
 
   assert.equal(
-    serverSource.includes('LIMIT ?'),
+    serverSource.includes('LIMIT ${availableSlots}'),
     true,
-    'worker/server.mjs must fetch batch of jobs with LIMIT ? instead of LIMIT 1'
+    'worker/server.mjs must fetch a batch of jobs with LIMIT ${availableSlots} instead of LIMIT 1'
   );
 });
 

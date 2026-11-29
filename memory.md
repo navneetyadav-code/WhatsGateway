@@ -34,7 +34,7 @@
 - **The Problem:** In WhatsApp multi-device, messages frequently arrive with an internal Linked Device Identifier JID (`28343109968029@lid`) instead of the phone number JID (`919507286092@s.whatsapp.net`). If recorded raw, the number displays as `+28343109968029` and breaks two-way conversation threading (outgoing replies go to the real phone number while inbound messages are filed under the LID).
 - **The Solution:** Added `resolveJidToPhone(userId, jid, session)` in `worker/server.mjs`:
   1. Checks Baileys in-memory signal store `sock.signalRepository.lidMapping.getPNForLID(jid)`.
-  2. Reads disk reverse mapping: `C:\xampp\whatsapp-api-data\sessions\user_${userId}\lid-mapping-${lidUser}_reverse.json`.
+  2. Reads disk reverse mapping: `<session-dir>/user_${userId}/lid-mapping-${lidUser}_reverse.json`, where the session dir comes from `WA_SESSION_DIR` (default `/var/www/html/whatsapp-api-data/sessions` on Linux; see `whatsapp_session_dir()` in `src/lib/Support.php`).
   3. Scans forward mapping files in the session directory if reverse file is missing.
   4. Automatically canonicalizes Indian numbers to `91...` format.
   5. Both inbound messages and outbound messages are mapped to the exact same canonical conversation thread!

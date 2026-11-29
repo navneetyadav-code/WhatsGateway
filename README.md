@@ -200,7 +200,7 @@ cd WhatsGateway
 cp .env.example .env
 # Edit .env with your database credentials and APP_PUBLIC_URL
 
-# 3. Run database migrations (17 application tables)
+# 3. Run database migrations (35 application tables)
 php scripts/migrate.php
 
 # 4. Install worker dependencies
@@ -640,7 +640,7 @@ The repository includes a production [`Dockerfile`](Dockerfile) with Supervisor 
    - `APP_ENV=production`, `APP_PUBLIC_URL=https://your-service.onrender.com`, `APP_BASE_PATH=`
    - `WORKER_TOKEN=your-random-32-char-token`, `ENABLE_REGISTRATION=false`
 3. **Provision the First Admin Account:** Set temporary environment variables `INITIAL_ADMIN_EMAIL` and `INITIAL_ADMIN_PASSWORD` (minimum 12 characters). The Docker entrypoint executes [`scripts/create-initial-admin.php`](scripts/create-initial-admin.php) before launching services. Once created, delete these variables from your dashboard.
-4. Startup automatically executes `php scripts/migrate.php` to verify all 17 tables are ready.
+4. Startup automatically executes `php scripts/migrate.php` to verify all 35 tables are ready.
 5. Verify health: `https://your-service.onrender.com/api/health.php` returns `status: "healthy"` and `database.ok: true`.
 
 ### Linux VPS Service Management (PM2)

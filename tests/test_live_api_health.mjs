@@ -1,5 +1,11 @@
-import mysql from 'mysql2/promise';
-import { UniversalToolsRegistry } from './tools-engine.mjs';
+// mysql2 lives in worker/node_modules (installed by `npm ci` in worker/);
+// there is no node_modules at the repo root, so resolve it via the worker
+// package.json instead of a bare specifier (which Node cannot resolve
+// from tests/). tools-engine.mjs also lives under worker/, not tests/.
+import { createRequire } from 'node:module';
+const requireWorker = createRequire(new URL('../worker/package.json', import.meta.url));
+const mysql = requireWorker('mysql2/promise');
+import { UniversalToolsRegistry } from '../worker/tools-engine.mjs';
 
 async function testEndpoints() {
   const pool = mysql.createPool({ host: '127.0.0.1', user: 'root', password: '', database: 'whatsapp_api' });
@@ -52,6 +58,11 @@ async function testEndpoints() {
   } else {
     console.log('\n⚠️ Some endpoints did not return HTTP 200.');
   }
+
+  // F-DO-28: exit non-zero on failure so a test runner / gate can see it.
+  // Previously the script always exited 0 and node --test reported a pass
+  // even with all endpoints failing.
+  process.exit(allPassed ? 0 : 1);
 }
 
 testEndpoints().catch(console.error);

@@ -1,9 +1,19 @@
 .git
 .github
 .env
+.env.*
 node_modules
 worker/node_modules
 vendor
 scratch
 *.log
+*.pem
+# ...except the bundled TiDB CA certificate, which src/lib/Database.php
+# uses as a fallback CA bundle for TLS database connections.
+!prod/isrgrootx1.pem
+*.key
 whatsapp-api-data
+# Runtime user data must never be baked into the image: local uploads and
+# database backups can contain user media and database dumps.
+public/uploads/*
+storage/backups/*

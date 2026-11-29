@@ -32,13 +32,20 @@ RUN mkdir -p /var/www/html/whatsapp-api-data/sessions /var/log/supervisor \
     && ln -sf /var/www/html/public /var/www/html/public/public \
     && chown -R www-data:www-data /var/www/html
 
-# Install worker dependencies
-RUN cd /var/www/html/worker && npm install --omit=dev
+# Install worker dependencies (npm ci honours package-lock.json exactly; plain
+# `npm install` could resolve the ^ ranges to newer minors than the lockfile).
+RUN cd /var/www/html/worker && npm ci --omit=dev --no-audit --no-fund
 
 # Copy supervisor configuration and set entrypoint
 COPY docker/supervisord.conf /etc/supervisor/conf.d/supervisord.conf
 RUN chmod +x /var/www/html/docker/entrypoint.sh
 
 EXPOSE 80
+
+# Fail the container health status when PHP, the DB schema or the worker is
+# down (health.php answers 503 in that case). Render uses the same endpoint
+# as its health-check path; docker compose reports it via `docker compose ps`.
+HEALTHCHECK --interval=30s --timeout=10s --retries=3 --start-period=60s \
+  CMD curl -fsS http://127.0.0.1/api/health.php || exit 1
 
 CMD ["/var/www/html/docker/entrypoint.sh"]
