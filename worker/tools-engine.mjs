@@ -341,6 +341,9 @@ export async function sendNodeSmtpEmail({ to, subject, body, cc }) {
       host,
       port,
       secure: port === 465,
+      // Fail closed: on non-465 ports, refuse to send if the server does
+      // not offer STARTTLS — otherwise credentials go out in plaintext.
+      requireTLS: port !== 465,
       auth: { user, pass },
       tls: { rejectUnauthorized: true }
     });
