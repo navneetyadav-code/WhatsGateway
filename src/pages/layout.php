@@ -541,8 +541,8 @@ $isSupportMode = ($workspaceMode === 'support');
         <?php if (!$isPersonalMode && !$isApiOnly): ?>
         <div id="globalEscalationBanner" class="hidden mx-4 sm:mx-6 mt-3 bg-gradient-to-r from-rose-600 via-rose-700 to-red-800 text-white rounded-xl p-3 px-4 shadow-xl border border-rose-500/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in fade-in slide-in-from-top-2 duration-200 z-30 shrink-0">
             <div class="flex items-center gap-3 min-w-0">
-                <span class="w-8 h-8 rounded-lg bg-white/20 backdrop-blur-xs flex items-center justify-center text-base shrink-0 animate-bounce">
-                    🚨
+                <span class="w-8 h-8 rounded-lg bg-white/20 backdrop-blur-xs flex items-center justify-center shrink-0">
+                    <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
                 </span>
                 <div class="min-w-0">
                     <div class="flex items-center gap-2">
@@ -556,8 +556,9 @@ $isSupportMode = ($workspaceMode === 'support');
                 <a id="globalEscalationOpenChatBtn" href="<?= e(base_url('index.php?page=live-chat')) ?>" class="px-3 py-1.5 rounded-lg bg-white text-rose-700 hover:bg-rose-50 text-xs font-bold shadow-xs transition-all active:scale-[0.98]">
                     Open Live Chat ➔
                 </a>
-                <button type="button" id="globalEscalationSilenceBtn" class="px-2.5 py-1.5 rounded-lg bg-rose-900/80 hover:bg-rose-950 text-white text-xs font-medium border border-rose-400/30 transition-all" title="Acknowledge and silence buzzer">
-                    🔕 Silence Alarm
+                <button type="button" id="globalEscalationSilenceBtn" class="px-2.5 py-1.5 rounded-lg bg-rose-900/80 hover:bg-rose-950 text-white text-xs font-medium border border-rose-400/30 transition-all inline-flex items-center gap-1.5 cursor-pointer" title="Acknowledge and silence buzzer">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2"></path></svg>
+                    <span>Silence Alarm</span>
                 </button>
             </div>
         </div>

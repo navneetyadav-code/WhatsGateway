@@ -4,11 +4,11 @@
             <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Overview</h1>
             <p class="text-[13px] text-slate-500 mt-0.5 font-medium">Monitor message delivery, queue health, and your WhatsApp connection.</p>
         </div>
-        <div class="flex items-center gap-2">
-            <a href="<?= e(base_url('index.php?page=webhooks')) ?>" class="px-3 py-1.5 text-[12px] font-semibold text-slate-700 bg-white border border-slate-200/90 rounded-lg shadow-subtle hover:bg-slate-50 hover:text-slate-900 transition-all btn-tactile">
+        <div class="flex flex-wrap items-center gap-2">
+            <a href="<?= e(base_url('index.php?page=webhooks')) ?>" class="px-3 py-2 text-[12px] font-semibold text-slate-700 bg-white border border-slate-200/90 rounded-lg shadow-subtle hover:bg-slate-50 hover:text-slate-900 transition-all btn-tactile">
                 Manage Webhooks
             </a>
-            <a href="<?= e(base_url('index.php?page=message')) ?>" class="px-3.5 py-1.5 text-[12px] font-semibold text-white bg-slate-900 rounded-lg shadow-sm hover:bg-slate-800 transition-all flex items-center gap-1.5 btn-tactile">
+            <a href="<?= e(base_url('index.php?page=message')) ?>" class="px-3.5 py-2 text-[12px] font-semibold text-white bg-slate-900 rounded-lg shadow-sm hover:bg-slate-800 transition-all flex items-center gap-1.5 btn-tactile">
                 <svg class="w-3.5 h-3.5 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
                 <span>Send Message</span>
             </a>
@@ -25,6 +25,7 @@
                     <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
                     WhatsApp connection
                 </span>
+                <span id="railDeviceBadgeWrap">
                 <?php if ($deviceConnected): ?>
                     <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/60">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 ring-2 ring-emerald-500/20"></span>
@@ -36,9 +37,10 @@
                         Unpaired
                     </span>
                 <?php endif; ?>
+                </span>
             </div>
             
-            <div class="space-y-1">
+            <div id="railDeviceBody" class="space-y-1">
                 <?php if ($deviceConnected): ?>
                     <div class="font-mono text-base font-bold text-slate-900 tracking-tight tabular-nums">
                         <?= e($session['phone'] ?: 'Active Session') ?>
@@ -56,7 +58,7 @@
             
             <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px]">
                 <span class="text-slate-400 font-mono text-[10px]">Baileys v6.6</span>
-                <a href="<?= e(base_url('index.php?page=device')) ?>" class="font-semibold text-emerald-600 hover:text-emerald-700 transition-colors flex items-center gap-0.5">
+                <a id="railDeviceLink" href="<?= e(base_url('index.php?page=device')) ?>" class="font-semibold text-emerald-600 hover:text-emerald-700 transition-colors flex items-center gap-0.5">
                     <?= $deviceConnected ? 'Inspect' : 'Pair Now' ?> &rarr;
                 </a>
             </div>
@@ -69,26 +71,24 @@
                     <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
                     Outbound delivery
                 </span>
-                <span class="text-[11px] font-mono text-slate-500 tabular-nums font-medium"><?= number_format($deliveryTotal) ?> msgs</span>
+                <span id="railDeliveryTotal" class="text-[11px] font-mono text-slate-500 tabular-nums font-medium"><?= number_format($deliveryTotal) ?> msgs</span>
             </div>
             
             <div class="space-y-1">
                 <div class="flex items-baseline gap-2">
-                    <span class="font-mono text-2xl font-bold text-slate-900 tabular-nums"><?= $sentRate ?>%</span>
+                    <span id="railSentRate" class="font-mono text-2xl font-bold text-slate-900 tabular-nums"><?= $sentRate ?>%</span>
                     <span class="text-[11px] text-slate-500 font-medium">delivered</span>
                 </div>
                 <!-- Real calibrated ratio track -->
                 <div class="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden flex mt-2">
-                    <div class="bg-emerald-500 h-full rounded-full transition-all" style="width: <?= max(3, $sentRate) ?>%"></div>
-                    <?php if ($failureRate > 0): ?>
-                        <div class="bg-rose-400 h-full rounded-full transition-all" style="width: <?= $failureRate ?>%"></div>
-                    <?php endif; ?>
+                    <div id="railSentBar" class="bg-emerald-500 h-full rounded-full transition-all" style="width: <?= $deliveryTotal > 0 ? max(3, $sentRate) : 0 ?>%"></div>
+                    <div id="railFailedBar" class="bg-rose-400 h-full rounded-full transition-all <?= $failureRate > 0 ? '' : 'hidden' ?>" style="width: <?= $failureRate ?>%"></div>
                 </div>
             </div>
             
             <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 font-medium">
-                <span class="text-emerald-600 font-mono font-semibold tabular-nums"><?= number_format($sentCount) ?> sent</span>
-                <span class="text-rose-500 font-mono font-semibold tabular-nums"><?= number_format($failedCount) ?> failed</span>
+                <span id="railSentCount" class="text-emerald-600 font-mono font-semibold tabular-nums"><?= number_format($sentCount) ?> sent</span>
+                <span id="railFailedCount" class="text-rose-500 font-mono font-semibold tabular-nums"><?= number_format($failedCount) ?> failed</span>
             </div>
         </div>
 
@@ -99,25 +99,19 @@
                     <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h7"></path></svg>
                     Queue backlog
                 </span>
-                <?php if ($queueDepth === 0): ?>
-                    <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-600 font-mono">
-                        Drain: 0ms
-                    </span>
-                <?php else: ?>
-                    <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-700 font-mono">
-                        Active Backlog
-                    </span>
-                <?php endif; ?>
+                <span id="railQueueBadge" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold font-mono <?= $queueDepth === 0 ? 'bg-slate-100 text-slate-600' : 'bg-amber-50 text-amber-700' ?>">
+                    <?= $queueDepth === 0 ? 'Drain: 0ms' : 'Active Backlog' ?>
+                </span>
             </div>
             
             <div class="space-y-1">
                 <div class="flex items-baseline gap-2">
-                    <span class="font-mono text-2xl font-bold tabular-nums <?= $queueDepth > 0 ? 'text-amber-600' : 'text-slate-900' ?>"><?= number_format($queueDepth) ?></span>
+                    <span id="railQueueDepth" class="font-mono text-2xl font-bold tabular-nums <?= $queueDepth > 0 ? 'text-amber-600' : 'text-slate-900' ?>"><?= number_format($queueDepth) ?></span>
                     <span class="text-[11px] text-slate-500 font-medium">pending</span>
                 </div>
                 <div class="flex items-center gap-3 text-[11px] text-slate-500 font-medium">
-                    <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span> <?= $processingCount ?> in-flight</span>
-                    <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-slate-300"></span> <?= $queuedCount ?> queued</span>
+                    <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span> <span id="railProcessingCount"><?= $processingCount ?> in-flight</span></span>
+                    <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-slate-300"></span> <span id="railQueuedCount"><?= $queuedCount ?> queued</span></span>
                 </div>
             </div>
             
@@ -143,25 +137,19 @@
             
             <div class="space-y-1">
                 <div class="flex items-baseline gap-2">
-                    <span class="font-mono text-2xl font-bold text-slate-900 tabular-nums"><?= $activeApiKeyCount ?></span>
+                    <span id="railApiKeyCount" class="font-mono text-2xl font-bold text-slate-900 tabular-nums"><?= $activeApiKeyCount ?></span>
                     <span class="text-[11px] text-slate-500 font-medium">active keys</span>
                 </div>
-                <div class="text-[11px] text-slate-500 truncate font-mono">
+                <div id="railWebhookStatus" class="text-[11px] text-slate-500 truncate font-mono">
                     <?= $webhookEnabled ? 'Webhook: ' . e(parse_url($webhook['target_url'] ?? '', PHP_URL_HOST)) : 'Webhook: Off' ?>
                 </div>
             </div>
             
             <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px]">
-                <span class="text-slate-400 font-mono text-[10px]"><?= number_format($apiRequestCount) ?> requests</span>
-                <?php if ($activeApiKeyCount === 0): ?>
-                    <a href="<?= e(base_url('index.php?page=api-keys')) ?>" class="font-semibold text-emerald-600 hover:text-emerald-700 transition-colors flex items-center gap-0.5">
-                        + Create Key &rarr;
-                    </a>
-                <?php else: ?>
-                    <a href="<?= e(base_url('index.php?page=api-keys')) ?>" class="font-semibold text-slate-700 hover:text-slate-900 transition-colors">
-                        Manage Keys &rarr;
-                    </a>
-                <?php endif; ?>
+                <span id="railApiRequestCount" class="text-slate-400 font-mono text-[10px]"><?= number_format($apiRequestCount) ?> requests</span>
+                <a id="railApiKeyAction" href="<?= e(base_url('index.php?page=api-keys')) ?>" class="font-semibold <?= $activeApiKeyCount === 0 ? 'text-emerald-600 hover:text-emerald-700' : 'text-slate-700 hover:text-slate-900' ?> transition-colors flex items-center gap-0.5">
+                    <?= $activeApiKeyCount === 0 ? '+ Create Key' : 'Manage Keys' ?> &rarr;
+                </a>
             </div>
         </div>
 
@@ -170,147 +158,53 @@
     <!-- OpenWA-Adapted Message Traffic & Analytics Graphs -->
     <section class="dashboard-charts space-y-4">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div class="flex items-center gap-2.5">
-                <div class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center border border-emerald-200/60 shadow-xs shrink-0">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 20V10M12 20V4M6 20v-6"></path></svg>
+            <div class="border-l-2 border-emerald-500 pl-3">
+                <div class="text-[10px] font-mono font-semibold uppercase tracking-widest text-slate-400">
+                    Telemetry &amp; Throughput
                 </div>
-                <div>
-                    <h2 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
-                        Message Traffic & Analytics
-                        <span class="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/60 font-mono">
-                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span> LIVE
-                        </span>
-                    </h2>
-                    <p class="text-[11px] text-slate-500 font-medium">Message volume, payload distribution, and active chats</p>
-                </div>
+                <h2 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight leading-snug mt-0.5">
+                    Message Traffic &amp; Analytics
+                </h2>
+                <p class="text-[11px] text-slate-500 font-medium">Message volume, payload distribution, and active chats</p>
             </div>
 
             <!-- Segmented Pill Period Selector (24h / 7d / 30d) -->
             <div class="inline-flex gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200/80 shadow-xs self-start sm:self-auto shrink-0" role="group" aria-label="Message traffic period selector">
-                <button type="button" data-period="24h" class="chart-period-btn px-3 py-1 text-[11px] font-semibold rounded-md transition-all text-slate-600 hover:text-slate-900 border border-transparent cursor-pointer focus:outline-hidden focus:ring-1 focus:ring-slate-400">
+                <button type="button" data-period="24h" class="chart-period-btn px-3 py-1.5 text-[11px] font-semibold rounded-md transition-all text-slate-600 hover:text-slate-900 border border-transparent cursor-pointer focus:outline-hidden focus:ring-1 focus:ring-slate-400 touch-manipulation">
                     24 Hours
                 </button>
-                <button type="button" data-period="7d" class="chart-period-btn px-3 py-1 text-[11px] font-bold rounded-md transition-all bg-white text-slate-900 shadow-xs border border-slate-200/60 cursor-pointer focus:outline-hidden focus:ring-1 focus:ring-slate-400">
+                <button type="button" data-period="7d" class="chart-period-btn px-3 py-1.5 text-[11px] font-bold rounded-md transition-all bg-white text-slate-900 shadow-xs border border-slate-200/60 cursor-pointer focus:outline-hidden focus:ring-1 focus:ring-slate-400 touch-manipulation">
                     7 Days
                 </button>
-                <button type="button" data-period="30d" class="chart-period-btn px-3 py-1 text-[11px] font-semibold rounded-md transition-all text-slate-600 hover:text-slate-900 border border-transparent cursor-pointer focus:outline-hidden focus:ring-1 focus:ring-slate-400">
+                <button type="button" data-period="30d" class="chart-period-btn px-3 py-1.5 text-[11px] font-semibold rounded-md transition-all text-slate-600 hover:text-slate-900 border border-transparent cursor-pointer focus:outline-hidden focus:ring-1 focus:ring-slate-400 touch-manipulation">
                     30 Days
                 </button>
             </div>
         </div>
 
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <!-- Chart 1: Messages Over Time (Wide - Spans full width) -->
-            <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200/80 p-4 sm:p-5 shadow-card flex flex-col justify-between min-w-0">
-                <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-3">
-                    <div>
-                        <h3 class="text-[12px] font-bold text-slate-900 tracking-tight flex items-center gap-2">
-                            <span>Messages Over Time (Sent vs. Received)</span>
-                            <span id="timeSeriesPeriodLabel" class="text-[10px] font-mono normal-case px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-semibold">7 Days Volume (Daily)</span>
-                        </h3>
-                        <p class="text-[11px] text-slate-500 mt-0.5">Dual-stream comparison between outbound automated replies and inbound messages</p>
-                    </div>
-                    <div class="flex flex-wrap items-center justify-start lg:justify-end gap-2 text-[11px] font-medium shrink-0 pt-1 lg:pt-0">
-                        <div class="flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-50 border border-slate-200/60">
-                            <span class="w-2 h-2 rounded-full bg-purple-500 shadow-xs"></span>
-                            <span class="text-slate-600 font-medium">API Calls: <b id="chartApiCallsTotal" class="font-mono text-slate-900 tabular-nums font-bold"><?= (int) ($chartStats['totals']['api_calls'] ?? 0) ?></b></span>
-                        </div>
-                        <div class="flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-50 border border-slate-200/60">
-                            <span class="w-2 h-2 rounded-full bg-emerald-500 shadow-xs"></span>
-                            <span class="text-slate-600 font-medium">Bot Sent: <b id="chartBotTotal" class="font-mono text-slate-900 tabular-nums font-bold"><?= (int) ($chartStats['totals']['bot_sent'] ?? 0) ?></b></span>
-                        </div>
-                        <div class="flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-50 border border-slate-200/60">
-                            <span class="w-2 h-2 rounded-full bg-amber-500 shadow-xs"></span>
-                            <span class="text-slate-600 font-medium">Queued: <b id="chartQueuedTotal" class="font-mono text-slate-900 tabular-nums font-bold"><?= (int) ($chartStats['totals']['queued'] ?? 0) ?></b></span>
-                        </div>
-                        <div class="flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-50 border border-slate-200/60">
-                            <span class="w-2 h-2 rounded-full bg-rose-500 shadow-xs"></span>
-                            <span class="text-slate-600 font-medium">Failed: <b id="chartFailedTotal" class="font-mono text-slate-900 tabular-nums font-bold"><?= (int) ($chartStats['totals']['failed'] ?? 0) ?></b></span>
-                        </div>
-                        <div class="flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-50 border border-slate-200/60">
-                            <span class="w-2 h-2 rounded-full bg-blue-500 shadow-xs"></span>
-                            <span class="text-slate-600 font-medium">Received: <b id="chartRecvTotal" class="font-mono text-slate-900 tabular-nums font-bold"><?= (int) ($chartStats['totals']['received'] ?? 0) ?></b></span>
-                        </div>
-                        <div class="flex items-center gap-1.5 pl-1">
-                            <span id="analyticsStatus" class="text-[10px] text-emerald-600 font-semibold" aria-live="polite">Live data</span>
-                            <button id="analyticsRetry" type="button" class="hidden text-[10px] font-semibold text-rose-600 hover:text-rose-700 underline underline-offset-2 cursor-pointer">Retry</button>
-                        </div>
-                    </div>
+        <div class="bg-white rounded-xl border border-slate-200/80 p-4 sm:p-5 shadow-card flex flex-col justify-between min-w-0">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+                <div>
+                    <h3 class="text-[13px] font-bold text-slate-900 tracking-tight flex flex-wrap items-center gap-2">
+                        <span>Messages Over Time</span>
+                        <span id="timeSeriesPeriodLabel" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">7 Days Volume (Daily)</span>
+                    </h3>
+                    <p class="text-[11px] text-slate-500 mt-0.5">API calls, messages sent, and failed deliveries</p>
                 </div>
-
-                <div class="relative w-full h-64 sm:h-72">
-                    <canvas id="chartTimeSeries" role="img" aria-label="Messages Over Time Chart"></canvas>
-                    <div id="timeSeriesEmpty" class="hidden absolute inset-0 bg-white/90 backdrop-blur-xs flex flex-col items-center justify-center text-center p-4">
-                        <div class="w-8 h-8 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mb-1.5">
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                        </div>
-                        <p class="text-[12px] font-semibold text-slate-700">No message traffic in this period</p>
-                        <p class="text-[11px] text-slate-400">Incoming and outgoing messages will appear here live.</p>
-                    </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <span id="analyticsStatus" class="text-[10px] text-slate-400 font-mono" aria-live="polite">Auto-updating</span>
+                    <button id="analyticsRetry" type="button" class="hidden text-[10px] font-semibold text-rose-600 hover:text-rose-700 underline underline-offset-2 cursor-pointer">Retry</button>
                 </div>
             </div>
 
-            <!-- Chart 2: By Message Type (Donut) -->
-            <div class="bg-white rounded-xl border border-slate-200/80 p-4 sm:p-5 shadow-card flex flex-col justify-between min-w-0">
-                <div class="flex items-center justify-between mb-2">
-                    <div>
-                        <h3 class="text-[12px] font-bold text-slate-900 tracking-tight uppercase tracking-wider">By Message Type</h3>
-                        <p class="text-[11px] text-slate-500 mt-0.5">Text, media, and document breakdown</p>
+            <div class="relative w-full h-64 sm:h-72">
+                <canvas id="chartTimeSeries" role="img" aria-label="Messages Over Time Chart"></canvas>
+                <div id="timeSeriesEmpty" class="hidden absolute inset-0 bg-white/90 backdrop-blur-xs flex flex-col items-center justify-center text-center p-4">
+                    <div class="w-8 h-8 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mb-1.5">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
                     </div>
-                    <span id="chartTypeTotal" class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold tabular-nums">
-                        <?= (int) ($chartStats['totals']['total'] ?? 0) ?> msgs
-                    </span>
-                </div>
-
-                <div class="relative w-full h-56 flex items-center justify-center my-1">
-                    <canvas id="chartByType" role="img" aria-label="Payload Type Distribution Chart"></canvas>
-                    <div id="byTypeEmpty" class="hidden absolute inset-0 bg-white/90 flex flex-col items-center justify-center text-center p-4">
-                        <p class="text-[11px] text-slate-400">No payload types recorded in this period</p>
-                    </div>
-                </div>
-
-                <!-- Custom Type Badges -->
-                <div id="typeBadgesContainer" class="flex flex-wrap items-center justify-center gap-2 pt-3 border-t border-slate-100 text-[11px] font-mono">
-                    <!-- Dynamic badges rendered by JS -->
-                </div>
-            </div>
-
-            <!-- Chart 3: Top Active Chats (Horizontal Bar) -->
-            <div class="bg-white rounded-xl border border-slate-200/80 p-4 sm:p-5 shadow-card flex flex-col justify-between min-w-0">
-                <div class="flex items-center justify-between mb-2">
-                    <div>
-                        <h3 class="text-[12px] font-bold text-slate-900 tracking-tight uppercase tracking-wider">Top Active Chats</h3>
-                        <p class="text-[11px] text-slate-500 mt-0.5">Ranked by message volume</p>
-                    </div>
-                    <span id="topChatsCountBadge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold tabular-nums">
-                        <?= count($chartStats['topChats'] ?? []) ?> chats
-                    </span>
-                </div>
-
-                <div class="relative w-full h-56 flex items-center justify-center my-1">
-                    <canvas id="chartTopChats" role="img" aria-label="Top Active Chats Chart"></canvas>
-                    <div id="topChatsEmpty" class="hidden absolute inset-0 bg-white/90 flex flex-col items-center justify-center text-center p-4">
-                        <p class="text-[11px] text-slate-400">No active chats in this period</p>
-                    </div>
-                </div>
-
-                <div class="pt-3 border-t border-slate-100 flex items-center justify-between text-[11px]">
-                    <span class="text-slate-400 font-medium">
-                        <?= !empty($isApiOnly) ? 'API Keys & Gateway:' : (!empty($isPersonalMode) ? 'Personal Assistant Studio:' : 'Interactive live chat:') ?>
-                    </span>
-                    <?php if (!empty($isApiOnly)): ?>
-                        <a href="<?= e(base_url('index.php?page=api-keys')) ?>" class="font-semibold text-emerald-600 hover:text-emerald-700 flex items-center gap-1 transition-colors">
-                            Manage API Keys &rarr;
-                        </a>
-                    <?php elseif (!empty($isPersonalMode)): ?>
-                        <a href="<?= e(base_url('index.php?page=chatbot')) ?>" class="font-semibold text-emerald-600 hover:text-emerald-700 flex items-center gap-1 transition-colors">
-                            Manage Assistant &rarr;
-                        </a>
-                    <?php else: ?>
-                        <a href="<?= e(base_url('index.php?page=live-chat')) ?>" class="font-semibold text-emerald-600 hover:text-emerald-700 flex items-center gap-1 transition-colors">
-                            Open Inbox &rarr;
-                        </a>
-                    <?php endif; ?>
+                    <p class="text-[12px] font-semibold text-slate-700">No message traffic in this period</p>
+                    <p class="text-[11px] text-slate-400">Incoming and outgoing messages will appear here live.</p>
                 </div>
             </div>
         </div>
@@ -318,24 +212,24 @@
     <!-- Developer quickstart (Interactive Language Switcher) -->
     <div class="grid grid-cols-1 gap-6">
 
-        <div class="bg-white rounded-xl border border-slate-200/80 shadow-card flex flex-col overflow-hidden">
-            <div class="px-5 py-3 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-white">
-                <div class="flex items-center gap-2">
-                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+        <div class="bg-white rounded-xl border border-slate-200/80 shadow-card flex flex-col overflow-hidden min-w-0">
+            <div class="px-4 sm:px-5 py-3 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-white">
+                <div class="flex flex-wrap items-center gap-2 min-w-0">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
                     <h2 class="text-[13px] font-bold text-slate-900 tracking-tight">API Quickstart Integration</h2>
                     <span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">POST /api/send.php</span>
                 </div>
                 
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
                     <!-- Interactive Language Tabs -->
                     <div class="inline-flex items-center gap-1 p-0.5 bg-slate-100 rounded-lg border border-slate-200/80 text-[10px] font-mono" role="tablist" aria-label="API code language selector">
-                        <button type="button" class="dash-code-tab active px-2.5 py-1 rounded-md font-bold transition-all bg-white text-slate-900 shadow-2xs border border-slate-200/60 cursor-pointer" data-lang="curl">cURL</button>
-                        <button type="button" class="dash-code-tab px-2.5 py-1 rounded-md font-medium text-slate-600 hover:text-slate-900 transition-all cursor-pointer" data-lang="node">Node.js</button>
-                        <button type="button" class="dash-code-tab px-2.5 py-1 rounded-md font-medium text-slate-600 hover:text-slate-900 transition-all cursor-pointer" data-lang="python">Python</button>
-                        <button type="button" class="dash-code-tab px-2.5 py-1 rounded-md font-medium text-slate-600 hover:text-slate-900 transition-all cursor-pointer" data-lang="php">PHP</button>
+                        <button type="button" class="dash-code-tab active px-2.5 py-1.5 rounded-md font-bold transition-all bg-white text-slate-900 shadow-2xs border border-slate-200/60 cursor-pointer touch-manipulation" data-lang="curl">cURL</button>
+                        <button type="button" class="dash-code-tab px-2.5 py-1.5 rounded-md font-medium text-slate-600 hover:text-slate-900 transition-all cursor-pointer touch-manipulation" data-lang="node">Node.js</button>
+                        <button type="button" class="dash-code-tab px-2.5 py-1.5 rounded-md font-medium text-slate-600 hover:text-slate-900 transition-all cursor-pointer touch-manipulation" data-lang="python">Python</button>
+                        <button type="button" class="dash-code-tab px-2.5 py-1.5 rounded-md font-medium text-slate-600 hover:text-slate-900 transition-all cursor-pointer touch-manipulation" data-lang="php">PHP</button>
                     </div>
 
-                    <a href="<?= e(base_url('index.php?page=docs')) ?>" class="text-[11px] font-semibold text-slate-600 hover:text-slate-900 px-2 py-1 rounded bg-slate-50 hover:bg-slate-100 border border-slate-200/70 transition-colors shrink-0">
+                    <a href="<?= e(base_url('index.php?page=docs')) ?>" class="text-[11px] font-semibold text-slate-600 hover:text-slate-900 px-2.5 py-1.5 rounded bg-slate-50 hover:bg-slate-100 border border-slate-200/70 transition-colors shrink-0 touch-manipulation">
                         Docs &rarr;
                     </a>
                 </div>
@@ -369,14 +263,14 @@
 
     <!-- High-Density Event Ledger (Stripe/Linear Style Queue Activity) -->
     <div class="bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden">
-        <div class="px-5 py-3.5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white">
+        <div class="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white">
             <div class="flex items-center gap-2.5">
                 <h2 class="text-[13px] font-bold text-slate-900 tracking-tight">Queue Event Ledger</h2>
                 <span class="text-[11px] font-mono text-slate-400">&bull;</span>
                 <span class="text-[11px] text-slate-500 font-medium">Live message dispatch queue</span>
             </div>
             <div class="flex items-center gap-2">
-                <a href="<?= e(base_url('index.php?page=queue')) ?>" class="text-[11px] font-semibold text-slate-600 hover:text-slate-900 px-2 py-1 rounded bg-slate-50 hover:bg-slate-100 border border-slate-200/70 transition-colors">
+                <a href="<?= e(base_url('index.php?page=queue')) ?>" class="text-[11px] font-semibold text-slate-600 hover:text-slate-900 px-2.5 py-1.5 rounded bg-slate-50 hover:bg-slate-100 border border-slate-200/70 transition-colors touch-manipulation">
                     View Full Queue (<?= number_format($totalQueueMessages) ?>) &rarr;
                 </a>
             </div>
@@ -386,17 +280,17 @@
             <table class="w-full text-left border-collapse whitespace-nowrap">
                 <thead>
                     <tr class="border-b border-slate-100 text-[10px] font-bold text-slate-400 uppercase tracking-widest bg-slate-50/60 font-mono">
-                        <th class="px-5 py-3">Status</th>
-                        <th class="px-5 py-3">Method / Route</th>
-                        <th class="px-5 py-3">Recipient</th>
-                        <th class="px-5 py-3 hidden sm:table-cell">Payload Preview</th>
-                        <th class="px-5 py-3 text-right">Dispatch Time</th>
+                        <th class="px-3.5 sm:px-5 py-3">Status</th>
+                        <th class="px-3.5 sm:px-5 py-3">Method / Route</th>
+                        <th class="px-3.5 sm:px-5 py-3">Recipient</th>
+                        <th class="px-3.5 sm:px-5 py-3 hidden sm:table-cell">Payload Preview</th>
+                        <th class="px-3.5 sm:px-5 py-3 text-right">Dispatch Time</th>
                     </tr>
                 </thead>
                 <tbody id="recentQueueTable" class="text-[12px] divide-y divide-slate-100/90 font-sans">
                     <?php foreach (array_slice($messages, 0, 8) as $message): ?>
                         <tr class="hover:bg-slate-50/70 transition-colors group cursor-default">
-                            <td class="px-5 py-2.5">
+                            <td class="px-3.5 sm:px-5 py-2.5">
                                 <?php if ($message['status'] === 'sent'): ?>
                                     <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200/70 shadow-subtle font-mono">
                                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Sent
@@ -415,16 +309,16 @@
                                     </span>
                                 <?php endif; ?>
                             </td>
-                            <td class="px-5 py-2.5">
+                            <td class="px-3.5 sm:px-5 py-2.5">
                                 <div class="flex items-center gap-2">
                                     <span class="text-[9px] font-bold font-mono text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200/70">POST</span>
                                     <span class="font-mono text-slate-700 text-[11px]">/api/send.php</span>
                                 </div>
                             </td>
-                            <td class="px-5 py-2.5 text-slate-800 font-mono text-[12px] tabular-nums font-medium">
+                            <td class="px-3.5 sm:px-5 py-2.5 text-slate-800 font-mono text-[12px] tabular-nums font-medium">
                                 <?= e($message['normalized_recipient'] ?: $message['recipient']) ?>
                             </td>
-                            <td class="px-5 py-2.5 text-slate-600 hidden sm:table-cell font-normal truncate max-w-xs text-[12px]">
+                            <td class="px-3.5 sm:px-5 py-2.5 text-slate-600 hidden sm:table-cell font-normal truncate max-w-xs text-[12px]">
                                 <?php if (!empty($message['media_url'])): ?>
                                     <span class="inline-flex items-center gap-1 text-slate-700 font-mono text-[11px] bg-slate-100 px-1 rounded mr-1">
                                         <svg class="w-3 h-3 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"></path></svg>
@@ -433,7 +327,7 @@
                                 <?php endif; ?>
                                 <?= e(mb_substr($message['body'] ?? '', 0, 48)) ?><?= mb_strlen($message['body'] ?? '') > 48 ? '...' : '' ?>
                             </td>
-                            <td class="px-5 py-2.5 text-right text-slate-400 font-mono text-[11px] tabular-nums group-hover:text-slate-600 transition-colors">
+                            <td class="px-3.5 sm:px-5 py-2.5 text-right text-slate-400 font-mono text-[11px] tabular-nums group-hover:text-slate-600 transition-colors">
                                 <?= e(substr((string) $message['created_at'], 11, 8)) ?>
                             </td>
                         </tr>
@@ -508,10 +402,8 @@
 
             const labels = (data.timeSeries || []).map(p => p.label);
             const apiValues = (data.timeSeries || []).map(p => p.api_calls ?? 0);
-            const botValues = (data.timeSeries || []).map(p => p.bot_sent ?? p.sent ?? 0);
-            const queuedValues = (data.timeSeries || []).map(p => p.queued ?? 0);
+            const sentValues = (data.timeSeries || []).map(p => p.sent ?? p.bot_sent ?? 0);
             const failedValues = (data.timeSeries || []).map(p => p.failed ?? 0);
-            const recvValues = (data.timeSeries || []).map(p => p.received ?? 0);
 
             chartTimeSeries = new Chart(ctx, {
                 type: 'line',
@@ -531,8 +423,8 @@
                             pointBackgroundColor: '#8b5cf6'
                         },
                         {
-                            label: 'Bot Sent',
-                            data: botValues,
+                            label: 'Messages Sent',
+                            data: sentValues,
                             borderColor: '#10b981',
                             backgroundColor: gBot,
                             fill: true,
@@ -541,19 +433,6 @@
                             pointRadius: 2.5,
                             pointHoverRadius: 5,
                             pointBackgroundColor: '#10b981'
-                        },
-                        {
-                            label: 'Queued',
-                            data: queuedValues,
-                            borderColor: '#f59e0b',
-                            backgroundColor: 'transparent',
-                            fill: false,
-                            tension: 0.35,
-                            borderWidth: 2,
-                            borderDash: [4, 4],
-                            pointRadius: 2.5,
-                            pointHoverRadius: 5,
-                            pointBackgroundColor: '#f59e0b'
                         },
                         {
                             label: 'Failed',
@@ -567,18 +446,6 @@
                             pointRadius: 2.5,
                             pointHoverRadius: 5,
                             pointBackgroundColor: '#f43f5e'
-                        },
-                        {
-                            label: 'Received',
-                            data: recvValues,
-                            borderColor: '#3b82f6',
-                            backgroundColor: 'transparent',
-                            fill: false,
-                            tension: 0.35,
-                            borderWidth: 1.5,
-                            pointRadius: 2,
-                            pointHoverRadius: 4,
-                            pointBackgroundColor: '#3b82f6'
                         }
                     ]
                 },
@@ -792,21 +659,17 @@
             if (chartTimeSeries) {
                 const labels = (data.timeSeries || []).map(p => p.label);
                 const apiValues = (data.timeSeries || []).map(p => p.api_calls ?? 0);
-                const botValues = (data.timeSeries || []).map(p => p.bot_sent ?? p.sent ?? 0);
-                const queuedValues = (data.timeSeries || []).map(p => p.queued ?? 0);
+                const sentValues = (data.timeSeries || []).map(p => p.sent ?? p.bot_sent ?? 0);
                 const failedValues = (data.timeSeries || []).map(p => p.failed ?? 0);
-                const recvValues = (data.timeSeries || []).map(p => p.received ?? 0);
 
                 chartTimeSeries.data.labels = labels;
                 chartTimeSeries.data.datasets[0].data = apiValues;
-                chartTimeSeries.data.datasets[1].data = botValues;
-                chartTimeSeries.data.datasets[2].data = queuedValues;
-                chartTimeSeries.data.datasets[3].data = failedValues;
-                chartTimeSeries.data.datasets[4].data = recvValues;
+                chartTimeSeries.data.datasets[1].data = sentValues;
+                chartTimeSeries.data.datasets[2].data = failedValues;
                 chartTimeSeries.update();
 
                 const emptyState = document.getElementById('timeSeriesEmpty');
-                const hasTraffic = apiValues.some(v => v > 0) || botValues.some(v => v > 0) || queuedValues.some(v => v > 0) || failedValues.some(v => v > 0) || recvValues.some(v => v > 0);
+                const hasTraffic = apiValues.some(v => v > 0) || sentValues.some(v => v > 0) || failedValues.some(v => v > 0);
                 if (emptyState) {
                     emptyState.classList.toggle('hidden', hasTraffic);
                 }
@@ -976,5 +839,89 @@
             }
             if (retry) retry.classList.toggle('hidden', !isError);
         }
+
+        function updateTelemetryRail(t) {
+            if (!t) return;
+            const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+            const fmt = (n) => Number(n || 0).toLocaleString();
+
+            const badgeWrap = document.getElementById('railDeviceBadgeWrap');
+            const deviceBody = document.getElementById('railDeviceBody');
+            const deviceLink = document.getElementById('railDeviceLink');
+            if (badgeWrap) {
+                badgeWrap.innerHTML = t.deviceConnected
+                    ? '<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/60"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500 ring-2 ring-emerald-500/20"></span> Connected</span>'
+                    : '<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200/60"><span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span> Unpaired</span>';
+            }
+            if (deviceBody) {
+                deviceBody.innerHTML = t.deviceConnected
+                    ? `<div class="font-mono text-base font-bold text-slate-900 tracking-tight tabular-nums">${esc(t.phone || 'Active Session')}</div><div class="flex items-center gap-2 text-[11px] text-slate-500 font-medium"><span class="truncate max-w-[140px]">${esc(t.pushName || 'WhatsApp Multi-Device')}</span><span>&bull;</span><span class="text-emerald-700 font-medium">${t.deviceSleeping ? 'Idle / Standby' : 'Ready'}</span></div>`
+                    : '<div class="text-[13px] font-bold text-slate-800">No Device Linked</div><p class="text-[11px] text-slate-500">Scan QR to connect WhatsApp Web</p>';
+            }
+            if (deviceLink) {
+                deviceLink.innerHTML = `${t.deviceConnected ? 'Inspect' : 'Pair Now'} &rarr;`;
+            }
+
+            const elTotal = document.getElementById('railDeliveryTotal');
+            const elRate = document.getElementById('railSentRate');
+            const elSentBar = document.getElementById('railSentBar');
+            const elFailedBar = document.getElementById('railFailedBar');
+            const elSentCount = document.getElementById('railSentCount');
+            const elFailedCount = document.getElementById('railFailedCount');
+            if (elTotal) elTotal.textContent = `${fmt(t.deliveryTotal)} msgs`;
+            if (elRate) elRate.textContent = `${t.sentRate}%`;
+            if (elSentBar) elSentBar.style.width = `${t.deliveryTotal > 0 ? Math.max(3, t.sentRate) : 0}%`;
+            if (elFailedBar) {
+                elFailedBar.style.width = `${t.failureRate}%`;
+                elFailedBar.classList.toggle('hidden', t.failureRate <= 0);
+            }
+            if (elSentCount) elSentCount.textContent = `${fmt(t.sentCount)} sent`;
+            if (elFailedCount) elFailedCount.textContent = `${fmt(t.failedCount)} failed`;
+
+            const elQueueBadge = document.getElementById('railQueueBadge');
+            const elQueueDepth = document.getElementById('railQueueDepth');
+            const elProc = document.getElementById('railProcessingCount');
+            const elQueued = document.getElementById('railQueuedCount');
+            if (elQueueBadge) {
+                elQueueBadge.textContent = t.queueDepth === 0 ? 'Drain: 0ms' : 'Active Backlog';
+                elQueueBadge.className = `inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold font-mono ${t.queueDepth === 0 ? 'bg-slate-100 text-slate-600' : 'bg-amber-50 text-amber-700'}`;
+            }
+            if (elQueueDepth) {
+                elQueueDepth.textContent = fmt(t.queueDepth);
+                elQueueDepth.className = `font-mono text-2xl font-bold tabular-nums ${t.queueDepth > 0 ? 'text-amber-600' : 'text-slate-900'}`;
+            }
+            if (elProc) elProc.textContent = `${t.processingCount} in-flight`;
+            if (elQueued) elQueued.textContent = `${t.queuedCount} queued`;
+
+            const elKeyCount = document.getElementById('railApiKeyCount');
+            const elWebhook = document.getElementById('railWebhookStatus');
+            const elReqCount = document.getElementById('railApiRequestCount');
+            const elKeyAction = document.getElementById('railApiKeyAction');
+            if (elKeyCount) elKeyCount.textContent = String(t.activeApiKeyCount);
+            if (elWebhook) elWebhook.textContent = t.webhookEnabled ? `Webhook: ${t.webhookHost}` : 'Webhook: Off';
+            if (elReqCount) elReqCount.textContent = `${fmt(t.apiRequestCount)} requests`;
+            if (elKeyAction) {
+                elKeyAction.innerHTML = `${t.activeApiKeyCount === 0 ? '+ Create Key' : 'Manage Keys'} &rarr;`;
+                elKeyAction.className = `font-semibold ${t.activeApiKeyCount === 0 ? 'text-emerald-600 hover:text-emerald-700' : 'text-slate-700 hover:text-slate-900'} transition-colors flex items-center gap-0.5`;
+            }
+        }
+
+        async function refreshLiveDashboard() {
+            if (document.visibilityState !== 'visible') return;
+            try {
+                const response = await fetch(`${statsApiUrl}?period=${encodeURIComponent(currentPeriod || '7d')}`, {
+                    credentials: 'same-origin',
+                    headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+                });
+                if (!response.ok) return;
+                const json = await response.json();
+                if (!json || !json.ok) return;
+                if (json.telemetry) updateTelemetryRail(json.telemetry);
+                updateCharts(json);
+                setAnalyticsStatus('Live data', false);
+            } catch (_) {}
+        }
+
+        setInterval(refreshLiveDashboard, 4000);
     })();
     </script>

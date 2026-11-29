@@ -20,9 +20,11 @@ $sentCount = (int) ($stats['sent'] ?? 0);
 $failedCount = (int) ($stats['failed'] ?? 0);
 $queuedCount = (int) ($stats['queued'] ?? 0);
 $processingCount = (int) ($stats['processing'] ?? 0);
-$deliveryTotal = max(1, $sentCount + $failedCount + $queuedCount + $processingCount);
-$sentRate = (int) round(($sentCount / $deliveryTotal) * 100);
-$failureRate = (int) round(($failedCount / $deliveryTotal) * 100);
+$rawDeliveryTotal = $sentCount + $failedCount + $queuedCount + $processingCount;
+$deliveryTotal = $rawDeliveryTotal;
+$deliveryDenom = max(1, $rawDeliveryTotal);
+$sentRate = $rawDeliveryTotal > 0 ? (int) round(($sentCount / $deliveryDenom) * 100) : 0;
+$failureRate = $rawDeliveryTotal > 0 ? (int) round(($failedCount / $deliveryDenom) * 100) : 0;
 $queueDepth = $queuedCount + $processingCount;
 
 $apiRequestCountStmt = $pdo->prepare('SELECT COUNT(*) FROM api_request_logs WHERE user_id = ?');

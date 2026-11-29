@@ -3320,35 +3320,44 @@ app.get('/sessions/:userId/groups', async (req, res) => {
 
     groups.sort((a, b) => (a.subject || '').localeCompare(b.subject || ''));
 
-    (async () => {
-      try {
-        for (const g of groups) {
-          await db.execute(
-            `INSERT INTO whatsapp_groups (user_id, group_jid, subject, participants_count, is_admin, announce, description, created_time, last_synced_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())
-             ON DUPLICATE KEY UPDATE
-               subject = VALUES(subject),
-               participants_count = VALUES(participants_count),
-               is_admin = VALUES(is_admin),
-               announce = VALUES(announce),
-               description = VALUES(description),
-               last_synced_at = NOW()`,
-            [
-              userId,
-              g.id,
-              g.subject,
-              g.participants_count,
-              g.is_admin ? 1 : 0,
-              g.announce ? 1 : 0,
-              g.desc || null,
-              g.creation ? new Date(g.creation) : null
-            ]
-          );
-        }
-      } catch (cacheErr) {
-        logger.warn({ cacheErr: cacheErr.message }, 'Failed to persist groups cache');
+    try {
+      const fetchedJids = groups.map((g) => g.id).filter(Boolean);
+      if (fetchedJids.length === 0) {
+        await db.execute('DELETE FROM whatsapp_groups WHERE user_id = ?', [userId]);
+      } else {
+        const placeholders = fetchedJids.map(() => '?').join(',');
+        await db.execute(
+          `DELETE FROM whatsapp_groups WHERE user_id = ? AND group_jid NOT IN (${placeholders})`,
+          [userId, ...fetchedJids]
+        );
       }
-    })();
+
+      for (const g of groups) {
+        await db.execute(
+          `INSERT INTO whatsapp_groups (user_id, group_jid, subject, participants_count, is_admin, announce, description, created_time, last_synced_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())
+           ON DUPLICATE KEY UPDATE
+             subject = VALUES(subject),
+             participants_count = VALUES(participants_count),
+             is_admin = VALUES(is_admin),
+             announce = VALUES(announce),
+             description = VALUES(description),
+             last_synced_at = NOW()`,
+          [
+            userId,
+            g.id,
+            g.subject,
+            g.participants_count,
+            g.is_admin ? 1 : 0,
+            g.announce ? 1 : 0,
+            g.desc || null,
+            g.creation ? new Date(g.creation) : null
+          ]
+        );
+      }
+    } catch (cacheErr) {
+      logger.warn({ cacheErr: cacheErr.message }, 'Failed to persist groups cache');
+    }
 
     res.json({
       ok: true,

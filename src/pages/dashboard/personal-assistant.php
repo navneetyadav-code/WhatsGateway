@@ -2,16 +2,16 @@
 declare(strict_types=1);
 
 $providerNames = [
-    'gemini'     => 'Google Gemini',
-    'groq'       => 'Groq Cloud',
-    'custom'     => 'Custom API (OpenAI Compatible)',
+    'gemini' => 'Google Gemini',
+    'groq'   => 'Groq Cloud',
+    'custom' => 'Custom API (OpenAI Compatible)',
 ];
 
 $toolsCount = (int) ($toolsCount ?? 0);
 $deviceConnected = (bool) ($deviceConnected ?? false);
 $devicePhone = (string) ($devicePhone ?? '');
 $adminPhones = (string) ($adminPhones ?? '');
-$ownerName = (string) ($ownerName ?? 'Boss');
+$ownerName = (string) ($ownerName ?? '');
 $personalPersona = (string) ($personalPersona ?? '');
 $personalInternalPrompt = (string) ($personalInternalPrompt ?? '');
 $screeningPolicy = (string) ($screeningPolicy ?? '');
@@ -23,143 +23,163 @@ $isAssistantEnabled = !empty($aiSettings['enabled']);
 $currentProvider = (string) ($aiSettings['provider_priority'] ?? 'gemini');
 ?>
 
-<div class="space-y-5 mb-8 max-w-7xl mx-auto">
-    <!-- Top Studio Header -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200/80">
-        <div>
-            <div class="flex items-center gap-2.5">
-                <span class="flex items-center justify-center w-8 h-8 rounded-xl bg-purple-100 text-purple-700 shadow-2xs">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+<style>
+    @keyframes paFadeSlideIn {
+        from {
+            opacity: 0;
+            transform: translateY(6px);
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+    .pa-mount {
+        animation: paFadeSlideIn 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+    .pa-delay-1 { animation-delay: 40ms; }
+    .pa-delay-2 { animation-delay: 80ms; }
+    .pa-delay-3 { animation-delay: 120ms; }
+    .pa-panel-enter {
+        animation: paFadeSlideIn 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+    .pa-card {
+        transition: border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+                    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .pa-card:hover {
+        border-color: rgba(148, 163, 184, 0.45);
+        box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.05), 0 6px 18px -4px rgba(15, 23, 42, 0.06);
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .pa-mount, .pa-panel-enter {
+            animation: none !important;
+        }
+        .pa-card {
+            transition: none !important;
+        }
+    }
+</style>
+
+<div class="space-y-5 mb-8">
+    <!-- Page Header -->
+    <div class="pa-mount flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2.5">
+            <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Personal Assistant</h1>
+            <?php if ($deviceConnected): ?>
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
+                    <span class="relative flex h-2 w-2">
+                        <span class="motion-safe:animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                        <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                    </span>
+                    WhatsApp Linked<?= $devicePhone !== '' ? ' (' . e($devicePhone) . ')' : '' ?>
                 </span>
-                <div>
-                    <h1 class="text-lg sm:text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
-                        <span>Personal Assistant Studio</span>
-                        <?php if ($deviceConnected): ?>
-                            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-2xs">
-                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                                WhatsApp Linked <?= $devicePhone !== '' ? '(' . e($devicePhone) . ')' : '' ?>
-                            </span>
-                        <?php else: ?>
-                            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 shadow-2xs">
-                                <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-                                WhatsApp Unpaired
-                            </span>
-                        <?php endif; ?>
-                    </h1>
-                </div>
-            </div>
-            <p class="text-xs text-slate-500 mt-1 pl-10.5">Autonomous executive companion for task delegation, calendar scheduling, email dispatch, and screening.</p>
+            <?php else: ?>
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/80">
+                    <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                    WhatsApp Unpaired
+                </span>
+            <?php endif; ?>
         </div>
 
-        <!-- Action Buttons -->
-        <div class="flex items-center gap-2.5 shrink-0 pl-10.5 sm:pl-0">
-            <a href="<?= e(base_url('index.php?page=tools')) ?>" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200/90 rounded-lg shadow-2xs transition-all active:scale-[0.98] cursor-pointer">
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <a href="<?= e(base_url('index.php?page=tools')) ?>" class="inline-flex items-center gap-1.5 px-3 py-2 text-[12px] font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg shadow-subtle transition-all duration-150 active:scale-[0.98] touch-manipulation">
                 <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.7 6.3a4 4 0 0 0-5.6 5.6l-6.5 6.5a2 2 0 0 0 2.8 2.8l6.5-6.5a4 4 0 0 0 5.6-5.6l-3 3-3-3z"/></svg>
-                <span>Installed Tools (<?= $toolsCount ?>)</span>
+                <span>Tools (<?= $toolsCount ?>)</span>
             </a>
-            <button type="button" onclick="document.getElementById('personalAgentForm').requestSubmit()" class="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-subtle transition-all active:scale-[0.98] cursor-pointer">
-                <svg class="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-                <span>Save Changes</span>
-                <kbd class="hidden md:inline-block ml-1 px-1.5 py-0.2 text-[9px] font-mono text-slate-400 bg-slate-800 rounded border border-slate-700">Ctrl+S</kbd>
+            <button type="button" id="paSaveBtn" onclick="document.getElementById('personalAgentForm').requestSubmit()" class="inline-flex items-center gap-1.5 px-4 py-2 text-[12px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-subtle transition-all duration-150 active:scale-[0.98] cursor-pointer touch-manipulation">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
+                <span>Save</span>
+                <kbd class="hidden md:inline-block ml-1 px-1.5 py-0.5 text-[9px] font-mono text-emerald-100 bg-emerald-700/70 rounded border border-emerald-500/40">Ctrl+S</kbd>
             </button>
         </div>
     </div>
 
     <!-- Main Settings Form -->
-    <form id="personalAgentForm" method="post" action="<?= e(base_url('index.php?page=ai-agent-save')) ?>">
+    <form id="personalAgentForm" method="post" action="<?= e(base_url('index.php?page=ai-agent-save')) ?>" autocomplete="off">
         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
         <input type="hidden" name="agent_mode" value="personal">
 
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            
-            <!-- LEFT COLUMN: Identity, Screening & Intelligence Config (5 cols) -->
-            <div class="lg:col-span-5 space-y-4">
-                
-                <!-- Card 1: Engine Status & Owner Identification -->
-                <div class="bg-white rounded-xl border border-slate-200/90 shadow-card p-4 sm:p-5 space-y-4">
-                    <div class="flex items-center justify-between pb-3.5 border-b border-slate-100">
-                        <div class="flex items-center gap-3">
-                            <span class="flex items-center justify-center w-8 h-8 rounded-lg <?= $isAssistantEnabled ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80' : 'bg-slate-100 text-slate-500' ?>">
-                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                            </span>
+            <!-- LEFT COLUMN -->
+            <div class="lg:col-span-5 min-w-0 space-y-4">
+                <!-- Status & Profile -->
+                <div class="pa-mount pa-delay-1 pa-card bg-white rounded-xl border border-slate-200/80 shadow-card p-4 sm:p-5 space-y-4">
+                    <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+                        <div class="flex items-center gap-2.5">
+                            <span id="paStatusIndicator" class="w-2 h-2 rounded-full transition-colors duration-200 <?= $isAssistantEnabled ? 'bg-emerald-500' : 'bg-slate-300' ?>"></span>
                             <div>
-                                <h2 class="text-xs font-bold uppercase tracking-wider text-slate-900">Assistant State</h2>
-                                <span class="text-[11px] font-medium <?= $isAssistantEnabled ? 'text-emerald-700' : 'text-slate-400' ?>">
-                                    <?= $isAssistantEnabled ? 'Active & Processing Messages' : 'Paused (Manual WhatsApp Only)' ?>
+                                <h2 class="text-[13px] font-bold text-slate-900">Assistant Status</h2>
+                                <span id="paStatusText" class="text-[11px] font-medium transition-colors duration-200 <?= $isAssistantEnabled ? 'text-emerald-700' : 'text-slate-400' ?>">
+                                    <?= $isAssistantEnabled ? 'Active' : 'Paused' ?>
                                 </span>
                             </div>
                         </div>
                         <label class="relative inline-flex items-center cursor-pointer">
-                            <input type="checkbox" name="enabled" value="1" <?= $isAssistantEnabled ? 'checked' : '' ?> class="sr-only peer">
-                            <div class="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
+                            <input type="checkbox" id="paEnabledToggle" name="enabled" value="1" <?= $isAssistantEnabled ? 'checked' : '' ?> onchange="syncAssistantToggleState(this.checked)" class="sr-only peer">
+                            <div class="w-9 h-5 bg-slate-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-emerald-500/25 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all after:duration-200 peer-checked:bg-emerald-600"></div>
                         </label>
                     </div>
 
-                    <!-- Owner Profile -->
                     <div class="space-y-3">
                         <div>
-                            <div class="flex items-center justify-between mb-1">
-                                <label for="ownerNameInput" class="block text-xs font-semibold text-slate-700">Owner / Principal Name</label>
-                                <span class="text-[10px] text-slate-400 font-mono">Dynamic tag: {{owner}}</span>
-                            </div>
+                            <label for="ownerNameInput" class="block text-[11px] font-semibold text-slate-700 mb-1">Owner Name</label>
                             <input type="text"
                                    id="ownerNameInput"
                                    name="owner_name"
                                    value="<?= e($ownerName) ?>"
-                                   placeholder="e.g. Navneet, Alex, Sarah"
+                                   autocomplete="off"
+                                   data-lpignore="true"
+                                   data-1p-ignore="true"
+                                   placeholder="Owner Name"
                                    oninput="updateCompiledPreview()"
-                                   class="w-full text-xs font-medium rounded-lg border border-slate-200 bg-slate-50/50 p-2.5 focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-600/20 focus:border-purple-600 transition-all">
-                            <p class="text-[10px] text-slate-400 mt-1">The assistant recognizes you as its direct principal and addresses you accordingly.</p>
+                                   class="w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 rounded-lg border border-slate-200 bg-white p-2.5 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all duration-150">
                         </div>
 
                         <div>
                             <div class="flex items-center justify-between mb-1">
-                                <label class="block text-xs font-semibold text-slate-700">Authorized Admin WhatsApp Number(s)</label>
-                                <span class="text-[10px] font-semibold text-purple-700 bg-purple-50 px-1.5 py-0.2 rounded border border-purple-200/60">Tool Access</span>
+                                <label class="block text-[11px] font-semibold text-slate-700">Admin WhatsApp Numbers</label>
+                                <span class="text-[10px] text-slate-400">Tool access</span>
                             </div>
                             <input type="text"
                                    name="admin_phones"
                                    value="<?= e($adminPhones) ?>"
-                                   placeholder="e.g. 919876543210, 14155552671"
-                                   class="w-full text-xs font-mono rounded-lg border border-slate-200 bg-slate-50/50 p-2.5 focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-600/20 focus:border-purple-600 transition-all">
-                            <p class="text-[10px] text-slate-400 mt-1">Comma-separated international numbers. <strong>Only these numbers</strong> are authorized to trigger autonomous tools (Calendar, Email, Memory).</p>
+                                   autocomplete="off"
+                                   data-lpignore="true"
+                                   data-1p-ignore="true"
+                                   placeholder="919876543210, 14155552671"
+                                   class="w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 font-mono rounded-lg border border-slate-200 bg-white p-2.5 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all duration-150">
                         </div>
                     </div>
                 </div>
 
-                <!-- Card 2: Contact & Guest Screening Policy -->
-                <div class="bg-white rounded-xl border border-slate-200/90 shadow-card p-4 sm:p-5 space-y-2.5">
+                <!-- Guest Screening Policy -->
+                <div class="pa-mount pa-delay-2 pa-card bg-white rounded-xl border border-slate-200/80 shadow-card p-4 sm:p-5 space-y-2">
                     <div class="flex items-center justify-between">
-                        <div class="flex items-center gap-2">
-                            <svg class="w-3.5 h-3.5 text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
-                            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-900">Guest Screening Policy</h2>
-                        </div>
-                        <span class="text-[10px] font-medium text-slate-400">Non-admin callers</span>
+                        <h2 class="text-[13px] font-bold text-slate-900">Guest Screening Policy</h2>
+                        <span class="text-[10px] text-slate-400">Non-admin senders</span>
                     </div>
-                    <p class="text-[11px] text-slate-500 leading-relaxed">What the assistant replies when external contacts or unverified numbers message your personal WhatsApp:</p>
                     <textarea name="screening_policy"
                               id="screeningPolicyInput"
                               rows="2"
                               oninput="updateCompiledPreview()"
-                              class="w-full text-xs font-normal rounded-lg border border-slate-200 bg-slate-50/50 p-2.5 focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-600/20 focus:border-purple-600 transition-all leading-relaxed"><?= e($screeningPolicy) ?></textarea>
+                              placeholder="How to reply to unknown or non-admin numbers..."
+                              class="w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 rounded-lg border border-slate-200 bg-white p-2.5 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all duration-150 leading-relaxed"><?= e($screeningPolicy) ?></textarea>
                 </div>
 
-                <!-- Card 3: Model & Provider Parameters -->
-                <div class="bg-white rounded-xl border border-slate-200/90 shadow-card p-4 sm:p-5 space-y-3.5">
+                <!-- Model Settings -->
+                <div class="pa-mount pa-delay-3 pa-card bg-white rounded-xl border border-slate-200/80 shadow-card p-4 sm:p-5 space-y-3.5">
                     <div class="flex items-center justify-between pb-2.5 border-b border-slate-100">
-                        <div class="flex items-center gap-2">
-                            <svg class="w-3.5 h-3.5 text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><circle cx="12" cy="12" r="3" stroke-width="2"/></svg>
-                            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-900">Model Parameters</h2>
-                        </div>
-                        <a href="<?= e(base_url('index.php?page=ai-credentials')) ?>" class="text-[11px] font-semibold text-purple-700 hover:text-purple-900 transition-colors">
-                            API Keys &rarr;
+                        <h2 class="text-[13px] font-bold text-slate-900">Model Settings</h2>
+                        <a href="<?= e(base_url('index.php?page=ai-credentials')) ?>" class="text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 transition-colors">
+                            AI Keys &rarr;
                         </a>
                     </div>
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                            <label class="block text-[11px] font-semibold text-slate-700 mb-1">Primary LLM Provider</label>
-                            <select name="provider_priority" class="w-full text-xs font-semibold rounded-lg border border-slate-200 bg-slate-50/50 p-2 focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-600/20 focus:border-purple-600">
+                            <label class="block text-[11px] font-semibold text-slate-700 mb-1">Provider</label>
+                            <select name="provider_priority" class="w-full text-[12px] font-medium rounded-lg border border-slate-200 bg-white p-2 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all duration-150">
                                 <?php foreach ($providerNames as $pk => $pv): ?>
                                     <option value="<?= $pk ?>" <?= $currentProvider === $pk ? 'selected' : '' ?>><?= $pv ?></option>
                                 <?php endforeach; ?>
@@ -169,18 +189,24 @@ $currentProvider = (string) ($aiSettings['provider_priority'] ?? 'gemini');
                             <label class="block text-[11px] font-semibold text-slate-700 mb-1">Max Tokens</label>
                             <input type="number"
                                    name="max_tokens"
-                                   value="<?= e((string)$maxTokens) ?>"
+                                   value="<?= e((string) $maxTokens) ?>"
                                    min="100"
                                    max="2000"
                                    step="50"
-                                   class="w-full text-xs font-mono rounded-lg border border-slate-200 bg-slate-50/50 p-2 focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-600/20 focus:border-purple-600">
+                                   autocomplete="off"
+                                   class="w-full text-[12px] font-mono tabular-nums rounded-lg border border-slate-200 bg-white p-2 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all duration-150">
                         </div>
                     </div>
 
                     <div class="pt-1">
                         <div class="flex items-center justify-between text-[11px] font-semibold text-slate-700 mb-1.5">
-                            <span>Sampling Temperature</span>
-                            <span id="tempValueDisplay" class="font-mono text-purple-700"><?= number_format($temperature, 2) ?></span>
+                            <span>Temperature</span>
+                            <div class="flex items-center gap-1.5">
+                                <span id="tempModeLabel" class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 transition-colors duration-150">
+                                    <?= $temperature <= 0.25 ? 'Focused' : ($temperature <= 0.65 ? 'Balanced' : 'Creative') ?>
+                                </span>
+                                <span id="tempValueDisplay" class="font-mono tabular-nums text-emerald-700"><?= number_format($temperature, 2) ?></span>
+                            </div>
                         </div>
                         <input type="range"
                                name="temperature"
@@ -188,159 +214,119 @@ $currentProvider = (string) ($aiSettings['provider_priority'] ?? 'gemini');
                                min="0.0"
                                max="1.0"
                                step="0.05"
-                               value="<?= e((string)$temperature) ?>"
-                               oninput="document.getElementById('tempValueDisplay').textContent = parseFloat(this.value).toFixed(2)"
-                               class="w-full accent-purple-600 cursor-pointer">
+                               value="<?= e((string) $temperature) ?>"
+                               oninput="syncTemperatureDisplay(this.value)"
+                               class="w-full accent-emerald-600 cursor-pointer">
                         <div class="flex items-center justify-between text-[10px] text-slate-400 mt-1">
-                            <span>0.0 (Strict & Determinate)</span>
-                            <span>0.5 (Balanced)</span>
-                            <span>1.0 (Creative)</span>
+                            <span>0.0 Focused</span>
+                            <span>0.5 Balanced</span>
+                            <span>1.0 Creative</span>
                         </div>
                     </div>
                 </div>
-
             </div>
 
-            <!-- RIGHT COLUMN: The Unified Prompt & Directives Studio (7 cols) -->
-            <div class="lg:col-span-7 space-y-4">
-                
-                <!-- Main Studio Card with Segmented Switcher -->
-                <div class="bg-white rounded-xl border border-slate-200/90 shadow-card overflow-hidden">
-                    
-                    <!-- Top Segmented Tab Switcher Header -->
-                    <div class="p-3.5 bg-slate-50/70 border-b border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <!-- Segmented Switcher Controls -->
-                        <div class="inline-flex p-1 bg-slate-200/70 rounded-lg text-xs font-semibold" role="tablist">
+            <!-- RIGHT COLUMN: Instructions & Rules -->
+            <div class="lg:col-span-7 min-w-0 pa-mount pa-delay-1">
+                <div class="pa-card bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden">
+                    <!-- Tab Header -->
+                    <div class="p-3 sm:px-4 bg-slate-50/70 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-2.5">
+                        <div class="inline-flex max-w-full overflow-x-auto p-1 bg-slate-200/70 rounded-lg text-[11px] sm:text-xs font-semibold" role="tablist">
                             <button type="button"
                                     id="tabBtnPersona"
                                     onclick="switchStudioTab('persona')"
-                                    class="studio-tab-btn active px-3 py-1.5 rounded-md transition-all cursor-pointer bg-white text-slate-900 shadow-2xs font-bold inline-flex items-center gap-1.5"
+                                    class="studio-tab-btn active px-3 py-1.5 rounded-md transition-all duration-150 cursor-pointer bg-white text-slate-900 shadow-2xs font-bold whitespace-nowrap"
                                     role="tab"
                                     aria-selected="true">
-                                <svg class="w-3.5 h-3.5 shrink-0 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
-                                <span>Persona & Tone</span>
+                                Instructions
                             </button>
                             <button type="button"
                                     id="tabBtnProtocol"
                                     onclick="switchStudioTab('protocol')"
-                                    class="studio-tab-btn px-3 py-1.5 rounded-md transition-all cursor-pointer text-slate-600 hover:text-slate-900 font-medium inline-flex items-center gap-1.5"
+                                    class="studio-tab-btn px-3 py-1.5 rounded-md transition-all duration-150 cursor-pointer text-slate-600 hover:text-slate-900 font-medium whitespace-nowrap"
                                     role="tab"
                                     aria-selected="false">
-                                <svg class="w-3.5 h-3.5 shrink-0 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                                <span>Execution Protocol</span>
+                                System Rules
                             </button>
                             <button type="button"
                                     id="tabBtnPreview"
                                     onclick="switchStudioTab('preview')"
-                                    class="studio-tab-btn px-3 py-1.5 rounded-md transition-all cursor-pointer text-slate-600 hover:text-slate-900 font-medium inline-flex items-center gap-1.5"
+                                    class="studio-tab-btn px-3 py-1.5 rounded-md transition-all duration-150 cursor-pointer text-slate-600 hover:text-slate-900 font-medium whitespace-nowrap"
                                     role="tab"
                                     aria-selected="false">
-                                <svg class="w-3.5 h-3.5 shrink-0 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
-                                <span>Live Compiled Prompt</span>
+                                Preview
                             </button>
                         </div>
 
-                        <!-- Secondary Right Action (Context-sensitive per tab) -->
                         <div id="tabActionContainer" class="flex items-center gap-2">
-                            <!-- Reset button shown on Protocol tab -->
                             <div id="protocolResetBar" class="hidden">
-                                <button type="button" onclick="resetPersonalInternal()" class="text-[11px] font-semibold text-slate-500 hover:text-purple-700 flex items-center gap-1 transition-colors cursor-pointer">
-                                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-                                    <span>Reset to Default Protocol</span>
+                                <button type="button" onclick="resetPersonalInternal()" class="text-[11px] font-semibold text-slate-500 hover:text-emerald-700 transition-colors duration-150 cursor-pointer">
+                                    Reset Default
                                 </button>
                             </div>
-
-                            <!-- Copy button shown on Preview tab -->
                             <div id="previewCopyBar" class="hidden">
-                                <button type="button" onclick="copyCompiledPrompt()" id="copyPromptBtn" class="text-[11px] font-semibold text-purple-700 hover:text-purple-900 bg-purple-50 hover:bg-purple-100 px-2.5 py-1 rounded-md border border-purple-200/60 transition-colors flex items-center gap-1 cursor-pointer">
-                                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"/></svg>
-                                    <span id="copyPromptBtnLabel">Copy Compiled</span>
+                                <button type="button" onclick="copyCompiledPrompt()" id="copyPromptBtn" class="text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-md border border-emerald-200/60 transition-all duration-150 active:scale-[0.97] cursor-pointer">
+                                    <span id="copyPromptBtnLabel">Copy</span>
                                 </button>
                             </div>
                         </div>
                     </div>
 
-                    <!-- TAB 1 PANEL: Persona & Tone -->
-                    <div id="panelPersona" class="p-4 sm:p-5 space-y-3">
-                        <div class="flex items-center justify-between">
-                            <div>
-                                <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wider">Assistant Persona & Tone</h3>
-                                <p class="text-[11px] text-slate-500 mt-0.5">Establishes voice, personality, rapport with the owner, and general conversational style.</p>
-                            </div>
-                            <span id="personaCharCount" class="text-[10px] font-mono text-slate-400">0 chars</span>
+                    <!-- Tab 1: Instructions -->
+                    <div id="panelPersona" class="pa-panel-enter p-4 sm:p-5 space-y-3">
+                        <div class="flex items-center justify-between gap-2">
+                            <h3 class="text-[12px] font-bold text-slate-800">Assistant Instructions</h3>
+                            <span id="personaCharCount" class="text-[10px] font-mono tabular-nums text-slate-400">0 chars</span>
                         </div>
 
-                        <!-- Presets Bar (Positioned directly under header and above prompt) -->
-                        <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <div class="flex flex-wrap items-center gap-1.5">
                             <span class="text-[10px] uppercase font-bold text-slate-400 mr-1">Presets:</span>
-                            <button type="button" onclick="loadPersonalPreset('chief')" class="px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-white hover:bg-purple-50 hover:text-purple-700 hover:border-purple-200 border border-slate-200 rounded-md shadow-3xs transition-colors cursor-pointer">Chief of Staff</button>
-                            <button type="button" onclick="loadPersonalPreset('direct')" class="px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-white hover:bg-purple-50 hover:text-purple-700 hover:border-purple-200 border border-slate-200 rounded-md shadow-3xs transition-colors cursor-pointer">Direct Operator</button>
-                            <button type="button" onclick="loadPersonalPreset('wingman')" class="px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-white hover:bg-purple-50 hover:text-purple-700 hover:border-purple-200 border border-slate-200 rounded-md shadow-3xs transition-colors cursor-pointer">Wingman</button>
+                            <button type="button" onclick="loadPersonalPreset('chief', this)" class="pa-preset-btn px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-white hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-200 border border-slate-200 rounded-md transition-all duration-150 active:scale-[0.97] cursor-pointer">Executive Assistant</button>
+                            <button type="button" onclick="loadPersonalPreset('direct', this)" class="pa-preset-btn px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-white hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-200 border border-slate-200 rounded-md transition-all duration-150 active:scale-[0.97] cursor-pointer">Direct &amp; Concise</button>
+                            <button type="button" onclick="loadPersonalPreset('wingman', this)" class="pa-preset-btn px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-white hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-200 border border-slate-200 rounded-md transition-all duration-150 active:scale-[0.97] cursor-pointer">Friendly</button>
                         </div>
 
-                        <div class="relative">
-                            <textarea id="personalPromptTextarea"
-                                      name="personal_system_prompt"
-                                      rows="12"
-                                      oninput="updateCounts(); updateCompiledPreview();"
-                                      class="w-full text-xs font-mono leading-relaxed rounded-xl border border-slate-200 bg-slate-50/40 p-3.5 focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-600/20 focus:border-purple-600 transition-all text-slate-800 select-text"><?= e($personalPersona) ?></textarea>
-                        </div>
-                        <div class="flex items-center justify-between text-[11px] text-slate-400">
-                            <span>Use presets above or customize your assistant's identity freely.</span>
-                            <span class="font-mono text-[10px] text-purple-700 font-semibold">Active in Personal Mode</span>
-                        </div>
+                        <textarea id="personalPromptTextarea"
+                                  name="personal_system_prompt"
+                                  rows="12"
+                                  oninput="updateCounts(); updateCompiledPreview();"
+                                  placeholder="Describe how your assistant should talk and help you..."
+                                  class="w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 font-mono leading-relaxed rounded-xl border border-slate-200 bg-slate-50/40 p-3.5 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all duration-150 text-slate-800 select-text"><?= e($personalPersona) ?></textarea>
                     </div>
 
-                    <!-- TAB 2 PANEL: Internal Operating Directives (Execution Protocol) -->
-                    <div id="panelProtocol" class="hidden p-4 sm:p-5 space-y-3">
-                        <div class="flex items-center justify-between">
-                            <div>
-                                <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wider">Internal Operating Directives (Execution Protocol)</h3>
-                                <p class="text-[11px] text-slate-500 mt-0.5">Strict system rules governing parameter extraction, autonomous tool syntax, and factual grounding.</p>
-                            </div>
-                            <span id="protocolCharCount" class="text-[10px] font-mono text-slate-400">0 chars</span>
+                    <!-- Tab 2: System Rules -->
+                    <div id="panelProtocol" class="hidden pa-panel-enter p-4 sm:p-5 space-y-3">
+                        <div class="flex items-center justify-between gap-2">
+                            <h3 class="text-[12px] font-bold text-slate-800">System Rules</h3>
+                            <span id="protocolCharCount" class="text-[10px] font-mono tabular-nums text-slate-400">0 chars</span>
                         </div>
 
-                        <div class="relative">
-                            <textarea id="personalInternalTextarea"
-                                      name="personal_internal_prompt"
-                                      rows="12"
-                                      oninput="updateCounts(); updateCompiledPreview();"
-                                      class="w-full text-xs font-mono leading-relaxed rounded-xl border border-slate-200 bg-slate-50/40 p-3.5 focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-600/20 focus:border-purple-600 transition-all text-slate-800 select-text"><?= e($personalInternalPrompt) ?></textarea>
-                        </div>
-                        <p class="text-[10px] text-slate-400">These instructions prevent customer support surveys, suppress hallucinated outcomes, and enforce strict execution of tool calls.</p>
+                        <textarea id="personalInternalTextarea"
+                                  name="personal_internal_prompt"
+                                  rows="12"
+                                  oninput="updateCounts(); updateCompiledPreview();"
+                                  class="w-full text-[12px] font-mono leading-relaxed rounded-xl border border-slate-200 bg-slate-50/40 p-3.5 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all duration-150 text-slate-800 select-text"><?= e($personalInternalPrompt) ?></textarea>
                     </div>
 
-                    <!-- TAB 3 PANEL: Live Compiled Prompt Preview -->
-                    <div id="panelPreview" class="hidden p-4 sm:p-5 space-y-3">
-                        <div class="flex items-center justify-between">
-                            <div>
-                                <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wider">Live Assembled System Prompt</h3>
-                                <p class="text-[11px] text-slate-500 mt-0.5">Exact prompt compiled with persona, protocol, temporal anchor, and active connected tools.</p>
-                            </div>
-                            <span id="previewEstTokens" class="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200/60">~0 tokens</span>
+                    <!-- Tab 3: Preview -->
+                    <div id="panelPreview" class="hidden pa-panel-enter p-4 sm:p-5 space-y-3">
+                        <div class="flex items-center justify-between gap-2">
+                            <h3 class="text-[12px] font-bold text-slate-800">Compiled Prompt Preview</h3>
+                            <span id="previewEstTokens" class="text-[10px] font-mono tabular-nums font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200/60">~0 tokens</span>
                         </div>
 
-                        <div class="rounded-xl bg-slate-950 p-4 border border-slate-800 shadow-inner overflow-hidden">
+                        <div class="rounded-xl bg-slate-950 p-4 border border-slate-800 overflow-hidden">
                             <pre id="compiledPromptDisplay" class="font-mono text-[11px] text-slate-300 whitespace-pre-wrap leading-relaxed max-h-[380px] overflow-y-auto custom-scrollbar select-all"></pre>
                         </div>
-                        <div class="flex items-center justify-between text-[10px] text-slate-400">
-                            <span>Dynamic variables ({{owner}}, active tools, real-time date) update automatically in the worker.</span>
-                            <span class="font-mono text-emerald-400">● Live preview ready</span>
-                        </div>
                     </div>
-
                 </div>
-
             </div>
-
         </div>
     </form>
 </div>
 
 <script>
 (function() {
-    // 1. Keyboard Shortcut: Ctrl+S / Cmd+S to submit form
     window.addEventListener('keydown', function(e) {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
             var activeTag = document.activeElement ? document.activeElement.tagName.toLowerCase() : '';
@@ -352,7 +338,28 @@ $currentProvider = (string) ($aiSettings['provider_priority'] ?? 'gemini');
         }
     });
 
-    // 2. Studio Tab Switching
+    window.syncAssistantToggleState = function(enabled) {
+        var dot = document.getElementById('paStatusIndicator');
+        var text = document.getElementById('paStatusText');
+        if (dot) {
+            dot.className = 'w-2 h-2 rounded-full transition-colors duration-200 ' + (enabled ? 'bg-emerald-500' : 'bg-slate-300');
+        }
+        if (text) {
+            text.textContent = enabled ? 'Active' : 'Paused';
+            text.className = 'text-[11px] font-medium transition-colors duration-200 ' + (enabled ? 'text-emerald-700' : 'text-slate-400');
+        }
+    };
+
+    window.syncTemperatureDisplay = function(val) {
+        var num = parseFloat(val);
+        var valEl = document.getElementById('tempValueDisplay');
+        var modeEl = document.getElementById('tempModeLabel');
+        if (valEl) valEl.textContent = num.toFixed(2);
+        if (modeEl) {
+            modeEl.textContent = num <= 0.25 ? 'Focused' : (num <= 0.65 ? 'Balanced' : 'Creative');
+        }
+    };
+
     window.switchStudioTab = function(tabName) {
         var panels = {
             persona: document.getElementById('panelPersona'),
@@ -375,10 +382,13 @@ $currentProvider = (string) ($aiSettings['provider_priority'] ?? 'gemini');
             panels[key].classList.toggle('hidden', !isActive);
 
             if (isActive) {
-                buttons[key].className = 'studio-tab-btn active px-3 py-1.5 rounded-md transition-all cursor-pointer bg-white text-slate-900 shadow-2xs font-bold inline-flex items-center gap-1.5';
+                panels[key].classList.remove('pa-panel-enter');
+                void panels[key].offsetWidth;
+                panels[key].classList.add('pa-panel-enter');
+                buttons[key].className = 'studio-tab-btn active px-3 py-1.5 rounded-md transition-all duration-150 cursor-pointer bg-white text-slate-900 shadow-2xs font-bold whitespace-nowrap';
                 buttons[key].setAttribute('aria-selected', 'true');
             } else {
-                buttons[key].className = 'studio-tab-btn px-3 py-1.5 rounded-md transition-all cursor-pointer text-slate-600 hover:text-slate-900 font-medium inline-flex items-center gap-1.5';
+                buttons[key].className = 'studio-tab-btn px-3 py-1.5 rounded-md transition-all duration-150 cursor-pointer text-slate-600 hover:text-slate-900 font-medium whitespace-nowrap';
                 buttons[key].setAttribute('aria-selected', 'false');
             }
 
@@ -392,59 +402,58 @@ $currentProvider = (string) ($aiSettings['provider_priority'] ?? 'gemini');
         }
     };
 
-    // 3. Owner Name Helper
     window.getOwnerRef = function() {
         var input = document.getElementById('ownerNameInput');
         return (input && input.value.trim()) ? input.value.trim() : 'the owner';
     };
 
-    // 4. Presets Loader
-    window.loadPersonalPreset = function(type) {
+    window.loadPersonalPreset = function(type, btnEl) {
         var textarea = document.getElementById('personalPromptTextarea');
         if (!textarea) return;
         var owner = window.getOwnerRef();
 
         if (type === 'chief') {
-            textarea.value = "You are the Executive Chief of Staff to " + owner + ". Proactively manage daily schedules, triage priority communications, coordinate outbound correspondence, and execute connected tools with high precision. Keep briefings concise, structured, and action-oriented.";
+            textarea.value = "You are the Executive Assistant to " + owner + ". Proactively manage daily schedules, triage priority messages, coordinate replies, and execute connected tools accurately. Keep updates concise and action-oriented.";
         } else if (type === 'direct') {
-            textarea.value = "You are " + owner + "'s direct executive operator. Execute requested tools immediately without unnecessary filler or pleasantries. Always confirm parameters from previous messages and report execution outcomes clearly.";
+            textarea.value = "You are " + owner + "'s direct assistant. Execute requested tasks immediately without unnecessary filler. Confirm parameters from context and report outcomes clearly.";
         } else if (type === 'wingman') {
-            textarea.value = "You are " + owner + "'s trusted personal assistant on WhatsApp. Help with daily tasks, reminders, drafts, and tool actions with a natural, conversational, and energetic tone.";
+            textarea.value = "You are " + owner + "'s personal assistant on WhatsApp. Help with daily tasks, reminders, drafts, and connected tools in a natural, friendly, and concise tone.";
         }
+
+        document.querySelectorAll('.pa-preset-btn').forEach(function(b) {
+            b.className = 'pa-preset-btn px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-white hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-200 border border-slate-200 rounded-md transition-all duration-150 active:scale-[0.97] cursor-pointer';
+        });
+        if (btnEl) {
+            btnEl.className = 'pa-preset-btn px-2.5 py-1 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-300 rounded-md transition-all duration-150 active:scale-[0.97] cursor-pointer';
+        }
+
         updateCounts();
         updateCompiledPreview();
     };
 
-    // 5. Reset Protocol
     window.resetPersonalInternal = function() {
         var textarea = document.getElementById('personalInternalTextarea');
         if (!textarea) return;
-        textarea.value = 
+        textarea.value =
 `1. Strict Grounding: State facts ONLY from verified executed tool results. Never invent records, prices, phone numbers, or dates.
 2. Autonomous Tool Execution: Proactively execute your active connected tools whenever requested, strictly conforming to each tool's argument schema.
 3. Multi-Turn Coreference & Parameter Resolution: When instructed to perform an action on previously mentioned content, autonomously extract all required arguments and execute immediately.
-4. Formatting: Crisp, proactive, structured. Use *bold* highlights, clean bullet points, and appropriate emojis.
-5. Silence Feedback: You are a personal assistant, NOT a customer service line. NEVER ask for customer reviews, 5-star ratings, or feedback surveys.`;
+4. Formatting: Crisp, proactive, structured. Use *bold* highlights and clean bullet points.
+5. Silence Feedback: You are a personal assistant, NOT a customer service line. NEVER ask for customer reviews or feedback surveys.`;
         updateCounts();
         updateCompiledPreview();
     };
 
-    // 6. Character & Token Counting
     window.updateCounts = function() {
         var pText = document.getElementById('personalPromptTextarea');
         var iText = document.getElementById('personalInternalTextarea');
         var pCount = document.getElementById('personaCharCount');
         var iCount = document.getElementById('protocolCharCount');
 
-        if (pText && pCount) {
-            pCount.textContent = pText.value.length + ' chars';
-        }
-        if (iText && iCount) {
-            iCount.textContent = iText.value.length + ' chars';
-        }
+        if (pText && pCount) pCount.textContent = pText.value.length + ' chars';
+        if (iText && iCount) iCount.textContent = iText.value.length + ' chars';
     };
 
-    // 7. Live Compiled Prompt Assembly
     window.updateCompiledPreview = function() {
         var pText = document.getElementById('personalPromptTextarea');
         var iText = document.getElementById('personalInternalTextarea');
@@ -463,36 +472,31 @@ $currentProvider = (string) ($aiSettings['provider_priority'] ?? 'gemini');
             : '• NONE (You have NO connected function tools)';
 
         var toolGrounding = "\n\n=== ACTIVE CONNECTED TOOLS ===\n" + toolListText + "\n\n" +
-            "CAPABILITY BOUNDARIES (ZERO HALLUCINATION):\n" +
-            "1. You have ONLY the active connected tools listed above. List only these if asked.\n" +
-            "2. If asked about any unsupported capability, state explicitly that you do not have that tool.\n" +
-            "3. NEVER simulate or roleplay actions: Execute real tool calls only. Never pretend an action was executed.";
+            "CAPABILITY BOUNDARIES:\n" +
+            "1. You have ONLY the active connected tools listed above.\n" +
+            "2. If asked about an unsupported capability, state clearly that you do not have that tool.\n" +
+            "3. Never simulate actions: execute real tool calls only.";
 
         var compiled = persona + "\n\n" +
-            "=== OPERATING DIRECTIVES & EXECUTION PROTOCOL ===\n" +
+            "=== SYSTEM RULES ===\n" +
             protocol +
             toolGrounding + "\n\n" +
-            "=== REAL-TIME TEMPORAL ANCHOR ===\n" +
-            "Today is " + new Date().toLocaleString() + ". Calculate all relative dates from this anchor.\n\n" +
-            "=== CALLER CONTEXT & AUTHORIZATION ===\n" +
-            "You are talking directly with " + owner + ". External callers are screened and restricted from executing tools.";
+            "=== DATE & TIME ===\n" +
+            "Today is " + new Date().toLocaleString() + ".\n\n" +
+            "=== CALLER CONTEXT ===\n" +
+            "You are talking directly with " + owner + ". External callers are restricted from executing tools.";
 
         if (screening !== '') {
             compiled += "\n\n=== GUEST SCREENING POLICY ===\n" + screening;
         }
 
-        if (display) {
-            display.textContent = compiled;
-        }
-
+        if (display) display.textContent = compiled;
         if (tokenBadge) {
-            // Rough estimate: ~4 chars per token
             var estTokens = Math.round(compiled.length / 4);
             tokenBadge.textContent = '~' + estTokens.toLocaleString() + ' tokens';
         }
     };
 
-    // 8. Copy to Clipboard
     window.copyCompiledPrompt = function() {
         var display = document.getElementById('compiledPromptDisplay');
         if (!display) return;
@@ -501,14 +505,11 @@ $currentProvider = (string) ($aiSettings['provider_priority'] ?? 'gemini');
             if (label) {
                 var oldText = label.textContent;
                 label.textContent = 'Copied!';
-                setTimeout(function() {
-                    label.textContent = oldText;
-                }, 2000);
+                setTimeout(function() { label.textContent = oldText; }, 2000);
             }
         });
     };
 
-    // Initial run on mount
     updateCounts();
     updateCompiledPreview();
 })();

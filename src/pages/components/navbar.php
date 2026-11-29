@@ -32,7 +32,7 @@ $title = $pageLabels[$page ?? ($_GET['page'] ?? 'dashboard')] ?? 'Overview';
 <header class="h-[68px] bg-white/95 backdrop-blur-md border-b border-slate-200/80 flex items-center justify-between px-4 sm:px-6 lg:px-8 shrink-0 z-20 sticky top-0">
     <div class="flex items-center gap-2.5">
         <!-- Mobile navigation drawer toggle -->
-        <button id="openSidebar" type="button" class="md:hidden text-slate-500 hover:text-slate-900 p-1.5 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer" aria-label="Open navigation" title="Open navigation">
+        <button id="openSidebar" type="button" class="md:hidden inline-flex items-center justify-center min-w-[44px] min-h-[44px] -ml-1.5 text-slate-500 hover:text-slate-900 p-2 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer touch-manipulation" aria-label="Open navigation" title="Open navigation">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M4 6h16M4 12h16M4 18h16"></path></svg>
         </button>
 
@@ -62,7 +62,7 @@ $title = $pageLabels[$page ?? ($_GET['page'] ?? 'dashboard')] ?? 'Overview';
         <?php endif; ?>
 
         <!-- Quick Link: API Docs -->
-        <a href="<?= e(base_url('index.php?page=docs')) ?>" class="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 transition-colors" title="API Documentation">
+        <a href="<?= e(base_url('index.php?page=docs')) ?>" class="inline-flex items-center justify-center min-w-[36px] min-h-[36px] text-slate-400 hover:text-slate-700 p-2 rounded-lg hover:bg-slate-100 transition-colors touch-manipulation" title="API Documentation" aria-label="API Documentation">
             <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
         </a>
 

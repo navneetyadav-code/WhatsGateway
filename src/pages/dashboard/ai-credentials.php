@@ -15,23 +15,35 @@ $activeSmtp = count(array_filter($smtpServers, fn($s) => (int) ($s['is_active'] 
 $providerPriority = strtoupper((string) ($aiSettings['provider_priority'] ?? 'GEMINI'));
 ?>
 
+<style>
+    @keyframes credModalEnter {
+        from { opacity: 0; transform: translateY(8px) scale(0.97); }
+        to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .cred-modal-card {
+        animation: credModalEnter 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .cred-modal-card { animation: none !important; }
+    }
+</style>
+
 <div class="space-y-5 mb-8 max-w-5xl mx-auto">
     <!-- Header -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
         <div>
-            <h1 class="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
-                AI Keys &amp; SMTP Outbound
+            <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+                AI Keys &amp; SMTP
             </h1>
-            <p class="text-xs text-slate-500 mt-0.5">Manage credentials for Google Gemini, Groq, Custom API (OpenAI Compatible), and SMTP relays.</p>
         </div>
 
-        <div class="flex items-center gap-2">
-            <button type="button" onclick="openAddAiKeyModal('gemini')" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-2xs transition-all active:scale-[0.98] cursor-pointer">
-                <svg class="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+        <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="openAddAiKeyModal('gemini')" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-subtle transition-all active:scale-[0.98] cursor-pointer touch-manipulation">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"/></svg>
                 <span>Add AI Key</span>
             </button>
-            <button type="button" onclick="openAddSmtpModal()" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 rounded-lg shadow-2xs transition-all active:scale-[0.98] cursor-pointer">
-                <svg class="w-3.5 h-3.5 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
+            <button type="button" onclick="openAddSmtpModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg shadow-subtle transition-all active:scale-[0.98] cursor-pointer touch-manipulation">
+                <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
                 <span>Add SMTP</span>
             </button>
         </div>
@@ -39,7 +51,7 @@ $providerPriority = strtoupper((string) ($aiSettings['provider_priority'] ?? 'GE
 
     <!-- Clean Two-Tab Navigation -->
     <div class="flex items-center justify-between border-b border-slate-200 gap-4">
-        <nav class="flex space-x-6 text-xs font-semibold" aria-label="Tabs">
+        <nav class="flex space-x-6 text-xs font-semibold overflow-x-auto max-w-full" aria-label="Tabs">
             <button type="button" onclick="switchMainTab('ai')" id="mainTabBtn-ai" class="main-tab-btn active pb-2.5 text-slate-900 border-b-2 border-slate-900 flex items-center gap-2 cursor-pointer font-bold">
                 <svg class="w-4 h-4 text-slate-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"/></svg>
                 <span>AI Provider Keys</span>
@@ -123,7 +135,7 @@ $providerPriority = strtoupper((string) ($aiSettings['provider_priority'] ?? 'GE
                                     </span>
                                 <?php else: ?>
                                     <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
-                                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span> Active
+                                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Active
                                     </span>
                                 <?php endif; ?>
                             </div>
@@ -306,7 +318,7 @@ $providerPriority = strtoupper((string) ($aiSettings['provider_priority'] ?? 'GE
                                             </span>
                                         <?php else: ?>
                                             <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
-                                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span> Active
+                                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Active
                                             </span>
                                         <?php endif; ?>
                                     </td>
@@ -581,53 +593,55 @@ $providerPriority = strtoupper((string) ($aiSettings['provider_priority'] ?? 'GE
 <!-- ================= MODALS ================= -->
 
 <!-- 1. Add / Edit AI Key Modal -->
-<div id="aiKeyModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-        <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-100 bg-slate-50/70">
-            <h3 id="modalKeyTitle" class="text-xs font-bold uppercase tracking-wider text-slate-900">Add AI API Key</h3>
-            <button type="button" onclick="closeAiKeyModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">✕</button>
+<div id="aiKeyModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+    <div class="cred-modal-card bg-white rounded-xl sm:rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden max-h-[92dvh] flex flex-col">
+        <div class="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-100 shrink-0">
+            <h3 id="modalKeyTitle" class="text-[13px] sm:text-[14px] font-bold text-slate-900 tracking-tight">Add AI Key</h3>
+            <button type="button" onclick="closeAiKeyModal()" class="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer" aria-label="Close">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
         </div>
 
-        <form id="aiKeyForm" onsubmit="handleSaveAiKey(event)" class="p-5 space-y-3.5">
+        <form id="aiKeyForm" onsubmit="handleSaveAiKey(event)" autocomplete="off" class="p-4 sm:p-5 space-y-3.5 overflow-y-auto flex-1">
             <input type="hidden" id="keyRecordId" name="id" value="">
-            
-            <div class="grid grid-cols-2 gap-3">
-                <div>
-                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">Provider</label>
-                    <select id="keyProvider" name="provider" class="w-full text-xs rounded-lg border border-slate-200 px-3 py-2 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 cursor-pointer">
-                        <option value="gemini">Google Gemini</option>
-                        <option value="groq">Groq LPU</option>
-                        <option value="custom">Custom API (OpenAI Compatible)</option>
-                    </select>
-                </div>
-                <div>
-                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">Cascade Priority</label>
-                    <input type="number" id="keyPriority" name="priority" value="1" min="1" max="99" class="w-full text-xs rounded-lg border border-slate-200 px-3 py-2 bg-white font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900">
+            <input type="hidden" id="keyProvider" name="provider" value="gemini">
+
+            <div>
+                <label class="block text-[11px] font-semibold text-slate-700 mb-1.5">Provider</label>
+                <div class="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-lg border border-slate-200/80">
+                    <button type="button" data-prov="gemini" onclick="selectAiProvider('gemini')" class="ai-prov-pill px-2.5 py-1.5 rounded-md text-[11px] font-bold bg-white text-slate-900 shadow-xs transition-all cursor-pointer">Gemini</button>
+                    <button type="button" data-prov="groq" onclick="selectAiProvider('groq')" class="ai-prov-pill px-2.5 py-1.5 rounded-md text-[11px] font-medium text-slate-600 hover:text-slate-900 transition-all cursor-pointer">Groq</button>
+                    <button type="button" data-prov="custom" onclick="selectAiProvider('custom')" class="ai-prov-pill px-2.5 py-1.5 rounded-md text-[11px] font-medium text-slate-600 hover:text-slate-900 transition-all cursor-pointer">Custom API</button>
                 </div>
             </div>
 
             <div id="endpointContainer" class="hidden">
                 <div class="flex items-center justify-between mb-1">
-                    <label class="block text-[11px] font-semibold text-slate-700">API Endpoint / Base URL</label>
-                    <span class="text-[10px] text-slate-400 font-mono">OpenAI Compatible</span>
+                    <label class="block text-[11px] font-semibold text-slate-700">Base URL</label>
+                    <span class="text-[10px] text-slate-400 font-mono">OpenAI compatible</span>
                 </div>
-                <input type="text" id="keyEndpoint" name="endpoint" placeholder="https://api.openai.com/v1" class="w-full text-xs rounded-lg border border-slate-200 px-3 py-2 bg-white font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900">
-                <p class="text-[10px] text-slate-400 mt-1">Works with OpenAI, DeepSeek, Together, Ollama, vLLM, or any custom provider.</p>
+                <input type="text" id="keyEndpoint" name="endpoint" autocomplete="off" data-lpignore="true" placeholder="https://api.openai.com/v1" class="w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 rounded-lg border border-slate-200 px-3 py-2 bg-white font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
             </div>
 
-            <div>
-                <label class="block text-[11px] font-semibold text-slate-700 mb-1">Configuration Label</label>
-                <input type="text" id="keyLabel" name="label" required placeholder="e.g. Primary Flash Key, Team Groq" class="w-full text-xs rounded-lg border border-slate-200 px-3 py-2 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div class="sm:col-span-2">
+                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">Label</label>
+                    <input type="text" id="keyLabel" name="label" required autocomplete="off" data-lpignore="true" data-1p-ignore="true" placeholder="Primary Flash Key" class="w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 rounded-lg border border-slate-200 px-3 py-2 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
+                </div>
+                <div>
+                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">Priority</label>
+                    <input type="number" id="keyPriority" name="priority" value="1" min="1" max="99" autocomplete="off" class="w-full text-[12px] rounded-lg border border-slate-200 px-3 py-2 bg-white font-mono tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
+                </div>
             </div>
 
             <div>
                 <div class="flex items-center justify-between mb-1">
-                    <label class="block text-[11px] font-semibold text-slate-700">API Key String</label>
-                    <span id="keyOptionalNotice" class="text-[10px] text-slate-400 hidden">(Keep unchanged if blank)</span>
+                    <label class="block text-[11px] font-semibold text-slate-700">API Key</label>
+                    <span id="keyOptionalNotice" class="text-[10px] text-slate-400 hidden">(Unchanged if blank)</span>
                 </div>
                 <div class="relative">
-                    <input type="password" id="keyString" name="api_key" placeholder="AIzaSy... or gsk_..." class="w-full text-xs rounded-lg border border-slate-200 px-3 py-2 pr-9 bg-white font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900">
-                    <button type="button" onclick="togglePasswordVisibility('keyString')" class="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-700 cursor-pointer">
+                    <input type="password" id="keyString" name="api_key" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" placeholder="AIzaSy... or gsk_..." class="w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 rounded-lg border border-slate-200 px-3 py-2 pr-9 bg-white font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
+                    <button type="button" onclick="togglePasswordVisibility('keyString')" class="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-700 cursor-pointer" aria-label="Toggle visibility">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                     </button>
                 </div>
@@ -635,10 +649,10 @@ $providerPriority = strtoupper((string) ($aiSettings['provider_priority'] ?? 'GE
 
             <div>
                 <div class="flex items-center justify-between mb-1">
-                    <label class="block text-[11px] font-semibold text-slate-700">Model Identifier</label>
+                    <label class="block text-[11px] font-semibold text-slate-700">Model</label>
                     <span class="text-[10px] text-slate-400 font-mono">Optional</span>
                 </div>
-                <input type="text" id="keyModel" name="model" list="modelSuggestions" placeholder="Leave empty for backend default" class="w-full text-xs rounded-lg border border-slate-200 px-3 py-2 bg-white font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900">
+                <input type="text" id="keyModel" name="model" list="modelSuggestions" autocomplete="off" data-lpignore="true" placeholder="Backend default" class="w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 rounded-lg border border-slate-200 px-3 py-2 bg-white font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
                 <datalist id="modelSuggestions">
                     <option value="gemini-2.5-flash">
                     <option value="gemini-2.5-pro">
@@ -653,77 +667,79 @@ $providerPriority = strtoupper((string) ($aiSettings['provider_priority'] ?? 'GE
             </div>
 
             <div class="pt-1">
-                <button type="button" onclick="testModalAiKey()" id="btnModalTestAi" class="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition-colors cursor-pointer">
+                <button type="button" onclick="testModalAiKey()" id="btnModalTestAi" class="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-[12px] font-semibold bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 transition-colors cursor-pointer">
                     <svg class="w-3.5 h-3.5 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                    <span>Test Authentication</span>
+                    <span>Test Connection</span>
                 </button>
             </div>
 
             <div id="modalAiTestResult" class="hidden p-2.5 rounded-lg text-[11px] font-mono leading-relaxed"></div>
 
-            <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-                <button type="button" onclick="closeAiKeyModal()" class="px-3.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer">Cancel</button>
-                <button type="submit" id="btnSaveAiKey" class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white shadow-2xs transition-all cursor-pointer">Save Key</button>
+            <div class="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <button type="button" onclick="closeAiKeyModal()" class="px-3.5 py-2 rounded-lg text-[12px] font-semibold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer text-center">Cancel</button>
+                <button type="submit" id="btnSaveAiKey" class="px-4 py-2 rounded-lg text-[12px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-subtle transition-all active:scale-[0.98] cursor-pointer">Save Key</button>
             </div>
         </form>
     </div>
 </div>
 
 <!-- 2. Add / Edit SMTP Modal -->
-<div id="smtpModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] flex flex-col">
-        <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-100 bg-slate-50/70 shrink-0">
-            <h3 id="modalSmtpTitle" class="text-xs font-bold uppercase tracking-wider text-slate-900">Configure SMTP Relay</h3>
-            <button type="button" onclick="closeSmtpModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">✕</button>
+<div id="smtpModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+    <div class="cred-modal-card bg-white rounded-xl sm:rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden max-h-[92dvh] flex flex-col">
+        <div class="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-100 shrink-0">
+            <h3 id="modalSmtpTitle" class="text-[13px] sm:text-[14px] font-bold text-slate-900 tracking-tight">Configure SMTP Relay</h3>
+            <button type="button" onclick="closeSmtpModal()" class="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer" aria-label="Close">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
         </div>
 
-        <form id="smtpForm" onsubmit="handleSaveSmtp(event)" class="p-5 space-y-3.5 overflow-y-auto flex-1">
+        <form id="smtpForm" onsubmit="handleSaveSmtp(event)" autocomplete="off" class="p-4 sm:p-5 space-y-3.5 overflow-y-auto flex-1">
             <input type="hidden" id="smtpRecordId" name="id" value="">
 
             <div>
-                <label class="block text-[11px] font-semibold text-slate-700 mb-1">Configuration Label</label>
-                <input type="text" id="smtpLabel" name="label" required placeholder="e.g. Work Google Workspace, Brevo Relay" class="w-full text-xs rounded-lg border border-slate-200 px-3 py-2 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500">
+                <label class="block text-[11px] font-semibold text-slate-700 mb-1">Label</label>
+                <input type="text" id="smtpLabel" name="label" required autocomplete="off" data-lpignore="true" placeholder="Google Workspace" class="w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 rounded-lg border border-slate-200 px-3 py-2 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div class="sm:col-span-2">
                     <label class="block text-[11px] font-semibold text-slate-700 mb-1">Host</label>
-                    <input type="text" id="smtpHost" name="host" required placeholder="smtp.gmail.com" class="w-full text-xs rounded-lg border border-slate-200 px-3 py-2 bg-white font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500">
+                    <input type="text" id="smtpHost" name="host" required autocomplete="off" data-lpignore="true" placeholder="smtp.gmail.com" class="w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 rounded-lg border border-slate-200 px-3 py-2 bg-white font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
                 </div>
                 <div>
                     <label class="block text-[11px] font-semibold text-slate-700 mb-1">Port</label>
-                    <input type="number" id="smtpPort" name="port" value="587" required class="w-full text-xs rounded-lg border border-slate-200 px-3 py-2 bg-white font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500">
+                    <input type="number" id="smtpPort" name="port" value="587" required autocomplete="off" class="w-full text-[12px] rounded-lg border border-slate-200 px-3 py-2 bg-white font-mono tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
                 </div>
             </div>
 
             <div class="grid grid-cols-2 gap-3">
                 <div>
-                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">Encryption Mode</label>
-                    <select id="smtpEncryption" name="encryption" class="w-full text-xs rounded-lg border border-slate-200 px-3 py-2 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 cursor-pointer">
-                        <option value="tls">TLS / STARTTLS (587)</option>
+                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">Encryption</label>
+                    <select id="smtpEncryption" name="encryption" class="w-full text-[12px] rounded-lg border border-slate-200 px-3 py-2 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 cursor-pointer">
+                        <option value="tls">TLS (587)</option>
                         <option value="ssl">SSL (465)</option>
                         <option value="none">None (25)</option>
                     </select>
                 </div>
                 <div>
-                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">Outbound Priority</label>
-                    <input type="number" id="smtpPriority" name="priority" value="1" min="1" max="99" class="w-full text-xs rounded-lg border border-slate-200 px-3 py-2 bg-white font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500">
+                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">Priority</label>
+                    <input type="number" id="smtpPriority" name="priority" value="1" min="1" max="99" autocomplete="off" class="w-full text-[12px] rounded-lg border border-slate-200 px-3 py-2 bg-white font-mono tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
                 </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">Username / Account</label>
-                    <input type="text" id="smtpUsername" name="username" required placeholder="user@domain.com" class="w-full text-xs rounded-lg border border-slate-200 px-3 py-2 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500">
+                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">Username</label>
+                    <input type="text" id="smtpUsername" name="username" required autocomplete="off" data-lpignore="true" placeholder="user@domain.com" class="w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 rounded-lg border border-slate-200 px-3 py-2 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
                 </div>
                 <div>
                     <div class="flex items-center justify-between mb-1">
-                        <label class="block text-[11px] font-semibold text-slate-700">Password / App Key</label>
+                        <label class="block text-[11px] font-semibold text-slate-700">Password</label>
                         <span id="smtpOptionalNotice" class="text-[10px] text-slate-400 hidden">(Unchanged)</span>
                     </div>
                     <div class="relative">
-                        <input type="password" id="smtpPassword" name="password" placeholder="••••••••" class="w-full text-xs rounded-lg border border-slate-200 px-3 py-2 pr-9 bg-white font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500">
-                        <button type="button" onclick="togglePasswordVisibility('smtpPassword')" class="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-700 cursor-pointer">
+                        <input type="password" id="smtpPassword" name="password" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" placeholder="App password" class="w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 rounded-lg border border-slate-200 px-3 py-2 pr-9 bg-white font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
+                        <button type="button" onclick="togglePasswordVisibility('smtpPassword')" class="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-700 cursor-pointer" aria-label="Toggle visibility">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                         </button>
                     </div>
@@ -732,49 +748,51 @@ $providerPriority = strtoupper((string) ($aiSettings['provider_priority'] ?? 'GE
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">From Sender Address</label>
-                    <input type="email" id="smtpFromEmail" name="from_email" required placeholder="assistant@domain.com" class="w-full text-xs rounded-lg border border-slate-200 px-3 py-2 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500">
+                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">From Email</label>
+                    <input type="email" id="smtpFromEmail" name="from_email" required autocomplete="off" data-lpignore="true" placeholder="noreply@domain.com" class="w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 rounded-lg border border-slate-200 px-3 py-2 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
                 </div>
                 <div>
-                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">From Display Name</label>
-                    <input type="text" id="smtpFromName" name="from_name" value="<?= e($aiSettings['owner_name'] ?? 'AI Assistant') ?> Assistant" class="w-full text-xs rounded-lg border border-slate-200 px-3 py-2 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500">
+                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">From Name</label>
+                    <input type="text" id="smtpFromName" name="from_name" autocomplete="off" data-lpignore="true" value="<?= e($aiSettings['owner_name'] ?? 'AI Assistant') ?>" class="w-full text-[12px] rounded-lg border border-slate-200 px-3 py-2 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
                 </div>
             </div>
 
             <div class="pt-1">
-                <button type="button" onclick="testModalSmtpConn()" id="btnModalTestSmtp" class="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 transition-colors cursor-pointer">
-                    <svg class="w-3.5 h-3.5 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                    <span>Test Socket Handshake</span>
+                <button type="button" onclick="testModalSmtpConn()" id="btnModalTestSmtp" class="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-[12px] font-semibold bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 transition-colors cursor-pointer">
+                    <svg class="w-3.5 h-3.5 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                    <span>Test Connection</span>
                 </button>
             </div>
 
             <div id="modalSmtpTestResult" class="hidden p-2.5 rounded-lg text-[11px] font-mono leading-relaxed"></div>
 
-            <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-                <button type="button" onclick="closeSmtpModal()" class="px-3.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer">Cancel</button>
-                <button type="submit" id="btnSaveSmtp" class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-purple-700 hover:bg-purple-800 text-white shadow-2xs transition-all cursor-pointer">Save SMTP Relay</button>
+            <div class="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <button type="button" onclick="closeSmtpModal()" class="px-3.5 py-2 rounded-lg text-[12px] font-semibold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer text-center">Cancel</button>
+                <button type="submit" id="btnSaveSmtp" class="px-4 py-2 rounded-lg text-[12px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-subtle transition-all active:scale-[0.98] cursor-pointer">Save SMTP</button>
             </div>
         </form>
     </div>
 </div>
 
 <!-- 3. Send Live Test Email Modal -->
-<div id="sendTestEmailModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-        <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-100 bg-slate-50/70">
-            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-900">Send Live Test Message</h3>
-            <button type="button" onclick="closeSendTestEmailModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">✕</button>
+<div id="sendTestEmailModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+    <div class="cred-modal-card bg-white rounded-xl sm:rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">
+        <div class="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-100">
+            <h3 class="text-[13px] sm:text-[14px] font-bold text-slate-900 tracking-tight">Send Test Email</h3>
+            <button type="button" onclick="closeSendTestEmailModal()" class="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer" aria-label="Close">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
         </div>
-        <form id="sendTestEmailForm" onsubmit="handleSendRealTestEmail(event)" class="p-5 space-y-3.5">
+        <form id="sendTestEmailForm" onsubmit="handleSendRealTestEmail(event)" autocomplete="off" class="p-4 sm:p-5 space-y-3.5">
             <input type="hidden" id="sendTestSmtpId" value="">
             <div>
-                <label class="block text-[11px] font-semibold text-slate-700 mb-1">Recipient Email Address</label>
-                <input type="email" id="testEmailRecipient" required placeholder="recipient@domain.com" class="w-full text-xs rounded-lg border border-slate-200 px-3 py-2 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500">
+                <label class="block text-[11px] font-semibold text-slate-700 mb-1">Recipient Email</label>
+                <input type="email" id="testEmailRecipient" required autocomplete="off" data-lpignore="true" placeholder="recipient@domain.com" class="w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 rounded-lg border border-slate-200 px-3 py-2 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
             </div>
             <div id="sendTestEmailResult" class="hidden p-2.5 rounded-lg text-[11px] font-mono leading-relaxed"></div>
-            <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-                <button type="button" onclick="closeSendTestEmailModal()" class="px-3.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer">Cancel</button>
-                <button type="submit" id="btnSubmitSendTestEmail" class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-purple-700 hover:bg-purple-800 text-white shadow-2xs transition-all cursor-pointer">Send Real Email</button>
+            <div class="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <button type="button" onclick="closeSendTestEmailModal()" class="px-3.5 py-2 rounded-lg text-[12px] font-semibold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer text-center">Cancel</button>
+                <button type="submit" id="btnSubmitSendTestEmail" class="px-4 py-2 rounded-lg text-[12px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-subtle transition-all active:scale-[0.98] cursor-pointer">Send Test</button>
             </div>
         </form>
     </div>
@@ -876,8 +894,20 @@ $providerPriority = strtoupper((string) ($aiSettings['provider_priority'] ?? 'GE
         custom: <?= json_encode($aiSettings['custom_model'] ?? ($aiSettings['openrouter_model'] ?? 'gpt-4o')) ?>
     };
 
+    window.selectAiProvider = function(prov) {
+        const input = document.getElementById('keyProvider');
+        if (input) input.value = prov;
+        onKeyProviderChange();
+    };
+
     function onKeyProviderChange() {
         const prov = document.getElementById('keyProvider').value;
+        document.querySelectorAll('.ai-prov-pill').forEach(btn => {
+            const active = btn.dataset.prov === prov;
+            btn.className = active
+                ? 'ai-prov-pill px-2.5 py-1.5 rounded-md text-[11px] font-bold bg-white text-slate-900 shadow-xs transition-all cursor-pointer'
+                : 'ai-prov-pill px-2.5 py-1.5 rounded-md text-[11px] font-medium text-slate-600 hover:text-slate-900 transition-all cursor-pointer';
+        });
         const modelInput = document.getElementById('keyModel');
         if (modelInput) {
             modelInput.value = defaultBackendModels[prov] || '';

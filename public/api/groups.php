@@ -53,15 +53,22 @@ $countStmt->execute([$userId]);
 $cachedCount = (int) $countStmt->fetchColumn();
 
 // If force refresh requested OR no cached groups exist but device is connected, fetch live from worker
-$liveGroups = null;
+$isLiveSync = false;
+$syncNotice = null;
 if ($forceRefresh || ($cachedCount === 0 && $deviceConnected)) {
     try {
         $workerRes = worker_request('GET', 'sessions/' . $userId . '/groups', [], 15);
         if (!empty($workerRes['ok']) && isset($workerRes['groups'])) {
-            $liveGroups = $workerRes['groups'];
+            $isLiveSync = empty($workerRes['cached']);
+            if (!empty($workerRes['notice'])) {
+                $syncNotice = (string) $workerRes['notice'];
+            }
+        } elseif (!empty($workerRes['error'])) {
+            $syncNotice = (string) $workerRes['error'];
         }
     } catch (\Throwable $e) {
         // Fall back gracefully to database cache if worker probe fails
+        $syncNotice = 'Worker unreachable; showing cached groups.';
     }
 }
 
@@ -98,6 +105,7 @@ json_response([
     'ok' => true,
     'count' => count($formatted),
     'device_connected' => $deviceConnected,
-    'cached' => $liveGroups === null,
+    'cached' => !$isLiveSync,
+    'notice' => $syncNotice,
     'groups' => $formatted,
 ], 200);
