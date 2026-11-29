@@ -25,9 +25,9 @@ $settings = $stmt->fetch() ?: [];
 // Resolve API Key
 if ($inputKey === '' || preg_match('/^[\*•]+$/', $inputKey)) {
     $apiKey = match ($provider) {
-        'gemini' => trim((string) ($settings['gemini_api_key'] ?? '')),
-        'groq' => trim((string) ($settings['groq_api_key'] ?? '')),
-        'openrouter' => trim((string) ($settings['openrouter_api_key'] ?? '')),
+        'gemini' => decrypt_credential(trim((string) ($settings['gemini_api_key'] ?? ''))),
+        'groq' => decrypt_credential(trim((string) ($settings['groq_api_key'] ?? ''))),
+        'openrouter' => decrypt_credential(trim((string) ($settings['openrouter_api_key'] ?? ''))),
         default => ''
     };
 } else {

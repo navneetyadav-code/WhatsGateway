@@ -402,7 +402,7 @@ export async function handleDraftEmail(args, context) {
   }
 
   // Generate unique human-friendly draft code
-  const randomSuffix = Math.floor(1000 + Math.random() * 9000);
+  const randomSuffix = crypto.randomInt(100000, 1000000);
   const draftCode = `DRAFT-${randomSuffix}`;
 
   try {
@@ -488,6 +488,24 @@ export async function handleConfirmAction(args, context) {
     };
   }
 
+  // Approval expiry is enforced: an expired draft can no longer be sent.
+  if (draft.expires_at && new Date(draft.expires_at).getTime() <= Date.now()) {
+    return {
+      success: false,
+      error: `Draft "${draftCode}" expired at ${draft.expires_at}. Please draft a new email.`
+    };
+  }
+
+  // Verify Admin / Boss authorization for execution AND cancellation: only the
+  // owner may confirm or discard a staged draft.
+  if (callerRole !== 'admin') {
+    return {
+      success: false,
+      denied: true,
+      error: 'Permission Denied: Only an authorized owner or administrator can approve or cancel email dispatch.'
+    };
+  }
+
   // Handle Cancellation
   if (action === 'cancel' || action === 'discard') {
     await db.execute(
@@ -499,15 +517,6 @@ export async function handleConfirmAction(args, context) {
       draft_code: draftCode,
       status: 'cancelled',
       message: `Draft ${draftCode} has been cancelled and discarded. Nothing was sent.`
-    };
-  }
-
-  // Verify Admin / Boss authorization for execution
-  if (callerRole !== 'admin') {
-    return {
-      success: false,
-      denied: true,
-      error: 'Permission Denied: Only an authorized owner or administrator can approve email dispatch.'
     };
   }
 
@@ -565,7 +574,7 @@ export async function handleUpdateMemory(args, context) {
   }
 
   // If caller is Admin/Owner, save as global owner fact (contact_phone = ''); if external contact, scope to their phone
-  const contactPhone = (isAdminCaller === false && callerPhone) ? String(callerPhone).replace(/[^\d]/g, '') : '';
+  const contactPhone = (isAdminCaller !== true && callerPhone) ? String(callerPhone).replace(/[^\d]/g, '') : '';
 
   const res = await ChatFactMemory.upsertUserFact(
     db,
@@ -1468,6 +1477,13 @@ export class UniversalToolsRegistry {
         return stageResult;
       } catch (stageErr) {
         console.error('[UniversalToolsRegistry] Action staging failed:', stageErr.message);
+        // Fail CLOSED: never execute a tool that requires approval when its
+        // approval record could not be staged (missing table, DB outage, ...).
+        return {
+          error: 'Action approval staging failed: ' + stageErr.message + '. The action was NOT executed.',
+          staged: false,
+          requires_confirmation: true
+        };
       }
     }
 
@@ -1556,7 +1572,7 @@ export class UniversalToolsRegistry {
           callerRole || 'guest',
           toolName,
           JSON.stringify(args || {}),
-          JSON.stringify(result || {}).slice(0, 4000),
+          JSON.stringify(sanitizePayloadForAudit(result || {})).slice(0, 4000),
           latencyMs || 0,
           status || 'success'
         ]

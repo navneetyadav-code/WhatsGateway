@@ -469,6 +469,10 @@ class ToolsPackageService
         if (empty($sanitizedRoles)) {
             $sanitizedRoles = ['guest', 'customer', 'admin'];
         }
+        // Mutating built-in handlers are admin-only regardless of package content.
+        if ($category === 'builtin' && in_array($executionConfig['handler'] ?? '', ['draft_email', 'update_memory', 'confirm_action'], true)) {
+            $sanitizedRoles = ['admin'];
+        }
 
         return [
             'tool_slug' => $slug,

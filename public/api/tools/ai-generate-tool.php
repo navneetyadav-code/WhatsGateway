@@ -242,7 +242,7 @@ PROMPT;
         if (empty($keys)) continue;
 
         foreach ($keys as $kRecord) {
-            $apiKey = trim((string) ($kRecord['api_key'] ?? ''));
+            $apiKey = decrypt_credential(trim((string) ($kRecord['api_key'] ?? '')));
             if ($apiKey === '') continue;
 
             $settingModelKey = $prov === 'openrouter' ? ($aiSettings['custom_model'] ?? ($aiSettings['openrouter_model'] ?? '')) : ($aiSettings["{$prov}_model"] ?? '');
