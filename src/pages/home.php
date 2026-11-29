@@ -225,7 +225,6 @@ $seoDesc = 'Production-grade, self-hosted WhatsApp API gateway powered by Bailey
             <a href="<?= e(base_url('')) ?>" class="flex items-center gap-3 group focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 rounded-xl p-1 transition-all">
                 <div class="relative flex-shrink-0">
                     <img src="<?= e(base_url('assets/favicon.png')) ?>" alt="WhatsGateway Logo" class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl object-cover shadow-soft-xs border border-slate-200 group-hover:scale-105 transition-transform duration-200">
-                    <span class="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-emerald-500 border-2 border-white rounded-full animate-pulse" title="Gateway Ready"></span>
                 </div>
                 <div>
                     <div class="flex items-center gap-2">
@@ -267,7 +266,7 @@ $seoDesc = 'Production-grade, self-hosted WhatsApp API gateway powered by Bailey
                 <?php endif; ?>
 
                 <!-- Mobile Hamburger Button -->
-                <button id="mobile-menu-btn" type="button" class="lg:hidden p-2 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-brand-500" aria-label="Toggle Navigation Menu" aria-expanded="false">
+                <button id="mobile-menu-btn" type="button" class="lg:hidden inline-flex items-center justify-center min-w-[44px] min-h-[44px] p-2 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-brand-500 touch-manipulation" aria-label="Toggle Navigation Menu" aria-expanded="false">
                     <svg id="hamburger-icon" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg>
                     <svg id="close-icon" class="w-6 h-6 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
                 </button>
@@ -302,34 +301,32 @@ $seoDesc = 'Production-grade, self-hosted WhatsApp API gateway powered by Bailey
     <main class="flex-1">
 
         <!-- HERO SECTION: WhatsApp Light Aesthetics with Live Interactive Phone Mockup -->
-        <section class="relative pt-12 pb-20 sm:pt-18 sm:pb-28 bg-wa-canvas bg-wa-dots border-b border-emerald-100/90 overflow-hidden">
+        <section class="relative pt-8 pb-14 sm:pt-16 sm:pb-24 bg-wa-canvas bg-wa-dots border-b border-emerald-100/90 overflow-hidden">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
                 
-                <div class="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-8 xl:gap-12 items-center">
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-8 xl:gap-12 items-center">
                     
                     <!-- LEFT COLUMN: Value Proposition & CTAs (7 cols) -->
-                    <div class="lg:col-span-7 space-y-6 text-center lg:text-left reveal">
+                    <div class="lg:col-span-7 min-w-0 space-y-5 sm:space-y-6 text-center lg:text-left reveal">
                         
                         <!-- Shimmering Pill Badge -->
-                        <div class="inline-flex p-[1px] rounded-full wa-shimmer-border shadow-sm">
-                            <div class="px-3.5 py-1.5 rounded-full bg-white flex items-center gap-2 text-xs font-semibold text-slate-700">
-                                <span class="w-2.5 h-2.5 rounded-full bg-wa-green animate-pulse"></span>
-                                <span class="text-wa-teal font-bold">WhatsGateway v3.0</span>
-                                <span class="text-slate-300">&bull;</span>
+                        <div class="inline-flex max-w-full p-[1px] rounded-full wa-shimmer-border shadow-sm">
+                            <div class="px-3 sm:px-3.5 py-1.5 rounded-full bg-white flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] sm:text-xs font-semibold text-slate-700">
+                                <span class="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-wa-green animate-pulse shrink-0"></span>
                                 <span class="text-slate-600">Autonomous AI Agent + Dual-Tier Memory</span>
-                                <span class="text-slate-300">&bull;</span>
-                                <span class="text-emerald-700 font-mono font-bold">$0 Fee</span>
+                                <span class="text-slate-300 hidden sm:inline">&bull;</span>
+                                <span class="text-emerald-700 font-mono font-bold shrink-0">$0 Fee</span>
                             </div>
                         </div>
 
                         <!-- Main Headline with WhatsApp Gradient -->
-                        <h1 class="text-4xl sm:text-5xl lg:text-6xl font-black text-slate-900 tracking-tight leading-[1.12]">
+                        <h1 class="text-3xl sm:text-5xl lg:text-6xl font-black text-slate-900 tracking-tight leading-[1.15] sm:leading-[1.12]">
                             Open-Source WhatsApp <br class="hidden sm:inline">
                             <span class="text-transparent bg-clip-text bg-gradient-to-r from-wa-teal via-emerald-600 to-wa-green">API & AI Agent Gateway</span>
                         </h1>
 
                         <!-- Subtitle -->
-                        <p class="text-base sm:text-lg text-slate-600 max-w-2xl mx-auto lg:mx-0 leading-relaxed font-normal">
+                        <p class="text-sm sm:text-lg text-slate-600 max-w-2xl mx-auto lg:mx-0 leading-relaxed font-normal">
                             A production-ready WhatsApp gateway powered by Baileys, PHP 8.2, and multi-model AI (Gemini, Groq LPU, OpenRouter). Features a dual-tier cognitive memory engine, token-governed few-shot training, modular app store with autonomous function calling, and HMAC webhooks on your own server.
                         </p>
 
@@ -351,11 +348,11 @@ $seoDesc = 'Production-grade, self-hosted WhatsApp API gateway powered by Bailey
                         </div>
 
                         <!-- 1-Click Quick Start CLI Banner -->
-                        <div class="pt-2">
-                            <div class="inline-flex items-center gap-3 px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 font-mono text-xs text-slate-700 max-w-full overflow-hidden shadow-sm">
-                                <span class="text-wa-teal font-bold select-none">$</span>
-                                <span class="truncate">git clone https://github.com/navneetyadav-code/WhatsGateway.git</span>
-                                <button type="button" id="hero-copy-repo-btn" class="text-slate-400 hover:text-wa-teal p-1 transition-colors" title="Copy git clone command">
+                        <div class="pt-1 sm:pt-2 max-w-full">
+                            <div class="inline-flex items-center gap-2 sm:gap-3 px-3 sm:px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 font-mono text-[11px] sm:text-xs text-slate-700 max-w-full min-w-0 overflow-hidden shadow-sm">
+                                <span class="text-wa-teal font-bold select-none shrink-0">$</span>
+                                <span class="truncate min-w-0">git clone https://github.com/navneetyadav-code/WhatsGateway.git</span>
+                                <button type="button" id="hero-copy-repo-btn" class="text-slate-400 hover:text-wa-teal p-1.5 -mr-1 shrink-0 transition-colors touch-manipulation" title="Copy git clone command" aria-label="Copy git clone command">
                                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
                                 </button>
                             </div>
@@ -384,9 +381,9 @@ $seoDesc = 'Production-grade, self-hosted WhatsApp API gateway powered by Bailey
                     </div>
 
                     <!-- RIGHT COLUMN: Authentic WhatsApp Phone Mockup & Live Simulator (5 cols) -->
-                    <div class="lg:col-span-5 relative reveal reveal-delay-1 flex justify-center lg:justify-end">
+                    <div class="lg:col-span-5 min-w-0 relative reveal reveal-delay-1 flex justify-center lg:justify-end">
                         
-                        <div class="relative w-full max-w-[340px] sm:max-w-[360px]">
+                        <div class="relative w-full max-w-[320px] sm:max-w-[360px]">
                             
                             <!-- Soft Ambient Glow behind Phone -->
                             <div class="absolute -inset-2 bg-gradient-to-r from-wa-green/20 via-wa-teal/15 to-emerald-200/30 rounded-[3rem] blur-2xl opacity-75 pointer-events-none"></div>
@@ -551,7 +548,7 @@ $seoDesc = 'Production-grade, self-hosted WhatsApp API gateway powered by Bailey
         </div>
 
         <!-- BENTO GRID: Core Capabilities in WhatsApp Light Theme -->
-        <section id="features" class="py-24 bg-white border-b border-emerald-100 relative">
+        <section id="features" class="py-14 sm:py-20 lg:py-24 bg-white border-b border-emerald-100 relative">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                 
                 <div class="text-center max-w-3xl mx-auto mb-16 reveal">
@@ -750,7 +747,7 @@ $seoDesc = 'Production-grade, self-hosted WhatsApp API gateway powered by Bailey
         </section>
 
         <!-- ARCHITECTURE PIPELINE SECTION (WhatsApp Light Theme) -->
-        <section id="architecture" class="py-24 bg-wa-lightBg/50 border-b border-emerald-100 relative">
+        <section id="architecture" class="py-14 sm:py-20 lg:py-24 bg-wa-lightBg/50 border-b border-emerald-100 relative">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                 
                 <div class="text-center max-w-3xl mx-auto mb-16 reveal">
@@ -839,19 +836,19 @@ $seoDesc = 'Production-grade, self-hosted WhatsApp API gateway powered by Bailey
         </section>
 
         <!-- LIVE CODE PLAYGROUND & SIMULATOR -->
-        <section id="code-playground" class="py-24 bg-white border-b border-emerald-100 relative">
+        <section id="code-playground" class="py-14 sm:py-20 lg:py-24 bg-white border-b border-emerald-100 relative overflow-hidden">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                 
-                <div class="text-center max-w-3xl mx-auto mb-12 reveal">
+                <div class="text-center max-w-3xl mx-auto mb-8 sm:mb-12 reveal">
                     <span class="text-xs font-mono font-bold text-wa-teal uppercase tracking-widest bg-emerald-50 px-3.5 py-1.5 rounded-full border border-emerald-200">Integration Examples</span>
-                    <h2 class="text-3xl sm:text-4xl lg:text-5xl font-black text-slate-900 mt-4 tracking-tight">Code Snippets & API Testing</h2>
-                    <p class="text-slate-600 mt-3 text-base sm:text-lg">
+                    <h2 class="text-2xl sm:text-4xl lg:text-5xl font-black text-slate-900 mt-4 tracking-tight">Code Snippets & API Testing</h2>
+                    <p class="text-slate-600 mt-3 text-sm sm:text-lg">
                         Dispatch text, media, and templates using standard HTTP requests or drop-in Meta WhatsApp Cloud API schemas.
                     </p>
                 </div>
 
                 <!-- SIMULATION TYPE CONTROLS -->
-                <div class="mb-8 p-4 rounded-3xl bg-slate-50 border border-slate-200/90 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4 reveal">
+                <div class="mb-6 sm:mb-8 p-3.5 sm:p-4 rounded-2xl sm:rounded-3xl bg-slate-50 border border-slate-200/90 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-3 sm:gap-4 reveal">
                     <div class="flex flex-wrap items-center gap-2">
                         <span class="text-xs font-mono font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5 mr-1">
                             <svg class="w-4 h-4 text-wa-teal" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
@@ -878,10 +875,10 @@ $seoDesc = 'Production-grade, self-hosted WhatsApp API gateway powered by Bailey
                     </div>
                 </div>
 
-                <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-stretch">
                     
                     <!-- Code Snippets (7 cols) -->
-                    <div class="lg:col-span-7 flex flex-col rounded-3xl bg-slate-950 text-slate-100 border border-slate-800 shadow-xl overflow-hidden reveal">
+                    <div class="lg:col-span-7 min-w-0 flex flex-col rounded-2xl sm:rounded-3xl bg-slate-950 text-slate-100 border border-slate-800 shadow-xl overflow-hidden reveal">
                         
                         <!-- Tabs Bar -->
                         <div class="bg-slate-900 px-4 py-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
@@ -901,7 +898,7 @@ $seoDesc = 'Production-grade, self-hosted WhatsApp API gateway powered by Bailey
                         </div>
 
                         <!-- Snippet Code Panels -->
-                        <div class="p-6 font-mono text-xs sm:text-[13px] leading-relaxed flex-1 overflow-x-auto text-slate-200 min-h-[320px]">
+                        <div class="p-4 sm:p-6 font-mono text-[11px] sm:text-[13px] leading-relaxed flex-1 overflow-x-auto text-slate-200 min-h-[240px] sm:min-h-[320px]">
                             
                             <!-- cURL -->
                             <div id="snippet-curl" class="code-snippet-panel">
@@ -1013,7 +1010,7 @@ curl -X POST "<?= e(public_url('api/meta-messages.php')) ?>" \
                     </div>
 
                     <!-- Live JSON Response Output (5 cols) -->
-                    <div class="lg:col-span-5 rounded-3xl bg-slate-950 text-slate-100 border border-slate-800 shadow-xl overflow-hidden flex flex-col justify-between reveal reveal-delay-1">
+                    <div class="lg:col-span-5 min-w-0 rounded-2xl sm:rounded-3xl bg-slate-950 text-slate-100 border border-slate-800 shadow-xl overflow-hidden flex flex-col justify-between reveal reveal-delay-1">
                         
                         <!-- Header -->
                         <div class="bg-slate-900 px-4 py-3.5 border-b border-slate-800 flex items-center justify-between">
@@ -1032,7 +1029,7 @@ curl -X POST "<?= e(public_url('api/meta-messages.php')) ?>" \
                         </div>
 
                         <!-- Response JSON Viewer & Live Terminal Simulation Logs -->
-                        <div class="p-6 font-mono text-xs leading-relaxed text-slate-300 flex-1 flex flex-col justify-between overflow-x-auto min-h-[340px]">
+                        <div class="p-4 sm:p-6 font-mono text-[11px] sm:text-xs leading-relaxed text-slate-300 flex-1 flex flex-col justify-between overflow-x-auto min-h-[240px] sm:min-h-[340px]">
                             <div>
                                 <div id="sim-terminal-logs" class="hidden mb-3 pb-3 border-b border-slate-800/80 text-[11px] font-mono text-emerald-400 space-y-1"></div>
                                 <pre id="playground-response-code" class="text-slate-300 leading-relaxed"><code class="text-slate-300">{
@@ -1064,15 +1061,15 @@ curl -X POST "<?= e(public_url('api/meta-messages.php')) ?>" \
         </section>
 
         <!-- LIVE WEBHOOK STREAM TICKER (WhatsApp Light Theme) -->
-        <section id="webhooks" class="py-24 bg-wa-lightBg/40 border-b border-emerald-100 relative">
+        <section id="webhooks" class="py-14 sm:py-20 lg:py-24 bg-wa-lightBg/40 border-b border-emerald-100 relative">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                 
-                <div class="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
                     
                     <!-- Left: Description -->
-                    <div class="lg:col-span-5 space-y-5 reveal">
+                    <div class="lg:col-span-5 min-w-0 space-y-5 reveal">
                         <span class="text-xs font-mono font-bold text-wa-teal uppercase tracking-widest bg-emerald-50 px-3.5 py-1.5 rounded-full border border-emerald-200">Real-Time Event Callbacks</span>
-                        <h2 class="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight">HMAC-SHA256 Signed Webhooks</h2>
+                        <h2 class="text-2xl sm:text-4xl font-black text-slate-900 tracking-tight">HMAC-SHA256 Signed Webhooks</h2>
                         <p class="text-slate-600 text-sm sm:text-base leading-relaxed">
                             Subscribe your server to instant HTTPS webhooks for inbound customer replies, message receipts (<code class="text-wa-teal font-mono">sent</code>, <code class="text-wa-teal font-mono">delivered</code>, <code class="text-wa-teal font-mono">read</code>), media attachments, and customer typing statuses.
                         </p>
@@ -1093,7 +1090,7 @@ curl -X POST "<?= e(public_url('api/meta-messages.php')) ?>" \
                     </div>
 
                     <!-- Right: Live Webhook Console Feed -->
-                    <div class="lg:col-span-7 rounded-3xl bg-white border border-emerald-100 shadow-wa-card p-6 overflow-hidden reveal reveal-delay-1">
+                    <div class="lg:col-span-7 min-w-0 rounded-2xl sm:rounded-3xl bg-white border border-emerald-100 shadow-wa-card p-4 sm:p-6 overflow-hidden reveal reveal-delay-1">
                         <div class="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
                             <div class="flex items-center gap-2 font-mono text-xs text-slate-700 font-bold">
                                 <span class="w-2.5 h-2.5 rounded-full bg-wa-green animate-pulse"></span>
@@ -1152,14 +1149,14 @@ curl -X POST "<?= e(public_url('api/meta-messages.php')) ?>" \
         </section>
 
         <!-- GOOGLE OAUTH & CONTACTS INTEGRATION (COMPLIANCE) -->
-        <section id="google-sync" class="py-24 bg-white border-b border-emerald-100 relative">
+        <section id="google-sync" class="py-14 sm:py-20 lg:py-24 bg-white border-b border-emerald-100 relative">
             <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
                 
-                <div class="rounded-3xl bg-emerald-50/50 border border-emerald-200/90 p-8 sm:p-12 relative overflow-hidden shadow-sm reveal">
+                <div class="rounded-2xl sm:rounded-3xl bg-emerald-50/50 border border-emerald-200/90 p-5 sm:p-10 lg:p-12 relative overflow-hidden shadow-sm reveal">
                     
                     <div class="relative z-10 max-w-3xl">
                         
-                        <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white text-slate-800 border border-emerald-200 mb-6 shadow-sm">
+                        <div class="inline-flex max-w-full flex-wrap items-center gap-2 px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold bg-white text-slate-800 border border-emerald-200 mb-5 sm:mb-6 shadow-sm">
                             <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24"><path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/><path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/><path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/><path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/></svg>
                             <span>Google API Services User Data Policy Compliance</span>
                         </div>
@@ -1222,19 +1219,19 @@ curl -X POST "<?= e(public_url('api/meta-messages.php')) ?>" \
         </section>
 
         <!-- ARCHITECTURAL & COST COMPARISON TABLE (WhatsApp Light Theme) -->
-        <section id="comparison" class="py-24 bg-wa-lightBg/50 border-b border-emerald-100 relative">
+        <section id="comparison" class="py-14 sm:py-20 lg:py-24 bg-wa-lightBg/50 border-b border-emerald-100 relative">
             <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
                 
-                <div class="text-center max-w-3xl mx-auto mb-16 reveal">
+                <div class="text-center max-w-3xl mx-auto mb-8 sm:mb-16 reveal">
                     <span class="text-xs font-mono font-bold text-wa-teal uppercase tracking-widest bg-emerald-50 px-3.5 py-1.5 rounded-full border border-emerald-200">Transparent Breakdown</span>
-                    <h2 class="text-3xl sm:text-4xl lg:text-5xl font-black text-slate-900 mt-4 tracking-tight">How WhatsGateway Compares</h2>
-                    <p class="text-slate-600 mt-3 text-base sm:text-lg">
+                    <h2 class="text-2xl sm:text-4xl lg:text-5xl font-black text-slate-900 mt-4 tracking-tight">How WhatsGateway Compares</h2>
+                    <p class="text-slate-600 mt-3 text-sm sm:text-lg">
                         Compare self-hosting our open-source gateway against official Meta Cloud and commercial SaaS brokers.
                     </p>
                 </div>
 
-                <div class="overflow-x-auto rounded-3xl border border-emerald-200 bg-white shadow-wa-card reveal">
-                    <table class="w-full text-left text-xs sm:text-sm">
+                <div class="overflow-x-auto rounded-2xl sm:rounded-3xl border border-emerald-200 bg-white shadow-wa-card reveal">
+                    <table class="w-full min-w-[640px] text-left text-xs sm:text-sm">
                         <thead class="bg-emerald-50/70 border-b border-emerald-200 text-slate-700 font-mono">
                             <tr>
                                 <th class="p-5 font-semibold">Capability / Metric</th>
@@ -1307,13 +1304,13 @@ curl -X POST "<?= e(public_url('api/meta-messages.php')) ?>" \
         </section>
 
         <!-- TECHNICAL DEVELOPER FAQ (WhatsApp Light Theme) -->
-        <section id="faq" class="py-24 bg-white border-b border-emerald-100 relative">
+        <section id="faq" class="py-14 sm:py-20 lg:py-24 bg-white border-b border-emerald-100 relative">
             <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
                 
-                <div class="text-center max-w-2xl mx-auto mb-16 reveal">
+                <div class="text-center max-w-2xl mx-auto mb-8 sm:mb-16 reveal">
                     <span class="text-xs font-mono font-bold text-wa-teal uppercase tracking-widest bg-emerald-50 px-3.5 py-1.5 rounded-full border border-emerald-200">Frequently Asked Questions</span>
-                    <h2 class="text-3xl sm:text-4xl lg:text-5xl font-black text-slate-900 mt-4 tracking-tight">Direct Answers for Engineers</h2>
-                    <p class="text-slate-600 mt-3 text-base">
+                    <h2 class="text-2xl sm:text-4xl lg:text-5xl font-black text-slate-900 mt-4 tracking-tight">Direct Answers for Engineers</h2>
+                    <p class="text-slate-600 mt-3 text-sm sm:text-base">
                         Clear technical explanations with no marketing fluff.
                     </p>
                 </div>
@@ -1403,29 +1400,29 @@ curl -X POST "<?= e(public_url('api/meta-messages.php')) ?>" \
         </section>
 
         <!-- HIGH-CONVERTING FINAL CTA (WhatsApp Green/Teal Gradient) -->
-        <section class="py-24 bg-gradient-to-br from-wa-darkTeal via-wa-teal to-emerald-700 text-white relative overflow-hidden">
+        <section class="py-14 sm:py-20 lg:py-24 bg-gradient-to-br from-wa-darkTeal via-wa-teal to-emerald-700 text-white relative overflow-hidden">
             <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center relative z-10 reveal">
                 
-                <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white/10 text-emerald-100 border border-white/20 mb-6 backdrop-blur-sm">
-                    <span class="w-2.5 h-2.5 rounded-full bg-wa-green animate-pulse"></span>
+                <div class="inline-flex max-w-full flex-wrap justify-center items-center gap-2 px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold bg-white/10 text-emerald-100 border border-white/20 mb-5 sm:mb-6 backdrop-blur-sm">
+                    <span class="w-2.5 h-2.5 rounded-full bg-wa-green animate-pulse shrink-0"></span>
                     <span>Self-Hosted &bull; Unlimited Throughput &bull; Open Source</span>
                 </div>
 
-                <h2 class="text-3xl sm:text-5xl lg:text-6xl font-black text-white tracking-tight leading-tight">
-                    Host Your Private WhatsApp <br>
+                <h2 class="text-2xl sm:text-5xl lg:text-6xl font-black text-white tracking-tight leading-tight">
+                    Host Your Private WhatsApp <br class="hidden sm:inline">
                     API Gateway Server
                 </h2>
                 
-                <p class="mt-4 text-base sm:text-lg text-emerald-50 max-w-2xl mx-auto leading-relaxed">
+                <p class="mt-4 text-sm sm:text-lg text-emerald-50 max-w-2xl mx-auto leading-relaxed">
                     Deploy on a VPS or container. Retain full access to local session keys, database records, and direct socket logs with zero per-message charges.
                 </p>
 
                 <!-- Quick Start Command Pill -->
-                <div class="mt-8 max-w-xl mx-auto">
-                    <div class="p-3.5 rounded-2xl bg-black/25 border border-white/20 font-mono text-xs flex items-center justify-between gap-3 text-emerald-100 shadow-xl backdrop-blur-md">
-                        <span class="text-wa-green font-bold select-none">$</span>
-                        <span class="truncate">git clone https://github.com/navneetyadav-code/WhatsGateway.git</span>
-                        <button type="button" id="final-copy-btn" class="text-emerald-200 hover:text-white p-1 transition-colors" title="Copy command">
+                <div class="mt-6 sm:mt-8 max-w-xl mx-auto">
+                    <div class="p-3 sm:p-3.5 rounded-2xl bg-black/25 border border-white/20 font-mono text-[11px] sm:text-xs flex items-center justify-between gap-2 sm:gap-3 text-emerald-100 shadow-xl backdrop-blur-md min-w-0">
+                        <span class="text-wa-green font-bold select-none shrink-0">$</span>
+                        <span class="truncate min-w-0">git clone https://github.com/navneetyadav-code/WhatsGateway.git</span>
+                        <button type="button" id="final-copy-btn" class="text-emerald-200 hover:text-white p-1.5 -mr-1 shrink-0 transition-colors touch-manipulation" title="Copy command" aria-label="Copy git clone command">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
                         </button>
                     </div>
@@ -1446,10 +1443,10 @@ curl -X POST "<?= e(public_url('api/meta-messages.php')) ?>" \
     </main>
 
     <!-- COMPREHENSIVE FOOTER (WhatsApp Light Theme) -->
-    <footer class="bg-white border-t border-emerald-100 py-16 text-slate-500 text-xs sm:text-sm">
+    <footer class="bg-white border-t border-emerald-100 py-12 sm:py-16 text-slate-500 text-xs sm:text-sm">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             
-            <div class="grid grid-cols-1 md:grid-cols-4 gap-10 pb-12 border-b border-slate-200">
+            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-8 sm:gap-10 pb-10 sm:pb-12 border-b border-slate-200">
                 
                 <!-- Col 1: Brand Info -->
                 <div class="md:col-span-1 space-y-4">
