@@ -465,7 +465,10 @@
                     const tagBtn = document.createElement('button');
                     tagBtn.type = 'button';
                     tagBtn.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-mono font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100/80 active:scale-95 transition-colors cursor-pointer border-0 shadow-none';
-                    tagBtn.innerHTML = ICONS.tag + '<span>' + p + '</span>';
+                    tagBtn.innerHTML = ICONS.tag;
+                    const tagLabel = document.createElement('span');
+                    tagLabel.textContent = String(p ?? '');
+                    tagBtn.appendChild(tagLabel);
                     tagBtn.title = 'Insert ' + p;
 
                     tagBtn.addEventListener('click', (e) => {

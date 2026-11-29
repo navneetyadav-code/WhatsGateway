@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__, 3) . '/src/bootstrap.php';
 
+ApiHelper::sendSecurityHeaders();
+ApiHelper::requireMethod('POST', 'Saving SMTP configuration requires POST.');
+
 $user = current_user();
 if (!$user) {
     json_response(['ok' => false, 'error' => 'Unauthorized. Please log in.'], 401);
@@ -12,11 +15,11 @@ if (!$user) {
 
 verify_api_csrf();
 
-$input = json_decode(file_get_contents('php://input'), true) ?? [];
+$input = ApiHelper::jsonInput();
 $id = !empty($input['id']) ? (int) $input['id'] : null;
 $label = trim((string) ($input['label'] ?? 'Primary SMTP'));
 $host = trim((string) ($input['host'] ?? ''));
-$port = isset($input['port']) ? max(1, (int) $input['port']) : 587;
+$port = isset($input['port']) ? (int) $input['port'] : 587;
 $encryption = trim((string) ($input['encryption'] ?? 'tls'));
 $username = trim((string) ($input['username'] ?? ''));
 $password = (string) ($input['password'] ?? '');
@@ -30,6 +33,18 @@ if (!in_array($encryption, ['tls', 'ssl', 'none'], true)) {
 
 if ($host === '') {
     json_response(['ok' => false, 'error' => 'SMTP Host server is required (e.g. smtp.gmail.com).'], 422);
+    exit;
+}
+
+if (preg_match('/[\r\n\0]/', $fromName) || preg_match('/[\r\n\0]/', $username)) {
+    json_response(['ok' => false, 'error' => 'Invalid control characters in SMTP username or sender name.'], 422);
+    exit;
+}
+
+try {
+    assert_safe_smtp_target($host, $port);
+} catch (InvalidArgumentException $e) {
+    json_response(['ok' => false, 'error' => 'SSRF validation failed: ' . $e->getMessage()], 422);
     exit;
 }
 

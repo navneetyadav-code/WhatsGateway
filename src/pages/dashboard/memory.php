@@ -548,12 +548,10 @@ declare(strict_types=1);
         const ttlDays = document.getElementById('memInputTtl').value;
 
         try {
-            const res = await fetch('<?= e(base_url("api/memory.php?action=save_memory")) ?>', {
+            const { data } = await WGCore.apiFetch('<?= e(base_url("api/memory.php?action=save_memory")) ?>', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ id, key, value, contact_phone: phone, is_durable: isDurable, ttl_days: ttlDays })
             });
-            const data = await res.json();
             if (data.success) {
                 closeMemoryModal();
                 window.location.reload();
@@ -568,12 +566,10 @@ declare(strict_types=1);
     async function deleteMemoryRow(id, key) {
         if (!confirm(`Are you sure you want to delete "${key}"?`)) return;
         try {
-            const res = await fetch('<?= e(base_url("api/memory.php?action=delete_memory")) ?>', {
+            const { data } = await WGCore.apiFetch('<?= e(base_url("api/memory.php?action=delete_memory")) ?>', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ id, key })
             });
-            const data = await res.json();
             if (data.success) {
                 const card = document.querySelector(`.memory-card[data-id="${id}"]`);
                 if (card) card.remove();
@@ -621,12 +617,10 @@ declare(strict_types=1);
         const constraint = document.getElementById('trainInputConst').value;
 
         try {
-            const res = await fetch('<?= e(base_url("api/memory.php?action=save_training")) ?>', {
+            const { data } = await WGCore.apiFetch('<?= e(base_url("api/memory.php?action=save_training")) ?>', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ id, user_query: query, ideal_response: resp, negative_constraint: constraint })
             });
-            const data = await res.json();
             if (data.success) {
                 closeTrainingModal();
                 window.location.reload();
@@ -641,12 +635,10 @@ declare(strict_types=1);
     async function deleteTrainingRow(id) {
         if (!confirm('Are you sure you want to delete this example Q&A?')) return;
         try {
-            const res = await fetch('<?= e(base_url("api/memory.php?action=delete_training")) ?>', {
+            const { data } = await WGCore.apiFetch('<?= e(base_url("api/memory.php?action=delete_training")) ?>', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ id })
             });
-            const data = await res.json();
             if (data.success) {
                 const card = document.querySelector(`.training-card[data-id="${id}"]`);
                 if (card) card.remove();

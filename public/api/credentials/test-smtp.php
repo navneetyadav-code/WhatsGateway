@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__, 3) . '/src/bootstrap.php';
 
+ApiHelper::sendSecurityHeaders();
+ApiHelper::requireMethod('POST', 'SMTP test requires POST.');
+
 $user = current_user();
 if (!$user) {
     json_response(['ok' => false, 'error' => 'Unauthorized. Please log in.'], 401);
@@ -12,7 +15,7 @@ if (!$user) {
 
 verify_api_csrf();
 
-$input = json_decode(file_get_contents('php://input'), true) ?? [];
+$input = ApiHelper::jsonInput();
 $id = !empty($input['id']) ? (int) $input['id'] : null;
 $host = trim((string) ($input['host'] ?? ''));
 $port = isset($input['port']) ? (int) $input['port'] : 587;
@@ -51,6 +54,18 @@ if ($fromEmail === '') {
     $fromEmail = filter_var($username, FILTER_VALIDATE_EMAIL) ? $username : 'noreply@localhost';
 }
 
+if (preg_match('/[\r\n\0]/', $username . $fromName . $fromEmail . $testRecipient)) {
+    json_response(['ok' => false, 'error' => 'Invalid control characters in SMTP email fields.'], 422);
+    exit;
+}
+
+try {
+    $smtpMeta = assert_safe_smtp_target($host, $port);
+} catch (InvalidArgumentException $e) {
+    json_response(['ok' => false, 'error' => 'SSRF validation failed: ' . $e->getMessage()], 422);
+    exit;
+}
+
 $startTime = microtime(true);
 
 function smtp_cmd($socket, string $cmd, array $expectedCodes = [250]): array {
@@ -72,12 +87,16 @@ function smtp_cmd($socket, string $cmd, array $expectedCodes = [250]): array {
 }
 
 try {
-    $targetHost = ($encryption === 'ssl' || $port === 465) ? "ssl://{$host}" : $host;
+    $cleanHost = $smtpMeta['clean_host'];
+    $pinnedIp = $smtpMeta['primary_ip'];
+    $dialHost = filter_var($pinnedIp, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) ? "[{$pinnedIp}]" : $pinnedIp;
+    $targetHost = ($encryption === 'ssl' || $port === 465) ? "ssl://{$dialHost}" : $dialHost;
     $context = stream_context_create([
         'ssl' => [
-            'verify_peer' => false,
-            'verify_peer_name' => false,
-            'allow_self_signed' => true
+            'verify_peer' => true,
+            'verify_peer_name' => true,
+            'allow_self_signed' => false,
+            'peer_name' => $cleanHost,
         ]
     ]);
 

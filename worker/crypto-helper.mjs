@@ -6,10 +6,21 @@ const IV_LEN = 12; // 96 bits for GCM
 const TAG_LEN = 16; // 128-bit authentication tag
 
 function getKey() {
-  const raw = process.env.APP_KEY
-    || process.env.SYSTEM_API_SECRET
-    || process.env.WORKER_TOKEN
-    || 'default-whats-gateway-secure-key-32b';
+  const appEnv = String(process.env.APP_ENV || 'local').trim().toLowerCase();
+  const appKey = String(process.env.APP_KEY || '').trim();
+  const sysSecret = String(process.env.SYSTEM_API_SECRET || '').trim();
+  const workerToken = String(process.env.WORKER_TOKEN || '').trim();
+  const usableWorkerToken = (workerToken && workerToken !== 'change-this-worker-token-before-production' && workerToken.length >= 32)
+    ? workerToken
+    : '';
+
+  let raw = appKey || sysSecret || usableWorkerToken;
+  if (!raw) {
+    if (appEnv === 'production') {
+      throw new Error('APP_KEY (or SYSTEM_API_SECRET / strong WORKER_TOKEN) must be configured in production.');
+    }
+    raw = workerToken || 'default-whats-gateway-secure-key-32b';
+  }
   return crypto.createHash('sha256').update(String(raw)).digest();
 }
 

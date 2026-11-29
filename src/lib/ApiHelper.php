@@ -16,8 +16,7 @@ final class ApiHelper
     public static function sendSecurityHeaders(): void
     {
         header('Content-Type: application/json; charset=utf-8');
-        header('X-Content-Type-Options: nosniff');
-        header('X-Frame-Options: DENY');
+        send_http_security_headers(true);
     }
 
     public static function resolveMethod(bool $allowOverride = false): string

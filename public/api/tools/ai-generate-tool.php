@@ -4,9 +4,14 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__, 3) . '/src/bootstrap.php';
 
+ApiHelper::sendSecurityHeaders();
+$method = ApiHelper::requireMethod('POST', 'AI tool generation requires POST.');
+
 // Authenticate caller (Dashboard Session or API Key)
 $user = ApiHelper::authenticateSessionOrApiKey([
     'order' => 'session_first',
+    'method' => $method,
+    'enforce_session_csrf' => 'strict',
     'fetch_full_user' => true,
     'unauthorized_error' => 'Unauthorized. Please log in to your dashboard to use the AI Tool Generator.',
 ]);

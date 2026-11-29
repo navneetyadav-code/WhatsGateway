@@ -2122,7 +2122,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                             );
 
                             let callerRole = 'guest';
-                            if (isAdminCaller || isPersonalMode) {
+                            if (isAdminCaller) {
                               callerRole = 'admin';
                             } else {
                               const [custRows] = await db.execute(

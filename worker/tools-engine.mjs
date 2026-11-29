@@ -15,6 +15,7 @@ import crypto from 'crypto';
 import nodemailer from 'nodemailer';
 import { ChatFactMemory } from './chat-fact-memory.mjs';
 import { assertSafeWebhookUrl } from './ssrf-validator.mjs';
+import { assertSafeHostTarget } from './ssrf-validator.mjs';
 
 // ---------------------------------------------------------------------------
 // 1. BUILT-IN CORE UTILITIES
@@ -335,12 +336,13 @@ export async function sendNodeSmtpEmail({ to, subject, body, cc }) {
   }
 
   try {
+    await assertSafeHostTarget(host);
     const transporter = nodemailer.createTransport({
       host,
       port,
       secure: port === 465,
       auth: { user, pass },
-      tls: { rejectUnauthorized: false }
+      tls: { rejectUnauthorized: true }
     });
 
     const mailOptions = {
@@ -768,6 +770,71 @@ function injectOrReplaceTestCookie(existingHeaders, cookieValue) {
 }
 
 /**
+ * Executes fetch with manual bounded redirect handling and SSRF re-validation on every hop.
+ */
+async function safeFetch(targetUrl, reqOptions = {}, { allowHttp = true, allowLoopback = false, maxRedirects = 3 } = {}) {
+  let currentUrl = targetUrl;
+  let currentOptions = {
+    ...reqOptions,
+    headers: { ...(reqOptions.headers || {}) },
+    redirect: 'manual'
+  };
+
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    await assertSafeWebhookUrl(currentUrl, { allowHttp, allowLoopback });
+    const res = await fetch(currentUrl, currentOptions);
+
+    if (![301, 302, 303, 307, 308].includes(res.status)) {
+      return res;
+    }
+
+    if (hop >= maxRedirects) {
+      throw new Error(`Maximum redirect limit (${maxRedirects}) exceeded.`);
+    }
+
+    const location = res.headers?.get?.('location');
+    if (!location) {
+      return res;
+    }
+
+    const prevParsed = new URL(currentUrl);
+    const nextUrl = new URL(location, currentUrl).toString();
+    const nextParsed = new URL(nextUrl);
+
+    await assertSafeWebhookUrl(nextUrl, { allowHttp, allowLoopback });
+
+    const nextHeaders = { ...(currentOptions.headers || {}) };
+    if (prevParsed.origin !== nextParsed.origin) {
+      delete nextHeaders.Authorization;
+      delete nextHeaders.authorization;
+      delete nextHeaders['X-Api-Key'];
+      delete nextHeaders['x-api-key'];
+      delete nextHeaders['X-API-KEY'];
+      delete nextHeaders.Cookie;
+      delete nextHeaders.cookie;
+    }
+
+    const preserveMethod = res.status === 307 || res.status === 308;
+    const nextMethod = (!preserveMethod && res.status === 303)
+      ? 'GET'
+      : ((!preserveMethod && (currentOptions.method || 'GET').toUpperCase() === 'POST') ? 'GET' : currentOptions.method);
+
+    currentUrl = nextUrl;
+    currentOptions = {
+      ...currentOptions,
+      method: nextMethod,
+      headers: nextHeaders,
+      redirect: 'manual'
+    };
+    if (nextMethod === 'GET' || nextMethod === 'HEAD') {
+      delete currentOptions.body;
+    }
+  }
+
+  throw new Error(`Maximum redirect limit (${maxRedirects}) exceeded.`);
+}
+
+/**
  * Resolves, solves, activates and caches proxy cookies for free shared hosting
  */
 async function resolveProxyCookie(targetUrl, forceRefresh = false, challengeHtml = null, allowLoopback = false) {
@@ -783,13 +850,13 @@ async function resolveProxyCookie(targetUrl, forceRefresh = false, challengeHtml
 
     let html = challengeHtml;
     if (!html) {
-      const testRes = await fetch(targetUrl, {
+      const testRes = await safeFetch(targetUrl, {
         headers: {
           'User-Agent': BROWSER_USER_AGENT,
           'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
         },
         signal: AbortSignal.timeout(7000)
-      });
+      }, { allowHttp: true, allowLoopback });
       html = await testRes.text();
     }
 
@@ -801,13 +868,13 @@ async function resolveProxyCookie(targetUrl, forceRefresh = false, challengeHtml
     if (!cookieValue) return null;
 
     const activateUrl = targetUrl.includes('?') ? `${targetUrl}&i=1` : `${targetUrl}?i=1`;
-    await fetch(activateUrl, {
+    await safeFetch(activateUrl, {
       headers: {
         'User-Agent': BROWSER_USER_AGENT,
         'Cookie': `__test=${cookieValue}`
       },
       signal: AbortSignal.timeout(5000)
-    }).catch(() => {});
+    }, { allowHttp: true, allowLoopback }).catch(() => {});
 
     // Cache for 20 hours (ahead of host 24-hour daily salt rotation)
     sharedCookieJar.set(domain, {
@@ -825,7 +892,7 @@ async function resolveProxyCookie(targetUrl, forceRefresh = false, challengeHtml
  * and optional Apache FastCGI Authorization -> X-Api-Key fallback.
  */
 async function fetchWithAntiBotRetry(finalUrl, reqOptions, { allowLoopback = false, rawAuth = '', retryFastCgiAuth = false } = {}) {
-  let res = await fetch(finalUrl, reqOptions);
+  let res = await safeFetch(finalUrl, reqOptions, { allowHttp: true, allowLoopback });
   let rawText = await res.text();
 
   if (isAntiBotChallenge(rawText)) {
@@ -838,7 +905,7 @@ async function fetchWithAntiBotRetry(finalUrl, reqOptions, { allowLoopback = fal
           reqOptions.headers['X-Api-Key'] = match[1].trim();
         }
       }
-      res = await fetch(finalUrl, reqOptions);
+      res = await safeFetch(finalUrl, reqOptions, { allowHttp: true, allowLoopback });
       rawText = await res.text();
     }
   }
@@ -847,7 +914,7 @@ async function fetchWithAntiBotRetry(finalUrl, reqOptions, { allowLoopback = fal
     const match = rawAuth.match(/Bearer\s+(.+)/i);
     if (match) {
       reqOptions.headers['X-Api-Key'] = match[1].trim();
-      const retryRes = await fetch(finalUrl, reqOptions);
+      const retryRes = await safeFetch(finalUrl, reqOptions, { allowHttp: true, allowLoopback });
       if (retryRes.ok) {
         res = retryRes;
         rawText = await retryRes.text();
@@ -1192,12 +1259,12 @@ async function executeWebhookTool(executionConfig, args = {}) {
     : { event: 'ai_tool_invocation', data: args, timestamp: new Date().toISOString() };
 
   try {
-    const res = await fetch(targetUrl, {
+    const res = await safeFetch(targetUrl, {
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(executionConfig.timeout_ms || 5000)
-    });
+    }, { allowHttp: false, allowLoopback: false });
 
     return {
       dispatched: true,
@@ -1241,21 +1308,29 @@ export class UniversalToolsRegistry {
         [userId]
       );
 
-      const loaded = rows.map(r => ({
-        tool_slug: r.tool_slug,
-        display_name: r.display_name,
-        category: r.category,
-        description: r.description,
-        parameters_schema: typeof r.parameters_schema === 'string' ? JSON.parse(r.parameters_schema) : (r.parameters_schema || {}),
-        execution_config: typeof r.execution_config === 'string' ? JSON.parse(r.execution_config) : (r.execution_config || {}),
-        rbac_roles: typeof r.rbac_roles === 'string' ? JSON.parse(r.rbac_roles) : (r.rbac_roles || ['admin']),
-        is_active: Boolean(r.is_active),
-        requires_confirmation: Boolean(r.requires_confirmation),
-        confirmation_prompt: r.confirmation_prompt || null,
-        semantic_keywords: r.semantic_keywords || '',
-        timeout_ms: Number(r.timeout_ms) || 5000,
-        max_retries: Number(r.max_retries) || 1
-      }));
+      const loaded = rows.map(r => {
+        const execConfig = typeof r.execution_config === 'string'
+          ? JSON.parse(r.execution_config)
+          : (r.execution_config || {});
+        if (execConfig && typeof execConfig === 'object') {
+          delete execConfig.__allow_test_mock;
+        }
+        return {
+          tool_slug: r.tool_slug,
+          display_name: r.display_name,
+          category: r.category,
+          description: r.description,
+          parameters_schema: typeof r.parameters_schema === 'string' ? JSON.parse(r.parameters_schema) : (r.parameters_schema || {}),
+          execution_config: execConfig,
+          rbac_roles: typeof r.rbac_roles === 'string' ? JSON.parse(r.rbac_roles) : (r.rbac_roles || ['admin']),
+          is_active: Boolean(r.is_active),
+          requires_confirmation: Boolean(r.requires_confirmation),
+          confirmation_prompt: r.confirmation_prompt || null,
+          semantic_keywords: r.semantic_keywords || '',
+          timeout_ms: Number(r.timeout_ms) || 5000,
+          max_retries: Number(r.max_retries) || 1
+        };
+      });
 
       return loaded;
     } catch (err) {
