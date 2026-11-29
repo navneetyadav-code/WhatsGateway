@@ -87,7 +87,9 @@ function normalize_phone(string $phone): string {
         return '';
     }
     if (str_ends_with($phone, '@g.us') || str_ends_with($phone, '@lid') || str_ends_with($phone, '@s.whatsapp.net')) {
-        return $phone;
+        return preg_match('/^\d{5,30}(?:-\d{5,20})?@g\.us$|^\d{5,30}@(?:lid|s\.whatsapp\.net)$/', $phone) === 1
+            ? $phone
+            : '';
     }
 
     $countryDial = default_country_dial_code();

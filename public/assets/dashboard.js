@@ -804,6 +804,8 @@ const initQueueLivePolling = () => {
 
     let isPolling = false;
 
+    const esc = (window.WGCore && window.WGCore.escapeHtml) || (s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;'));
+
     const updateQueue = async () => {
         if (isPolling) return;
         isPolling = true;
@@ -833,37 +835,40 @@ const initQueueLivePolling = () => {
                     const rowsHtml = data.messages.map(msg => {
                         const sc = statusColors[msg.status] || 'bg-slate-100 text-slate-700 border-slate-200';
                         const dc = dotColors[msg.status] || 'bg-slate-500';
-                        const capStatus = msg.status.charAt(0).toUpperCase() + msg.status.slice(1);
-                        const esc = (window.WGCore && window.WGCore.escapeHtml) || (s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'));
+                        const rawStatus = String(msg.status || '');
+                        const capStatus = esc(rawStatus ? (rawStatus.charAt(0).toUpperCase() + rawStatus.slice(1)) : '');
+                        const safeRecipient = esc(msg.recipient || '');
                         const safeBody = esc(msg.body || '');
                         const previewBody = safeBody.length > 60 ? safeBody.substring(0, 60) + '...' : safeBody;
                         const safeError = esc(msg.error_message || '');
+                        const safeId = Number(msg.id) || 0;
+                        const safeCsrf = esc(data.csrf_token || '');
 
                         let actions = '';
                         if (msg.status === 'queued') {
                             actions = `<form method="post" action="message-cancel">
-                                <input type="hidden" name="csrf_token" value="${data.csrf_token || ''}">
-                                <input type="hidden" name="id" value="${msg.id}">
+                                <input type="hidden" name="csrf_token" value="${safeCsrf}">
+                                <input type="hidden" name="id" value="${safeId}">
                                 <button type="submit" class="px-2.5 py-1.5 text-[12px] font-semibold text-rose-600 bg-white border border-rose-200 rounded hover:bg-rose-50 transition-colors shadow-sm">Cancel</button>
                             </form>`;
                         } else if (['failed', 'cancelled'].includes(msg.status)) {
                             actions = `<form method="post" action="message-retry">
-                                <input type="hidden" name="csrf_token" value="${data.csrf_token || ''}">
-                                <input type="hidden" name="id" value="${msg.id}">
+                                <input type="hidden" name="csrf_token" value="${safeCsrf}">
+                                <input type="hidden" name="id" value="${safeId}">
                                 <button type="submit" class="px-2.5 py-1.5 text-[12px] font-semibold text-slate-600 bg-white border border-slate-200 rounded hover:bg-slate-50 transition-colors shadow-sm">Retry</button>
                             </form>`;
                         }
 
                         return `<tr class="hover:bg-slate-50/50 transition-colors">
-                            <td class="px-6 py-4 text-[13px] font-mono text-slate-500">#${msg.id}</td>
-                            <td class="px-6 py-4 text-[13px] font-medium text-slate-900">${msg.recipient}</td>
+                            <td class="px-6 py-4 text-[13px] font-mono text-slate-500">#${safeId}</td>
+                            <td class="px-6 py-4 text-[13px] font-medium text-slate-900">${safeRecipient}</td>
                             <td class="px-6 py-4">
                                 <span class="px-2.5 py-1 text-[11px] font-semibold rounded-full border shadow-sm flex inline-flex items-center gap-1.5 ${sc}">
                                     <span class="w-1.5 h-1.5 rounded-full ${dc}"></span>
                                     ${capStatus}
                                 </span>
                             </td>
-                            <td class="px-6 py-4 text-[13px] text-slate-600 font-mono">${msg.attempts}/${msg.max_attempts}</td>
+                            <td class="px-6 py-4 text-[13px] text-slate-600 font-mono">${Number(msg.attempts) || 0}/${Number(msg.max_attempts) || 0}</td>
                             <td class="px-6 py-4 text-[13px] text-slate-600 truncate max-w-xs" title="${safeBody}">${previewBody}</td>
                             <td class="px-6 py-4 text-[12px] text-rose-600 max-w-xs truncate" title="${safeError}">${safeError}</td>
                             <td class="px-6 py-4 text-right">
@@ -882,25 +887,27 @@ const initQueueLivePolling = () => {
                     recentBody.innerHTML = '<tr><td colspan="5" class="px-5 py-8 text-center text-slate-500">No messages have been queued yet.</td></tr>';
                 } else {
                     recentBody.innerHTML = data.messages.slice(0, 8).map(msg => {
+                        const rawStatus = String(msg.status || '');
                         let badge = '';
-                        if (msg.status === 'sent') {
+                        if (rawStatus === 'sent') {
                             badge = '<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200/70 shadow-subtle font-mono"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Sent</span>';
-                        } else if (msg.status === 'failed') {
+                        } else if (rawStatus === 'failed') {
                             badge = '<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-50 text-rose-800 border border-rose-200/70 shadow-subtle font-mono"><span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span> Failed</span>';
-                        } else if (msg.status === 'queued' || msg.status === 'processing') {
+                        } else if (rawStatus === 'queued' || rawStatus === 'processing') {
                             badge = '<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200/70 shadow-subtle font-mono"><span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> Pending</span>';
                         } else {
-                            badge = `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200/70 shadow-subtle font-mono"><span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span> ${msg.status.charAt(0).toUpperCase() + msg.status.slice(1)}</span>`;
+                            const safeStatus = esc(rawStatus ? (rawStatus.charAt(0).toUpperCase() + rawStatus.slice(1)) : '');
+                            badge = `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200/70 shadow-subtle font-mono"><span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span> ${safeStatus}</span>`;
                         }
-                        const esc = (window.WGCore && window.WGCore.escapeHtml) || (s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'));
+                        const safeRecipient = esc(msg.recipient || '');
                         const safeBody = esc(msg.body || '');
                         const previewBody = safeBody.length > 48 ? safeBody.substring(0, 48) + '...' : safeBody;
-                        const time = msg.created_at ? msg.created_at.substring(11, 19) : '';
+                        const time = esc(msg.created_at ? msg.created_at.substring(11, 19) : '');
 
                         return `<tr class="hover:bg-slate-50/70 transition-colors group cursor-default">
                             <td class="px-5 py-2.5">${badge}</td>
                             <td class="px-5 py-2.5"><div class="flex items-center gap-2"><span class="text-[9px] font-bold font-mono text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200/70">POST</span><span class="font-mono text-slate-700 text-[11px]">/api/send.php</span></div></td>
-                            <td class="px-5 py-2.5 text-slate-800 font-mono text-[12px] tabular-nums font-medium">${msg.recipient}</td>
+                            <td class="px-5 py-2.5 text-slate-800 font-mono text-[12px] tabular-nums font-medium">${safeRecipient}</td>
                             <td class="px-5 py-2.5 text-slate-600 hidden sm:table-cell font-normal truncate max-w-xs text-[12px]">${previewBody}</td>
                             <td class="px-5 py-2.5 text-right text-slate-400 font-mono text-[11px] tabular-nums group-hover:text-slate-600 transition-colors">${time}</td>
                         </tr>`;
