@@ -598,6 +598,11 @@ const resetBtn = document.getElementById('resetBtn');
 
 
 
+// Escape HTML entities before injecting server data into innerHTML (XSS defense).
+function escapeHtml(value) {
+    return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
 // Animated Toast UI
 window.showToast = function(message, type = 'error') {
     const toast = document.createElement('div');
@@ -610,7 +615,7 @@ window.showToast = function(message, type = 'error') {
     
     toast.className = 'fixed top-4 right-4 z-50 flex items-center w-full max-w-sm p-3.5 mb-3 text-slate-800 bg-white rounded-xl shadow-elevated border border-slate-200/90 transition-all duration-200 transform translate-y-[-8px] opacity-0';
     
-    toast.innerHTML = '<div class="inline-flex items-center justify-center flex-shrink-0 w-8 h-8 rounded-lg ' + iconColor + '">' + svgIcon + '</div><div class="ml-3 text-[13px] font-medium text-slate-800">' + message + '</div>';
+    toast.innerHTML = '<div class="inline-flex items-center justify-center flex-shrink-0 w-8 h-8 rounded-lg ' + iconColor + '">' + svgIcon + '</div><div class="ml-3 text-[13px] font-medium text-slate-800">' + escapeHtml(message) + '</div>';
     
     document.body.appendChild(toast);
     
@@ -854,6 +859,7 @@ const initQueueLivePolling = () => {
                         const dc = dotColors[msg.status] || 'bg-slate-500';
                         const capStatus = msg.status.charAt(0).toUpperCase() + msg.status.slice(1);
                         const safeBody = (msg.body || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+                        const safeRecipient = escapeHtml(msg.recipient || '');
                         const previewBody = safeBody.length > 60 ? safeBody.substring(0, 60) + '...' : safeBody;
                         const safeError = (msg.error_message || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -874,7 +880,7 @@ const initQueueLivePolling = () => {
 
                         return `<tr class="hover:bg-slate-50/50 transition-colors">
                             <td class="px-6 py-4 text-[13px] font-mono text-slate-500">#${msg.id}</td>
-                            <td class="px-6 py-4 text-[13px] font-medium text-slate-900">${msg.recipient}</td>
+                            <td class="px-6 py-4 text-[13px] font-medium text-slate-900">${safeRecipient}</td>
                             <td class="px-6 py-4">
                                 <span class="px-2.5 py-1 text-[11px] font-semibold rounded-full border shadow-sm flex inline-flex items-center gap-1.5 ${sc}">
                                     <span class="w-1.5 h-1.5 rounded-full ${dc}"></span>
@@ -911,13 +917,14 @@ const initQueueLivePolling = () => {
                             badge = `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200/70 shadow-subtle font-mono"><span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span> ${msg.status.charAt(0).toUpperCase() + msg.status.slice(1)}</span>`;
                         }
                         const safeBody = (msg.body || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+                        const safeRecipient = escapeHtml(msg.recipient || '');
                         const previewBody = safeBody.length > 48 ? safeBody.substring(0, 48) + '...' : safeBody;
                         const time = msg.created_at ? msg.created_at.substring(11, 19) : '';
 
                         return `<tr class="hover:bg-slate-50/70 transition-colors group cursor-default">
                             <td class="px-5 py-2.5">${badge}</td>
                             <td class="px-5 py-2.5"><div class="flex items-center gap-2"><span class="text-[9px] font-bold font-mono text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200/70">POST</span><span class="font-mono text-slate-700 text-[11px]">/api/send.php</span></div></td>
-                            <td class="px-5 py-2.5 text-slate-800 font-mono text-[12px] tabular-nums font-medium">${msg.recipient}</td>
+                            <td class="px-5 py-2.5 text-slate-800 font-mono text-[12px] tabular-nums font-medium">${safeRecipient}</td>
                             <td class="px-5 py-2.5 text-slate-600 hidden sm:table-cell font-normal truncate max-w-xs text-[12px]">${previewBody}</td>
                             <td class="px-5 py-2.5 text-right text-slate-400 font-mono text-[11px] tabular-nums group-hover:text-slate-600 transition-colors">${time}</td>
                         </tr>`;
