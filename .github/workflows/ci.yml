@@ -10,6 +10,29 @@ jobs:
   php-lint:
     name: PHP Syntax & Security Tests
     runs-on: ubuntu-latest
+    # Throwaway MySQL for the database-backed tests (contacts-api,
+    # database-performance-and-storage, perf-api-ops, and the single live-DB
+    # check in batch2-security). The remaining PHP tests are offline/static.
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci_root_password
+          MYSQL_DATABASE: whatsapp_api
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost -u root -pci_root_password"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_NAME: whatsapp_api
+      DB_USER: root
+      DB_PASSWORD: ci_root_password
+      APP_ENV: local
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -38,6 +61,27 @@ jobs:
           php tests/test_curl_importer.php
           php tests/test_ai_generate_tool.php
 
+      - name: Run Remaining PHP Tests (static + in-memory fakes)
+        run: |
+          php tests/batch1-security.test.php
+          php tests/batch2-security.test.php
+          php tests/security-features.test.php
+          php tests/setup-protection.test.php
+          php tests/initial-admin.test.php
+          php tests/campaign-lifecycle-and-batching.test.php
+          php tests/consent-and-suppression.test.php
+          php tests/dashboard-modular-architecture.test.php
+          php tests/worker-health.test.php
+
+      - name: Migrate CI Database Schema
+        run: php scripts/migrate.php
+
+      - name: Run Database-Backed PHP Tests
+        run: |
+          php tests/contacts-api.test.php
+          php tests/database-performance-and-storage.test.php
+          php tests/perf-api-ops.test.php
+
   node-check:
     name: Node.js Worker Lint & Security Tests
     runs-on: ubuntu-latest
@@ -64,3 +108,40 @@ jobs:
       - name: Run Worker, Security & UI Unit Tests
         run: |
           node --test tests/batch1-worker-security.test.mjs tests/batch2-worker-security.test.mjs tests/batch2a-auth-rbac-csrf.test.mjs tests/batch2b-ssrf-tls-headers.test.mjs tests/batch2c-crypto-headers-xss.test.mjs tests/batch2d-jid-and-regression.test.mjs tests/batch2e-hardening-and-paths.test.mjs tests/security-hardening-audit.test.mjs tests/worker-ssrf.test.mjs tests/test_debouncer.mjs tests/docker-volume-persistence-audit.test.mjs tests/env-example-audit.test.mjs tests/security-maintenance-isolation.test.mjs tests/shared-hosting-antibot-bypass-audit.test.mjs tests/worker-token-timing.test.mjs tests/tools-dashboard-ui-audit.test.mjs tests/wa-studio-editor.test.mjs tests/database-init.test.mjs
+
+      # Previously skipped files that pass standalone (verified 2026-11-29 on
+      # Node 24, no DB/PHP/live services required). Deliberately NOT added:
+      # - test_live_api_health, test_live_email_e2e_simulation,
+      #   test_live_multiturn: need live production services / MySQL.
+      # - test_dual_tier_memory, test_e2e_conversational_core,
+      #   test_memory_engine, test_recipient_resolution, test_session_manager:
+      #   need a migrated MySQL schema (no DB service in this job yet).
+      # - configurable-auto-sleep, distributed-systems, queue-architecture,
+      #   test_hybrid_router_and_hitl_email: fail on main today on stale
+      #   assertions / a stubbed intent router — fix the tests or the code
+      #   first, then add them here (see audit findings F-DO-24).
+      - name: Run Remaining Offline Node Tests
+        run: |
+          node --test tests/adaptive-queue-polling.test.mjs tests/ai-inbound-queue-audit.test.mjs tests/api-message-id-and-status.test.mjs tests/auto-sleep-sync-and-wake.test.mjs tests/baileys-recovery-and-dispatch-guards.test.mjs tests/deterministic-id-and-crash-recovery.test.mjs tests/exponential-retry-and-reconciliation.test.mjs tests/inbound-webhooks.test.mjs tests/message-status-tracking.test.mjs tests/per-user-queue-concurrency.test.mjs tests/test_greeting_cache.mjs tests/test_resolution_engine.mjs tests/worker-http-diagnostics.test.mjs tests/worker-queue-engine-audit.test.mjs
+
+      - name: Audit Worker Dependencies
+        # Advisory data comes from the npm registry; kept non-blocking until
+        # the first green run has been seen in CI, then remove
+        # continue-on-error to fail the build on high+ vulnerabilities.
+        continue-on-error: true
+        run: |
+          cd worker
+          npm audit --omit=dev --audit-level=high
+
+  docker-build:
+    name: Docker Image Build Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      # Build-only: validates the Dockerfile (incl. npm ci and the
+      # entrypoint/supervisord config copies) without starting any service
+      # or touching production. No image is pushed.
+      - name: Build Docker Image
+        run: docker build -t whatsgateway:ci .
