@@ -29,6 +29,14 @@ jobs:
           php tests/secret-hygiene.test.php
           php tests/ssrf-test-console.test.php
           php tests/csv-import-security.test.php
+          php tests/api-auth-security.test.php
+          php tests/test-tool-ssrf.test.php
+          php tests/ssrf-rebind-redirect.test.php
+          php tests/upload-security.test.php
+          php tests/media-protection.test.php
+          php tests/client-ip-spoofing.test.php
+          php tests/test_curl_importer.php
+          php tests/test_ai_generate_tool.php
 
   node-check:
     name: Node.js Worker Lint & Security Tests
@@ -49,12 +57,10 @@ jobs:
           cd worker
           npm ci
 
-      - name: Verify Syntax of All Worker Modules
+      - name: Verify Syntax of All Worker and Frontend JS Modules
         run: |
-          for file in worker/*.mjs; do
-            node --check "$file"
-          done
+          find worker public/assets -maxdepth 3 \( -name "*.mjs" -o -name "*.js" \) ! -path "*/node_modules/*" ! -name "chart.min.js" -exec node --check {} +
 
-      - name: Run Worker Unit & Security Tests
+      - name: Run Worker, Security & UI Unit Tests
         run: |
-          node --test tests/batch1-worker-security.test.mjs tests/batch2-worker-security.test.mjs tests/test_debouncer.mjs tests/docker-volume-persistence-audit.test.mjs tests/env-example-audit.test.mjs tests/security-maintenance-isolation.test.mjs tests/shared-hosting-antibot-bypass-audit.test.mjs tests/worker-token-timing.test.mjs
+          node --test tests/batch1-worker-security.test.mjs tests/batch2-worker-security.test.mjs tests/batch2a-auth-rbac-csrf.test.mjs tests/batch2b-ssrf-tls-headers.test.mjs tests/batch2c-crypto-headers-xss.test.mjs tests/batch2d-jid-and-regression.test.mjs tests/security-hardening-audit.test.mjs tests/worker-ssrf.test.mjs tests/test_debouncer.mjs tests/docker-volume-persistence-audit.test.mjs tests/env-example-audit.test.mjs tests/security-maintenance-isolation.test.mjs tests/shared-hosting-antibot-bypass-audit.test.mjs tests/worker-token-timing.test.mjs tests/tools-dashboard-ui-audit.test.mjs tests/wa-studio-editor.test.mjs tests/database-init.test.mjs

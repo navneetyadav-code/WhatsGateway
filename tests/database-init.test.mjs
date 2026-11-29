@@ -39,7 +39,8 @@ test('TiDB TLS verification is enabled and failed schema startup prevents queue 
 
 test('worker health contract uses the actual listener port and requires database readiness', () => {
   assert.match(entrypoint, /WORKER_URL="http:\/\/127\.0\.0\.1:\$\{WORKER_PORT\}"/);
-  assert.match(entrypoint, /PassEnv .*WORKER_URL WORKER_PORT WORKER_TOKEN/);
+  assert.match(entrypoint, /CANDIDATE_VARS="[^"]*WORKER_URL WORKER_PORT WORKER_TOKEN/);
+  assert.match(entrypoint, /PassEnv APP_KEY\$\{ACTIVE_PASS_VARS\}/);
   assert.match(worker, /const PORT = Number\(process\.env\.WORKER_PORT \|\| 3107\)/);
   assert.match(worker, /app\.listen\(PORT, '127\.0\.0\.1'/);
   assert.match(worker, /app\.get\('\/health', async/);

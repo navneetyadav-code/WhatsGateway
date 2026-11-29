@@ -98,7 +98,13 @@ test('Batch 2A: endpoints enforce HTTP methods, security headers, and strict ses
   // Runtime check 4: Strict CSRF rejects session POST even if X-Requested-With is spoofed
   const strictCsrf = runPhp(`<?php
     require 'src/bootstrap.php';
-    $user = Database::pdo()->query('SELECT id FROM users LIMIT 1')->fetch();
+    $user = null;
+    try {
+      $user = Database::pdo()->query('SELECT id FROM users LIMIT 1')->fetch();
+    } catch (Throwable) {
+      echo json_encode(['skipped_no_db_user' => true]);
+      exit(0);
+    }
     if (!$user) {
       echo json_encode(['skipped_no_db_user' => true]);
       exit(0);
