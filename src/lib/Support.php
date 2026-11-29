@@ -409,6 +409,100 @@ function assert_safe_outbound_url(string $url, bool $requireHttps = false, bool 
 }
 
 /**
+ * Validates an outbound SMTP host and port against private/loopback/metadata networks
+ * and returns resolved IP pinning metadata (Batch 2B).
+ *
+ * @return array{clean_host: string, port: int, resolved_ips: array<int, string>, primary_ip: string}
+ * @throws InvalidArgumentException
+ */
+function assert_safe_smtp_target(string $host, int $port): array
+{
+    if (preg_match('/[\r\n\0]/', $host)) {
+        throw new InvalidArgumentException('Invalid control characters in SMTP hostname.');
+    }
+
+    $cleanHost = strtolower(trim($host));
+    $cleanHost = trim($cleanHost, '[]');
+
+    if ($cleanHost === '' || preg_match('/[\s\r\n\0\/@]/', $cleanHost)) {
+        throw new InvalidArgumentException('Invalid SMTP hostname.');
+    }
+
+    if ($port < 1 || $port > 65535) {
+        throw new InvalidArgumentException('SMTP port must be between 1 and 65535.');
+    }
+
+    $blockedHosts = ['localhost', 'localhost.localdomain', 'ip6-localhost', 'ip6-loopback', '0.0.0.0', '::', '::1', '127.0.0.1'];
+    if (in_array($cleanHost, $blockedHosts, true)
+        || str_ends_with($cleanHost, '.localhost')
+        || str_ends_with($cleanHost, '.local')
+        || str_ends_with($cleanHost, '.internal')
+        || str_ends_with($cleanHost, '.arpa')) {
+        throw new InvalidArgumentException('SMTP host cannot point to localhost or internal network domains.');
+    }
+
+    $addresses = [];
+    if (filter_var($cleanHost, FILTER_VALIDATE_IP)) {
+        $addresses[] = $cleanHost;
+    } else {
+        $records = dns_get_record($cleanHost, DNS_A | DNS_AAAA) ?: [];
+        foreach ($records as $r) {
+            $addr = $r['ip'] ?? $r['ipv6'] ?? null;
+            if ($addr) {
+                $addresses[] = $addr;
+            }
+        }
+        if (empty($addresses)) {
+            $v4List = gethostbynamel($cleanHost);
+            if (is_array($v4List)) {
+                $addresses = array_merge($addresses, $v4List);
+            }
+        }
+    }
+
+    if (empty($addresses)) {
+        throw new InvalidArgumentException('Could not resolve SMTP hostname.');
+    }
+
+    foreach ($addresses as $ip) {
+        if (is_private_ip($ip)) {
+            throw new InvalidArgumentException('SMTP host cannot resolve to a private or reserved network IP address.');
+        }
+    }
+
+    return [
+        'clean_host' => $cleanHost,
+        'port' => $port,
+        'resolved_ips' => $addresses,
+        'primary_ip' => $addresses[0],
+    ];
+}
+
+/**
+ * Validates and formats an outbound HTTP header line while blocking CRLF header injection
+ * and restricted hop-by-hop headers.
+ *
+ * @throws InvalidArgumentException
+ */
+function sanitize_outbound_header(string $name, string $value, bool $blockHopByHop = true): string
+{
+    if (preg_match('/[\r\n\0]/', $name) || preg_match('/[\r\n\0]/', $value)) {
+        throw new InvalidArgumentException('Invalid control characters detected in HTTP header.');
+    }
+
+    $cleanName = trim($name);
+    if ($cleanName === '' || !preg_match('/^[!#$%&\'*+\-.^_`|~0-9A-Za-z]+$/', $cleanName)) {
+        throw new InvalidArgumentException('Invalid HTTP header name.');
+    }
+
+    if ($blockHopByHop && in_array(strtolower($cleanName), ['host', 'content-length', 'transfer-encoding', 'connection'], true)) {
+        throw new InvalidArgumentException("Header '{$cleanName}' cannot be overridden.");
+    }
+
+    return $cleanName . ': ' . trim($value);
+}
+
+/**
  * Resolves a relative or absolute redirect URL against a base URL (SEC-01).
  */
 function resolve_relative_url(string $base, string $rel): string

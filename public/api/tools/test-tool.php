@@ -61,11 +61,15 @@ if ($category === 'rest_api') {
         'Accept: application/json'
     ];
     $hasExplicitCookie = false;
-    foreach ($headers as $hk => $hv) {
-        if (strcasecmp((string) $hk, 'Cookie') === 0) {
-            $hasExplicitCookie = true;
+    try {
+        foreach ($headers as $hk => $hv) {
+            if (strcasecmp((string) $hk, 'Cookie') === 0) {
+                $hasExplicitCookie = true;
+            }
+            $formattedHeaders[] = sanitize_outbound_header((string) $hk, (string) $hv);
         }
-        $formattedHeaders[] = "{$hk}: {$hv}";
+    } catch (InvalidArgumentException $e) {
+        json_response(['ok' => false, 'error' => $e->getMessage()], 422);
     }
 
     if (!$hasExplicitCookie) {
@@ -309,6 +313,9 @@ if ($category === 'rest_api') {
         'User-Agent: ' . AntiBotBypass::BROWSER_USER_AGENT
     ];
     if ($token !== '') {
+        if (preg_match('/[\r\n\0]/', $token)) {
+            json_response(['ok' => false, 'error' => 'Invalid control characters in bearer token.'], 422);
+        }
         $headers[] = "Authorization: Bearer {$token}";
     }
 

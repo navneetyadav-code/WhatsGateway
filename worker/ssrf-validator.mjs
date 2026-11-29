@@ -65,6 +65,35 @@ export function isPrivateIp(ip) {
 }
 
 /**
+ * Validates that a raw hostname/IP target is a safe public endpoint (Batch 2B).
+ */
+export async function assertSafeHostTarget(rawHostInput, { allowLoopback = false } = {}) {
+  const rawHost = String(rawHostInput || '').trim().toLowerCase();
+  const host = rawHost.replace(/^\[|\]$/g, '');
+
+  const isLoopbackName = ['localhost', '127.0.0.1', '::1'].includes(host);
+  if (!host || (!allowLoopback && (isLoopbackName || host === '0.0.0.0')) || host.endsWith('.local') || host.endsWith('.localhost') || host.endsWith('.internal')) {
+    throw new Error('Target URL cannot point to localhost or private hosts.');
+  }
+  if (host === '0.0.0.0' || host === '::') {
+    throw new Error('Target URL cannot point to unspecified address.');
+  }
+
+  const addresses = net.isIP(host)
+    ? [{ address: host }]
+    : await dns.lookup(host, { all: true, verbatim: true });
+
+  const isLoopbackAddr = (addr) => {
+    const clean = String(addr || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+    return clean === '127.0.0.1' || clean === '::1' || clean === '::ffff:127.0.0.1' || clean.startsWith('127.');
+  };
+
+  if (addresses.some((entry) => isPrivateIp(entry.address) && !(allowLoopback && isLoopbackAddr(entry.address)))) {
+    throw new Error('Target URL cannot resolve to a private or reserved IP address.');
+  }
+}
+
+/**
  * Validates that target URL is a safe public endpoint:
  * - Requires HTTP/HTTPS scheme
  * - Rejects localhost, loopback, private VPC addresses, and cloud metadata (169.254.169.254)
@@ -77,23 +106,9 @@ export async function assertSafeWebhookUrl(targetUrl, { allowHttp = false, allow
     throw new Error('Target URL is invalid.');
   }
 
-  const rawHost = parsed.hostname.toLowerCase();
-  const host = rawHost.replace(/^\[|\]$/g, '');
   if (parsed.protocol !== 'https:' && (!allowHttp || parsed.protocol !== 'http:')) {
     throw new Error('Target URL must use HTTPS.');
   }
 
-  if (!allowLoopback) {
-    if (!host || ['localhost', '127.0.0.1', '::1', '0.0.0.0'].includes(host) || host.endsWith('.local') || host.endsWith('.localhost') || host.endsWith('.internal')) {
-      throw new Error('Target URL cannot point to localhost or private hosts.');
-    }
-
-    const addresses = net.isIP(host)
-      ? [{ address: host }]
-      : await dns.lookup(host, { all: true, verbatim: true });
-
-    if (addresses.some((entry) => isPrivateIp(entry.address))) {
-      throw new Error('Target URL cannot resolve to a private or reserved IP address.');
-    }
-  }
+  await assertSafeHostTarget(parsed.hostname, { allowLoopback });
 }
