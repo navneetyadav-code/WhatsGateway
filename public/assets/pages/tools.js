@@ -324,7 +324,10 @@
         try {
             const res = await fetch(cfg.urls.testTool, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': toolsCsrfToken || (window.WGCore ? window.WGCore.csrfToken() : '')
+                },
                 body: JSON.stringify({
                     tool_slug: activeTestingTool.tool_slug,
                     category: activeTestingTool.category || 'rest_api',
@@ -743,7 +746,10 @@
         try {
             const res = await fetch(cfg.urls.aiGenerateTool, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': toolsCsrfToken || (window.WGCore ? window.WGCore.csrfToken() : '')
+                },
                 body: JSON.stringify({
                     raw_content: rawContent,
                     input_type: inputType,
@@ -849,7 +855,10 @@
         try {
             const res = await fetch(cfg.urls.testTool, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': toolsCsrfToken || (window.WGCore ? window.WGCore.csrfToken() : '')
+                },
                 body: JSON.stringify({
                     category: currentGeneratedTool.category || 'rest_api',
                     execution_config: currentGeneratedTool.execution_config || {},

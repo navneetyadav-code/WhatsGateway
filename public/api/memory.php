@@ -3,14 +3,16 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__, 2) . '/src/bootstrap.php';
 
-header('Content-Type: application/json; charset=utf-8');
+ApiHelper::sendSecurityHeaders();
+$method = ApiHelper::requireMethod(['GET', 'POST'], 'Method not allowed.');
 
-$user = current_user();
-if (!$user) {
-    http_response_code(401);
-    echo json_encode(['success' => false, 'error' => 'Authentication required.']);
-    exit;
-}
+$user = ApiHelper::authenticateSessionOrApiKey([
+    'order' => 'api_first',
+    'method' => $method,
+    'enforce_session_csrf' => 'strict',
+    'fetch_full_user' => true,
+    'unauthorized_error' => 'Authentication required.',
+]);
 
 $userId = (int) $user['id'];
 $pdo = Database::pdo();
@@ -18,6 +20,9 @@ $action = (string) ($_GET['action'] ?? ($_POST['action'] ?? 'list'));
 
 try {
     if ($action === 'list') {
+        if ($method !== 'GET') {
+            json_response(['success' => false, 'error' => 'List action requires GET.'], 405);
+        }
         $stmt = $pdo->prepare(
             'SELECT id, contact_phone, memory_type, is_durable, expires_at, memory_key, memory_value, access_count, last_accessed_at, updated_at
              FROM ai_user_memory
@@ -45,14 +50,17 @@ try {
     }
 
     if ($action === 'save_memory') {
-        $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+        if ($method !== 'POST') {
+            json_response(['success' => false, 'error' => 'save_memory requires POST.'], 405);
+        }
+        $input = ApiHelper::jsonInput();
         $id = !empty($input['id']) ? (int) $input['id'] : null;
         $key = strtolower(trim(preg_replace('/[^a-z0-9_]/', '_', (string) ($input['key'] ?? ''))));
         $value = trim((string) ($input['value'] ?? ''));
         $contactPhone = trim((string) ($input['contact_phone'] ?? ''));
         $type = in_array($input['type'] ?? '', ['profile', 'fact', 'preference', 'entity', 'rule'], true) ? $input['type'] : 'fact';
         $isDurable = !empty($input['is_durable']) ? 1 : 0;
-        $ttlDays = !empty($input['ttl_days']) ? (int) $input['ttl_days'] : ($isDurable ? null : 14);
+        $ttlDays = !empty($input['ttl_days']) ? max(1, min(3650, (int) $input['ttl_days'])) : ($isDurable ? null : 14);
 
         if ($key === '' || $value === '') {
             http_response_code(422);
@@ -95,7 +103,10 @@ try {
     }
 
     if ($action === 'delete_memory') {
-        $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+        if ($method !== 'POST') {
+            json_response(['success' => false, 'error' => 'delete_memory requires POST.'], 405);
+        }
+        $input = ApiHelper::jsonInput();
         $id = !empty($input['id']) ? (int) $input['id'] : null;
         $key = trim((string) ($input['key'] ?? ''));
 
@@ -117,7 +128,10 @@ try {
     }
 
     if ($action === 'save_training') {
-        $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+        if ($method !== 'POST') {
+            json_response(['success' => false, 'error' => 'save_training requires POST.'], 405);
+        }
+        $input = ApiHelper::jsonInput();
         $id = !empty($input['id']) ? (int) $input['id'] : null;
         $query = trim((string) ($input['user_query'] ?? ''));
         $response = trim((string) ($input['ideal_response'] ?? ''));
@@ -151,7 +165,10 @@ try {
     }
 
     if ($action === 'delete_training') {
-        $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+        if ($method !== 'POST') {
+            json_response(['success' => false, 'error' => 'delete_training requires POST.'], 405);
+        }
+        $input = ApiHelper::jsonInput();
         $id = (int) ($input['id'] ?? 0);
         if ($id <= 0) {
             http_response_code(422);
@@ -169,6 +186,7 @@ try {
     http_response_code(404);
     echo json_encode(['success' => false, 'error' => 'Unknown action.']);
 } catch (\Throwable $e) {
+    error_log('[api/memory.php] Error: ' . $e->getMessage());
     http_response_code(500);
-    echo json_encode(['success' => false, 'error' => 'Server error: ' . $e->getMessage()]);
+    echo json_encode(['success' => false, 'error' => 'Server error while processing memory request.']);
 }

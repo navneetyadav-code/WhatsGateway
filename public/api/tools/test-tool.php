@@ -4,26 +4,19 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__, 3) . '/src/bootstrap.php';
 
+ApiHelper::sendSecurityHeaders();
+$method = ApiHelper::requireMethod('POST', 'Tool execution requires POST.');
+
 // Authenticate caller (Dashboard Session or API Key)
-$user = current_user();
-if (!$user) {
-    $apiUser = authenticate_api_request();
-    if ($apiUser && !empty($apiUser['user_id'])) {
-        $stmt = Database::pdo()->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
-        $stmt->execute([(int) $apiUser['user_id']]);
-        $user = $stmt->fetch();
-    }
-}
+$user = ApiHelper::authenticateSessionOrApiKey([
+    'order' => 'session_first',
+    'method' => $method,
+    'enforce_session_csrf' => 'strict',
+    'fetch_full_user' => true,
+    'unauthorized_error' => 'Unauthorized. Please log in to test tools.',
+]);
 
-if (!$user) {
-    json_response([
-        'ok' => false,
-        'error' => 'Unauthorized. Please log in to test tools.'
-    ], 401);
-    exit;
-}
-
-$input = json_decode(file_get_contents('php://input'), true) ?? [];
+$input = ApiHelper::jsonInput();
 $toolSlug = trim((string) ($input['tool_slug'] ?? ''));
 $category = trim((string) ($input['category'] ?? 'rest_api'));
 $executionConfig = is_array($input['execution_config'] ?? null) ? $input['execution_config'] : [];

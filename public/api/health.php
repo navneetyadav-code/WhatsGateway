@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__, 2) . '/src/bootstrap.php';
 
-header('Content-Type: application/json');
+ApiHelper::sendSecurityHeaders();
+header('Cache-Control: no-store, no-cache, must-revalidate');
 
 $worker = worker_request('GET', 'health');
 $workerOk = worker_health_ready($worker);
@@ -65,6 +66,9 @@ $status = $ok ? 200 : 503;
 
 http_response_code($status);
 
+$isProductionHttp = (PHP_SAPI !== 'cli' && app_config('app.env') === 'production');
+$exposedMissingTables = $isProductionHttp ? [] : $missingTables;
+
 echo json_encode([
     'ok' => $ok,
     'status' => $ok ? 'healthy' : 'degraded',
@@ -74,7 +78,8 @@ echo json_encode([
         'ok' => $databaseOk,
         'connected' => $databaseConnected,
         'schema_ready' => $databaseOk,
-        'missing_tables' => $missingTables,
+        'missing_tables' => $exposedMissingTables,
+        'missing_table_count' => count($missingTables),
     ],
     'worker' => [
         'ok' => $workerOk,
