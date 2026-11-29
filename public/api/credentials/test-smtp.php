@@ -200,6 +200,11 @@ try {
         'message' => $msg
     ]);
 } catch (\Throwable $e) {
+    // F-FN-17: the socket was only closed on the success path; every failed
+    // test leaked the open socket until request shutdown.
+    if (isset($socket) && is_resource($socket)) {
+        fclose($socket);
+    }
     $latencyMs = round((microtime(true) - $startTime) * 1000);
     $errorMsg = $e->getMessage();
 

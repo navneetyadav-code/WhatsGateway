@@ -2332,13 +2332,16 @@ async function safelyCleanupAttachment(message, payload) {
     }
 
     // 2. Check if any other queued or processing messages still reference this attachment
+    // F-FN-11: escape LIKE wildcards so a filename containing %/_ cannot
+    // over-match other rows' payloads and block media cleanup.
+    const escapeLike = (value) => String(value).replace(/[!%_]/g, (ch) => '!' + ch);
     const [activeRows] = await db.execute(
       `SELECT id FROM message_queue
        WHERE id != ?
          AND status IN ('queued', 'processing')
-         AND (payload LIKE ? OR payload LIKE ?)
+         AND (payload LIKE ? ESCAPE '!' OR payload LIKE ? ESCAPE '!')
        LIMIT 1`,
-      [message.id, `%${filename}%`, `%${attachment.path.replace(/\\/g, '\\\\')}%`]
+      [message.id, `%${escapeLike(filename)}%`, `%${escapeLike(attachment.path)}%`]
     );
     if (activeRows.length > 0) {
       return;
@@ -2348,9 +2351,9 @@ async function safelyCleanupAttachment(message, payload) {
     try {
       const [assetRows] = await db.execute(
         `SELECT id, reference_count FROM media_assets
-         WHERE file_path = ? OR storage_key = ? OR file_path LIKE ?
+         WHERE file_path = ? OR storage_key = ? OR file_path LIKE ? ESCAPE '!'
          LIMIT 1`,
-        [attachment.path, filename, `%${filename}`]
+        [attachment.path, filename, `%${escapeLike(filename)}%`]
       );
       if (assetRows.length > 0) {
         const asset = assetRows[0];

@@ -52,8 +52,9 @@ $whereClauses = ['user_id = ?'];
 $params = [$userId];
 
 if ($feedbackQuery !== '') {
-    $whereClauses[] = '(contact_name LIKE ? OR phone LIKE ? OR message LIKE ?)';
-    $like = '%' . $feedbackQuery . '%';
+    // F-FN-11: escape LIKE wildcards in the search term.
+    $whereClauses[] = '(contact_name LIKE ? ESCAPE \'!\' OR phone LIKE ? ESCAPE \'!\' OR message LIKE ? ESCAPE \'!\')';
+    $like = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $feedbackQuery) . '%';
     $params[] = $like;
     $params[] = $like;
     $params[] = $like;

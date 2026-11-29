@@ -46,6 +46,25 @@ if ($rawTo === '' && !empty($data['contacts'][0]['wa_id'])) {
 }
 $to = normalize_phone($rawTo);
 
+// F-FN-01: normalize_phone() returns '+' for any input without digits (e.g.
+// 'abc'), which previously passed the empty check below and was queued as a
+// message to an invalid recipient. Require at least 7 digits (JIDs pass
+// through unchanged).
+$toDigits = preg_replace('/\D/', '', $to);
+if (!str_contains($to, '@') && ($toDigits === '' || strlen($toDigits) < 7)) {
+    $requestId = log_api_request((int) $user['user_id'], (int) $user['id'], 'send', 422, 'Invalid recipient.');
+    json_response([
+        'ok' => false,
+        'error' => 'Field "to" must contain a valid phone number (at least 7 digits).',
+        'request_id' => $requestId,
+        'meta_error' => [
+            'message' => 'Invalid parameter: "to".',
+            'type' => 'OAuthException',
+            'code' => 100,
+        ],
+    ], 422);
+}
+
 // 2. Media ingestion & validation (multipart uploads, remote URLs, or Base64)
 $attachment = null;
 $mediaError = null;
@@ -94,7 +113,10 @@ if (isset($data['caption']) && is_string($data['caption'])) {
             }
         }
     }
-    $message = !empty($params) ? implode(' ', $params) : "[$templateName]";
+    // F-FN-23: a template without parameters previously produced the literal
+    // text "[<name>]" as the message body. Leave the body empty so the
+    // required-field check below rejects it unless media is attached.
+    $message = !empty($params) ? implode(' ', $params) : '';
 } elseif (isset($data['image']) && is_array($data['image'])) {
     $message = trim((string) ($data['image']['caption'] ?? ''));
 } elseif (isset($data['document']) && is_array($data['document'])) {

@@ -12,6 +12,7 @@ declare(strict_types=1);
 final class ApiHelper
 {
     private const MUTATING_METHODS = ['POST', 'PUT', 'DELETE', 'PATCH'];
+    private const SESSION_RATE_LIMIT_PER_MINUTE = 600;
 
     public static function sendSecurityHeaders(): void
     {
@@ -162,21 +163,50 @@ final class ApiHelper
             json_response($payload, 401);
         }
 
-        if ($rateEndpoint !== null && !empty($resolved['id']) && isset($resolved['user_id'])) {
-            $rate = api_key_rate_status($resolved);
-            if (!$rate['allowed']) {
-                $requestId = log_api_request((int) $resolved['user_id'], (int) $resolved['id'], $rateEndpoint, 429, 'Rate limit exceeded.');
-                json_response([
-                    'ok' => false,
-                    'error' => 'Rate limit exceeded.',
-                    'request_id' => $requestId,
-                    'rate' => $rate,
-                    'meta_error' => [
-                        'message' => 'Rate limit hit.',
-                        'type' => 'OAuthException',
-                        'code' => 80007,
-                    ],
-                ], 429);
+        if ($rateEndpoint !== null && isset($resolved['user_id'])) {
+            if (!empty($resolved['id'])) {
+                $rate = api_key_rate_status($resolved);
+                if (!$rate['allowed']) {
+                    $requestId = log_api_request((int) $resolved['user_id'], (int) $resolved['id'], $rateEndpoint, 429, 'Rate limit exceeded.');
+                    json_response([
+                        'ok' => false,
+                        'error' => 'Rate limit exceeded.',
+                        'request_id' => $requestId,
+                        'rate' => $rate,
+                        'meta_error' => [
+                            'message' => 'Rate limit hit.',
+                            'type' => 'OAuthException',
+                            'code' => 80007,
+                        ],
+                    ], 429);
+                }
+            } else {
+                // F-FN-10: dashboard-session callers resolve with id = 0, so
+                // the check above never ran for them and session traffic was
+                // unthrottled (the synthesized 'rate_limit_per_minute' => 600
+                // was never consumed anywhere). Throttle sessions against
+                // recent logged requests for this endpoint instead. Best
+                // effort only: requests that are never logged are not counted.
+                try {
+                    $sessionRateStmt = Database::pdo()->prepare(
+                        'SELECT COUNT(*) FROM api_request_logs WHERE user_id = ? AND endpoint = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 1 MINUTE)'
+                    );
+                    $sessionRateStmt->execute([(int) $resolved['user_id'], $rateEndpoint]);
+                    if ((int) $sessionRateStmt->fetchColumn() >= self::SESSION_RATE_LIMIT_PER_MINUTE) {
+                        json_response([
+                            'ok' => false,
+                            'error' => 'Rate limit exceeded.',
+                            'meta_error' => [
+                                'message' => 'Rate limit hit.',
+                                'type' => 'OAuthException',
+                                'code' => 80007,
+                            ],
+                        ], 429);
+                    }
+                } catch (Throwable) {
+                    // Fail open if the log table is unavailable; the endpoint
+                    // still requires authentication.
+                }
             }
         }
 
@@ -197,6 +227,13 @@ final class ApiHelper
         $isActive = isset($input['is_active']) ? (int) (bool) $input['is_active'] : null;
 
         $pdo = Database::pdo();
+        // F-FN-08: the UPDATE below reported success even for ids that do not
+        // exist (or belong to another user). Verify ownership first.
+        $checkStmt = $pdo->prepare("SELECT 1 FROM `{$table}` WHERE id = ? AND user_id = ? LIMIT 1");
+        $checkStmt->execute([$id, $userId]);
+        if (!$checkStmt->fetchColumn()) {
+            json_response(['ok' => false, 'error' => "{$entityLabel} not found."], 404);
+        }
         if ($isActive !== null) {
             $stmt = $pdo->prepare("UPDATE `{$table}` SET is_active = ? WHERE id = ? AND user_id = ?");
             $stmt->execute([$isActive, $id, $userId]);
@@ -221,6 +258,11 @@ final class ApiHelper
         $pdo = Database::pdo();
         $stmt = $pdo->prepare("DELETE FROM `{$table}` WHERE id = ? AND user_id = ?");
         $stmt->execute([$id, $userId]);
+        // F-FN-08: DELETE rowCount is reliable here (unlike UPDATE, where an
+        // unchanged value also yields 0), so a 0 means nothing was deleted.
+        if ($stmt->rowCount() === 0) {
+            json_response(['ok' => false, 'error' => "{$entityLabel} not found."], 404);
+        }
 
         json_response(['ok' => true, 'message' => "{$entityLabel} deleted."]);
     }

@@ -142,7 +142,7 @@ HTTP 200 OK:
   "ok": true,
   "status": "queued",
   "message_id": 142,
-  "request_id": "req_671e8845f7b67",
+  "request_id": "9d8e7a6b5c4f1e2d3c4b5a6f",
   "recipient": "919876543210",
   "messaging_product": "whatsapp",
   "contacts": [
@@ -153,7 +153,7 @@ HTTP 200 OK:
   ],
   "messages": [
     {
-      "id": "wamid.2bad39f34245353e31eeeec923ce4aa5",
+      "id": "142",
       "message_status": "accepted"
     }
   ]

@@ -48,6 +48,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'acknowledge') {
         if ($escalationId > 0) {
+            // F-FN-08: verify the escalation exists first; UPDATE rowCount
+            // cannot prove that (an already-acknowledged row also yields 0).
+            $existsStmt = $pdo->prepare('SELECT 1 FROM chat_escalations WHERE id = ? AND user_id = ? LIMIT 1');
+            $existsStmt->execute([$escalationId, $userId]);
+            if (!$existsStmt->fetchColumn()) {
+                json_response(['ok' => false, 'error' => 'Escalation not found.'], 404);
+            }
             $stmt = $pdo->prepare('UPDATE chat_escalations SET status = "acknowledged", acknowledged_at = NOW() WHERE id = ? AND user_id = ?');
             $stmt->execute([$escalationId, $userId]);
         } elseif ($conversationId > 0) {
@@ -73,6 +80,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         if ($conversationId > 0) {
+            // F-FN-08: resolve of a non-existent conversation previously
+            // reported success. Verify the conversation exists first.
+            $convExists = $pdo->prepare('SELECT 1 FROM chat_conversations WHERE id = ? AND user_id = ? LIMIT 1');
+            $convExists->execute([$conversationId, $userId]);
+            if (!$convExists->fetchColumn()) {
+                json_response(['ok' => false, 'error' => 'Conversation not found.'], 404);
+            }
             // Mark conversation as open, clear escalation, keep bot_paused = 1 for human takeover
             $pdo->prepare("UPDATE chat_conversations SET status = 'open', escalation_reason = NULL, escalated_at = NULL, bot_paused = 1 WHERE id = ? AND user_id = ?")->execute([$conversationId, $userId]);
             $pdo->prepare("UPDATE chat_escalations SET status = 'resolved', resolved_at = NOW(), resolved_by = ? WHERE conversation_id = ? AND user_id = ? AND status != 'resolved'")->execute([$user['name'] ?? 'Agent', $conversationId, $userId]);

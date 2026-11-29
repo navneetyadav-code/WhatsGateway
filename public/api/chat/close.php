@@ -45,14 +45,11 @@ if ($action === 'reopen') {
     );
     $updateStmt->execute([$convId]);
 
-    // Insert bot notice in message history
-    $reopenNotice = 'Chat reopened by support agent.';
-    $msgStmt = $pdo->prepare(
-        'INSERT INTO chat_messages (user_id, conversation_id, sender_type, sender_name, message_type, body, status)
-         VALUES (?, ?, \'bot\', \'Support System\', \'text\', ?, \'sent\')'
-    );
-    $msgStmt->execute([$userId, $convId, $reopenNotice]);
-
+    // F-FN-05: the reopen notice was inserted with status 'sent' although it
+    // was never dispatched to WhatsApp (no message_queue row). The reopen is
+    // already recorded as last_message by the UPDATE above; do not fabricate
+    // a sent-message history row. (If a system-notice row is wanted, the
+    // chat_messages.status enum needs a 'system'/'local' value first.)
     json_response([
         'ok' => true,
         'action' => 'reopen',
@@ -135,10 +132,14 @@ $queuePayload = [
     'priority' => 10,
 ];
 
+// F-FN-05: enqueue failures were swallowed while the response below claimed
+// the feedback request "has been sent". Report the real outcome instead.
+$feedbackQueued = false;
 try {
     enqueue_message($userId, null, $phone, $feedbackPrompt, $queuePayload, 10);
+    $feedbackQueued = true;
 } catch (Throwable $e) {
-    // Log enqueue error if any, but conversation is already marked closed
+    error_log('[api/chat/close.php] Failed to enqueue feedback prompt for conversation ' . $convId . ': ' . $e->getMessage());
 }
 
 json_response([
@@ -146,8 +147,11 @@ json_response([
     'action' => 'close',
     'status' => 'closed',
     'awaiting_feedback' => 1,
-    'message' => 'Chat closed successfully and 5-star feedback request has been sent to the customer.',
+    'message' => $feedbackQueued
+        ? 'Chat closed successfully and 5-star feedback request has been sent to the customer.'
+        : 'Chat closed successfully, but the 5-star feedback request could not be queued. The prompt is saved in chat history; please retry sending it.',
     'prompt_message_id' => $promptMsgId,
+    'feedback_queued' => $feedbackQueued,
     'conversation' => [
         'id' => $convId,
         'phone' => $phone,

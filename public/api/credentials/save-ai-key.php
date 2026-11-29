@@ -94,7 +94,12 @@ try {
     $ownerName = trim((string) ($user['name'] ?? 'Boss')) ?: 'Boss';
     $pdo->prepare('INSERT INTO ai_agent_settings (user_id, enabled, auto_reply_enabled, provider_priority, agent_mode, owner_name) VALUES (?, 1, 1, "gemini", "support", ?) ON DUPLICATE KEY UPDATE enabled = 1, auto_reply_enabled = 1')->execute([$userId, $ownerName]);
 
-    $activeKey = $finalKey ?? $apiKey;
+    // F-FN-09: on insert $finalKey is undefined so the PLAINTEXT key was
+    // synced into ai_agent_settings, while on update the ENCRYPTED value was
+    // synced. Sync the encrypted value in both cases so legacy readers see
+    // one consistent format (decrypt_credential handles both, but
+    // test-provider.php previously read the raw value and broke after edits).
+    $activeKey = $finalKey ?? encrypt_credential($apiKey);
     $activeModel = $finalModel ?? ($model ?: null);
     $activeEndpoint = $finalEndpoint ?? ($endpoint ?: 'https://api.openai.com/v1');
     if ($provider === 'gemini') {
@@ -112,7 +117,9 @@ try {
             'id' => $keyId,
             'provider' => $provider,
             'label' => $label,
-            'model' => $model,
+            // F-FN-09: echo the stored model, not the raw request input (which
+            // is '' when the model came from settings or the existing row).
+            'model' => $activeModel,
             'priority' => $priority,
             'status' => 'active'
         ]

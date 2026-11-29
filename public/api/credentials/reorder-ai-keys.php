@@ -23,9 +23,33 @@ if (!is_array($order) || empty($order)) {
 $pdo = Database::pdo();
 $userId = (int) $user['id'];
 
+// F-FN-08: an order listing only unknown ids previously returned success
+// without changing anything. Verify at least one id belongs to this user.
+$ids = [];
+foreach ($order as $item) {
+    if (!is_array($item)) {
+        continue;
+    }
+    $itemId = (int) ($item['id'] ?? 0);
+    if ($itemId > 0) {
+        $ids[] = $itemId;
+    }
+}
+if ($ids !== []) {
+    $placeholders = implode(',', array_fill(0, count($ids), '?'));
+    $countStmt = $pdo->prepare("SELECT COUNT(*) FROM ai_provider_keys WHERE user_id = ? AND id IN ($placeholders)");
+    $countStmt->execute(array_merge([$userId], $ids));
+    if ((int) $countStmt->fetchColumn() === 0) {
+        json_response(['ok' => false, 'error' => 'No matching AI keys found for this user.'], 404);
+    }
+}
+
 try {
     $stmt = $pdo->prepare('UPDATE ai_provider_keys SET priority = ? WHERE id = ? AND user_id = ?');
     foreach ($order as $item) {
+        if (!is_array($item)) {
+            continue;
+        }
         $id = (int) ($item['id'] ?? 0);
         $priority = max(1, (int) ($item['priority'] ?? 1));
         if ($id > 0) {

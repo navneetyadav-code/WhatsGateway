@@ -13,7 +13,10 @@ $provider = strtolower(trim((string) ($input['provider'] ?? 'gemini')));
 $inputKey = trim((string) ($input['api_key'] ?? ''));
 $inputModel = trim((string) ($input['model'] ?? ''));
 
-if (!in_array($provider, ['gemini', 'groq', 'openrouter'], true)) {
+// F-FN-04: save-ai-key.php stores OpenRouter keys as provider 'custom', but
+// this endpoint only accepted gemini/groq/openrouter, so no custom key could
+// ever be tested here.
+if (!in_array($provider, ['gemini', 'groq', 'openrouter', 'custom'], true)) {
     json_response(['ok' => false, 'error' => 'Invalid provider specified.'], 400);
 }
 
@@ -28,11 +31,16 @@ if ($inputKey === '' || preg_match('/^[\*•]+$/', $inputKey)) {
         'gemini' => trim((string) ($settings['gemini_api_key'] ?? '')),
         'groq' => trim((string) ($settings['groq_api_key'] ?? '')),
         'openrouter' => trim((string) ($settings['openrouter_api_key'] ?? '')),
+        'custom' => trim((string) ($settings['custom_api_key'] ?? ($settings['openrouter_api_key'] ?? ''))),
         default => ''
     };
 } else {
     $apiKey = $inputKey;
 }
+
+// F-FN-04: ai_agent_settings keys may be stored encrypted (see F-FN-09);
+// decrypt_credential() leaves plaintext untouched, so this is safe for both.
+$apiKey = decrypt_credential($apiKey);
 
 if ($apiKey === '') {
     json_response([
@@ -49,6 +57,7 @@ if ($inputModel !== '') {
         'gemini' => trim((string) ($settings['gemini_model'] ?? '')),
         'groq' => trim((string) ($settings['groq_model'] ?? '')),
         'openrouter' => trim((string) ($settings['openrouter_model'] ?? '')),
+        'custom' => trim((string) ($settings['custom_model'] ?? ($settings['openrouter_model'] ?? ''))),
         default => ''
     };
 }
@@ -67,6 +76,7 @@ $result = AiProviderClient::call($provider, $apiKey, $targetModel, $prompt, [
     'temperature' => 0.1,
     'max_tokens' => $provider === 'gemini' ? 60 : 10,
     'timeout' => 12,
+    'endpoint' => $provider === 'custom' ? trim((string) ($settings['custom_endpoint'] ?? '')) : '',
 ]);
 
 if (str_starts_with((string) $result['error'], 'Network/cURL Error:')) {

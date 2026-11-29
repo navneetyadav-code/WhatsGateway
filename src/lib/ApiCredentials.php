@@ -43,14 +43,23 @@ function list_api_keys(int $userId): array
     return $stmt->fetchAll();
 }
 
-function update_api_key_status(int $userId, int $keyId, string $status): void
+function update_api_key_status(int $userId, int $keyId, string $status): bool
 {
     if (!in_array($status, ['active', 'disabled'], true)) {
-        return;
+        return false;
+    }
+
+    // F-FN-08: verify the key exists first; UPDATE rowCount cannot prove
+    // that (setting the value it already has also yields 0).
+    $existsStmt = Database::pdo()->prepare('SELECT 1 FROM api_keys WHERE id = ? AND user_id = ? LIMIT 1');
+    $existsStmt->execute([$keyId, $userId]);
+    if (!$existsStmt->fetchColumn()) {
+        return false;
     }
 
     $stmt = Database::pdo()->prepare('UPDATE api_keys SET status = ? WHERE id = ? AND user_id = ?');
     $stmt->execute([$status, $keyId, $userId]);
+    return true;
 }
 
 function delete_api_key(int $userId, int $keyId): void

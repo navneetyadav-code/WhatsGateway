@@ -90,7 +90,16 @@ if ($attachment !== null) {
     $payload['attachment'] = $attachment;
 }
 
-enqueue_message($userId, null, $phone, $message, $payload, 10);
+try {
+    enqueue_message($userId, null, $phone, $message, $payload, 10);
+} catch (Throwable $e) {
+    // F-FN-07: the chat_messages row above was already inserted as 'queued'.
+    // If enqueueing fails there is no queue row to dispatch it, so the UI
+    // would show a queued message that can never send. Mark it failed and
+    // surface the error instead of leaving a phantom queued message.
+    $pdo->prepare("UPDATE chat_messages SET status = 'failed' WHERE id = ?")->execute([$messageId]);
+    throw $e;
+}
 
 $now = date('Y-m-d H:i:s');
 json_response([

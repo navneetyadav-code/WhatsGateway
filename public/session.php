@@ -75,6 +75,21 @@ if ($action === 'pair-code') {
     json_response($response, !empty($response['ok']) ? 200 : 502);
 }
 
+if ($action === 'send-test') {
+    // F-FN-22: the dashboard device page test-message form posts here
+    // (dashboard.js testForm) and expects { ok, message_id }, but no handler
+    // existed, so every test send failed with 400 'Invalid action.'.
+    $input = request_json();
+    $phone = normalize_phone(trim((string) ($input['to'] ?? $input['phone'] ?? $_POST['to'] ?? '')));
+    $message = trim((string) ($input['message'] ?? $_POST['message'] ?? ''));
+    $digits = preg_replace('/\D/', '', $phone);
+    if ($digits === '' || strlen($digits) < 7 || $message === '') {
+        json_response(['ok' => false, 'error' => 'A valid recipient and a message are required.'], 422);
+    }
+    $messageId = enqueue_message($userId, null, $phone, $message, ['source' => 'dashboard_test', 'type' => 'text'], 5);
+    json_response(['ok' => true, 'message_id' => $messageId, 'status' => 'queued']);
+}
+
 if ($action === 'logout') {
     $response = worker_request('POST', "sessions/{$userId}/logout", [], 5);
 
@@ -137,10 +152,12 @@ if ($action === 'status') {
     $stmt->execute([$userId]);
     $dbSession = $stmt->fetch() ?: [];
 
+    // F-FN-12: a dead worker previously returned HTTP 200 with ok:false,
+    // while start/sleep/wake return 502 in the same situation. Use 502 here.
     json_response([
         'ok' => !empty($response['ok']),
         'session' => array_merge($dbSession, $response['session'] ?? []),
-    ]);
+    ], !empty($response['ok']) ? 200 : 502);
 }
 
 if ($action === 'queue-status') {

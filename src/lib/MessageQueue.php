@@ -111,7 +111,7 @@ function recent_messages(int $userId, int $limit = 25): array
     return $stmt->fetchAll();
 }
 
-function retry_message(int $userId, int $messageId): void
+function retry_message(int $userId, int $messageId): bool
 {
     $stmt = Database::pdo()->prepare(
         "UPDATE message_queue
@@ -119,14 +119,21 @@ function retry_message(int $userId, int $messageId): void
          WHERE id = ? AND user_id = ? AND status IN ('failed','cancelled')"
     );
     $stmt->execute([$messageId, $userId]);
+    // F-FN-08: the caller previously reported success unconditionally. The
+    // UPDATE only matches failed/cancelled rows, so rowCount reliably tells
+    // whether anything was actually retried.
+    return $stmt->rowCount() > 0;
 }
 
-function cancel_message(int $userId, int $messageId): void
+function cancel_message(int $userId, int $messageId): bool
 {
     $stmt = Database::pdo()->prepare(
         "UPDATE message_queue SET status = 'cancelled' WHERE id = ? AND user_id = ? AND status = 'queued'"
     );
     $stmt->execute([$messageId, $userId]);
+    // F-FN-08: only queued rows match, so rowCount reliably reports whether
+    // anything was actually cancelled.
+    return $stmt->rowCount() > 0;
 }
 
 function is_recipient_suppressed(int $userId, string $phone): bool
@@ -646,6 +653,11 @@ function get_dashboard_analytics_stats(int $userId, string $period = '24h'): arr
                 'received' => $indexed[$slotKey]['received'] ?? 0,
                 'delivered' => $indexed[$slotKey]['delivered'] ?? 0,
                 'failed' => $chatFailed + $queueFailed,
+                // F-FN-18: keep the summed 'failed' for compatibility, but also
+                // expose the components — a message that failed in both the
+                // queue and the chat log was double-counted in the sum.
+                'chat_failed' => $chatFailed,
+                'queue_failed' => $queueFailed,
                 'queued' => $queueIndexed[$slotKey]['queued'] ?? 0,
             ];
         }
@@ -666,6 +678,8 @@ function get_dashboard_analytics_stats(int $userId, string $period = '24h'): arr
                 'received' => $indexed[$slotKey]['received'] ?? 0,
                 'delivered' => $indexed[$slotKey]['delivered'] ?? 0,
                 'failed' => $chatFailed + $queueFailed,
+                'chat_failed' => $chatFailed,
+                'queue_failed' => $queueFailed,
                 'queued' => $queueIndexed[$slotKey]['queued'] ?? 0,
             ];
         }
@@ -727,6 +741,8 @@ function get_dashboard_analytics_stats(int $userId, string $period = '24h'): arr
             'received' => array_sum(array_column($timeSeries, 'received')),
             'delivered' => array_sum(array_column($timeSeries, 'delivered')),
             'failed' => array_sum(array_column($timeSeries, 'failed')),
+            'chat_failed' => array_sum(array_column($timeSeries, 'chat_failed')),
+            'queue_failed' => array_sum(array_column($timeSeries, 'queue_failed')),
             'queued' => array_sum(array_column($timeSeries, 'queued')),
             'total' => array_sum($byType),
         ],

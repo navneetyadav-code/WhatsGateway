@@ -27,7 +27,8 @@ try {
             'SELECT id, contact_phone, memory_type, is_durable, expires_at, memory_key, memory_value, access_count, last_accessed_at, updated_at
              FROM ai_user_memory
              WHERE user_id = ?
-             ORDER BY id DESC'
+             ORDER BY id DESC
+             LIMIT 500'
         );
         $stmt->execute([$userId]);
         $memories = $stmt->fetchAll();
@@ -36,7 +37,8 @@ try {
             'SELECT id, category, user_query, ideal_response, negative_constraint, is_active, created_at
              FROM ai_training_examples
              WHERE user_id = ?
-             ORDER BY id DESC'
+             ORDER BY id DESC
+             LIMIT 500'
         );
         $tStmt->execute([$userId]);
         $training = $tStmt->fetchAll();
@@ -60,7 +62,9 @@ try {
         $contactPhone = trim((string) ($input['contact_phone'] ?? ''));
         $type = in_array($input['type'] ?? '', ['profile', 'fact', 'preference', 'entity', 'rule'], true) ? $input['type'] : 'fact';
         $isDurable = !empty($input['is_durable']) ? 1 : 0;
-        $ttlDays = !empty($input['ttl_days']) ? max(1, min(3650, (int) $input['ttl_days'])) : ($isDurable ? null : 14);
+        // F-FN-16: ttl_days=0 was treated as "not provided" (empty) and silently
+        // became the 14-day default. An explicitly provided value is honoured.
+        $ttlDays = (isset($input['ttl_days']) && $input['ttl_days'] !== '') ? max(1, min(3650, (int) $input['ttl_days'])) : ($isDurable ? null : 14);
 
         if ($key === '' || $value === '') {
             http_response_code(422);
@@ -74,6 +78,14 @@ try {
         }
 
         if ($id) {
+            // F-FN-08: updating a non-existent id previously reported success.
+            $existsStmt = $pdo->prepare('SELECT 1 FROM ai_user_memory WHERE id = ? AND user_id = ? LIMIT 1');
+            $existsStmt->execute([$id, $userId]);
+            if (!$existsStmt->fetchColumn()) {
+                http_response_code(404);
+                echo json_encode(['success' => false, 'error' => 'Memory not found.']);
+                exit;
+            }
             $stmt = $pdo->prepare(
                 'UPDATE ai_user_memory
                  SET memory_key = ?, memory_value = ?, memory_type = ?, contact_phone = ?, is_durable = ?, expires_at = ?, updated_at = NOW()
@@ -113,6 +125,12 @@ try {
         if ($id) {
             $stmt = $pdo->prepare('DELETE FROM ai_user_memory WHERE id = ? AND user_id = ?');
             $stmt->execute([$id, $userId]);
+            // F-FN-08: DELETE rowCount is reliable; 0 means nothing existed.
+            if ($stmt->rowCount() === 0) {
+                http_response_code(404);
+                echo json_encode(['success' => false, 'error' => 'Memory not found.']);
+                exit;
+            }
         } elseif ($key !== '') {
             $phone = trim((string) ($input['contact_phone'] ?? ''));
             $stmt = $pdo->prepare('DELETE FROM ai_user_memory WHERE user_id = ? AND contact_phone = ? AND memory_key = ?');
@@ -145,6 +163,14 @@ try {
         }
 
         if ($id) {
+            // F-FN-08: updating a non-existent id previously reported success.
+            $existsStmt = $pdo->prepare('SELECT 1 FROM ai_training_examples WHERE id = ? AND user_id = ? LIMIT 1');
+            $existsStmt->execute([$id, $userId]);
+            if (!$existsStmt->fetchColumn()) {
+                http_response_code(404);
+                echo json_encode(['success' => false, 'error' => 'Training example not found.']);
+                exit;
+            }
             $stmt = $pdo->prepare(
                 'UPDATE ai_training_examples
                  SET user_query = ?, ideal_response = ?, negative_constraint = ?, category = ?
@@ -178,6 +204,12 @@ try {
 
         $stmt = $pdo->prepare('DELETE FROM ai_training_examples WHERE id = ? AND user_id = ?');
         $stmt->execute([$id, $userId]);
+        // F-FN-08: DELETE rowCount is reliable; 0 means nothing existed.
+        if ($stmt->rowCount() === 0) {
+            http_response_code(404);
+            echo json_encode(['success' => false, 'error' => 'Training example not found.']);
+            exit;
+        }
 
         echo json_encode(['success' => true, 'message' => 'Training example deleted.']);
         exit;

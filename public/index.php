@@ -113,7 +113,9 @@ if ($page === 'credentials' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 if ($page === 'api-key-status' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
-    update_api_key_status((int) $user['id'], (int) ($_POST['id'] ?? 0), (string) ($_POST['status'] ?? 'disabled'));
+    if (!update_api_key_status((int) $user['id'], (int) ($_POST['id'] ?? 0), (string) ($_POST['status'] ?? 'disabled'))) {
+        flash('error', 'API key not found or invalid status.');
+    }
     redirect_to('index.php?page=api-keys');
 }
 
@@ -136,7 +138,11 @@ if ($page === 'api-key-delete' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 if ($page === 'message-retry' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
-    retry_message((int) $user['id'], (int) ($_POST['id'] ?? 0));
+    if (retry_message((int) $user['id'], (int) ($_POST['id'] ?? 0))) {
+        flash('success', 'Message queued for retry.');
+    } else {
+        flash('error', 'Message not found or not in a failed/cancelled state.');
+    }
     redirect_to('index.php?page=queue');
 }
 
@@ -147,7 +153,17 @@ if ($page === 'message-send' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $type = $_POST['recipient_mode'] ?? 'number';
     $message = trim((string) ($_POST['message'] ?? ''));
     $isAjax = !empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) == 'xmlhttprequest';
-    
+
+    // F-FN-14: an unknown recipient_mode previously fell through every branch
+    // and reported "Successfully queued 0 message(s)".
+    if (!in_array($type, ['number', 'contact', 'group', 'campaign'], true)) {
+        if ($isAjax) {
+            json_response(['ok' => false, 'error' => 'Unknown recipient mode.'], 400);
+        }
+        flash('error', 'Unknown recipient mode.');
+        redirect_to('index.php?page=message');
+    }
+
     // Normalize uploaded attachments (supports single or multiple file uploads)
     $uploadedFiles = [];
     if (!empty($_FILES['attachment'])) {
@@ -231,6 +247,9 @@ if ($page === 'message-send' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $phone = trim((string) ($_POST['manual_number'] ?? ''));
             if (!$phone) throw new Exception('Phone number required');
             $phone = normalize_phone($phone);
+            if (!str_contains($phone, '@') && strlen((string) preg_replace('/\D/', '', $phone)) < 7) {
+                throw new Exception('Please provide a valid phone number (at least 7 digits).');
+            }
             $enqueueForRecipient($phone, $message);
         } elseif ($type === 'contact') {
             $contactId = (int) ($_POST['contact_id'] ?? 0);
@@ -245,6 +264,9 @@ if ($page === 'message-send' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $groupId = trim((string) ($_POST['group_id'] ?? ''));
             if (!$groupId) throw new Exception('Group selection or Group JID required');
             $groupId = normalize_phone($groupId);
+            if (!str_contains($groupId, '@') && strlen((string) preg_replace('/\D/', '', $groupId)) < 7) {
+                throw new Exception('Please provide a valid group JID or phone number.');
+            }
             $enqueueForRecipient($groupId, $message);
         } elseif ($type === 'campaign') {
             $campaignId = (int) ($_POST['campaign_id'] ?? 0);
@@ -255,6 +277,11 @@ if ($page === 'message-send' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
         
+        // F-FN-14: a campaign with no contacts (or any path that enqueues
+        // nothing) previously reported success with 0 queued.
+        if ($queuedCount === 0) {
+            throw new Exception('No recipients found for this send. Nothing was queued.');
+        }
         if ($isAjax) {
             json_response(['ok' => true, 'message' => "Successfully queued $queuedCount message(s)."]);
         }
@@ -273,7 +300,11 @@ if ($page === 'message-send' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 if ($page === 'message-cancel' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
-    cancel_message((int) $user['id'], (int) ($_POST['id'] ?? 0));
+    if (cancel_message((int) $user['id'], (int) ($_POST['id'] ?? 0))) {
+        flash('success', 'Message cancelled.');
+    } else {
+        flash('error', 'Message not found or no longer queued.');
+    }
     redirect_to('index.php?page=queue');
 }
 
@@ -1380,6 +1411,14 @@ if ($page === 'escalation-resolve' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $userId = (int) $user['id'];
     $id = (int) ($_POST['id'] ?? 0);
     $pdo = Database::pdo();
+
+    // F-FN-08: resolving a non-existent escalation previously flashed success.
+    $existsStmt = $pdo->prepare('SELECT 1 FROM chat_escalations WHERE id = ? AND user_id = ? LIMIT 1');
+    $existsStmt->execute([$id, $userId]);
+    if (!$existsStmt->fetchColumn()) {
+        flash('error', 'Escalation incident not found.');
+        redirect_to('index.php?page=escalations');
+    }
 
     $stmt = $pdo->prepare("UPDATE chat_escalations SET status = 'resolved', resolved_at = NOW(), resolved_by = ? WHERE id = ? AND user_id = ?");
     $stmt->execute([$user['name'] ?? 'Admin', $id, $userId]);
