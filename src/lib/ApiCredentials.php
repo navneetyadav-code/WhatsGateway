@@ -157,7 +157,9 @@ function client_ip(): string
     $remote = (string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
 
     // SEC-07: Configurable trusted proxies with safe default for container/loopback environments
-    $customProxies = app_config('security.trusted_proxies');
+    $customProxies = function_exists('app_config')
+        ? app_config('security.trusted_proxies')
+        : (getenv('TRUSTED_PROXIES') ?: null);
     $isProxy = false;
     if ($customProxies !== null && $customProxies !== '') {
         $trustedList = array_filter(array_map('trim', explode(',', (string) $customProxies)));
