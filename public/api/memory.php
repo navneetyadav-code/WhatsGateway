@@ -57,7 +57,7 @@ try {
         $id = !empty($input['id']) ? (int) $input['id'] : null;
         $key = strtolower(trim(preg_replace('/[^a-z0-9_]/', '_', (string) ($input['key'] ?? ''))));
         $value = trim((string) ($input['value'] ?? ''));
-        $contactPhone = trim((string) ($input['contact_phone'] ?? ''));
+        $contactPhone = preg_replace('/\D/', '', trim((string) ($input['contact_phone'] ?? '')));
         $type = in_array($input['type'] ?? '', ['profile', 'fact', 'preference', 'entity', 'rule'], true) ? $input['type'] : 'fact';
         $isDurable = !empty($input['is_durable']) ? 1 : 0;
         $ttlDays = !empty($input['ttl_days']) ? max(1, min(3650, (int) $input['ttl_days'])) : ($isDurable ? null : 14);
@@ -108,18 +108,24 @@ try {
         }
         $input = ApiHelper::jsonInput();
         $id = !empty($input['id']) ? (int) $input['id'] : null;
-        $key = trim((string) ($input['key'] ?? ''));
+        $key = strtolower(trim(preg_replace('/[^a-z0-9_]/', '_', (string) ($input['key'] ?? ''))));
 
         if ($id) {
             $stmt = $pdo->prepare('DELETE FROM ai_user_memory WHERE id = ? AND user_id = ?');
             $stmt->execute([$id, $userId]);
         } elseif ($key !== '') {
-            $phone = trim((string) ($input['contact_phone'] ?? ''));
+            $phone = preg_replace('/\D/', '', trim((string) ($input['contact_phone'] ?? '')));
             $stmt = $pdo->prepare('DELETE FROM ai_user_memory WHERE user_id = ? AND contact_phone = ? AND memory_key = ?');
             $stmt->execute([$userId, $phone, $key]);
         } else {
             http_response_code(422);
             echo json_encode(['success' => false, 'error' => 'Memory ID or Key is required for deletion.']);
+            exit;
+        }
+
+        if ($stmt->rowCount() === 0) {
+            http_response_code(404);
+            echo json_encode(['success' => false, 'error' => 'No matching memory found for this account.']);
             exit;
         }
 
@@ -178,6 +184,11 @@ try {
 
         $stmt = $pdo->prepare('DELETE FROM ai_training_examples WHERE id = ? AND user_id = ?');
         $stmt->execute([$id, $userId]);
+        if ($stmt->rowCount() === 0) {
+            http_response_code(404);
+            echo json_encode(['success' => false, 'error' => 'No matching training example found for this account.']);
+            exit;
+        }
 
         echo json_encode(['success' => true, 'message' => 'Training example deleted.']);
         exit;

@@ -885,6 +885,11 @@ if ($page === 'custom-tool-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     $rbacRoles = isset($_POST['roles']) && is_array($_POST['roles']) ? $_POST['roles'] : ['guest', 'customer', 'admin'];
+    // Mutating built-in handlers must never be guest/customer-callable by default:
+    // draft_email / update_memory / confirm_action stage or mutate owner-side state.
+    if (($category ?? '') === 'builtin' && in_array($toolSlug, ['draft_email', 'update_memory', 'confirm_action'], true) && !isset($_POST['roles'])) {
+        $rbacRoles = ['admin'];
+    }
     $isActive = isset($_POST['is_active']) ? 1 : 0;
 
     if ($toolId > 0) {

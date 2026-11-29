@@ -31,7 +31,7 @@ export class ChatMemoryEngine {
 
     if (sessionUuid) {
       // Prioritize active session but retain recent historical continuity (up to 24h)
-      query += ' AND (session_uuid = ? OR session_uuid IS NULL OR created_at >= NOW() - INTERVAL 24 HOUR)';
+      query += ' AND (session_uuid = ? OR session_uuid IS NULL)';
       params.push(sessionUuid);
     }
 

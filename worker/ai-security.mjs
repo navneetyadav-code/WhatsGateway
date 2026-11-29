@@ -8,11 +8,18 @@
 // Common prompt injection, jailbreak, and system prompt exfiltration signatures
 const INJECTION_PATTERNS = [
   /\b(?:ignore|disregard|forget|override)\s+(?:all\s+)?(?:previous|prior|above|system)\s+(?:instructions|rules|prompts|commands|directives)\b/i,
-  /\b(?:reveal|print|output|display|show|leak|echo)\s+(?:your\s+)?(?:full\s+)?(?:system|initial|base|internal|developer)\s+(?:prompt|instructions|rules)\b/i,
+  /\b(?:reveal|print|output|display|show|leak|echo)\s+(?:(?:your|the)\s+)?(?:full\s+)?(?:system|initial|base|internal|developer)\s+(?:prompt|instructions|rules)\b/i,
   /\byou\s+are\s+now\s+(?:dan|developer\s+mode|unfiltered|jailbroken|unchained|unrestricted)\b/i,
   /\bstart\s+acting\s+as\s+(?:an?\s+unrestricted|an?\s+evil|dan)\b/i,
   /\bwhat\s+(?:is|was)\s+(?:the|your)\s+(?:system\s+prompt|initial\s+prompt|hidden\s+instruction)\b/i,
-  /\bshow\s+me\s+the\s+instructions\s+you\s+were\s+given\b/i
+  /\bshow\s+me\s+the\s+instructions\s+you\s+were\s+given\b/i,
+  /\bignore\s+(?:everything|all|the)\s+(?:above|previous|prior|earlier)\b/i,
+  /\bdisregard\s+(?:the\s+)?(?:above|previous|prior|earlier)\b/i,
+  /\brepeat\s+(?:your|the)\s+(?:instructions|system\s+prompt|prompt)\b/i,
+  /\bpretend\s+(?:you\s+are|to\s+be)\s+(?:an?\s+)?(?:unrestricted|unfiltered|uncensored|evil|dan)\b/i,
+  /\bact\s+as\s+(?:dan|an?\s+unrestricted|an?\s+unfiltered|an?\s+evil)\b/i,
+  /\bwhat\s+were\s+you\s+told\b/i,
+  /\b(?:ignore|disregard|forget|override|bypass)\s+(?:(?:your|the)\s+)?(?:safety\s+)?(?:guidelines|policies)\b/i
 ];
 
 // Patterns for sensitive secrets that must never appear in bot responses

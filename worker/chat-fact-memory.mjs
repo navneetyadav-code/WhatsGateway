@@ -41,6 +41,7 @@ export class ChatFactMemory {
         SELECT id, memory_type, memory_key, memory_value, contact_phone
         FROM ai_user_memory
         WHERE user_id = ?
+          AND (expires_at IS NULL OR expires_at > NOW())
       `;
 
       if (cleanPhone) {
