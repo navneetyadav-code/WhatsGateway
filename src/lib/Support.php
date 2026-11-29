@@ -136,10 +136,14 @@ function verify_csrf(): void
 
 function verify_api_csrf(): void
 {
-    if (!empty($_SERVER['HTTP_X_API_KEY'])) {
-        return;
-    }
-
+    // F-SEC-09: no header bypasses. The previous early returns let ANY
+    // X-Api-Key header (value never validated) or an X-Requested-With header
+    // alone skip CSRF — that is only safe today because the app sends no CORS
+    // headers, and it silently voids CSRF the moment CORS is ever added.
+    // API-key-only callers need no CSRF check (the key is not an ambient
+    // browser credential), and every endpoint that calls this function first
+    // requires a session — so the session token is always the right check.
+    // First-party clients all send X-CSRF-Token (see F-SEC-14 for live-chat).
     $token = $_POST['csrf_token']
         ?? $_SERVER['HTTP_X_CSRF_TOKEN']
         ?? '';
@@ -158,15 +162,10 @@ function verify_api_csrf(): void
         return;
     }
 
-    $requestedWith = $_SERVER['HTTP_X_REQUESTED_WITH'] ?? '';
-    if (strcasecmp($requestedWith, 'XMLHttpRequest') === 0) {
-        return;
-    }
-
     http_response_code(403);
     json_response([
         'ok' => false,
-        'error' => 'CSRF validation failed. Missing valid CSRF token or X-Requested-With header.'
+        'error' => 'CSRF validation failed. Missing valid CSRF token.'
     ], 403);
     exit;
 }
@@ -193,6 +192,15 @@ function send_http_security_headers(bool $isApi = false): void
     header('X-Frame-Options: ' . ($isApi ? 'DENY' : 'SAMEORIGIN'));
     header('Referrer-Policy: strict-origin-when-cross-origin');
     header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
+
+    // F-SEC-11: HSTS when the deployment serves HTTPS (same condition as
+    // secure cookies). includeSubDomains is safe here: the app's subdomains
+    // are all served by the same deployment. No CSP is set — the dashboard
+    // uses inline scripts/styles and CDN assets, so a CSP needs a
+    // report-only trial in a real browser first.
+    if ((bool) app_config('app.secure_cookies')) {
+        header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
+    }
 }
 
 function json_response(array $payload, int $status = 200): never
@@ -908,19 +916,37 @@ function send_smtp_email(string $to, string $subject, string $body): bool {
         return false;
     }
 
-    $socket = @fsockopen($host, $port, $errno, $errstr, 10);
+    // F-SEC-02: never transmit SMTP credentials or mail in plaintext.
+    // Port 465 is implicit TLS (SMTPS); every other port requires STARTTLS
+    // and fails closed when the server refuses it. Mirrors the fixed
+    // public/api/credentials/test-smtp.php. A server that offers no TLS
+    // (e.g. a plain local relay) can no longer be used — by design.
+    $useImplicitTls = ($port === 465);
+    $tlsContext = stream_context_create([
+        'ssl' => [
+            'verify_peer' => true,
+            'verify_peer_name' => true,
+            'allow_self_signed' => false,
+            'SNI_enabled' => true,
+            'peer_name' => $host,
+        ],
+    ]);
+    $socket = $useImplicitTls
+        ? @stream_socket_client("ssl://{$host}:{$port}", $errno, $errstr, 10, STREAM_CLIENT_CONNECT, $tlsContext)
+        : @fsockopen($host, $port, $errno, $errstr, 10);
     if (!$socket) {
         error_log("SMTP Connection Error: $errno - $errstr");
         return false;
     }
-    
+
     stream_set_timeout($socket, 10);
     fread($socket, 1024); // read greeting
 
     fwrite($socket, "EHLO localhost\r\n");
     fread($socket, 1024);
 
-    if ($port === 587) {
+    if (!$useImplicitTls) {
+        // Implicit TLS (465) is already active; all other ports upgrade here.
         fwrite($socket, "STARTTLS\r\n");
         $tls = fread($socket, 1024);
         if (!str_starts_with($tls, '220')) {
@@ -1060,18 +1086,29 @@ function get_media_upload_dir(): string
 
 function media_signing_secret(): ?string
 {
+    // F-SEC-01: published placeholder values are not secret material. Any of
+    // them here would let anyone forge signed media URLs for any user/file.
+    // Keep in sync with config/app.php, Crypto::DENIED_SECRETS and
+    // crypto-helper.mjs.
+    $deniedSecrets = [
+        'change-this-worker-token-before-production',
+        'generate-a-strong-secret-token-here',
+        'generate-a-strong-secret-token-32-chars-long',
+        'generate-a-strong-32-char-encryption-key-for-credentials-at-rest',
+        'default-whats-gateway-secure-key-32b',
+    ];
     $workerToken = trim((string) (app_config('security.worker_token') ?: ''));
-    if ($workerToken !== '' && $workerToken !== 'change-this-worker-token-before-production') {
+    if ($workerToken !== '' && !in_array($workerToken, $deniedSecrets, true)) {
         return $workerToken;
     }
 
     $appKey = trim((string) (getenv('APP_KEY') ?: ($_ENV['APP_KEY'] ?? '')));
-    if ($appKey !== '') {
+    if ($appKey !== '' && !in_array($appKey, $deniedSecrets, true)) {
         return $appKey;
     }
 
     $sysSecret = trim((string) (getenv('SYSTEM_API_SECRET') ?: ($_ENV['SYSTEM_API_SECRET'] ?? '')));
-    if ($sysSecret !== '') {
+    if ($sysSecret !== '' && !in_array($sysSecret, $deniedSecrets, true)) {
         return $sysSecret;
     }
 
@@ -1322,7 +1359,15 @@ function save_uploaded_media(array $fileInfo, ?string $declaredType = null, int 
     $realMime = finfo_file($finfo, $fileInfo['tmp_name']) ?: ($fileInfo['type'] ?? 'application/octet-stream');
     finfo_close($finfo);
 
-    $disallowedMimes = ['application/x-php', 'application/x-httpd-php', 'text/x-php', 'application/x-sh', 'application/x-executable'];
+    // F-SEC-04: active content must never be stored under an image/document
+    // extension — a polyglot .jpg holding HTML/SVG would be served as active
+    // content by media.php. See also finalize_temp_media_file().
+    $disallowedMimes = [
+        'application/x-php', 'application/x-httpd-php', 'text/x-php',
+        'application/x-sh', 'application/x-executable',
+        'text/html', 'application/xhtml+xml', 'image/svg+xml',
+        'text/javascript', 'application/javascript',
+    ];
     if (in_array(strtolower($realMime), $disallowedMimes, true)) {
         throw new RuntimeException('Executable file uploads are strictly forbidden.');
     }
@@ -1371,6 +1416,17 @@ function finalize_temp_media_file(
             $mediaType = $info['type'];
             break;
         }
+    }
+
+    // F-SEC-04: active content must never be stored under a benign extension.
+    // Reject HTML/SVG/JS outright instead of falling back to the
+    // attacker-controlled filename extension below.
+    $activeContentMimes = ['text/html', 'application/xhtml+xml', 'image/svg+xml', 'text/javascript', 'application/javascript'];
+    if (in_array(strtolower($realMime), $activeContentMimes, true)) {
+        if (file_exists($tmpPath)) {
+            unlink($tmpPath);
+        }
+        throw new InvalidArgumentException("Unsupported media type ({$realMime}). Active content cannot be uploaded.");
     }
 
     if (!$matchedExt && $fallbackPathOrName) {

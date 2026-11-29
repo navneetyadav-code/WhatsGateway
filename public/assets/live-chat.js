@@ -100,9 +100,27 @@
         if (window.WGCore && typeof window.WGCore.escapeHtml === 'function') {
             return window.WGCore.escapeHtml(str);
         }
-        const div = document.createElement('div');
-        div.textContent = str;
-        return div.innerHTML;
+        // F-SEC-10: fallback must escape the same five characters as
+        // WGCore.escapeHtml (core.js) — div serialisation escapes & < > but
+        // NOT quotes, and this escaper is used inside double-quoted
+        // attributes (data-phone, data-name, title, href, src).
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    }
+
+    // F-SEC-14: session POSTs to /api/chat/* are CSRF-checked
+    // (verify_api_csrf() via _auth.php). Send the token the layout already
+    // emits as <meta name="csrf-token">, via WGCore when available.
+    // NOTE: this patch applies on top of F-SEC-10 (same file, adjacent hunks).
+    function csrfToken() {
+        if (window.WGCore && typeof window.WGCore.csrfToken === 'function') {
+            return window.WGCore.csrfToken();
+        }
+        return document.querySelector('meta[name="csrf-token"]')?.content || '';
     }
 
     // Helper: Canonical phone normalizer (defaults 10-digit numbers to default country dial code)
@@ -583,7 +601,7 @@
         try {
             const res = await fetch(`${API_BASE}/toggle-bot.php`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-Token': csrfToken() },
                 body: JSON.stringify({ phone: state.activePhone })
             });
             const data = await res.json();
@@ -610,7 +628,7 @@
         try {
             const res = await fetch(`${API_BASE}/escalations.php`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-Token': csrfToken() },
                 body: JSON.stringify({ action: 'acknowledge', phone: state.activePhone })
             });
             const data = await res.json();
@@ -630,7 +648,7 @@
             const convId = conv ? conv.id : (state.activeConversation ? state.activeConversation.id : 0);
             const res = await fetch(`${API_BASE}/escalations.php`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-Token': csrfToken() },
                 body: JSON.stringify({ action: 'resolve', phone: state.activePhone, conversation_id: convId })
             });
             const data = await res.json();
@@ -672,7 +690,7 @@
         try {
             const res = await fetch(`${API_BASE}/close.php`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-Token': csrfToken() },
                 body: JSON.stringify({ phone: state.activePhone, action })
             });
             const data = await res.json();
@@ -857,7 +875,7 @@
             const res = await fetch(`${API_BASE}/send.php`, {
                 method: 'POST',
                 body: formData,
-                headers: { 'Accept': 'application/json' }
+                headers: { 'Accept': 'application/json', 'X-CSRF-Token': csrfToken() }
             });
             const data = await res.json();
             if (!data.ok) throw new Error(data.error || 'Failed to dispatch message');

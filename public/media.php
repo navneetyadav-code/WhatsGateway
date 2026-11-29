@@ -97,23 +97,39 @@ if (!$isAuthorized) {
     exit;
 }
 
-// Inspect real MIME type via finfo
-$finfo = finfo_open(FILEINFO_MIME_TYPE);
-$mimeType = finfo_file($finfo, $filePath) ?: 'application/octet-stream';
-finfo_close($finfo);
-
+// F-SEC-04: never serve stored content by its finfo MIME alone — an HTML/SVG
+// document stored under an image extension would be served as active content
+// in the app origin. The served type comes from the stored extension's
+// allowlisted MIME; any mismatch is served as an opaque download, and the
+// response is always sandboxed.
+$allowedMap = get_allowed_media_types();
 $fileSize = filesize($filePath);
 $ext = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
+$expectedMime = $allowedMap[$ext]['mime'] ?? null;
+
+$finfo = finfo_open(FILEINFO_MIME_TYPE);
+$realMime = finfo_file($finfo, $filePath) ?: 'application/octet-stream';
+finfo_close($finfo);
+
+if ($expectedMime === null || $realMime !== $expectedMime) {
+    // Unknown extension, or content/extension mismatch (e.g. HTML stored as
+    // .jpg): serve as an opaque download, never as inline content.
+    $mimeType = 'application/octet-stream';
+    $disposition = 'attachment';
+} else {
+    $mimeType = $expectedMime;
+    // Use inline for images/audio/video/pdf, attachment for raw documents
+    $inlineExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'mp3', 'ogg', 'wav', 'mp4'];
+    $disposition = in_array($ext, $inlineExtensions, true) ? 'inline' : 'attachment';
+}
 
 // Hardening headers against MIME confusion and XSS
 header('Content-Type: ' . $mimeType);
 header('Content-Length: ' . (string) $fileSize);
 header('X-Content-Type-Options: nosniff');
+header('Content-Security-Policy: sandbox');
 header('Cache-Control: private, no-transform, max-age=7200');
 
-// Use inline for images/audio/video/pdf, attachment for raw documents
-$inlineExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'mp3', 'ogg', 'wav', 'mp4'];
-$disposition = in_array($ext, $inlineExtensions, true) ? 'inline' : 'attachment';
 header('Content-Disposition: ' . $disposition . '; filename="' . rawurlencode($filename) . '"');
 
 readfile($filePath);

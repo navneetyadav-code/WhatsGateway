@@ -12,7 +12,35 @@ function current_user(): ?array
     $stmt->execute([$_SESSION['user_id']]);
     $user = $stmt->fetch();
 
+    if ($user) {
+        // F-SEC-05: sessions are bound to the account's password hash, so a
+        // password change/reset invalidates every OTHER active session for
+        // that account. Sessions created before this check was deployed have
+        // no fingerprint and are bound silently on first use instead.
+        $expected = $_SESSION['pwd_fp'] ?? null;
+        $current = password_fingerprint($user['password_hash'] ?? null);
+        if (is_string($expected) && $expected !== '' && !hash_equals($expected, $current)) {
+            logout_user();
+            return null;
+        }
+        if (!is_string($expected) || $expected === '') {
+            $_SESSION['pwd_fp'] = $current;
+        }
+    }
+
     return $user ?: null;
+}
+
+// F-SEC-05: fingerprint binding the session to the current password hash.
+// Changing the password changes the fingerprint, killing other sessions.
+function password_fingerprint(?string $passwordHash): string
+{
+    return hash('sha256', (string) $passwordHash);
+}
+
+function bind_session_to_password(array $user): void
+{
+    $_SESSION['pwd_fp'] = password_fingerprint($user['password_hash'] ?? null);
 }
 
 function require_auth(): array
@@ -61,6 +89,7 @@ function attempt_login(string $email, string $password): bool
     }
 
     $_SESSION['user_id'] = (int) $user['id'];
+    bind_session_to_password($user);
     return true;
 }
 
@@ -135,6 +164,11 @@ function register_user(string $name, string $email, string $phone, string $passw
 
         session_regenerate_id(true);
         $_SESSION['user_id'] = $userId;
+
+        // F-SEC-05: bind the new session to the password hash just created.
+        $hashStmt = $pdo->prepare('SELECT password_hash FROM users WHERE id = ? LIMIT 1');
+        $hashStmt->execute([$userId]);
+        bind_session_to_password($hashStmt->fetch() ?: []);
 
         return [];
     } catch (Throwable $exception) {
@@ -246,4 +280,9 @@ function complete_2fa_login(int $userId): void
     }
     $_SESSION['user_id'] = $userId;
     unset($_SESSION['2fa_pending_user_id']);
+
+    // F-SEC-05: bind the session to the password hash.
+    $stmt = Database::pdo()->prepare('SELECT password_hash FROM users WHERE id = ? LIMIT 1');
+    $stmt->execute([$userId]);
+    bind_session_to_password($stmt->fetch() ?: []);
 }

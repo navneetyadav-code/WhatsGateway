@@ -18,19 +18,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($pending2faUserId) {
         $code = trim((string) ($_POST['totp_code'] ?? ''));
         $sec = get_user_security((int) $pending2faUserId);
-        $verified = false;
 
-        if (!empty($sec['totp_secret']) && totp_verify($sec['totp_secret'], $code)) {
-            $verified = true;
-        } elseif (verify_and_consume_backup_code((int) $pending2faUserId, $code)) {
-            $verified = true;
-        }
+        // F-SEC-08: failed second-factor attempts must count toward the
+        // account lockout like failed passwords do — otherwise TOTP/backup
+        // codes can be guessed without bound.
+        $emailStmt = Database::pdo()->prepare('SELECT email FROM users WHERE id = ? LIMIT 1');
+        $emailStmt->execute([(int) $pending2faUserId]);
+        $pendingEmail = (string) ($emailStmt->fetchColumn() ?: '');
+        $lockedFor = ($pendingEmail !== '') ? login_lockout_seconds($pendingEmail) : 0;
 
-        if ($verified) {
-            complete_2fa_login((int) $pending2faUserId);
-            redirect_to('index.php?page=dashboard');
+        if ($lockedFor > 0) {
+            $error = 'Too many login attempts. Try again in about ' . (int) ceil($lockedFor / 60) . ' minutes.';
         } else {
-            $error = 'Invalid 6-digit verification code or backup recovery code.';
+            $verified = false;
+
+            if (!empty($sec['totp_secret']) && totp_verify($sec['totp_secret'], $code)) {
+                $verified = true;
+            } elseif (verify_and_consume_backup_code((int) $pending2faUserId, $code)) {
+                $verified = true;
+            }
+
+            if ($verified) {
+                if ($pendingEmail !== '') {
+                    clear_failed_logins($pendingEmail);
+                }
+                complete_2fa_login((int) $pending2faUserId);
+                redirect_to('index.php?page=dashboard');
+            } else {
+                if ($pendingEmail !== '') {
+                    record_failed_login($pendingEmail);
+                }
+                $error = 'Invalid 6-digit verification code or backup recovery code.';
+            }
         }
     } else {
         $email = trim((string) ($_POST['email'] ?? ''));
