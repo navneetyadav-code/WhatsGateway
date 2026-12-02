@@ -392,6 +392,7 @@ function publicSession(session) {
     last_activity_at: session.lastActivityAt || Date.now(),
     qr: session.qr,
     hasQr: Boolean(session.qr),
+    pairingCode: session.pairingCode || null,
     phone: session.phone,
     pushName: session.pushName,
       profilePicture: session.profilePicture,
@@ -3419,6 +3420,93 @@ app.post('/sessions/:userId/start', async (req, res) => {
     session.state = 'error';
     session.error = error.message;
     res.status(500).json({ ok: false, error: error.message, session: publicSession(session) });
+  }
+});
+
+app.post('/sessions/:userId/pair-code', async (req, res) => {
+  const userId = req.params.userId;
+  const rawPhone = String(req.body?.phone || req.body?.phoneNumber || '');
+  const cleanPhone = rawPhone.replace(/\D+/g, '');
+
+  if (cleanPhone.length < 8 || cleanPhone.length > 15) {
+    return res.status(422).json({
+      ok: false,
+      error: 'Please provide a valid phone number with country code (8 to 15 digits).'
+    });
+  }
+
+  try {
+    const existing = getSession(userId);
+    if (existing.state === 'connected' && existing.sock?.user) {
+      return res.status(409).json({
+        ok: false,
+        error: 'Device is already connected. Logout first to pair a new device.',
+        session: publicSession(existing)
+      });
+    }
+
+    const needsStart = !existing.sock || existing.sleeping || !['connecting', 'qr'].includes(existing.state);
+    const session = needsStart
+      ? await startSession(userId, true, false)
+      : existing;
+
+    // Wait for Baileys socket & Noise handshake / QR readiness (up to 10s)
+    const deadline = Date.now() + 10000;
+    while (Date.now() < deadline) {
+      if (session.sock && typeof session.sock.requestPairingCode === 'function' && (session.hasQr || session.state === 'qr')) {
+        break;
+      }
+      if (session.state === 'error') {
+        throw new Error(session.error || 'Failed to initialize WhatsApp socket.');
+      }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+
+    if (!session.sock || typeof session.sock.requestPairingCode !== 'function') {
+      throw new Error('WhatsApp socket is not ready yet. Please try again in a moment.');
+    }
+
+    if (session.sock.authState?.creds?.registered) {
+      return res.status(409).json({
+        ok: false,
+        error: 'This session already has registered credentials. Click Logout Device first, then pair again.',
+        session: publicSession(session)
+      });
+    }
+
+    let rawCode = null;
+    try {
+      rawCode = await session.sock.requestPairingCode(cleanPhone);
+    } catch (firstErr) {
+      // Retry once after brief settle in case socket was still finishing handshake
+      await new Promise((r) => setTimeout(r, 1200));
+      rawCode = await session.sock.requestPairingCode(cleanPhone);
+    }
+
+    const cleanCode = String(rawCode || '').trim().toUpperCase();
+    if (!cleanCode) {
+      throw new Error('WhatsApp did not return a pairing code. Please try again.');
+    }
+
+    const formattedCode = cleanCode.match(/.{1,4}/g)?.join('-') || cleanCode;
+    session.pairingCode = formattedCode;
+    session.error = null;
+
+    res.json({
+      ok: true,
+      code: formattedCode,
+      rawCode: cleanCode,
+      session: publicSession(session)
+    });
+  } catch (error) {
+    logger.error({ err: error.message, userId }, 'Failed to request WhatsApp pairing code');
+    const session = getSession(userId);
+    session.error = error.message;
+    res.status(500).json({
+      ok: false,
+      error: error.message || 'Failed to generate pairing code.',
+      session: publicSession(session)
+    });
   }
 });
 

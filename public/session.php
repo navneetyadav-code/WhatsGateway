@@ -55,6 +55,18 @@ if ($action === 'pair-code') {
     $phone = trim((string) ($input['phone'] ?? $input['phoneNumber'] ?? $_POST['phone'] ?? ''));
     $cleanPhone = preg_replace('/\D+/', '', $phone);
 
+    // Automatically prepend DEFAULT_COUNTRY_CODE if a local 10-digit (or 0-prefixed 11-digit) number was sent
+    $defaultDial = default_country_dial_code();
+    if (!str_starts_with($phone, '+') && !str_starts_with($phone, '00')) {
+        if (strlen($cleanPhone) === 11 && str_starts_with($cleanPhone, '0')) {
+            $cleanPhone = $defaultDial . substr($cleanPhone, 1);
+        } elseif (strlen($cleanPhone) === 10) {
+            $cleanPhone = $defaultDial . $cleanPhone;
+        }
+    } elseif (str_starts_with($cleanPhone, '00')) {
+        $cleanPhone = substr($cleanPhone, 2);
+    }
+
     if (strlen($cleanPhone) < 8 || strlen($cleanPhone) > 15) {
         json_response([
             'ok' => false,

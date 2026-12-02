@@ -227,17 +227,20 @@
                     <h2 class="text-[15px] font-bold text-slate-900">Pair via Phone Number</h2>
                     <p class="text-[12px] text-slate-500 mt-0.5 mb-3.5 max-w-[280px]">Enter your WhatsApp number to receive an 8-character pairing code without scanning.</p>
 
-                    <form id="pairCodeForm" class="w-full max-w-[300px] space-y-3">
+                    <form id="pairCodeForm" class="w-full max-w-[300px] space-y-3" autocomplete="off">
                         <div class="space-y-1 text-left">
-                            <label for="pairPhoneInput" class="block text-[11px] font-semibold text-slate-700">Phone Number (with Country Code)</label>
-                            <div class="relative">
-                                <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400 font-mono text-xs">+</span>
-                                <input type="tel" id="pairPhoneInput" placeholder="15551234567" required class="w-full pl-7 pr-3 py-2 text-[13px] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 bg-white shadow-subtle font-mono tabular-nums text-slate-900" autocomplete="tel">
+                            <label for="pairPhoneInput" class="block text-[11px] font-semibold text-slate-700">WhatsApp Phone Number</label>
+                            <div class="flex items-center gap-1.5">
+                                <div class="relative w-[76px] shrink-0">
+                                    <span class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400 font-mono text-xs">+</span>
+                                    <input type="tel" id="pairCountryCode" value="<?= e(default_country_dial_code()) ?>" maxlength="4" autocomplete="off" data-lpignore="true" aria-label="Country dial code" class="w-full pl-5 pr-2 py-2 text-[13px] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-slate-50 font-mono tabular-nums text-slate-900">
+                                </div>
+                                <input type="tel" id="pairPhoneInput" placeholder="9876543210" required autocomplete="off" data-lpignore="true" class="flex-1 min-w-0 px-3 py-2 text-[13px] placeholder:text-[11px] placeholder:text-slate-400 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white shadow-subtle font-mono tabular-nums text-slate-900">
                             </div>
-                            <p class="text-[10px] text-slate-400">Include country code without '+' or spaces (e.g. 1 for US, 44 for UK, 91 for IN).</p>
+                            <p class="text-[10px] text-slate-400">Country code auto-filled from env (+<?= e(default_country_dial_code()) ?>).</p>
                         </div>
                         
-                        <button type="submit" id="requestPairCodeBtn" class="w-full py-2 px-4 text-[12px] font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-subtle transition-all flex items-center justify-center gap-2 btn-tactile active:scale-[0.98]">
+                        <button type="submit" id="requestPairCodeBtn" class="w-full py-2 px-4 text-[12px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-subtle transition-all flex items-center justify-center gap-2 btn-tactile active:scale-[0.98] cursor-pointer">
                             <svg id="pairCodeBtnSpinner" class="animate-spin h-3.5 w-3.5 text-white hidden" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
                             <span id="pairCodeBtnText">Get 8-Digit Code</span>
                         </button>

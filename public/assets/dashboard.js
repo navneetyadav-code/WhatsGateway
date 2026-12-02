@@ -305,6 +305,7 @@ if (tabQrBtn && tabPairCodeBtn && paneQr && panePairCode) {
 
 // Phone Number Pairing Form Submission
 const pairCodeForm = document.getElementById('pairCodeForm');
+const pairCountryCode = document.getElementById('pairCountryCode');
 const pairPhoneInput = document.getElementById('pairPhoneInput');
 const requestPairCodeBtn = document.getElementById('requestPairCodeBtn');
 const pairCodeBtnSpinner = document.getElementById('pairCodeBtnSpinner');
@@ -313,11 +314,25 @@ const pairCodeBtnText = document.getElementById('pairCodeBtnText');
 if (pairCodeForm) {
     pairCodeForm.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const rawPhone = pairPhoneInput?.value || '';
-        const cleanPhone = rawPhone.replace(/\D/g, '');
+        const rawInput = (pairPhoneInput?.value || '').trim();
+        const envDial = String(window.AppConfig?.defaultDialCode || '1').replace(/\D/g, '');
+        const countryDigits = (pairCountryCode?.value || envDial).replace(/\D/g, '') || envDial;
+        let phoneDigits = rawInput.replace(/\D/g, '');
+
+        if (rawInput.startsWith('+')) {
+            // User pasted a full international number with '+'
+        } else if (phoneDigits.startsWith('00')) {
+            phoneDigits = phoneDigits.slice(2);
+        } else if (phoneDigits.length === 11 && phoneDigits.startsWith('0')) {
+            phoneDigits = countryDigits + phoneDigits.slice(1);
+        } else if (phoneDigits.length <= 10) {
+            phoneDigits = countryDigits + phoneDigits;
+        }
+
+        const cleanPhone = phoneDigits;
 
         if (!cleanPhone || cleanPhone.length < 8 || cleanPhone.length > 15) {
-            const err = 'Please enter a valid phone number with country code (8 to 15 digits).';
+            const err = 'Please enter a valid phone number (8 to 15 digits with country code).';
             if (typeof window.showToast === 'function') window.showToast(err, 'error');
             else alert(err);
             return;
