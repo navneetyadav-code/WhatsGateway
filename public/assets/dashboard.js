@@ -10,12 +10,14 @@ const testForm = document.querySelector('#testForm');
 const testResult = document.querySelector('#testResult');
 
 async function callSession(action, options = {}) {
-    const requestUrl = `session.php?action=${encodeURIComponent(action)}`;
+    const rawUrl = `session.php?action=${encodeURIComponent(action)}`;
+    const requestUrl = window.WGCore?.baseUrl ? window.WGCore.baseUrl(rawUrl) : rawUrl;
     const requestOptions = {
         method: options.method || 'GET',
         headers: {
             'Content-Type': 'application/json',
             'X-CSRF-Token': csrf,
+            'X-Requested-With': 'XMLHttpRequest',
         },
         body: options.body ? JSON.stringify(options.body) : undefined,
     };
@@ -27,7 +29,7 @@ async function callSession(action, options = {}) {
         response = await xhrJson(requestUrl, requestOptions);
     }
 
-    const data = await response.json();
+    const data = window.WGCore?.parseJson ? await window.WGCore.parseJson(response) : await response.json();
     if (!response.ok || data.ok === false) {
         throw new Error(data.error || `Session request failed (${response.status})`);
     }
@@ -719,7 +721,7 @@ if (composeForm) {
                 }
             });
             
-            const result = await response.json();
+            const result = window.WGCore?.parseJson ? await window.WGCore.parseJson(response) : await response.json();
             
             if (response.ok && result.ok) {
                 window.showToast(result.message || 'Message successfully queued!', 'success');
@@ -829,12 +831,14 @@ const initQueueLivePolling = () => {
             const urlParams = new URLSearchParams(window.location.search);
             const currentPage = urlParams.get('p') || '1';
 
-            const res = await fetch(`session.php?action=queue-status&p=${encodeURIComponent(currentPage)}`, {
+            const rawQueueUrl = `session.php?action=queue-status&p=${encodeURIComponent(currentPage)}`;
+            const queueUrl = window.WGCore?.baseUrl ? window.WGCore.baseUrl(rawQueueUrl) : rawQueueUrl;
+            const res = await fetch(queueUrl, {
                 headers: { 'X-Requested-With': 'XMLHttpRequest' }
             });
             if (!res.ok) return;
 
-            const data = await res.json();
+            const data = window.WGCore?.parseJson ? await window.WGCore.parseJson(res) : await res.json();
             if (!data.ok) return;
 
             // Update counter badges

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/src/bootstrap.php';
 
+ApiHelper::sendSecurityHeaders();
 $user = require_auth();
 $action = $_POST['action'] ?? $_GET['action'] ?? 'status';
 

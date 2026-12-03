@@ -19,6 +19,13 @@ function require_auth(): array
 {
     $user = current_user();
     if (!$user) {
+        if (function_exists('is_json_request') && is_json_request()) {
+            json_response([
+                'ok' => false,
+                'error' => 'Session expired. Please log in again.',
+                'login_required' => true,
+            ], 401);
+        }
         redirect_to('index.php?page=login');
     }
 

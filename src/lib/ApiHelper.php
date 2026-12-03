@@ -13,9 +13,27 @@ final class ApiHelper
 {
     private const MUTATING_METHODS = ['POST', 'PUT', 'DELETE', 'PATCH'];
 
+    private static bool $jsonExceptionHandlerRegistered = false;
+
     public static function sendSecurityHeaders(): void
     {
-        header('Content-Type: application/json; charset=utf-8');
+        if (PHP_SAPI !== 'cli') {
+            @ini_set('display_errors', '0');
+            if (!self::$jsonExceptionHandlerRegistered) {
+                self::$jsonExceptionHandlerRegistered = true;
+                set_exception_handler(static function (Throwable $e): void {
+                    error_log('[API Uncaught Exception] ' . $e->getMessage());
+                    $isLocal = app_config('app.env') === 'local';
+                    json_response([
+                        'ok' => false,
+                        'error' => $isLocal ? $e->getMessage() : 'Internal server error.',
+                    ], 500);
+                });
+            }
+        }
+        if (!headers_sent()) {
+            header('Content-Type: application/json; charset=utf-8');
+        }
         send_http_security_headers(true);
     }
 

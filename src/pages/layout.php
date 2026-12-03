@@ -19,6 +19,7 @@ $isSupportMode = $ctx['isSupportMode'];
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
     <meta name="csrf-token" content="<?= e(csrf_token()) ?>">
+    <meta name="app-base-url" content="<?= e(rtrim(base_url(''), '/')) ?>">
     <title><?= e($seo['title']) ?></title>
     <meta name="description" content="<?= e($seo['description']) ?>">
     <meta name="keywords" content="<?= e($seo['keywords']) ?>">

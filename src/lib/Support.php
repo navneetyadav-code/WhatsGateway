@@ -124,13 +124,33 @@ function csrf_token(): string
     return $_SESSION['csrf_token'];
 }
 
+function is_json_request(): bool
+{
+    $requestedWith = strtolower((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? ''));
+    if ($requestedWith === 'xmlhttprequest') {
+        return true;
+    }
+    $accept = strtolower((string) ($_SERVER['HTTP_ACCEPT'] ?? ''));
+    if (str_contains($accept, 'application/json')) {
+        return true;
+    }
+    $contentType = strtolower((string) ($_SERVER['CONTENT_TYPE'] ?? ''));
+    if (str_contains($contentType, 'application/json')) {
+        return true;
+    }
+    $script = str_replace('\\', '/', (string) ($_SERVER['SCRIPT_NAME'] ?? ''));
+    return str_contains($script, '/api/') || str_ends_with($script, '/session.php');
+}
+
 function verify_csrf(): void
 {
     $token = $_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
     if (!is_string($token) || !hash_equals(csrf_token(), $token)) {
+        if (is_json_request()) {
+            json_response(['ok' => false, 'error' => 'Invalid security token. Please refresh the page.'], 419);
+        }
         http_response_code(419);
         exit('Invalid security token.');
-
     }
 }
 

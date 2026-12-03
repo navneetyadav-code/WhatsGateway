@@ -11,6 +11,35 @@
     return document.querySelector('meta[name="csrf-token"]')?.content || '';
   }
 
+  function baseUrl(path = '') {
+    const base = (document.querySelector('meta[name="app-base-url"]')?.content || '').replace(/\/+$/, '');
+    const clean = String(path ?? '').replace(/^\/+/, '');
+    if (!clean) return base || '/';
+    return base ? `${base}/${clean}` : `/${clean}`;
+  }
+
+  async function parseJson(res) {
+    const contentType = (res.headers?.get?.('content-type') || '').toLowerCase();
+    if (contentType.includes('application/json')) {
+      try {
+        return await res.json();
+      } catch (_) {
+        return { ok: false, error: `Invalid JSON response (${res.status}).` };
+      }
+    }
+    const text = await res.text().catch(() => '');
+    try {
+      return JSON.parse(text);
+    } catch (_) {
+      return {
+        ok: false,
+        error: res.status === 401
+          ? 'Session expired. Please log in again.'
+          : `Unexpected server response (${res.status || 'network'}).`,
+      };
+    }
+  }
+
   function escapeHtml(str) {
     return String(str ?? '')
       .replace(/&/g, '&amp;')
@@ -83,11 +112,12 @@
       {
         'Content-Type': 'application/json',
         'X-CSRF-Token': csrfToken(),
+        'X-Requested-With': 'XMLHttpRequest',
       },
       options.headers || {}
     );
     const res = await fetch(url, Object.assign({}, options, { headers }));
-    const data = await res.json().catch(() => ({}));
+    const data = await parseJson(res);
     return { res, data };
   }
 
@@ -142,6 +172,8 @@
 
   window.WGCore = {
     csrfToken,
+    baseUrl,
+    parseJson,
     escapeHtml,
     showToast,
     copyText,
