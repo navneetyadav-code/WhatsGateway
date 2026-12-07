@@ -15,8 +15,21 @@ final class ApiHelper
 
     public static function sendSecurityHeaders(): void
     {
-        header('Content-Type: application/json; charset=utf-8');
+        @ini_set('display_errors', '0');
+        if (!headers_sent()) {
+            header('Content-Type: application/json; charset=utf-8');
+        }
         send_http_security_headers(true);
+
+        set_exception_handler(static function (\Throwable $e): void {
+            if (!headers_sent()) {
+                header('Content-Type: application/json; charset=utf-8');
+            }
+            $message = app_config('app.env') === 'production'
+                ? 'Internal server error.'
+                : $e->getMessage();
+            json_response(['ok' => false, 'error' => $message], 500);
+        });
     }
 
     public static function resolveMethod(bool $allowOverride = false): string

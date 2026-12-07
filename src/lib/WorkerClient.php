@@ -158,11 +158,22 @@ function sync_session_status(int $userId, array $workerStatus): void
     }
 
     $sleeping = !empty($workerStatus['sleeping']) ? 1 : 0;
+    $hasQr = !empty($workerStatus['hasQr']) ? 1 : 0;
+    $now = date('Y-m-d H:i:s');
+    $isConnected = ($state === 'connected') ? 1 : 0;
+    $isDisconnected = in_array($state, ['disconnected', 'error'], true) ? 1 : 0;
 
     try {
         $stmt = Database::pdo()->prepare(
             'UPDATE whatsapp_sessions
-             SET status = ?, sleeping = ?, phone = ?, push_name = ?, qr_updated_at = ?, connected_at = ?, disconnected_at = ?, last_error = ?
+             SET status = ?,
+                 sleeping = ?,
+                 phone = ?,
+                 push_name = ?,
+                 qr_updated_at = CASE WHEN ? = 1 THEN ? ELSE qr_updated_at END,
+                 connected_at = CASE WHEN ? = 1 THEN COALESCE(connected_at, ?) ELSE connected_at END,
+                 disconnected_at = CASE WHEN ? = 1 THEN ? ELSE disconnected_at END,
+                 last_error = ?
              WHERE user_id = ?'
         );
         $stmt->execute([
@@ -170,9 +181,12 @@ function sync_session_status(int $userId, array $workerStatus): void
             $sleeping,
             $workerStatus['phone'] ?? null,
             $workerStatus['pushName'] ?? null,
-            !empty($workerStatus['hasQr']) ? date('Y-m-d H:i:s') : null,
-            $state === 'connected' ? date('Y-m-d H:i:s') : null,
-            in_array($state, ['disconnected', 'error'], true) ? date('Y-m-d H:i:s') : null,
+            $hasQr,
+            $now,
+            $isConnected,
+            $now,
+            $isDisconnected,
+            $now,
             $workerStatus['error'] ?? null,
             $userId,
         ]);
@@ -183,16 +197,25 @@ function sync_session_status(int $userId, array $workerStatus): void
 
         $stmt = Database::pdo()->prepare(
             'UPDATE whatsapp_sessions
-             SET status = ?, phone = ?, push_name = ?, qr_updated_at = ?, connected_at = ?, disconnected_at = ?, last_error = ?
+             SET status = ?,
+                 phone = ?,
+                 push_name = ?,
+                 qr_updated_at = CASE WHEN ? = 1 THEN ? ELSE qr_updated_at END,
+                 connected_at = CASE WHEN ? = 1 THEN COALESCE(connected_at, ?) ELSE connected_at END,
+                 disconnected_at = CASE WHEN ? = 1 THEN ? ELSE disconnected_at END,
+                 last_error = ?
              WHERE user_id = ?'
         );
         $stmt->execute([
             $state,
             $workerStatus['phone'] ?? null,
             $workerStatus['pushName'] ?? null,
-            !empty($workerStatus['hasQr']) ? date('Y-m-d H:i:s') : null,
-            $state === 'connected' ? date('Y-m-d H:i:s') : null,
-            in_array($state, ['disconnected', 'error'], true) ? date('Y-m-d H:i:s') : null,
+            $hasQr,
+            $now,
+            $isConnected,
+            $now,
+            $isDisconnected,
+            $now,
             $workerStatus['error'] ?? null,
             $userId,
         ]);

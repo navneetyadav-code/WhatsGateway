@@ -128,9 +128,14 @@ function verify_csrf(): void
 {
     $token = $_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
     if (!is_string($token) || !hash_equals(csrf_token(), $token)) {
+        if (function_exists('is_json_request') && is_json_request()) {
+            json_response([
+                'ok' => false,
+                'error' => 'Session security token expired. Please refresh the page and try again.',
+            ], 419);
+        }
         http_response_code(419);
         exit('Invalid security token.');
-
     }
 }
 

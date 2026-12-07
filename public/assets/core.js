@@ -78,16 +78,43 @@
     }
   }
 
-  async function apiFetch(url, options = {}) {
+  function url(path) {
+    const raw = String(path ?? '').replace(/^\/+/, '');
+    const base = String(window.AppConfig?.baseUrl || '').replace(/\/+$/, '');
+    return base ? `${base}/${raw}` : `/${raw}`;
+  }
+
+  async function parseJson(res) {
+    const contentType = String(res.headers?.get?.('content-type') || '').toLowerCase();
+    const rawText = await res.text();
+    if (!rawText) {
+      return {};
+    }
+    if (contentType.includes('application/json') || (!rawText.trimStart().startsWith('<'))) {
+      try {
+        return JSON.parse(rawText);
+      } catch (_) {
+        // fall through to non-JSON error object
+      }
+    }
+    return {
+      ok: false,
+      error: `Server returned an unexpected response (HTTP ${res.status || 0}). Please refresh and try again.`,
+    };
+  }
+
+  async function apiFetch(urlInput, options = {}) {
     const headers = Object.assign(
       {
         'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
         'X-CSRF-Token': csrfToken(),
       },
       options.headers || {}
     );
-    const res = await fetch(url, Object.assign({}, options, { headers }));
-    const data = await res.json().catch(() => ({}));
+    const res = await fetch(urlInput, Object.assign({}, options, { headers }));
+    const data = await parseJson(res).catch(() => ({}));
     return { res, data };
   }
 
@@ -145,6 +172,8 @@
     escapeHtml,
     showToast,
     copyText,
+    url,
+    parseJson,
     apiFetch,
     AudioAlerts: {
       initAudioContext,

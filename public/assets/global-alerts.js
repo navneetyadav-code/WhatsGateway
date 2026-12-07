@@ -329,7 +329,11 @@
                 headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
                 body: JSON.stringify({ action: 'acknowledge' })
             });
-            await res.json();
+            if (window.WGCore && typeof window.WGCore.parseJson === 'function') {
+                await window.WGCore.parseJson(res);
+            } else {
+                await res.text();
+            }
         } catch (err) {
             console.warn('[WhatsAlerts Acknowledge Error]:', err);
         }
@@ -347,7 +351,9 @@
                 headers: { 'Accept': 'application/json' }
             });
             if (!res.ok) return;
-            const data = await res.json();
+            const data = (window.WGCore && typeof window.WGCore.parseJson === 'function')
+                ? await window.WGCore.parseJson(res)
+                : await res.json();
             if (!data.ok) return;
 
             const conversations = data.conversations || [];

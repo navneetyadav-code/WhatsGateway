@@ -15,10 +15,27 @@ function current_user(): ?array
     return $user ?: null;
 }
 
+function is_json_request(): bool
+{
+    $accept = strtolower((string) ($_SERVER['HTTP_ACCEPT'] ?? ''));
+    $xhr = strtolower((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? ''));
+    $contentType = strtolower((string) ($_SERVER['CONTENT_TYPE'] ?? ''));
+    $script = strtolower((string) ($_SERVER['SCRIPT_NAME'] ?? ''));
+
+    return $xhr === 'xmlhttprequest'
+        || str_contains($accept, 'application/json')
+        || str_contains($contentType, 'application/json')
+        || str_ends_with($script, '/session.php')
+        || str_contains($script, '/api/');
+}
+
 function require_auth(): array
 {
     $user = current_user();
     if (!$user) {
+        if (is_json_request()) {
+            json_response(['ok' => false, 'error' => 'Session expired. Please log in again.'], 401);
+        }
         redirect_to('index.php?page=login');
     }
 

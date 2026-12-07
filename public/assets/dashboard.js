@@ -9,12 +9,29 @@ const disconnectBtn = document.querySelector('#disconnectBtn');
 const testForm = document.querySelector('#testForm');
 const testResult = document.querySelector('#testResult');
 
+async function parseJsonSafe(response) {
+    if (window.WGCore && typeof window.WGCore.parseJson === 'function') {
+        return window.WGCore.parseJson(response);
+    }
+    const text = await response.text();
+    try {
+        return text ? JSON.parse(text) : {};
+    } catch (_) {
+        return { ok: false, error: `Server returned an unexpected response (HTTP ${response.status || 0}).` };
+    }
+}
+
 async function callSession(action, options = {}) {
-    const requestUrl = `session.php?action=${encodeURIComponent(action)}`;
+    const relUrl = `session.php?action=${encodeURIComponent(action)}`;
+    const requestUrl = (window.WGCore && typeof window.WGCore.url === 'function')
+        ? window.WGCore.url(relUrl)
+        : relUrl;
     const requestOptions = {
         method: options.method || 'GET',
         headers: {
             'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
             'X-CSRF-Token': csrf,
         },
         body: options.body ? JSON.stringify(options.body) : undefined,
@@ -27,7 +44,7 @@ async function callSession(action, options = {}) {
         response = await xhrJson(requestUrl, requestOptions);
     }
 
-    const data = await response.json();
+    const data = await parseJsonSafe(response);
     if (!response.ok || data.ok === false) {
         throw new Error(data.error || `Session request failed (${response.status})`);
     }
@@ -297,10 +314,7 @@ function switchPairingTab(mode) {
 if (tabQrBtn && tabPairCodeBtn && paneQr && panePairCode) {
     tabQrBtn.addEventListener('click', () => switchPairingTab('qr'));
     tabPairCodeBtn.addEventListener('click', () => switchPairingTab('code'));
-    try {
-        const savedPairTab = localStorage.getItem('wa_pairing_tab');
-        if (savedPairTab === 'code') switchPairingTab('code');
-    } catch (_) {}
+    switchPairingTab('qr');
 }
 
 // Phone Number Pairing Form Submission
@@ -715,11 +729,12 @@ if (composeForm) {
                 method: 'POST',
                 body: formData,
                 headers: {
+                    'Accept': 'application/json',
                     'X-Requested-With': 'XMLHttpRequest'
                 }
             });
             
-            const result = await response.json();
+            const result = await parseJsonSafe(response);
             
             if (response.ok && result.ok) {
                 window.showToast(result.message || 'Message successfully queued!', 'success');
@@ -829,12 +844,19 @@ const initQueueLivePolling = () => {
             const urlParams = new URLSearchParams(window.location.search);
             const currentPage = urlParams.get('p') || '1';
 
-            const res = await fetch(`session.php?action=queue-status&p=${encodeURIComponent(currentPage)}`, {
-                headers: { 'X-Requested-With': 'XMLHttpRequest' }
+            const queueRel = `session.php?action=queue-status&p=${encodeURIComponent(currentPage)}`;
+            const queueUrl = (window.WGCore && typeof window.WGCore.url === 'function')
+                ? window.WGCore.url(queueRel)
+                : queueRel;
+            const res = await fetch(queueUrl, {
+                headers: {
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest'
+                }
             });
             if (!res.ok) return;
 
-            const data = await res.json();
+            const data = await parseJsonSafe(res);
             if (!data.ok) return;
 
             // Update counter badges

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/src/bootstrap.php';
 
+ApiHelper::sendSecurityHeaders();
 $user = require_auth();
 $action = $_POST['action'] ?? $_GET['action'] ?? 'status';
 
@@ -145,7 +146,7 @@ if ($action === 'status') {
     }
 
     $pdo = Database::pdo();
-    $stmt = $pdo->prepare('SELECT status, phone, push_name, updated_at FROM whatsapp_sessions WHERE user_id = ? LIMIT 1');
+    $stmt = $pdo->prepare('SELECT status, phone, push_name, connected_at, updated_at FROM whatsapp_sessions WHERE user_id = ? LIMIT 1');
     $stmt->execute([$userId]);
     $dbSession = $stmt->fetch() ?: [];
 

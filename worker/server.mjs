@@ -373,6 +373,7 @@ function emptySession(userId) {
     lastActivityAt: Date.now(),
     qr: null,
     hasQr: false,
+    pairingCode: null,
     phone: null,
     pushName: null,
     error: null,
@@ -1054,6 +1055,7 @@ async function startSession(userId, force = false, waitForReady = true) {
           session.sleeping = false;
           session.qr = null;
           session.hasQr = false;
+          session.pairingCode = null;
           session.error = null;
           const rawId = sock.user?.id || '';
           session.phone = rawId ? rawId.split(':')[0].split('@')[0] : null;
@@ -1100,6 +1102,7 @@ async function startSession(userId, force = false, waitForReady = true) {
             session.state = 'idle';
             session.qr = null;
             session.hasQr = false;
+            session.pairingCode = null;
             session.phone = null;
             session.pushName = null;
             session.profilePicture = null;
