@@ -3271,7 +3271,7 @@ app.get('/sessions/:userId/groups', async (req, res) => {
   if (session.state !== 'connected' || !session.sock) {
     try {
       const [cached] = await db.execute(
-        'SELECT group_jid AS id, subject, participants_count, is_admin, announce, description AS `desc`, created_time, last_synced_at FROM whatsapp_groups WHERE user_id = ? ORDER BY subject ASC',
+        'SELECT group_jid AS id, subject, participants_count, is_admin, announce, description AS `desc`, profile_picture, created_time, last_synced_at FROM whatsapp_groups WHERE user_id = ? ORDER BY subject ASC',
         [userId]
       );
       return res.json({
@@ -3284,6 +3284,7 @@ app.get('/sessions/:userId/groups', async (req, res) => {
           is_admin: Boolean(r.is_admin),
           announce: Boolean(r.announce),
           desc: r.desc || '',
+          profile_picture: r.profile_picture || null,
           created_time: r.created_time,
           last_synced_at: r.last_synced_at
         })),
@@ -3326,11 +3327,35 @@ app.get('/sessions/:userId/groups', async (req, res) => {
         desc: g.desc ? String(g.desc) : '',
         restrict: Boolean(g.restrict),
         announce: Boolean(g.announce),
-        is_admin: isAdmin
+        is_admin: isAdmin,
+        profile_picture: null
       };
     });
 
     groups.sort((a, b) => (a.subject || '').localeCompare(b.subject || ''));
+
+    // Fetch official group profile pictures in bounded batches with a short timeout
+    if (typeof session.sock.profilePictureUrl === 'function' && groups.length > 0) {
+      const batchSize = 5;
+      for (let i = 0; i < groups.length; i += batchSize) {
+        const batch = groups.slice(i, i + batchSize);
+        await Promise.allSettled(
+          batch.map(async (g) => {
+            try {
+              const url = await Promise.race([
+                session.sock.profilePictureUrl(g.id, 'image'),
+                new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 3000))
+              ]);
+              if (url && typeof url === 'string') {
+                g.profile_picture = url;
+              }
+            } catch (_) {
+              g.profile_picture = null;
+            }
+          })
+        );
+      }
+    }
 
     try {
       const fetchedJids = groups.map((g) => g.id).filter(Boolean);
@@ -3346,14 +3371,15 @@ app.get('/sessions/:userId/groups', async (req, res) => {
 
       for (const g of groups) {
         await db.execute(
-          `INSERT INTO whatsapp_groups (user_id, group_jid, subject, participants_count, is_admin, announce, description, created_time, last_synced_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())
+          `INSERT INTO whatsapp_groups (user_id, group_jid, subject, participants_count, is_admin, announce, description, profile_picture, created_time, last_synced_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
            ON DUPLICATE KEY UPDATE
              subject = VALUES(subject),
              participants_count = VALUES(participants_count),
              is_admin = VALUES(is_admin),
              announce = VALUES(announce),
              description = VALUES(description),
+             profile_picture = VALUES(profile_picture),
              last_synced_at = NOW()`,
           [
             userId,
@@ -3363,6 +3389,7 @@ app.get('/sessions/:userId/groups', async (req, res) => {
             g.is_admin ? 1 : 0,
             g.announce ? 1 : 0,
             g.desc || null,
+            g.profile_picture || null,
             g.creation ? new Date(g.creation) : null
           ]
         );
@@ -3382,7 +3409,7 @@ app.get('/sessions/:userId/groups', async (req, res) => {
 
     try {
       const [cached] = await db.execute(
-        'SELECT group_jid AS id, subject, participants_count, is_admin, announce, description AS `desc`, created_time, last_synced_at FROM whatsapp_groups WHERE user_id = ? ORDER BY subject ASC',
+        'SELECT group_jid AS id, subject, participants_count, is_admin, announce, description AS `desc`, profile_picture, created_time, last_synced_at FROM whatsapp_groups WHERE user_id = ? ORDER BY subject ASC',
         [userId]
       );
       return res.json({
@@ -3395,6 +3422,7 @@ app.get('/sessions/:userId/groups', async (req, res) => {
           is_admin: Boolean(r.is_admin),
           announce: Boolean(r.announce),
           desc: r.desc || '',
+          profile_picture: r.profile_picture || null,
           created_time: r.created_time,
           last_synced_at: r.last_synced_at
         })),
