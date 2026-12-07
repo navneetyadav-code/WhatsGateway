@@ -942,6 +942,11 @@ async function startSession(userId, force = false, waitForReady = true) {
   session.error = null;
 
   const authDir = join(SESSION_DIR, `user_${userId}`);
+  // Restore encrypted session keys from MySQL BEFORE checking whether creds.json is registered.
+  // Otherwise, on a fresh container redeploy (empty disk), force=true would see no local creds.json
+  // and wipe valid encrypted keys from the database before restoring them.
+  await restoreSessionFromDb(userId, authDir, db, logger);
+
   if (force) {
     try {
       const credsFile = join(authDir, 'creds.json');
@@ -961,8 +966,6 @@ async function startSession(userId, force = false, waitForReady = true) {
   }
 
   session.starting = (async () => {
-    // Restore session keys from MySQL if local files were wiped (e.g. Render redeploy)
-    await restoreSessionFromDb(userId, authDir, db, logger);
 
     const rawAuthState = await useMultiFileAuthState(authDir);
     const { state, saveCreds } = wrapAuthStateWithDbSync(userId, authDir, rawAuthState.state, rawAuthState.saveCreds, db, logger);
@@ -3757,8 +3760,8 @@ async function startWorker() {
         s.autoSleepTimeoutSeconds = Math.max(15, Math.min(86400, Number(row.auto_sleep_timeout_seconds) || 60));
       }
 
-      // Auto-reconnect active sessions so WhatsApp Baileys sockets are restored on worker startup
-      if (row.status === 'connected' && !s.sleeping) {
+      // Auto-reconnect previously linked sessions so WhatsApp Baileys sockets are restored on worker startup
+      if ((row.status === 'connected' || (row.status === 'disconnected' && row.phone)) && !s.sleeping) {
         logger.info({ userId: uid }, 'Auto-reconnecting active WhatsApp session socket on worker startup');
         startSession(uid, false, false).catch((reconnectErr) => {
           logger.warn({ err: reconnectErr.message, userId: uid }, 'Failed to auto-reconnect session on worker startup');
