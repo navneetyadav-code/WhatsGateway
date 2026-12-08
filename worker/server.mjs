@@ -379,7 +379,8 @@ function emptySession(userId) {
     error: null,
     sock: null,
     starting: null,
-    reconnectTimer: null
+    reconnectTimer: null,
+    badSessionRetries: 0
   };
 }
 
@@ -1044,6 +1045,7 @@ async function startSession(userId, force = false, waitForReady = true) {
 
         if (connection === 'open') {
           session.starting = null;
+          session.badSessionRetries = 0;
           session.state = 'connected';
           // DIST-02: Maintain lease heartbeat every 10s while connected
           if (session.leaseHeartbeat) clearInterval(session.leaseHeartbeat);
@@ -1090,15 +1092,34 @@ async function startSession(userId, force = false, waitForReady = true) {
           const disconnectMessage = String(lastDisconnect?.error?.message || '');
           const isRestart = code === DisconnectReason.restartRequired;
           const isLoggedOut = code === DisconnectReason.loggedOut;
-          const isBadSession = code === DisconnectReason.badSession
-            || code === DisconnectReason.multideviceMismatch
+          const isHardInvalidSession = code === DisconnectReason.multideviceMismatch
             || code === DisconnectReason.forbidden;
+          const isTransientBadSession = code === DisconnectReason.badSession;
           const isReplaced = code === DisconnectReason.connectionReplaced
             || disconnectMessage.toLowerCase().includes('conflict')
             || disconnectMessage.toLowerCase().includes('replaced');
           const isQrExpired = disconnectMessage.includes('QR refs attempts ended');
 
-          if (isLoggedOut || isBadSession) {
+          if (isTransientBadSession && (session.badSessionRetries || 0) < 2) {
+            session.badSessionRetries = (session.badSessionRetries || 0) + 1;
+            logger.warn({ userId, code, disconnectMessage, attempt: session.badSessionRetries }, 'Transient badSession received; attempting reconnect without wiping auth keys');
+            destroySocket(session);
+            session.state = 'disconnected';
+            session.qr = null;
+            session.hasQr = false;
+            session.error = `Transient WhatsApp session error [code=${code ?? 'unknown'}] (retry ${session.badSessionRetries}/2)${disconnectMessage ? ': ' + disconnectMessage : ''}`;
+            await updateSessionRecord(userId, session);
+            session.reconnectTimer = setTimeout(() => {
+              session.reconnectTimer = null;
+              startSession(userId, false).catch((error) => {
+                logger.error({ error, userId }, 'Reconnect after transient badSession failed');
+              });
+            }, 3000);
+            return;
+          }
+
+          if (isLoggedOut || isHardInvalidSession || isTransientBadSession) {
+            logger.warn({ userId, code, disconnectMessage, badSessionRetries: session.badSessionRetries || 0 }, 'Unrecoverable WhatsApp disconnect; clearing saved session');
             destroySocket(session);
             try { await rm(authDir, { recursive: true, force: true }); } catch (e) {}
             try { await clearSessionFromDb(userId, db, logger); } catch (e) {}
@@ -1109,9 +1130,11 @@ async function startSession(userId, force = false, waitForReady = true) {
             session.phone = null;
             session.pushName = null;
             session.profilePicture = null;
+            session.badSessionRetries = 0;
+            const reasonDetail = `[code=${code ?? 'unknown'}${disconnectMessage ? ', ' + disconnectMessage : ''}]`;
             session.error = isLoggedOut
-              ? 'Device was unlinked. Please click Connect to scan again.'
-              : 'Saved WhatsApp login was invalid. Click Connect to generate a fresh QR code.';
+              ? `Device was unlinked ${reasonDetail}. Please click Connect to scan again.`
+              : `Saved WhatsApp login was invalid ${reasonDetail}. Click Connect to generate a fresh QR code.`;
             await updateSessionRecord(userId, session);
             return;
           }
@@ -3815,12 +3838,20 @@ async function startWorker() {
       await globalDebouncer.flushAll();
     } catch (e) {}
     try {
+      const backupTasks = [];
       for (const [uid, sess] of sessions.entries()) {
-        if (sess?.sock) {
-          const sDir = join(SESSION_DIR, `user_${uid}`);
-          await backupSessionToDb(uid, sDir, db, logger).catch(() => {});
-          try { sess.sock.end(); } catch (_) {}
+        if (sess?.leaseHeartbeat) {
+          clearInterval(sess.leaseHeartbeat);
+          sess.leaseHeartbeat = null;
         }
+        if (sess?.sock) {
+          try { sess.sock.end(); } catch (_) {}
+          const sDir = join(SESSION_DIR, `user_${uid}`);
+          backupTasks.push(backupSessionToDb(uid, sDir, db, logger).catch(() => {}));
+        }
+      }
+      if (backupTasks.length > 0) {
+        await Promise.allSettled(backupTasks);
       }
       await db.execute(
         'UPDATE whatsapp_sessions SET locked_by = NULL, lease_expires_at = NULL WHERE locked_by = ?',

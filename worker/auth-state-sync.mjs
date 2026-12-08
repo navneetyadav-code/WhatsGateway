@@ -6,7 +6,7 @@
 
 import { existsSync, mkdirSync, writeFileSync } from 'fs';
 import { readdir, readFile, rm } from 'fs/promises';
-import { join } from 'path';
+import { basename, join } from 'path';
 import { BufferJSON } from '@whiskeysockets/baileys';
 import { encryptCredential, decryptCredential } from './crypto-helper.mjs';
 
@@ -71,14 +71,30 @@ export async function restoreSessionFromDb(userId, authDir, db, logger) {
     }
 
     let restoredCount = 0;
+    let decryptErrors = 0;
     for (const row of rows) {
       if (!row.key_id || !row.value) continue;
-      const safeFileName = row.key_id.replace(/\//g, '__').replace(/:/g, '-');
+      const safeFileName = basename(row.key_id.replace(/\//g, '__').replace(/:/g, '-'));
+      if (!safeFileName || safeFileName === '.' || safeFileName === '..') continue;
       const filePath = join(authDir, safeFileName);
       // Decrypt AES-256 payload (or passthrough legacy unencrypted data)
       const decrypted = decryptCredential(row.value);
+      if (typeof row.value === 'string' && row.value.startsWith('enc:v1:') && decrypted === row.value) {
+        decryptErrors++;
+        continue;
+      }
       writeFileSync(filePath, decrypted, 'utf8');
       restoredCount++;
+    }
+
+    if (decryptErrors > 0) {
+      logger?.error?.(
+        { userId: uid, decryptErrors },
+        'Failed to decrypt one or more WhatsApp auth keys (check APP_KEY / WORKER_TOKEN consistency)'
+      );
+      if (restoredCount === 0) {
+        return false;
+      }
     }
 
     logger?.info?.(
@@ -99,14 +115,16 @@ export async function restoreSessionFromDb(userId, authDir, db, logger) {
  * Upserts a single auth key file content into MySQL with AES-256-GCM encryption.
  * Skips write if driver is 'persistent_disk'.
  */
-export async function syncKeyFileToDb(userId, keyId, content, db, logger) {
+export async function syncKeyFileToDb(userId, keyId, content, db, logger, skipDriverCheck = false) {
   if (!keyId || typeof content !== 'string') return;
   const uid = Number(userId);
 
   try {
-    const driver = await getStorageDriver(uid, db);
-    if (driver === 'persistent_disk') {
-      return; // Isolated to filesystem only
+    if (!skipDriverCheck) {
+      const driver = await getStorageDriver(uid, db);
+      if (driver === 'persistent_disk') {
+        return; // Isolated to filesystem only
+      }
     }
 
     const payload = encryptCredential(content);
@@ -173,11 +191,19 @@ export async function backupSessionToDb(userId, authDir, db, logger) {
     }
 
     let synced = 0;
-    for (const file of jsonFiles) {
-      const content = await readFile(join(authDir, file), 'utf8').catch(() => null);
-      if (content) {
-        await syncKeyFileToDb(uid, file, content, db, logger);
-        synced++;
+    const batchSize = 10;
+    for (let i = 0; i < jsonFiles.length; i += batchSize) {
+      const batch = jsonFiles.slice(i, i + batchSize);
+      const results = await Promise.allSettled(
+        batch.map(async (file) => {
+          const content = await readFile(join(authDir, file), 'utf8').catch(() => null);
+          if (!content) return false;
+          await syncKeyFileToDb(uid, file, content, db, logger, true);
+          return true;
+        })
+      );
+      for (const r of results) {
+        if (r.status === 'fulfilled' && r.value) synced++;
       }
     }
 
