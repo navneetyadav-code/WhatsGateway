@@ -1763,7 +1763,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
             }
           }
 
-          // Pre-fetch or auto-provision active AI agent settings to resolve persona mode & admin caller role
+          // Pre-fetch or auto-provision AI agent settings directly from DB (no silent support-mode fallback override)
           let aiSettings = null;
           try {
             const [aiSettingsRows] = await db.execute(
@@ -1771,16 +1771,13 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
               [userId]
             );
             if (aiSettingsRows && aiSettingsRows.length > 0) {
-              const row = aiSettingsRows[0];
-              if (Number(row.enabled ?? 1) === 1 && Number(row.auto_reply_enabled ?? 1) === 1) {
-                aiSettings = row;
-              }
+              aiSettings = aiSettingsRows[0];
             } else {
-              // Auto-seed default ai_agent_settings row in DB for this user
+              // Auto-seed default ai_agent_settings row in DB matching user's workspace_mode
               await db.execute(
                 `INSERT INTO ai_agent_settings (user_id, enabled, auto_reply_enabled, provider_priority, agent_mode, owner_name)
-                 SELECT id, 1, 1, 'gemini', 'support', COALESCE(NULLIF(TRIM(name), ''), 'Boss') FROM users WHERE id = ?
-                 ON DUPLICATE KEY UPDATE enabled = 1, auto_reply_enabled = 1`,
+                 SELECT id, 1, 1, 'gemini', IF(workspace_mode = 'personal', 'personal', 'support'), COALESCE(NULLIF(TRIM(name), ''), 'Boss') FROM users WHERE id = ?
+                 ON DUPLICATE KEY UPDATE enabled = enabled`,
                 [userId]
               );
               const [newRows] = await db.execute('SELECT * FROM ai_agent_settings WHERE user_id = ? LIMIT 1', [userId]);
@@ -1789,21 +1786,18 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
               }
             }
           } catch (settErr) {
-            logger.warn({ err: settErr.message, userId }, '[Worker] Error checking ai_agent_settings, using fallback');
+            logger.warn({ err: settErr.message, userId }, '[Worker] Error loading ai_agent_settings');
           }
 
           if (!aiSettings) {
-            aiSettings = {
-              user_id: userId,
-              enabled: 1,
-              auto_reply_enabled: 1,
-              provider_priority: 'gemini',
-              agent_mode: 'support',
-              owner_name: 'Boss',
-              temperature: 0.4,
-              max_tokens: 1200
-            };
+            logger.warn({ userId }, '[Worker] No ai_agent_settings available; skipping AI reply pipeline');
+            continue;
           }
+
+          const isPersonalMode = aiSettings.agent_mode === 'personal';
+          const isAiActive = isPersonalMode
+            ? Number(aiSettings.enabled ?? 1) === 1
+            : (Number(aiSettings.enabled ?? 1) === 1 && Number(aiSettings.auto_reply_enabled ?? 1) === 1);
 
           // Fetch user-isolated keys from ai_provider_keys table
           try {
@@ -1847,7 +1841,6 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
             if (process.env.CUSTOM_MODEL) aiSettings.custom_model = process.env.CUSTOM_MODEL;
             if (process.env.CUSTOM_ENDPOINT) aiSettings.custom_endpoint = process.env.CUSTOM_ENDPOINT;
           }
-          const isPersonalMode = aiSettings?.agent_mode === 'personal';
           const ownerName = aiSettings?.owner_name || 'Boss';
 
           let toolsConfig = null;
@@ -1997,7 +1990,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
             continue;
           }
 
-          if (!feedbackHandled && isBotPaused !== 1 && convStatus === 'open') {
+          if (!feedbackHandled && isBotPaused !== 1 && convStatus === 'open' && isAiActive) {
             if (rawInboundText) {
               try {
                 if (aiSettings && (aiSettings.gemini_api_key || aiSettings.groq_api_key || aiSettings.custom_api_key || aiSettings.openrouter_api_key)) {
