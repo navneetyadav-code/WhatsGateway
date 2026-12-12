@@ -40,7 +40,7 @@ final class AiTrainingExtractor
     /**
      * Resolve target user IDs from name, email, or query string.
      */
-    public function resolveUser(string $query = 'Sanjeet Yadav'): array
+    public function resolveUser(string $query = ''): array
     {
         $query = trim($query);
         if ($query === '' || strtolower($query) === 'all') {
@@ -374,7 +374,7 @@ Usage:
   php training/extractor.php [options]
 
 Options:
-  --user="Name"      Target user/contact name to extract (default: "Sanjeet Yadav")
+  --user="Name"      Target user/contact name, email, or numeric ID (required unless --all is set)
   --format="type"    Dataset format: chat (jsonl), alpaca (json), sharegpt (json), csv, text (default: chat)
   --mode="type"      Extraction mode: pairs (default) or multi_turn
   --phone="digits"   Filter by contact phone digits
