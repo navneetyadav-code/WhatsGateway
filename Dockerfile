@@ -32,8 +32,8 @@ RUN mkdir -p /var/www/html/whatsapp-api-data/sessions /var/log/supervisor \
     && ln -sf /var/www/html/public /var/www/html/public/public \
     && chown -R www-data:www-data /var/www/html
 
-# Install worker dependencies
-RUN cd /var/www/html/worker && npm install --omit=dev
+# Install worker dependencies reproducibly from package-lock.json
+RUN cd /var/www/html/worker && npm ci --omit=dev
 
 # Copy supervisor configuration and set entrypoint
 COPY docker/supervisord.conf /etc/supervisor/conf.d/supervisord.conf
