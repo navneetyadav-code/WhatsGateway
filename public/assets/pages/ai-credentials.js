@@ -125,20 +125,21 @@
         }
     }
 
-    // 1. Two-Tab Switcher
+    // 1. Three-Tab Switcher (AI Keys | Voice STT | SMTP Relays)
     window.switchMainTab = function (tab) {
-        const btnAi = document.getElementById('mainTabBtn-ai');
-        const btnSmtp = document.getElementById('mainTabBtn-smtp');
-        const panelAi = document.getElementById('panel-ai');
-        const panelSmtp = document.getElementById('panel-smtp');
-        const activeCls = 'main-tab-btn active pb-2.5 text-slate-900 border-b-2 border-slate-900 flex items-center gap-2 cursor-pointer font-bold';
-        const idleCls = 'main-tab-btn pb-2.5 text-slate-500 hover:text-slate-800 border-b-2 border-transparent flex items-center gap-2 cursor-pointer font-medium transition-colors';
+        const tabs = {
+            ai: { btn: document.getElementById('mainTabBtn-ai'), panel: document.getElementById('panel-ai') },
+            voice: { btn: document.getElementById('mainTabBtn-voice'), panel: document.getElementById('panel-voice') },
+            smtp: { btn: document.getElementById('mainTabBtn-smtp'), panel: document.getElementById('panel-smtp') }
+        };
+        const activeCls = 'main-tab-btn active pb-2.5 text-slate-900 border-b-2 border-slate-900 flex items-center gap-2 cursor-pointer font-bold whitespace-nowrap';
+        const idleCls = 'main-tab-btn pb-2.5 text-slate-500 hover:text-slate-800 border-b-2 border-transparent flex items-center gap-2 cursor-pointer font-medium transition-colors whitespace-nowrap';
 
-        const showAi = tab === 'ai';
-        btnAi.className = showAi ? activeCls : idleCls;
-        btnSmtp.className = showAi ? idleCls : activeCls;
-        panelAi.classList.toggle('hidden', !showAi);
-        panelSmtp.classList.toggle('hidden', showAi);
+        Object.entries(tabs).forEach(function ([key, entry]) {
+            const isActive = key === tab;
+            if (entry.btn) entry.btn.className = isActive ? activeCls : idleCls;
+            if (entry.panel) entry.panel.classList.toggle('hidden', !isActive);
+        });
     };
 
     // 2. Clipboard Copy Helper
@@ -476,7 +477,100 @@
     window.toggleSmtpActive = (id, newActive) => toggleRecordActive(urls.toggleSmtp, id, newActive);
     window.deleteSmtp = (id, label) => deleteRecord(urls.deleteSmtp, id, `Delete SMTP server "${label}"?`, 'Failed to delete SMTP server');
 
-    // 7. Escape key closes modals and dropdowns
+    // 7. Voice STT Split UI Controllers
+    const voiceProviderMeta = {
+        groq: { pool: 'Groq', keyType: 'groq', note: 'Uses your active Groq API key(s) from the AI Provider Keys pool.', needsEndpoint: false, btnLabel: 'Add Groq API Key' },
+        openai: { pool: 'Custom / OpenAI', keyType: 'custom', note: 'Uses your active Custom / OpenAI API key from the AI Provider Keys pool.', needsEndpoint: false, btnLabel: 'Add OpenAI / Custom Key' },
+        gemini: { pool: 'Gemini', keyType: 'gemini', note: 'Uses your active Gemini API key(s) from the AI Provider Keys pool.', needsEndpoint: false, btnLabel: 'Add Gemini API Key' },
+        custom_openai: { pool: 'Custom / OpenAI', keyType: 'custom', note: 'Uses your custom OpenAI-compatible endpoint and optional Custom API key.', needsEndpoint: true, btnLabel: 'Add Custom API Key' },
+        local_http: { pool: 'Keyless / Optional', keyType: 'custom', note: 'Connects directly to your self-hosted HTTP STT server (no API key required unless secured).', needsEndpoint: true, btnLabel: 'Add Optional Bearer Key' },
+        local_cli: { pool: 'Keyless (Local Binary)', keyType: null, note: 'Runs your configured local CLI binary (e.g., whisper-cli). No API key needed.', needsEndpoint: true, btnLabel: '' }
+    };
+
+    window.syncVoiceProviderUi = function (provider) {
+        const meta = voiceProviderMeta[provider] || voiceProviderMeta.groq;
+        const wrap = document.getElementById('voiceSttEndpointWrap');
+        const poolNameEl = document.getElementById('voiceKeyPoolName');
+        const poolCountEl = document.getElementById('voiceKeyPoolCount');
+        const poolNoteEl = document.getElementById('voiceKeyPoolNote');
+        const addBtn = document.getElementById('btnAddVoiceProviderKey');
+        const addBtnLabel = document.getElementById('btnAddVoiceProviderKeyLabel');
+
+        if (wrap) wrap.classList.toggle('hidden', !meta.needsEndpoint);
+        if (poolNameEl) poolNameEl.textContent = meta.pool;
+        if (poolNoteEl) poolNoteEl.textContent = meta.note;
+
+        const counts = cfg.voiceKeyCounts || {};
+        if (poolCountEl) {
+            if (!meta.keyType) {
+                poolCountEl.textContent = 'Not Required';
+                poolCountEl.className = 'text-[11px] font-bold font-mono text-slate-600';
+            } else {
+                const cnt = Number(counts[meta.keyType] || 0);
+                poolCountEl.textContent = String(cnt);
+                poolCountEl.className = cnt > 0
+                    ? 'text-[11px] font-bold font-mono text-emerald-700'
+                    : 'text-[11px] font-bold font-mono text-amber-600';
+            }
+        }
+        if (addBtn) {
+            addBtn.classList.toggle('hidden', !meta.keyType);
+            if (addBtnLabel && meta.btnLabel) addBtnLabel.textContent = meta.btnLabel;
+        }
+    };
+
+    window.openVoiceKeyModal = function () {
+        const provider = document.getElementById('voiceSttProvider')?.value || 'groq';
+        const meta = voiceProviderMeta[provider] || voiceProviderMeta.groq;
+        if (meta.keyType && typeof window.openAddAiKeyModal === 'function') {
+            window.openAddAiKeyModal(meta.keyType);
+        }
+    };
+
+    window.handleSaveVoiceStt = async function (e) {
+        e.preventDefault();
+        const btn = document.getElementById('btnSaveVoiceStt');
+        const resultBox = document.getElementById('voiceSttSaveResult');
+        const enabled = Boolean(document.getElementById('voiceSttEnabled')?.checked);
+        const provider = document.getElementById('voiceSttProvider')?.value || 'groq';
+        const model = document.getElementById('voiceSttModel')?.value?.trim() || '';
+        const language = document.getElementById('voiceSttLanguage')?.value?.trim() || '';
+        const endpoint = document.getElementById('voiceSttEndpoint')?.value?.trim() || '';
+        const maxSeconds = Number(document.getElementById('voiceSttMaxSeconds')?.value || 120);
+
+        btn.disabled = true;
+        btn.innerText = 'Saving...';
+        if (resultBox) setModalResult(resultBox, 'pending', 'Saving voice transcription settings...');
+
+        try {
+            const { res, data } = await postJson(urls.saveVoiceStt, {
+                enabled, provider, model, language, endpoint, maxSeconds
+            });
+            if (!res.ok || !data.ok) {
+                throw new Error(data.error || `HTTP ${res.status}`);
+            }
+            const badge = document.getElementById('voiceTabBadge');
+            if (badge) {
+                badge.textContent = enabled ? 'ON' : 'OFF';
+                badge.className = enabled
+                    ? 'px-1.5 py-0.2 rounded-full text-[10px] font-mono border bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'px-1.5 py-0.2 rounded-full text-[10px] font-mono border bg-slate-100 text-slate-500 border-slate-200';
+            }
+            if (resultBox) setModalResult(resultBox, 'success', 'Voice STT settings saved.');
+        } catch (err) {
+            if (resultBox) setModalResult(resultBox, 'error', err.message || 'Failed to save settings.');
+        } finally {
+            btn.disabled = false;
+            btn.innerText = 'Save Voice Settings';
+        }
+    };
+
+    const initialVoiceProvider = document.getElementById('voiceSttProvider')?.value;
+    if (initialVoiceProvider) {
+        window.syncVoiceProviderUi(initialVoiceProvider);
+    }
+
+    // 8. Escape key closes modals and dropdowns
     window.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') {
             window.closeAllActionMenus();

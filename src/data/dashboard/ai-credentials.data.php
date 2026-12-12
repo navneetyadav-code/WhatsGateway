@@ -46,9 +46,9 @@ foreach ($smtpServers as &$s) {
 }
 unset($s);
 
-// 3. Fetch AI Agent Settings (for Provider Priority and Agent Mode context)
+// 3. Fetch AI Agent Settings (for Provider Priority, Agent Mode, and Voice STT config)
 $aiStmt = $pdo->prepare(
-    'SELECT provider_priority, gemini_model, groq_model, custom_model, custom_endpoint, openrouter_model, agent_mode, owner_name, enabled, auto_reply_enabled
+    'SELECT provider_priority, gemini_model, groq_model, custom_model, custom_endpoint, openrouter_model, agent_mode, owner_name, enabled, auto_reply_enabled, tools_config
      FROM ai_agent_settings
      WHERE user_id = ? LIMIT 1'
 );
@@ -63,8 +63,12 @@ $aiSettings = $aiStmt->fetch(PDO::FETCH_ASSOC) ?: [
     'agent_mode' => 'personal',
     'owner_name' => trim((string)($user['name'] ?? 'Boss')) ?: 'Boss',
     'enabled' => 1,
-    'auto_reply_enabled' => 1
+    'auto_reply_enabled' => 1,
+    'tools_config' => '{}'
 ];
+
+$toolsConfig = json_decode((string) ($aiSettings['tools_config'] ?? '{}'), true) ?: [];
+$voiceStt = is_array($toolsConfig['voice_stt'] ?? null) ? $toolsConfig['voice_stt'] : [];
 
 // Quick statistics
 $totalAiKeys = count($allKeys);

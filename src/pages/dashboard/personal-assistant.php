@@ -224,8 +224,6 @@ $currentProvider = (string) ($aiSettings['provider_priority'] ?? 'gemini');
                         </div>
                     </div>
                 </div>
-
-                <?php $voiceAccent = 'emerald'; require __DIR__ . '/../components/voice-stt-card.php'; ?>
             </div>
 
             <!-- RIGHT COLUMN: Instructions & Rules -->
