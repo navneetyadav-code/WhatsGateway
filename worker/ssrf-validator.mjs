@@ -2,6 +2,22 @@ import dns from 'node:dns/promises';
 import net from 'node:net';
 
 /**
+ * Extracts an IPv4 dotted-quad string from an IPv4-mapped IPv6 address,
+ * supporting both dotted (`::ffff:127.0.0.1`) and hex (`::ffff:7f00:1`) forms.
+ */
+function extractMappedIpv4(cleanIp) {
+  const match = cleanIp.match(/^(?:(?:0{0,4}:){0,5}0{0,4}:|::)ffff:(.+)$/);
+  if (!match) return null;
+  const tail = match[1];
+  if (net.isIPv4(tail)) return tail;
+  const hexGroups = tail.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (!hexGroups) return null;
+  const hi = parseInt(hexGroups[1], 16);
+  const lo = parseInt(hexGroups[2], 16);
+  return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+}
+
+/**
  * Checks whether an IP address is in a private, loopback, or reserved range.
  * Covers IPv4 (RFC 1918, RFC 3927, RFC 6598, loopback 127/8) and IPv6 (RFC 4193, RFC 4291).
  */
@@ -15,12 +31,10 @@ export function isPrivateIp(ip) {
     return true;
   }
 
-  // Handle IPv4-mapped IPv6 addresses (e.g. ::ffff:127.0.0.1)
-  if (cleanIp.startsWith('::ffff:')) {
-    const v4 = cleanIp.slice(7);
-    if (net.isIPv4(v4)) {
-      return isPrivateIp(v4);
-    }
+  // Handle IPv4-mapped IPv6 addresses in both dotted and hex forms
+  const mappedV4 = extractMappedIpv4(cleanIp);
+  if (mappedV4) {
+    return isPrivateIp(mappedV4);
   }
 
   if (cleanIp === '::1' || cleanIp === '::' || cleanIp === '0.0.0.0') {

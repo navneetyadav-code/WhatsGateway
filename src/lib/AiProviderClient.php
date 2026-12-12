@@ -119,9 +119,7 @@ final class AiProviderClient
         $connectTimeout = max(1, (int) ($options['connect_timeout'] ?? 7));
         $temperature = (float) ($options['temperature'] ?? 0.2);
         $maxTokens = max(1, (int) ($options['max_tokens'] ?? 1000));
-        $sslVerify = array_key_exists('ssl_verify', $options) ? (bool) $options['ssl_verify'] : true;
 
-        $ch = curl_init();
         $headers = ['Content-Type: application/json'];
         if (!empty($options['extra_headers']) && is_array($options['extra_headers'])) {
             $headers = array_merge($headers, $options['extra_headers']);
@@ -171,23 +169,33 @@ final class AiProviderClient
             $payload = json_encode($body);
         }
 
-        curl_setopt_array($ch, [
-            CURLOPT_URL => $url,
-            CURLOPT_POST => true,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => $timeout,
-            CURLOPT_CONNECTTIMEOUT => $connectTimeout,
-            CURLOPT_SSL_VERIFYPEER => $sslVerify,
-            CURLOPT_HTTPHEADER => $headers,
-            CURLOPT_POSTFIELDS => $payload,
-        ]);
-
         $startTime = microtime(true);
-        $raw = (string) curl_exec($ch);
-        $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $curlError = curl_error($ch);
-        curl_close($ch);
+        try {
+            $res = safe_curl_request($url, [
+                'method' => 'POST',
+                'headers' => $headers,
+                'body' => $payload,
+                'timeout' => $timeout,
+                'connect_timeout' => $connectTimeout,
+                'require_https' => true,
+                'allow_loopback' => false,
+            ], 0);
+        } catch (Throwable $e) {
+            $latencyMs = (int) round((microtime(true) - $startTime) * 1000);
+            return [
+                'ok' => false,
+                'status' => 0,
+                'text' => '',
+                'error' => 'SSRF/Network validation failed: ' . $e->getMessage(),
+                'raw' => '',
+                'latency_ms' => $latencyMs,
+            ];
+        }
+
         $latencyMs = (int) round((microtime(true) - $startTime) * 1000);
+        $raw = (string) ($res['body'] ?? '');
+        $status = (int) ($res['status'] ?? 0);
+        $curlError = (string) ($res['error'] ?? '');
 
         if ($curlError !== '') {
             return [

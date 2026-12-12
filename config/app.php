@@ -58,8 +58,13 @@ if (!ctype_digit((string) $workerPort) || (int) $workerPort < 1 || (int) $worker
     throw new RuntimeException('WORKER_PORT must be a valid TCP port number.');
 }
 
-if ($appEnv === 'production' && (strlen($workerToken) < 32 || $workerToken === 'change-this-worker-token-before-production')) {
-    throw new RuntimeException('Set a random WORKER_TOKEN of at least 32 characters before running in production.');
+$placeholderTokens = [
+    'change-this-worker-token-before-production',
+    'generate-a-strong-secret-token-here',
+    'generate-a-strong-secret-token-32-chars-long',
+];
+if ($appEnv === 'production' && (strlen($workerToken) < 32 || in_array($workerToken, $placeholderTokens, true))) {
+    throw new RuntimeException('Set a random non-placeholder WORKER_TOKEN of at least 32 characters before running in production.');
 }
 
 $dbHost = config_env('DB_HOST', '127.0.0.1');

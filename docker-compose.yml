@@ -7,16 +7,14 @@ services:
     container_name: whatsgateway_db
     restart: always
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_secure_password}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
       MYSQL_DATABASE: ${DB_NAME:-whatsapp_api}
       MYSQL_USER: ${DB_USER:-gateway_user}
-      MYSQL_PASSWORD: ${DB_PASSWORD:-gateway_user_password}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
     volumes:
       - whatsgateway_mysql_data:/var/lib/mysql
-    ports:
-      - "3306:3306"
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-proot_secure_password"]
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p\"$$MYSQL_ROOT_PASSWORD\""]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -35,15 +33,19 @@ services:
       - "8080:80"
     environment:
       APP_ENV: production
-      APP_PUBLIC_URL: http://localhost:8080
+      APP_KEY: ${APP_KEY:?Set APP_KEY in .env}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:8080}
       DB_HOST: db
       DB_PORT: 3306
       DB_NAME: ${DB_NAME:-whatsapp_api}
       DB_USER: ${DB_USER:-gateway_user}
-      DB_PASSWORD: ${DB_PASSWORD:-gateway_user_password}
-      DEFAULT_COUNTRY_CODE: in
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      DEFAULT_COUNTRY_CODE: ${DEFAULT_COUNTRY_CODE:-in}
       WORKER_PORT: 3107
-      WORKER_TOKEN: ${WORKER_TOKEN:-generate-a-strong-secret-token-32-chars-long}
+      WORKER_TOKEN: ${WORKER_TOKEN:?Set WORKER_TOKEN in .env}
+      INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL:-}
+      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
+      INITIAL_ADMIN_NAME: ${INITIAL_ADMIN_NAME:-}
     volumes:
       - whatsgateway_sessions:/var/www/html/whatsapp-api-data/sessions
       - whatsgateway_uploads:/var/www/html/public/uploads

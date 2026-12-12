@@ -10,12 +10,16 @@ declare(strict_types=1);
  * (OpenAI/Gemini JSONL, Alpaca, ShareGPT, CSV, Text) without creating multiple temp files.
  * 
  * CLI Usage:
- *   php training/extractor.php
- *   php training/extractor.php --user="Sanjeet Yadav"
- *   php training/extractor.php --user="Sanjeet Yadav" --format=chat --mode=pairs
- *   php training/extractor.php --user="Sanjeet Yadav" --format=sharegpt --mode=multi_turn
+ *   php training/extractor.php --user="alice@example.com"
+ *   php training/extractor.php --user="alice@example.com" --format=chat --mode=pairs
+ *   php training/extractor.php --user="alice@example.com" --format=sharegpt --mode=multi_turn
  *   php training/extractor.php --all --format=chat
  */
+
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
 
 require_once dirname(__DIR__) . '/src/bootstrap.php';
 
@@ -384,7 +388,11 @@ HELP;
 
     $extractor = new AiTrainingExtractor();
 
-    $userQuery = isset($options['all']) ? 'all' : (string) ($options['user'] ?? 'Sanjeet Yadav');
+    $userQuery = isset($options['all']) ? 'all' : trim((string) ($options['user'] ?? ''));
+    if ($userQuery === '') {
+        fwrite(STDERR, "Error: Specify --user=\"<name|email|id>\" or --all.\n");
+        exit(1);
+    }
     $format = (string) ($options['format'] ?? 'chat');
     $mode = (string) ($options['mode'] ?? 'pairs');
     $phone = isset($options['phone']) ? (string) $options['phone'] : null;
@@ -443,32 +451,5 @@ HELP;
     exit(0);
 }
 
-// -----------------------------------------------------------------------------
-// WEB / API HANDLER (When requested via browser/fetch)
-// -----------------------------------------------------------------------------
-header('Content-Type: application/json; charset=utf-8');
-
-try {
-    $extractor = new AiTrainingExtractor();
-    $userQuery = trim((string) ($_GET['user'] ?? 'Sanjeet Yadav'));
-    $format = trim((string) ($_GET['format'] ?? 'chat'));
-    $mode = trim((string) ($_GET['mode'] ?? 'pairs'));
-    $phone = isset($_GET['phone']) ? trim((string) $_GET['phone']) : null;
-
-    $resolved = $extractor->resolveUser($userQuery);
-    $convs = $extractor->fetchConversations($resolved['ids'], $phone);
-    $pairs = $extractor->extractPairs($convs);
-    $exportRes = $extractor->export($convs, $pairs, $format, $mode);
-
-    echo json_encode([
-        'ok' => true,
-        'target' => $resolved['name'],
-        'conversations_count' => count($convs),
-        'pairs_count' => count($pairs),
-        'export' => $exportRes,
-        'preview' => array_slice($pairs, 0, 5)
-    ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-} catch (\Throwable $e) {
-    http_response_code(500);
-    echo json_encode(['ok' => false, 'error' => $e->getMessage()]);
-}
+// CLI-only script: no web handler.
+exit(1);

@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { promisify } from 'node:util';
+import { assertSafeWebhookUrl } from './ssrf-validator.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -162,15 +163,24 @@ export function resolveProviderTarget(voiceConfig, aiSettings, env = process.env
     return { ok: true, adapter: 'gemini', provider, apiKey, model };
   }
 
-  // local_cli
-  const binaryPath = voiceConfig.endpoint || String(env?.VOICE_STT_CLI_BIN || '').trim();
+  // local_cli: strictly operator-controlled via VOICE_STT_CLI_BIN env var (never tenant-supplied endpoint)
+  const binaryPath = String(env?.VOICE_STT_CLI_BIN || '').trim();
   if (!binaryPath) {
-    return { ok: false, code: 'CONFIG_MISSING', error: 'Local CLI STT binary path is not configured.' };
+    return { ok: false, code: 'CONFIG_MISSING', error: 'Local CLI STT binary path (VOICE_STT_CLI_BIN) is not configured.' };
   }
   return { ok: true, adapter: 'local_cli', provider, binaryPath, model };
 }
 
 async function runMultipartAdapter({ buffer, audioFormat, language, target, timeoutMs, fetchImpl }) {
+  try {
+    await assertSafeWebhookUrl(target.endpoint, {
+      allowHttp: target.provider === 'local_http',
+      allowLoopback: target.provider === 'local_http',
+    });
+  } catch (err) {
+    return { ok: false, code: 'SSRF_BLOCKED', error: err?.message || 'STT endpoint failed SSRF validation.' };
+  }
+
   const form = new FormData();
   const blob = new Blob([buffer], { type: audioFormat.mimeType });
   form.append('file', blob, `voice.${audioFormat.extension}`);
@@ -194,6 +204,7 @@ async function runMultipartAdapter({ buffer, audioFormat, language, target, time
       method: 'POST',
       headers,
       body: form,
+      redirect: 'error',
       signal: controller.signal
     });
     const rawBody = await response.text();

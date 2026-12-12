@@ -127,8 +127,13 @@ function isMissingSleepingColumnError(error) {
 }
 const logger = pino({ level: process.env.LOG_LEVEL || 'warn' });
 
-if (APP_ENV === 'production' && (WORKER_TOKEN.length < 32 || WORKER_TOKEN === 'change-this-worker-token-before-production')) {
-  throw new Error('Set a random WORKER_TOKEN of at least 32 characters before running the worker in production.');
+const PLACEHOLDER_WORKER_TOKENS = new Set([
+  'change-this-worker-token-before-production',
+  'generate-a-strong-secret-token-here',
+  'generate-a-strong-secret-token-32-chars-long',
+]);
+if (APP_ENV === 'production' && (WORKER_TOKEN.length < 32 || PLACEHOLDER_WORKER_TOKENS.has(WORKER_TOKEN))) {
+  throw new Error('Set a random non-placeholder WORKER_TOKEN of at least 32 characters before running the worker in production.');
 }
 
 mkdirSync(SESSION_DIR, { recursive: true });
@@ -1874,9 +1879,12 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                 : aiSettings.tools_config;
             } catch (e) {}
           }
+          const envAdminPhones = Number(userId) === 1 && process.env.ADMIN_WHITELIST_PHONES
+            ? process.env.ADMIN_WHITELIST_PHONES.split(',').map(s => s.trim().replace(/[^\d]/g, '')).filter(Boolean)
+            : [];
           const adminPhones = Array.isArray(toolsConfig?.admin_phones) && toolsConfig.admin_phones.length > 0
-            ? toolsConfig.admin_phones.map(s => String(s).replace(/[^\d]/g, ''))
-            : (process.env.ADMIN_WHITELIST_PHONES ? process.env.ADMIN_WHITELIST_PHONES.split(',').map(s => s.trim().replace(/[^\d]/g, '')) : []);
+            ? toolsConfig.admin_phones.map(s => String(s).replace(/[^\d]/g, '')).filter(Boolean)
+            : envAdminPhones;
 
           try {
             const [uRows] = await db.execute('SELECT phone FROM users WHERE id = ?', [userId]);
@@ -1889,25 +1897,19 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
           } catch (_) {}
 
           const cleanPhone = (senderPhone || '').replace(/[^\d]/g, '');
-          // SEC-05: Prevent privilege escalation via suffix spoofing.
-          // Requires exact full number equality or matching full 10-digit national number.
-          // Insecure reverse suffix matching is eliminated to prevent short numbers from escalating to admin.
+          // SEC-05: Strict exact normalized E.164 digit equality (no suffix matching).
           const isAdminCaller = adminPhones.length > 0 && adminPhones.some(p => {
             if (!p || typeof p !== 'string') return false;
             const adminP = p.replace(/[^\d]/g, '');
-            if (adminP.length < 8) return false;
-            if (cleanPhone === adminP) return true;
-            if (cleanPhone.length >= 10 && adminP.length >= 10 && cleanPhone.slice(-10) === adminP.slice(-10)) {
-              return true;
-            }
-            return false;
+            return adminP.length >= 8 && cleanPhone === adminP;
           });
 
           // 5b. Voice Note Transcription (Explicit STT Gate — zero silent fallback ladders)
           if (norm.messageType === 'audio' && !feedbackHandled && isAiActive) {
             const voiceConfig = normalizeVoiceConfig(toolsConfig?.voice_stt);
             if (voiceConfig.enabled) {
-              const reportedSeconds = norm.mediaInfo?.seconds ?? null;
+              const audioMsg = msg.message?.audioMessage || msg.message?.ephemeralMessage?.message?.audioMessage || {};
+              const reportedSeconds = audioMsg.seconds ?? null;
               if (reportedSeconds !== null && Number(reportedSeconds) > voiceConfig.maxSeconds) {
                 logger.warn({ userId, senderPhone, seconds: reportedSeconds, maxSeconds: voiceConfig.maxSeconds }, 'Voice note exceeds maxSeconds limit; skipping download');
               } else {
@@ -1915,7 +1917,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                   const audioBuffer = await downloadMediaMessage(msg, 'buffer', {}, { logger });
                   const sttResult = await transcribeAudio({
                     buffer: audioBuffer,
-                    mimetype: norm.mediaInfo?.mimetype || 'audio/ogg',
+                    mimetype: audioMsg.mimetype || 'audio/ogg',
                     seconds: reportedSeconds,
                     voiceConfig,
                     aiSettings
@@ -1984,7 +1986,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
 
                 const handoverMsg = 'I understand you need assistance from our team. I have escalated this conversation to our support representatives and paused automated replies. A team member will join you shortly. 🔔';
                 try {
-                  await queueBotReply(userId, msg.key.remoteJid, senderPhone, handoverMsg, convId, activeSessionUuid, 'Support System');
+                  await queueBotReply(userId, msg.key.remoteJid, senderPhone, handoverMsg, convId, currentSessionUuid, 'Support System');
                 } catch (sendErr) {
                   logger.warn({ sendErr: sendErr.message }, 'Failed to dispatch handover confirmation');
                 }
@@ -2011,7 +2013,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
             isBotPaused = 0;
             convStatus = 'open';
 
-            const contactName = (conv && conv.contact_name) ? conv.contact_name : (msg.pushName || 'there');
+            const contactName = senderName || msg.pushName || 'there';
             const callerSalute = isAdminCaller ? ownerName : contactName;
             const welcomeText = isPersonalMode
               ? (isAdminCaller
@@ -2044,7 +2046,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
 
             const resetSalute = isAdminCaller
               ? (ownerName ? `, ${ownerName}` : '')
-              : ((conv && conv.contact_name) || msg.pushName ? `, ${(conv && conv.contact_name) || msg.pushName}` : '');
+              : (senderName || msg.pushName ? `, ${senderName || msg.pushName}` : '');
             const resetReplyText = isPersonalMode
               ? (isAdminCaller
                   ? `🧹 *Working Context Cleared!*\nStarting a fresh topic session. How can I assist you now${resetSalute}?`
@@ -3841,43 +3843,23 @@ app.post('/sessions/:userId/send', async (req, res) => {
       }
     }
 
-    // 2. Centralized dispatch pipeline integration: record job in message_queue with priority 10
+    // 2. Centralized dispatch pipeline: enqueue with priority 10 so deterministic provider IDs,
+    //    atomic locking, send-delay pacing, and crash recovery apply uniformly.
     const payload = JSON.stringify({ source: 'direct_send', type: 'text' });
     const [insertResult] = await db.execute(
       `INSERT INTO message_queue (user_id, api_key_id, recipient, normalized_recipient, message_type, body, payload, priority, status)
-       VALUES (?, NULL, ?, ?, 'text', ?, ?, 10, 'processing')`,
+       VALUES (?, NULL, ?, ?, 'text', ?, ?, 10, 'queued')`,
       [req.params.userId, recipient.jid, recipient.normalizedTo, message, payload]
     );
     const queueId = insertResult.insertId;
 
-    session.activeOperations = (session.activeOperations || 0) + 1;
-    session.lastActivityAt = Date.now();
-    let result;
-    try {
-      result = await session.sock.sendMessage(recipient.jid, { text: message });
-      if (result?.key?.id && result?.message) {
-        await storeBaileysMessage(req.params.userId, recipient.jid, result.key.id, true, null, result.message);
-      }
-    } finally {
-      session.activeOperations = Math.max(0, (session.activeOperations || 1) - 1);
-      session.lastActivityAt = Date.now();
-    }
+    setImmediate(() => {
+      processQueueOnce().catch((err) => {
+        logger.warn({ err: safeErrorMessage(err), queueId }, 'Immediate queue trigger failed after direct-send enqueue');
+      });
+    });
 
-    const providerMessageId = result?.key?.id || null;
-    await db.execute(
-      `UPDATE message_queue
-       SET status = 'sent', provider_message_id = ?, sent_at = NOW(), locked_at = NULL, locked_by = NULL
-       WHERE id = ?`,
-      [providerMessageId, queueId]
-    );
-
-    await db.execute(
-      `INSERT INTO message_logs (user_id, recipient, message_preview, status, provider_response)
-       VALUES (?, ?, ?, 'sent', ?)`,
-      [req.params.userId, recipient.normalizedTo, String(message).slice(0, 255), JSON.stringify({ ok: true, messageId: providerMessageId })]
-    );
-
-    res.json({ ok: true, messageId: providerMessageId, queueId, normalizedTo: recipient.normalizedTo });
+    res.status(202).json({ ok: true, queued: true, queueId, normalizedTo: recipient.normalizedTo });
   } catch (error) {
     res.status(500).json({ ok: false, error: error.message, normalizedTo: recipient.normalizedTo });
   }
