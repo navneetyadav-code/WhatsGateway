@@ -31,11 +31,12 @@ export function fenceUntrustedData(source, raw, maxChars = 2000) {
 }
 
 /**
- * Bounds tool output returned to the LLM tool-calling loop.
+ * Bounds and fences tool output returned to the LLM tool-calling loop uniformly
+ * across all sizes and types (strings and objects).
  */
 export function truncateToolOutput(result, maxChars = 8000) {
   if (result === null || result === undefined) {
-    return { ok: true };
+    return { output: fenceUntrustedData('tool_output', 'null', maxChars) };
   }
 
   let serialized;
@@ -46,10 +47,9 @@ export function truncateToolOutput(result, maxChars = 8000) {
   }
 
   if (serialized.length <= maxChars) {
-    if (typeof result === 'string') {
-      return { output: fenceUntrustedData('tool_output', result, maxChars) };
-    }
-    return result;
+    return {
+      output: fenceUntrustedData('tool_output', serialized, maxChars),
+    };
   }
 
   const previewLimit = Math.max(256, maxChars - 200);
@@ -60,6 +60,11 @@ export function truncateToolOutput(result, maxChars = 8000) {
   };
 }
 
+function parsePositiveInt(val, fallback) {
+  const n = Number(val);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
+}
+
 /**
  * Per-user sliding-window budget tracker for AI LLM calls and tool invocations.
  */
@@ -67,6 +72,8 @@ export function createUserBudgetTracker({
   maxAiCallsPerHour = 200,
   maxToolCallsPerMinute = 20,
 } = {}) {
+  const safeAiLimit = parsePositiveInt(maxAiCallsPerHour, 200);
+  const safeToolLimit = parsePositiveInt(maxToolCallsPerMinute, 20);
   const aiTimestamps = new Map();
   const toolTimestamps = new Map();
 
@@ -87,15 +94,15 @@ export function createUserBudgetTracker({
 
   return {
     consumeAiCall(userId) {
-      return consume(aiTimestamps, userId, 60 * 60 * 1000, maxAiCallsPerHour);
+      return consume(aiTimestamps, userId, 60 * 60 * 1000, safeAiLimit);
     },
     consumeToolCall(userId) {
-      return consume(toolTimestamps, userId, 60 * 1000, maxToolCallsPerMinute);
+      return consume(toolTimestamps, userId, 60 * 1000, safeToolLimit);
     },
   };
 }
 
 export const userAiBudget = createUserBudgetTracker({
-  maxAiCallsPerHour: Number(process.env.AI_MAX_CALLS_PER_HOUR || 200),
-  maxToolCallsPerMinute: Number(process.env.AI_MAX_TOOL_CALLS_PER_MINUTE || 20),
+  maxAiCallsPerHour: parsePositiveInt(process.env.AI_MAX_CALLS_PER_HOUR, 200),
+  maxToolCallsPerMinute: parsePositiveInt(process.env.AI_MAX_TOOL_CALLS_PER_MINUTE, 20),
 });

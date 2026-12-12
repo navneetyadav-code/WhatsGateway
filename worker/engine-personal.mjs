@@ -108,9 +108,9 @@ ${whatsappFormattingRule}${toolGrounding}${temporalAnchor}${callerAnchor}`;
     prompt += '\n\n' + fenceUntrustedData('memory_facts', options.factsText.trim(), 3000);
   }
 
-  // 6. Pending Action Approval Directives (fenced as untrusted data)
+  // 6. Pending Action Approval Directives (preview_summary inside is already fenced by intent-router)
   if (Array.isArray(options.skillDirectives) && options.skillDirectives.length > 0) {
-    prompt += '\n\n' + fenceUntrustedData('pending_action_preview', options.skillDirectives.join('\n\n'), 2000);
+    prompt += '\n\n' + options.skillDirectives.join('\n\n');
   }
 
   // 7. Few-Shot Examples
