@@ -21,6 +21,24 @@ assert_true(normalize_api_key_scopes(['*']) === '*', 'Wildcard scope normalizes 
 assert_true(normalize_api_key_scopes(['send', 'READ', 'invalid_scope']) === 'send,read', 'Valid scopes preserved and unknown scopes stripped');
 assert_true(normalize_api_key_scopes(['send', '*', 'chat']) === '*', 'Wildcard overrides narrower scopes');
 
+$emptyScopesCaught = false;
+try {
+    normalize_api_key_scopes([]);
+} catch (InvalidArgumentException) {
+    $emptyScopesCaught = true;
+}
+assert_true($emptyScopesCaught, 'Empty scopes array throws InvalidArgumentException');
+
+$bogusScopesCaught = false;
+try {
+    normalize_api_key_scopes(['bogus']);
+} catch (InvalidArgumentException) {
+    $bogusScopesCaught = true;
+}
+assert_true($bogusScopesCaught, 'Bogus-only scopes array throws InvalidArgumentException');
+
+assert_true(api_key_has_scope(['scopes' => ''], 'tools') === false, 'Empty scopes string fails closed');
+
 $sendOnlyKey = ['status' => 'active', 'scopes' => 'send', 'expires_at' => null, 'revoked_at' => null];
 assert_true(api_key_has_scope($sendOnlyKey, 'send') === true, 'Send-only key allows send');
 assert_true(api_key_has_scope($sendOnlyKey, 'read') === false, 'Send-only key denies read');

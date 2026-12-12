@@ -101,7 +101,7 @@ if ($page === 'credentials' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
     $name = trim((string) ($_POST['name'] ?? 'API key'));
-    $scopes = $_POST['scopes'] ?? ['*'];
+    $scopes = $_POST['scopes'] ?? [];
     $expiresAt = isset($_POST['expires_at']) ? trim((string) $_POST['expires_at']) : null;
     try {
         $creds = create_api_key((int) $user['id'], $name, $scopes, $expiresAt !== '' ? $expiresAt : null);
@@ -119,7 +119,7 @@ if ($page === 'credentials' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 if ($page === 'api-key-regenerate' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
-    $scopes = $_POST['scopes'] ?? ['*'];
+    $scopes = $_POST['scopes'] ?? [];
     $expiresAt = isset($_POST['expires_at']) ? trim((string) $_POST['expires_at']) : null;
     try {
         $creds = regenerate_api_credentials((int) $user['id'], $scopes, $expiresAt !== '' ? $expiresAt : null);

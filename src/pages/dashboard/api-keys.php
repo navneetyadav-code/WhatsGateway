@@ -11,6 +11,14 @@
                 <span>Docs</span>
             </a>
 
+            <form method="post" action="<?= e(base_url('index.php?page=api-key-regenerate')) ?>" class="inline-block" onsubmit="return confirm('Regenerate API key? This will immediately revoke ALL existing API keys and issue a new full-access key.');">
+                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                <input type="hidden" name="scopes[]" value="*">
+                <button type="submit" class="px-3.5 py-2 text-[12px] font-semibold text-rose-700 bg-white border border-rose-200 rounded-lg shadow-subtle hover:bg-rose-50 transition-all flex items-center gap-1.5 cursor-pointer">
+                    <span>Regenerate All</span>
+                </button>
+            </form>
+
             <button type="button" onclick="openCreateModal()" class="px-4 py-2 text-[12px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-subtle focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-600 transition-all flex items-center gap-1.5 btn-tactile active:scale-[0.98] touch-manipulation cursor-pointer">
                 <svg class="w-3.5 h-3.5 text-emerald-100" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path></svg>
                 <span>Create API Key</span>
@@ -192,14 +200,16 @@
                                         Edit
                                     </button>
 
-                                    <form method="post" action="<?= e(base_url('index.php?page=api-key-status')) ?>" class="inline-block">
-                                        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                                        <input type="hidden" name="id" value="<?= (int) $key['id'] ?>">
-                                        <input type="hidden" name="status" value="<?= e($key['status'] === 'active' ? 'disabled' : 'active') ?>">
-                                        <button type="submit" class="px-2.5 py-1 text-[11px] font-semibold <?= $key['status'] === 'active' ? 'text-amber-700 hover:bg-amber-50 border-amber-200' : 'text-emerald-700 hover:bg-emerald-50 border-emerald-200' ?> bg-white border rounded-md transition-colors cursor-pointer">
-                                            <?= e($key['status'] === 'active' ? 'Disable' : 'Enable') ?>
-                                        </button>
-                                    </form>
+                                    <?php if (empty($key['revoked_at'])): ?>
+                                        <form method="post" action="<?= e(base_url('index.php?page=api-key-status')) ?>" class="inline-block">
+                                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                                            <input type="hidden" name="id" value="<?= (int) $key['id'] ?>">
+                                            <input type="hidden" name="status" value="<?= e($key['status'] === 'active' ? 'disabled' : 'active') ?>">
+                                            <button type="submit" class="px-2.5 py-1 text-[11px] font-semibold <?= $key['status'] === 'active' ? 'text-amber-700 hover:bg-amber-50 border-amber-200' : 'text-emerald-700 hover:bg-emerald-50 border-emerald-200' ?> bg-white border rounded-md transition-colors cursor-pointer">
+                                                <?= e($key['status'] === 'active' ? 'Disable' : 'Enable') ?>
+                                            </button>
+                                        </form>
+                                    <?php endif; ?>
 
                                     <?php if ($key['status'] === 'active' && empty($key['revoked_at'])): ?>
                                         <form method="post" action="<?= e(base_url('index.php?page=api-key-revoke')) ?>" class="inline-block" onsubmit="return confirm('Revoke API key \'<?= e(addslashes($key['name'])) ?>\'? This immediately invalidates it.');">

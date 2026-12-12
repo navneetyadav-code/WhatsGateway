@@ -18,7 +18,11 @@ function normalize_api_key_scopes(array|string $scopes): string
         }
     }
 
-    return $clean === [] ? '*' : implode(',', array_keys($clean));
+    if ($clean === []) {
+        throw new InvalidArgumentException('At least one valid API key scope must be selected.');
+    }
+
+    return implode(',', array_keys($clean));
 }
 
 function normalize_api_key_expiry(?string $expiresAt): ?string
@@ -153,9 +157,15 @@ function api_key_has_scope(array $apiKey, string $requiredScope): bool
         return true;
     }
 
-    // Legacy / session-emulated contexts without explicit scopes column default to full access
-    $rawScopes = trim((string) ($apiKey['scopes'] ?? '*'));
-    if ($rawScopes === '' || $rawScopes === '*') {
+    if (!array_key_exists('scopes', $apiKey)) {
+        return true; // Session-emulated contexts without an API key scopes field
+    }
+
+    $rawScopes = trim((string) $apiKey['scopes']);
+    if ($rawScopes === '') {
+        return false; // Fail closed on empty scopes
+    }
+    if ($rawScopes === '*') {
         return true;
     }
 
