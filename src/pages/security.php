@@ -16,11 +16,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $newPassword = (string) ($_POST['new_password'] ?? '');
         $confirmPassword = (string) ($_POST['confirm_password'] ?? '');
 
-        $stmt = Database::pdo()->prepare('SELECT password_hash FROM users WHERE id = ? LIMIT 1');
-        $stmt->execute([$userId]);
-        $currUser = $stmt->fetch();
-
-        if (empty($currUser['password_hash']) || !password_verify($currentPassword, (string) $currUser['password_hash'])) {
+        $pwCheck = verify_user_current_password($userId, $currentPassword);
+        if (!$pwCheck['has_password'] || !$pwCheck['valid']) {
             flash('error', 'Your current password was entered incorrectly.');
             redirect_to('index.php?page=security');
         }
@@ -41,8 +38,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($action === 'set_password') {
+        $currentPassword = (string) ($_POST['current_password'] ?? '');
         $newPassword = (string) ($_POST['new_password'] ?? '');
         $confirmPassword = (string) ($_POST['confirm_password'] ?? '');
+
+        $pwCheck = verify_user_current_password($userId, $currentPassword);
+        if ($pwCheck['has_password'] && !$pwCheck['valid']) {
+            flash('error', 'A password is already set. Enter your current password to update it.');
+            redirect_to('index.php?page=security');
+        }
 
         if (strlen($newPassword) < 8) {
             flash('error', 'The password must be at least 8 characters long.');
@@ -60,8 +64,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($action === 'confirm_totp') {
+        $password = (string) ($_POST['current_password'] ?? ($_POST['password'] ?? ''));
         $code = trim((string) ($_POST['totp_code'] ?? ''));
         $secret = trim((string) ($_SESSION['pending_totp_secret'] ?? ''));
+
+        $pwCheck = verify_user_current_password($userId, $password);
+        if ($pwCheck['has_password'] && !$pwCheck['valid']) {
+            flash('error', 'Current password confirmation failed. Enter your password to enable 2FA.');
+            redirect_to('index.php?page=security&setup_2fa=1');
+        }
 
         if ($secret === '' || !totp_verify($secret, $code)) {
             flash('error', 'Invalid 6-digit verification code. Please check your authenticator app and try again.');
@@ -76,22 +87,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($action === 'disable_totp') {
-        $password = (string) ($_POST['password'] ?? '');
+        $password = (string) ($_POST['current_password'] ?? ($_POST['password'] ?? ''));
         $code = trim((string) ($_POST['totp_code'] ?? ''));
 
-        $stmt = Database::pdo()->prepare('SELECT password_hash FROM users WHERE id = ? LIMIT 1');
-        $stmt->execute([$userId]);
-        $currUser = $stmt->fetch();
-
-        $authorized = false;
-        if (!empty($currUser['password_hash']) && password_verify($password, (string) $currUser['password_hash'])) {
-            $authorized = true;
-        } elseif (!empty($sec['totp_secret']) && totp_verify($sec['totp_secret'], $code)) {
-            $authorized = true;
-        }
+        $pwCheck = verify_user_current_password($userId, $password);
+        $authorized = $pwCheck['has_password']
+            ? $pwCheck['valid']
+            : (!empty($sec['totp_secret']) && totp_verify($sec['totp_secret'], $code));
 
         if (!$authorized) {
-            flash('error', 'Confirmation failed. Enter your current password or an authenticator code to disable 2FA.');
+            flash('error', 'Confirmation failed. Enter your current password to disable 2FA.');
             redirect_to('index.php?page=security');
         }
 
@@ -106,22 +111,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect_to('index.php?page=security');
         }
 
-        $password = (string) ($_POST['password'] ?? '');
+        $password = (string) ($_POST['current_password'] ?? ($_POST['password'] ?? ''));
         $code = trim((string) ($_POST['totp_code'] ?? ''));
 
-        $stmt = Database::pdo()->prepare('SELECT password_hash FROM users WHERE id = ? LIMIT 1');
-        $stmt->execute([$userId]);
-        $currUser = $stmt->fetch();
-
-        $authorized = false;
-        if (!empty($currUser['password_hash']) && password_verify($password, (string) $currUser['password_hash'])) {
-            $authorized = true;
-        } elseif (!empty($sec['totp_secret']) && totp_verify($sec['totp_secret'], $code)) {
-            $authorized = true;
-        }
+        $pwCheck = verify_user_current_password($userId, $password);
+        $authorized = $pwCheck['has_password']
+            ? $pwCheck['valid']
+            : (!empty($sec['totp_secret']) && totp_verify($sec['totp_secret'], $code));
 
         if (!$authorized) {
-            flash('error', 'Confirmation failed. Enter your password or 6-digit TOTP code to regenerate recovery codes.');
+            flash('error', 'Confirmation failed. Enter your current password to regenerate recovery codes.');
             redirect_to('index.php?page=security');
         }
 
@@ -137,6 +136,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'unlink_google') {
         if (!can_unlink_google($userId)) {
             flash('error', 'Cannot disconnect Google account: You must set an account password first so you do not get locked out.');
+            redirect_to('index.php?page=security');
+        }
+
+        $password = (string) ($_POST['current_password'] ?? ($_POST['password'] ?? ''));
+        $pwCheck = verify_user_current_password($userId, $password);
+        if (!$pwCheck['has_password'] || !$pwCheck['valid']) {
+            flash('error', 'Confirmation failed. Enter your current password to disconnect Google sign-in.');
             redirect_to('index.php?page=security');
         }
 

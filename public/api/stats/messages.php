@@ -9,6 +9,7 @@ header('Content-Type: application/json; charset=utf-8');
 $user = ApiHelper::authenticateSessionOrApiKey([
     'order' => 'session_first',
     'fetch_full_user' => true,
+    'required_scope' => 'read',
     'unauthorized_error' => 'Unauthorized',
 ]);
 

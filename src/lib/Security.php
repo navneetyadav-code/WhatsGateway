@@ -240,6 +240,24 @@ function disable_user_totp(int $userId, ?PDO $pdo = null): void
     $stmt->execute([$userId]);
 }
 
+function verify_user_current_password(int $userId, string $password, ?PDO $pdo = null): array
+{
+    $db = $pdo ?? Database::pdo();
+    $stmt = $db->prepare('SELECT password_hash FROM users WHERE id = ? LIMIT 1');
+    $stmt->execute([$userId]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    $hash = (string) ($row['password_hash'] ?? '');
+
+    if ($hash === '') {
+        return ['has_password' => false, 'valid' => false];
+    }
+
+    return [
+        'has_password' => true,
+        'valid' => ($password !== '' && password_verify($password, $hash)),
+    ];
+}
+
 function can_unlink_google(int $userId, ?PDO $pdo = null): bool
 {
     $pdo = $pdo ?? Database::pdo();
