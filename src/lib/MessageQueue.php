@@ -8,7 +8,10 @@ function normalize_idempotency_key(?string $raw): ?string
     if ($clean === '') {
         return null;
     }
-    return substr($clean, 0, 128);
+    if (strlen($clean) > 128) {
+        throw new InvalidArgumentException('Idempotency-Key must be 128 characters or fewer.');
+    }
+    return $clean;
 }
 
 function find_idempotent_message(int $userId, string $idempotencyKey, ?PDO $pdo = null): ?array
