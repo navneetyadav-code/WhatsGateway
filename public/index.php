@@ -653,10 +653,11 @@ if ($page === 'ai-agent-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $groqModel = trim((string) ($_POST['groq_model'] ?? ''));
     $customModel = trim((string) ($_POST['custom_model'] ?? ($_POST['openrouter_model'] ?? '')));
 
-    // Preserve existing models if blank
-    $currSettingsStmt = $pdo->prepare('SELECT gemini_model, groq_model, custom_model, custom_endpoint, openrouter_model FROM ai_agent_settings WHERE user_id = ? LIMIT 1');
+    // Preserve existing models and detect mode switches
+    $currSettingsStmt = $pdo->prepare('SELECT agent_mode, gemini_model, groq_model, custom_model, custom_endpoint, openrouter_model FROM ai_agent_settings WHERE user_id = ? LIMIT 1');
     $currSettingsStmt->execute([$userId]);
     $currRow = $currSettingsStmt->fetch() ?: [];
+    $previousAgentMode = (string) ($currRow['agent_mode'] ?? 'support');
 
     $saveGeminiModel = $geminiModel !== '' ? $geminiModel : ($currRow['gemini_model'] ?? 'gemini-3.5-flash');
     $saveGroqModel = $groqModel !== '' ? $groqModel : ($currRow['groq_model'] ?? 'openai/gpt-oss-120b');
@@ -692,6 +693,12 @@ if ($page === 'ai-agent-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $saveGeminiModel, $saveGroqModel, $saveCustomModel, $saveCustomEndpoint, $saveCustomModel, $systemPrompt, $temperature, $maxTokens, $autoReplyEnabled,
         $agentMode, $feedbackEnabled, $isAlwaysOn, $ownerName
     ]);
+
+    if ($previousAgentMode !== $agentMode) {
+        // Rotate session_uuid on mode switch so prior-mode conversation history never leaks across modes
+        $pdo->prepare("UPDATE chat_conversations SET session_uuid = CONCAT('SES-', DATE_FORMAT(NOW(), '%Y%m%d'), '-', UPPER(LEFT(REPLACE(UUID(), '-', ''), 6))), consecutive_bot_replies = 0, awaiting_feedback = 0 WHERE user_id = ?")
+            ->execute([$userId]);
+    }
 
     if ($agentMode === 'personal') {
         // STRICT ISOLATION: Unpause conversations and auto-resolve any active escalations
@@ -1426,25 +1433,41 @@ if ($page === 'session-auto-sleep' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect_to("index.php?page={$returnTo}");
 }
 
+function apply_storage_driver_change(int $userId, string $driver): array
+{
+    $normalized = ($driver === 'persistent_disk') ? 'persistent_disk' : 'database_encrypted';
+    $res = worker_request('POST', "sessions/{$userId}/storage-driver", [
+        'storage_driver' => $normalized,
+    ], 5);
+
+    if (!is_array($res) || empty($res['ok'])) {
+        $msg = is_array($res) && !empty($res['error'])
+            ? (string) $res['error']
+            : 'Worker failed to apply storage driver change.';
+        throw new \RuntimeException($msg);
+    }
+
+    return $res;
+}
+
 if ($page === 'settings-storage-driver' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
     $rawDriver = trim((string) ($_POST['storage_driver'] ?? 'database_encrypted'));
     $driver = ($rawDriver === 'persistent_disk') ? 'persistent_disk' : 'database_encrypted';
 
-    $stmt = Database::pdo()->prepare(
-        'UPDATE whatsapp_sessions SET storage_driver = ?, updated_at = NOW() WHERE user_id = ?'
-    );
-    $stmt->execute([$driver, (int) $user['id']]);
-
     try {
-        worker_request('POST', "sessions/{$user['id']}/storage-driver", [
-            'storage_driver' => $driver,
-        ], 5);
-    } catch (\Throwable $e) {}
+        $res = apply_storage_driver_change((int) $user['id'], $driver);
+        $driverName = $driver === 'persistent_disk' ? 'Persistent Disk' : 'Encrypted Database';
+        if (!empty($res['warning'])) {
+            flash('warning', "Storage driver updated to {$driverName}. Warning: {$res['warning']}");
+        } else {
+            flash('success', "Session memory storage driver updated to {$driverName}.");
+        }
+    } catch (\Throwable $e) {
+        flash('error', 'Failed to update storage driver: ' . $e->getMessage());
+    }
 
-    $driverName = $driver === 'persistent_disk' ? 'Persistent Disk' : 'Encrypted Database';
-    flash('success', "Session memory storage driver updated to {$driverName}.");
     redirect_to('index.php?page=settings');
 }
 
@@ -1464,6 +1487,10 @@ if ($page === 'settings-workspace-mode' && $_SERVER['REQUEST_METHOD'] === 'POST'
     $aiEnabled = $rawMode === 'api_only' ? 0 : 1;
     $autoReplyEnabled = $rawMode === 'api_only' ? 0 : 1;
 
+    $prevModeStmt = $pdo->prepare('SELECT agent_mode FROM ai_agent_settings WHERE user_id = ? LIMIT 1');
+    $prevModeStmt->execute([$userId]);
+    $previousAgentMode = (string) ($prevModeStmt->fetchColumn() ?: 'support');
+
     $ownerName = trim((string) ($user['name'] ?? 'Boss')) ?: 'Boss';
     $pdo->prepare(
         'INSERT INTO ai_agent_settings (user_id, enabled, auto_reply_enabled, provider_priority, agent_mode, owner_name)
@@ -1473,6 +1500,17 @@ if ($page === 'settings-workspace-mode' && $_SERVER['REQUEST_METHOD'] === 'POST'
            auto_reply_enabled = VALUES(auto_reply_enabled),
            agent_mode = VALUES(agent_mode)'
     )->execute([$userId, $aiEnabled, $autoReplyEnabled, $agentMode, $ownerName]);
+
+    if ($previousAgentMode !== $agentMode) {
+        $pdo->prepare("UPDATE chat_conversations SET session_uuid = CONCAT('SES-', DATE_FORMAT(NOW(), '%Y%m%d'), '-', UPPER(LEFT(REPLACE(UUID(), '-', ''), 6))), consecutive_bot_replies = 0, awaiting_feedback = 0 WHERE user_id = ?")
+            ->execute([$userId]);
+    }
+    if ($agentMode === 'personal') {
+        $pdo->prepare("UPDATE chat_conversations SET status = 'open', bot_paused = 0, escalation_reason = NULL, awaiting_feedback = 0 WHERE user_id = ? AND (status = 'escalated' OR bot_paused = 1)")
+            ->execute([$userId]);
+        $pdo->prepare("UPDATE chat_escalations SET status = 'resolved', resolved_at = NOW(), resolved_by = 'Switched to Personal Mode' WHERE user_id = ? AND status = 'active'")
+            ->execute([$userId]);
+    }
 
     $modeLabels = [
         'api_only' => 'REST API & Webhooks Only',
@@ -1568,6 +1606,13 @@ if ($page === 'onboarding-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         flash('error', 'Failed to save workspace setup. Please try again.');
         redirect_to('index.php?page=onboarding');
+    }
+
+    try {
+        apply_storage_driver_change($userId, $storageDriver);
+    } catch (\Throwable $e) {
+        flash('error', 'Workspace saved, but worker failed to apply storage driver: ' . $e->getMessage());
+        redirect_to('index.php?page=settings');
     }
 
     if ($rawMode === 'api_only') {

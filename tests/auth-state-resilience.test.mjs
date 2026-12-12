@@ -1,0 +1,217 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, existsSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import {
+  encryptCredential,
+  decryptCredentialStrict,
+  CredentialDecryptError
+} from '../worker/crypto-helper.mjs';
+import {
+  restoreSessionFromDb,
+  backupSessionToDb,
+  clearAuthState,
+  validateLocalAuthDir
+} from '../worker/auth-state-sync.mjs';
+
+const serverSource = readFileSync(new URL('../worker/server.mjs', import.meta.url), 'utf8');
+const schemaSql = readFileSync(new URL('../schema.sql', import.meta.url), 'utf8');
+const prodSchemaSql = readFileSync(new URL('../prod/schema_production.sql', import.meta.url), 'utf8');
+
+function makeMockDb({ driver = 'database_encrypted', rows = [], failWrites = false } = {}) {
+  let storedRows = [...rows];
+  return {
+    get rows() {
+      return storedRows;
+    },
+    async execute(sql, params = []) {
+      const q = sql.trim();
+      if (q.startsWith('SELECT storage_driver FROM whatsapp_sessions')) {
+        return [[{ storage_driver: driver }]];
+      }
+      if (q.startsWith('SELECT COUNT(*) as cnt FROM whatsapp_auth_keys')) {
+        return [[{ cnt: storedRows.length }]];
+      }
+      if (q.startsWith('SELECT key_id, value FROM whatsapp_auth_keys')) {
+        return [storedRows];
+      }
+      if (q.startsWith('DELETE FROM whatsapp_auth_keys')) {
+        const prev = storedRows.length;
+        storedRows = [];
+        return [{ affectedRows: prev }];
+      }
+      if (q.startsWith('INSERT INTO whatsapp_auth_keys')) {
+        if (failWrites) {
+          throw new Error('Simulated DB write failure');
+        }
+        const [userId, keyId, value] = params;
+        const idx = storedRows.findIndex((r) => r.key_id === keyId);
+        if (idx >= 0) storedRows[idx] = { user_id: userId, key_id: keyId, value };
+        else storedRows.push({ user_id: userId, key_id: keyId, value });
+        return [{ affectedRows: 1 }];
+      }
+      return [[]];
+    }
+  };
+}
+
+test('Issue #42: decryptCredentialStrict throws CredentialDecryptError on key mismatch', () => {
+  const prevKey = process.env.APP_KEY;
+  process.env.APP_KEY = 'key-one-32-chars-minimum-secret-a';
+  const encrypted = encryptCredential(JSON.stringify({ registered: true, me: { id: '123@s.whatsapp.net' } }));
+
+  process.env.APP_KEY = 'key-two-different-secret-value-b';
+  try {
+    assert.throws(
+      () => decryptCredentialStrict(encrypted),
+      (err) => err instanceof CredentialDecryptError
+    );
+  } finally {
+    if (prevKey === undefined) delete process.env.APP_KEY;
+    else process.env.APP_KEY = prevKey;
+  }
+});
+
+test('Issue #42: restoreSessionFromDb restores valid DB keys atomically on empty disk', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wa-restore-ok-'));
+  const authDir = join(dir, 'user_1');
+  const prevKey = process.env.APP_KEY;
+  process.env.APP_KEY = 'test-restore-key-32-bytes-secret!';
+
+  try {
+    const credsJson = JSON.stringify({ registered: true, me: { id: '919999999999@s.whatsapp.net' } });
+    const preKeyJson = JSON.stringify({ private: 'abc', public: 'def' });
+    const db = makeMockDb({
+      rows: [
+        { key_id: 'creds.json', value: encryptCredential(credsJson) },
+        { key_id: 'pre-key-1.json', value: encryptCredential(preKeyJson) }
+      ]
+    });
+
+    const result = await restoreSessionFromDb(1, authDir, db, null);
+    assert.equal(result.ok, true);
+    assert.equal(result.source, 'db');
+    assert.equal(result.registered, true);
+    assert.equal(existsSync(join(authDir, 'creds.json')), true);
+    assert.equal(existsSync(join(authDir, 'pre-key-1.json')), true);
+  } finally {
+    if (prevKey === undefined) delete process.env.APP_KEY;
+    else process.env.APP_KEY = prevKey;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Issue #42: restoreSessionFromDb aborts on decrypt mismatch without writing ciphertext or deleting DB', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wa-restore-err-'));
+  const authDir = join(dir, 'user_2');
+  const prevKey = process.env.APP_KEY;
+  process.env.APP_KEY = 'original-key-32-chars-secret-val!';
+  const encrypted = encryptCredential(JSON.stringify({ registered: true, me: { id: '111@s.whatsapp.net' } }));
+
+  process.env.APP_KEY = 'rotated-wrong-key-32-chars-value!';
+  try {
+    const db = makeMockDb({
+      rows: [{ key_id: 'creds.json', value: encrypted }]
+    });
+
+    const result = await restoreSessionFromDb(2, authDir, db, null);
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, 'decrypt_error');
+    assert.equal(existsSync(join(authDir, 'creds.json')), false);
+    assert.equal(db.rows.length, 1, 'DB rows must remain untouched on decrypt failure');
+  } finally {
+    if (prevKey === undefined) delete process.env.APP_KEY;
+    else process.env.APP_KEY = prevKey;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Issue #42: corrupt local creds.json does not block DB restore', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wa-restore-corrupt-'));
+  const authDir = join(dir, 'user_3');
+  const prevKey = process.env.APP_KEY;
+  process.env.APP_KEY = 'test-corrupt-local-key-32-chars!!';
+
+  try {
+    const validCreds = JSON.stringify({ registered: true, me: { id: '222@s.whatsapp.net' } });
+    const db = makeMockDb({
+      rows: [{ key_id: 'creds.json', value: encryptCredential(validCreds) }]
+    });
+
+    // Write corrupt local creds.json
+    rmSync(authDir, { recursive: true, force: true });
+    const fs = await import('node:fs');
+    fs.mkdirSync(authDir, { recursive: true });
+    writeFileSync(join(authDir, 'creds.json'), '{broken-json', 'utf8');
+
+    const localBefore = await validateLocalAuthDir(authDir);
+    assert.equal(localBefore.valid, false);
+
+    const result = await restoreSessionFromDb(3, authDir, db, null);
+    assert.equal(result.ok, true);
+    assert.equal(result.source, 'db');
+    assert.equal(JSON.parse(readFileSync(join(authDir, 'creds.json'), 'utf8')).registered, true);
+  } finally {
+    if (prevKey === undefined) delete process.env.APP_KEY;
+    else process.env.APP_KEY = prevKey;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Issue #42: backupSessionToDb accurately counts synced files and returns 0 on DB write failure', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wa-backup-count-'));
+  const authDir = join(dir, 'user_4');
+  const fs = await import('node:fs');
+  fs.mkdirSync(authDir, { recursive: true });
+  writeFileSync(join(authDir, 'creds.json'), JSON.stringify({ registered: true }), 'utf8');
+
+  try {
+    const failingDb = makeMockDb({ failWrites: true });
+    const syncedOnFail = await backupSessionToDb(4, authDir, failingDb, null);
+    assert.equal(syncedOnFail, 0);
+
+    const okDb = makeMockDb({ failWrites: false });
+    const syncedOnOk = await backupSessionToDb(4, authDir, okDb, null);
+    assert.equal(syncedOnOk, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Issue #42: clearAuthState only clears DB when clearDb is explicitly true', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wa-clear-auth-'));
+  const authDir = join(dir, 'user_5');
+  const fs = await import('node:fs');
+  fs.mkdirSync(authDir, { recursive: true });
+  writeFileSync(join(authDir, 'creds.json'), '{}', 'utf8');
+
+  try {
+    const db = makeMockDb({ rows: [{ key_id: 'creds.json', value: 'enc:v1:abc' }] });
+    await clearAuthState(5, authDir, db, null, { clearDb: false, reason: 'local_only' });
+    assert.equal(existsSync(authDir), false);
+    assert.equal(db.rows.length, 1, 'DB must NOT be cleared when clearDb is false');
+
+    await clearAuthState(5, authDir, db, null, { clearDb: true, reason: 'logged_out' });
+    assert.equal(db.rows.length, 0, 'DB must be cleared when clearDb is true');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Issue #42: worker/server.mjs enforces fail-closed lease, loggedOut-only DB clear, QR guard, and auth-gated startup', () => {
+  assert.match(serverSource, /failing closed to prevent split-brain session[\s\S]*?return false;/);
+  assert.match(serverSource, /const shouldClearDb = isLoggedOut;/);
+  assert.match(serverSource, /if \(isQrExpired\)[\s\S]*?validateLocalAuthDir\(authDir\)[\s\S]*?if \(!local\.registered\)/);
+  assert.match(serverSource, /startSession\(req\.params\.userId,\s*\{\s*restart,\s*resetAuth:\s*false\s*\},\s*false\)/);
+  assert.match(serverSource, /const hasDbAuth = await hasRegisteredDbAuth\(uid,\s*db\);/);
+  assert.match(serverSource, /'whatsapp_auth_keys'/);
+});
+
+test('Issue #42: schema.sql and prod/schema_production.sql include whatsapp_auth_keys and session lease/driver columns', () => {
+  for (const [name, sql] of [['schema.sql', schemaSql], ['prod/schema_production.sql', prodSchemaSql]]) {
+    assert.match(sql, /CREATE TABLE IF NOT EXISTS `whatsapp_auth_keys`/, `${name} must define whatsapp_auth_keys`);
+    assert.match(sql, /`storage_driver` enum\('database_encrypted','persistent_disk'\)/, `${name} must define storage_driver`);
+    assert.match(sql, /`lease_expires_at` timestamp/, `${name} must define lease_expires_at`);
+  }
+});

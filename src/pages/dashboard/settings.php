@@ -214,7 +214,7 @@ declare(strict_types=1);
                             </div>
                         </div>
                         <p class="text-[11px] text-slate-600 mt-2.5 leading-relaxed">
-                            Stores session files directly on the server's local file storage. Credentials are not saved to the database.
+                            Stores session files directly on the server's local file storage. Requires a mounted persistent volume; ephemeral containers (e.g., Render without a Disk) lose sessions on redeploy.
                         </p>
                         <div class="mt-2.5 pt-2.5 border-t border-slate-100 text-[11px] text-slate-500 space-y-1">
                             <div class="flex items-center gap-1.5 text-slate-600">

@@ -39,7 +39,12 @@ import { decryptCredential } from './crypto-helper.mjs';
 import {
   restoreSessionFromDb,
   clearSessionFromDb,
+  clearAuthState,
+  quarantineAuthDir,
+  validateLocalAuthDir,
+  hasRegisteredDbAuth,
   backupSessionToDb,
+  syncKeyFileToDb,
   wrapAuthStateWithDbSync
 } from './auth-state-sync.mjs';
 
@@ -379,7 +384,8 @@ function emptySession(userId) {
     error: null,
     sock: null,
     starting: null,
-    reconnectTimer: null
+    reconnectTimer: null,
+    badSessionRetries: 0
   };
 }
 
@@ -467,31 +473,34 @@ function parseEmojiPool(rawValue) {
 }
 
 async function updateSessionRecord(userId, session) {
-  try {
-    if (supportsSleepingColumn) {
-      await db.execute(
-        `UPDATE whatsapp_sessions
-         SET status = ?, sleeping = ?, phone = ?, push_name = ?,
-             connected_at = IF(? = 'connected', NOW(), connected_at),
-             disconnected_at = IF(? IN ('disconnected', 'error', 'idle'), NOW(), disconnected_at),
-             last_error = ?
-         WHERE user_id = ?`,
-        [session.state, Number(Boolean(session.sleeping)), session.phone, session.pushName, session.state, session.state, session.error, userId]
-      );
-      return;
-    }
+  const includeSleeping = supportsSleepingColumn;
+  const sets = [
+    'status = ?',
+    ...(includeSleeping ? ['sleeping = ?'] : []),
+    'phone = ?',
+    'push_name = ?',
+    "connected_at = IF(? = 'connected', NOW(), connected_at)",
+    "disconnected_at = IF(? IN ('disconnected', 'error', 'idle'), NOW(), disconnected_at)",
+    'last_error = ?'
+  ];
+  const params = [
+    session.state,
+    ...(includeSleeping ? [Number(Boolean(session.sleeping))] : []),
+    session.phone,
+    session.pushName,
+    session.state,
+    session.state,
+    session.error,
+    userId
+  ];
 
+  try {
     await db.execute(
-      `UPDATE whatsapp_sessions
-       SET status = ?, phone = ?, push_name = ?,
-           connected_at = IF(? = 'connected', NOW(), connected_at),
-           disconnected_at = IF(? IN ('disconnected', 'error', 'idle'), NOW(), disconnected_at),
-           last_error = ?
-       WHERE user_id = ?`,
-      [session.state, session.phone, session.pushName, session.state, session.state, session.error, userId]
+      `UPDATE whatsapp_sessions SET ${sets.join(', ')} WHERE user_id = ?`,
+      params
     );
   } catch (error) {
-    if (supportsSleepingColumn && isMissingSleepingColumnError(error)) {
+    if (includeSleeping && isMissingSleepingColumnError(error)) {
       supportsSleepingColumn = false;
       await updateSessionRecord(userId, session);
       return;
@@ -862,8 +871,8 @@ async function acquireSessionLease(userId, workerId, leaseSeconds = 30) {
     }
     return false;
   } catch (err) {
-    logger.warn({ err: err.message, userId }, 'Error checking session lease, allowing local session startup');
-    return true;
+    logger.error({ err: err.message, userId }, 'Error checking session lease; failing closed to prevent split-brain session');
+    return false;
   }
 }
 
@@ -884,7 +893,7 @@ async function releaseSessionLease(userId, workerId) {
  * Retries session lease acquisition with backoff.
  * Smooths rolling deployments on Render where the terminating container hands over to the new container.
  */
-async function acquireSessionLeaseWithRetry(userId, workerId, leaseSeconds = 30, retries = 4, delayMs = 2500) {
+async function acquireSessionLeaseWithRetry(userId, workerId, leaseSeconds = 30, retries = 13, delayMs = 2500) {
   for (let i = 0; i <= retries; i++) {
     const acquired = await acquireSessionLease(userId, workerId, leaseSeconds);
     if (acquired) return true;
@@ -896,7 +905,10 @@ async function acquireSessionLeaseWithRetry(userId, workerId, leaseSeconds = 30,
   return false;
 }
 
-async function startSession(userId, force = false, waitForReady = true) {
+async function startSession(userId, forceOrOptions = false, waitForReady = true) {
+  const { restart, resetAuth } = typeof forceOrOptions === 'object' && forceOrOptions !== null
+    ? { restart: Boolean(forceOrOptions.restart), resetAuth: Boolean(forceOrOptions.resetAuth) }
+    : { restart: Boolean(forceOrOptions), resetAuth: false };
   const session = getSession(userId);
 
   try {
@@ -918,7 +930,7 @@ async function startSession(userId, force = false, waitForReady = true) {
     logger.warn({ err: err.message, userId }, 'Could not read auto_sleep settings from database in startSession');
   }
 
-  if (!force && ((session.state === 'connected' && session.sock) || session.starting)) {
+  if (!restart && ((session.state === 'connected' && session.sock) || session.starting)) {
     if (waitForReady && session.starting) {
       await session.starting;
     }
@@ -931,9 +943,17 @@ async function startSession(userId, force = false, waitForReady = true) {
   // DIST-02: Multi-worker collision guard with retry for rolling deployment handover
   const hasLease = await acquireSessionLeaseWithRetry(userId, WORKER_ID, 30);
   if (!hasLease) {
-    logger.warn({ userId, workerId: WORKER_ID }, 'Skipping session startup: active lease held by another worker replica');
+    logger.warn({ userId, workerId: WORKER_ID }, 'Skipping session startup: active lease held by another worker replica; scheduling retry');
     session.state = 'disconnected';
-    session.error = 'Session is active on another worker instance.';
+    session.error = 'Session is active on another worker instance. Retrying handover...';
+    if (!restart && !session.sleeping && !session.reconnectTimer) {
+      session.reconnectTimer = setTimeout(() => {
+        session.reconnectTimer = null;
+        startSession(userId, false, false).catch((err) => {
+          logger.warn({ err: err.message, userId }, 'Scheduled lease-handover retry failed');
+        });
+      }, 10000);
+    }
     return session;
   }
 
@@ -942,27 +962,23 @@ async function startSession(userId, force = false, waitForReady = true) {
   session.error = null;
 
   const authDir = join(SESSION_DIR, `user_${userId}`);
-  // Restore encrypted session keys from MySQL BEFORE checking whether creds.json is registered.
-  // Otherwise, on a fresh container redeploy (empty disk), force=true would see no local creds.json
-  // and wipe valid encrypted keys from the database before restoring them.
-  await restoreSessionFromDb(userId, authDir, db, logger);
+  const restoreResult = await restoreSessionFromDb(userId, authDir, db, logger);
+  if (!restoreResult.ok && restoreResult.reason === 'decrypt_error') {
+    await releaseSessionLease(userId, WORKER_ID);
+    session.state = 'error';
+    session.error = 'Encryption key mismatch while restoring WhatsApp session. Check APP_KEY / WORKER_TOKEN consistency; saved DB credentials were preserved.';
+    await updateSessionRecord(userId, session);
+    return session;
+  }
 
-  if (force) {
-    try {
-      const credsFile = join(authDir, 'creds.json');
-      let isRegistered = false;
-      if (existsSync(credsFile)) {
-        try {
-          const parsed = JSON.parse(readFileSync(credsFile, 'utf8') || '{}');
-          isRegistered = Boolean(parsed.registered);
-        } catch (_) {}
-      }
-      if (!isRegistered) {
-        logger.info({ userId, authDir }, 'Removing stale unregistered WhatsApp auth before starting new QR flow');
-        await rm(authDir, { recursive: true, force: true });
-        await clearSessionFromDb(userId, db, logger);
-      }
-    } catch (_) {}
+  if (resetAuth) {
+    const local = await validateLocalAuthDir(authDir);
+    if (!local.registered) {
+      await clearAuthState(userId, authDir, db, logger, {
+        clearDb: true,
+        reason: 'explicit_reset_unregistered'
+      });
+    }
   }
 
   session.starting = (async () => {
@@ -1044,6 +1060,7 @@ async function startSession(userId, force = false, waitForReady = true) {
 
         if (connection === 'open') {
           session.starting = null;
+          session.badSessionRetries = 0;
           session.state = 'connected';
           // DIST-02: Maintain lease heartbeat every 10s while connected
           if (session.leaseHeartbeat) clearInterval(session.leaseHeartbeat);
@@ -1090,28 +1107,55 @@ async function startSession(userId, force = false, waitForReady = true) {
           const disconnectMessage = String(lastDisconnect?.error?.message || '');
           const isRestart = code === DisconnectReason.restartRequired;
           const isLoggedOut = code === DisconnectReason.loggedOut;
-          const isBadSession = code === DisconnectReason.badSession
-            || code === DisconnectReason.multideviceMismatch
+          const isHardInvalidSession = code === DisconnectReason.multideviceMismatch
             || code === DisconnectReason.forbidden;
+          const isTransientBadSession = code === DisconnectReason.badSession;
           const isReplaced = code === DisconnectReason.connectionReplaced
             || disconnectMessage.toLowerCase().includes('conflict')
             || disconnectMessage.toLowerCase().includes('replaced');
           const isQrExpired = disconnectMessage.includes('QR refs attempts ended');
 
-          if (isLoggedOut || isBadSession) {
+          if ((isTransientBadSession || isHardInvalidSession) && (session.badSessionRetries || 0) < 2) {
+            session.badSessionRetries = (session.badSessionRetries || 0) + 1;
+            logger.warn({ userId, code, disconnectMessage, attempt: session.badSessionRetries }, 'Recoverable session error received; quarantining local auth and re-restoring from DB');
             destroySocket(session);
-            try { await rm(authDir, { recursive: true, force: true }); } catch (e) {}
-            try { await clearSessionFromDb(userId, db, logger); } catch (e) {}
-            session.state = 'idle';
+            await quarantineAuthDir(authDir, logger);
+            session.state = 'disconnected';
+            session.qr = null;
+            session.hasQr = false;
+            session.error = `Recoverable WhatsApp session error [code=${code ?? 'unknown'}] (retry ${session.badSessionRetries}/2)${disconnectMessage ? ': ' + disconnectMessage : ''}`;
+            await updateSessionRecord(userId, session);
+            session.reconnectTimer = setTimeout(() => {
+              session.reconnectTimer = null;
+              startSession(userId, { restart: false, resetAuth: false }).catch((error) => {
+                logger.error({ error, userId }, 'Reconnect after recoverable session error failed');
+              });
+            }, 3000);
+            return;
+          }
+
+          if (isLoggedOut || isHardInvalidSession || isTransientBadSession) {
+            const shouldClearDb = isLoggedOut;
+            logger.warn({ userId, code, disconnectMessage, shouldClearDb, badSessionRetries: session.badSessionRetries || 0 }, 'WhatsApp disconnect; clearing local auth state');
+            destroySocket(session);
+            await clearAuthState(userId, authDir, db, logger, {
+              clearDb: shouldClearDb,
+              reason: isLoggedOut ? 'whatsapp_logged_out' : 'invalid_local_session_after_retries'
+            });
+            session.state = isLoggedOut ? 'idle' : 'error';
             session.qr = null;
             session.hasQr = false;
             session.pairingCode = null;
-            session.phone = null;
-            session.pushName = null;
-            session.profilePicture = null;
+            if (isLoggedOut) {
+              session.phone = null;
+              session.pushName = null;
+              session.profilePicture = null;
+            }
+            session.badSessionRetries = 0;
+            const reasonDetail = `[code=${code ?? 'unknown'}${disconnectMessage ? ', ' + disconnectMessage : ''}]`;
             session.error = isLoggedOut
-              ? 'Device was unlinked. Please click Connect to scan again.'
-              : 'Saved WhatsApp login was invalid. Click Connect to generate a fresh QR code.';
+              ? `Device was unlinked ${reasonDetail}. Please click Connect to scan again.`
+              : `WhatsApp session failed after recovery retries ${reasonDetail}. Saved DB credentials were preserved; click Connect to retry or Logout to re-pair.`;
             await updateSessionRecord(userId, session);
             return;
           }
@@ -1144,12 +1188,21 @@ async function startSession(userId, force = false, waitForReady = true) {
 
           if (isQrExpired) {
             destroySocket(session);
-            try { await rm(authDir, { recursive: true, force: true }); } catch (e) {}
-            try { await clearSessionFromDb(userId, db, logger); } catch (e) {}
-            session.state = 'idle';
+            const local = await validateLocalAuthDir(authDir);
+            if (!local.registered) {
+              await clearAuthState(userId, authDir, db, logger, {
+                clearDb: true,
+                reason: 'qr_expired_unregistered'
+              });
+              session.state = 'idle';
+              session.error = 'QR code expired. Click Connect to generate a new QR code.';
+            } else {
+              logger.warn({ userId }, 'QR-expired disconnect observed on already-registered session; preserving DB auth');
+              session.state = 'disconnected';
+              session.error = 'QR session interrupted; saved credentials preserved. Click Connect to reconnect.';
+            }
             session.qr = null;
             session.hasQr = false;
-            session.error = 'QR code expired. Click Connect to generate a new QR code.';
             await updateSessionRecord(userId, session);
             return;
           }
@@ -1731,7 +1784,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
             }
           }
 
-          // Pre-fetch or auto-provision active AI agent settings to resolve persona mode & admin caller role
+          // Pre-fetch or auto-provision AI agent settings directly from DB (no silent support-mode fallback override)
           let aiSettings = null;
           try {
             const [aiSettingsRows] = await db.execute(
@@ -1739,16 +1792,13 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
               [userId]
             );
             if (aiSettingsRows && aiSettingsRows.length > 0) {
-              const row = aiSettingsRows[0];
-              if (Number(row.enabled ?? 1) === 1 && Number(row.auto_reply_enabled ?? 1) === 1) {
-                aiSettings = row;
-              }
+              aiSettings = aiSettingsRows[0];
             } else {
-              // Auto-seed default ai_agent_settings row in DB for this user
+              // Auto-seed default ai_agent_settings row in DB matching user's workspace_mode
               await db.execute(
                 `INSERT INTO ai_agent_settings (user_id, enabled, auto_reply_enabled, provider_priority, agent_mode, owner_name)
-                 SELECT id, 1, 1, 'gemini', 'support', COALESCE(NULLIF(TRIM(name), ''), 'Boss') FROM users WHERE id = ?
-                 ON DUPLICATE KEY UPDATE enabled = 1, auto_reply_enabled = 1`,
+                 SELECT id, 1, 1, 'gemini', IF(workspace_mode = 'personal', 'personal', 'support'), COALESCE(NULLIF(TRIM(name), ''), 'Boss') FROM users WHERE id = ?
+                 ON DUPLICATE KEY UPDATE enabled = enabled`,
                 [userId]
               );
               const [newRows] = await db.execute('SELECT * FROM ai_agent_settings WHERE user_id = ? LIMIT 1', [userId]);
@@ -1757,21 +1807,18 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
               }
             }
           } catch (settErr) {
-            logger.warn({ err: settErr.message, userId }, '[Worker] Error checking ai_agent_settings, using fallback');
+            logger.warn({ err: settErr.message, userId }, '[Worker] Error loading ai_agent_settings');
           }
 
           if (!aiSettings) {
-            aiSettings = {
-              user_id: userId,
-              enabled: 1,
-              auto_reply_enabled: 1,
-              provider_priority: 'gemini',
-              agent_mode: 'support',
-              owner_name: 'Boss',
-              temperature: 0.4,
-              max_tokens: 1200
-            };
+            logger.warn({ userId }, '[Worker] No ai_agent_settings available; skipping AI reply pipeline');
+            continue;
           }
+
+          const isPersonalMode = aiSettings.agent_mode === 'personal';
+          const isAiActive = isPersonalMode
+            ? Number(aiSettings.enabled ?? 1) === 1
+            : (Number(aiSettings.enabled ?? 1) === 1 && Number(aiSettings.auto_reply_enabled ?? 1) === 1);
 
           // Fetch user-isolated keys from ai_provider_keys table
           try {
@@ -1815,7 +1862,6 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
             if (process.env.CUSTOM_MODEL) aiSettings.custom_model = process.env.CUSTOM_MODEL;
             if (process.env.CUSTOM_ENDPOINT) aiSettings.custom_endpoint = process.env.CUSTOM_ENDPOINT;
           }
-          const isPersonalMode = aiSettings?.agent_mode === 'personal';
           const ownerName = aiSettings?.owner_name || 'Boss';
 
           let toolsConfig = null;
@@ -1965,7 +2011,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
             continue;
           }
 
-          if (!feedbackHandled && isBotPaused !== 1 && convStatus === 'open') {
+          if (!feedbackHandled && isBotPaused !== 1 && convStatus === 'open' && isAiActive) {
             if (rawInboundText) {
               try {
                 if (aiSettings && (aiSettings.gemini_api_key || aiSettings.groq_api_key || aiSettings.custom_api_key || aiSettings.openrouter_api_key)) {
@@ -3215,7 +3261,7 @@ app.post('/queue/notify', (req, res) => {
 const REQUIRED_TABLES = [
   'users', 'api_keys', 'api_request_logs', 'campaigns', 'chatbot_rules', 'contacts',
   'login_attempts', 'message_logs', 'message_queue', 'password_resets',
-  'webhooks', 'webhook_deliveries', 'whatsapp_sessions'
+  'webhooks', 'webhook_deliveries', 'whatsapp_sessions', 'whatsapp_auth_keys'
 ];
 
 async function databaseHealth() {
@@ -3271,7 +3317,7 @@ app.get('/sessions/:userId/groups', async (req, res) => {
   if (session.state !== 'connected' || !session.sock) {
     try {
       const [cached] = await db.execute(
-        'SELECT group_jid AS id, subject, participants_count, is_admin, announce, description AS `desc`, created_time, last_synced_at FROM whatsapp_groups WHERE user_id = ? ORDER BY subject ASC',
+        'SELECT group_jid AS id, subject, participants_count, is_admin, announce, description AS `desc`, profile_picture, created_time, last_synced_at FROM whatsapp_groups WHERE user_id = ? ORDER BY subject ASC',
         [userId]
       );
       return res.json({
@@ -3284,6 +3330,7 @@ app.get('/sessions/:userId/groups', async (req, res) => {
           is_admin: Boolean(r.is_admin),
           announce: Boolean(r.announce),
           desc: r.desc || '',
+          profile_picture: r.profile_picture || null,
           created_time: r.created_time,
           last_synced_at: r.last_synced_at
         })),
@@ -3326,11 +3373,35 @@ app.get('/sessions/:userId/groups', async (req, res) => {
         desc: g.desc ? String(g.desc) : '',
         restrict: Boolean(g.restrict),
         announce: Boolean(g.announce),
-        is_admin: isAdmin
+        is_admin: isAdmin,
+        profile_picture: null
       };
     });
 
     groups.sort((a, b) => (a.subject || '').localeCompare(b.subject || ''));
+
+    // Fetch official group profile pictures in bounded batches with a short timeout
+    if (typeof session.sock.profilePictureUrl === 'function' && groups.length > 0) {
+      const batchSize = 5;
+      for (let i = 0; i < groups.length; i += batchSize) {
+        const batch = groups.slice(i, i + batchSize);
+        await Promise.allSettled(
+          batch.map(async (g) => {
+            try {
+              const url = await Promise.race([
+                session.sock.profilePictureUrl(g.id, 'image'),
+                new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 3000))
+              ]);
+              if (url && typeof url === 'string') {
+                g.profile_picture = url;
+              }
+            } catch (_) {
+              g.profile_picture = null;
+            }
+          })
+        );
+      }
+    }
 
     try {
       const fetchedJids = groups.map((g) => g.id).filter(Boolean);
@@ -3346,14 +3417,15 @@ app.get('/sessions/:userId/groups', async (req, res) => {
 
       for (const g of groups) {
         await db.execute(
-          `INSERT INTO whatsapp_groups (user_id, group_jid, subject, participants_count, is_admin, announce, description, created_time, last_synced_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())
+          `INSERT INTO whatsapp_groups (user_id, group_jid, subject, participants_count, is_admin, announce, description, profile_picture, created_time, last_synced_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
            ON DUPLICATE KEY UPDATE
              subject = VALUES(subject),
              participants_count = VALUES(participants_count),
              is_admin = VALUES(is_admin),
              announce = VALUES(announce),
              description = VALUES(description),
+             profile_picture = VALUES(profile_picture),
              last_synced_at = NOW()`,
           [
             userId,
@@ -3363,6 +3435,7 @@ app.get('/sessions/:userId/groups', async (req, res) => {
             g.is_admin ? 1 : 0,
             g.announce ? 1 : 0,
             g.desc || null,
+            g.profile_picture || null,
             g.creation ? new Date(g.creation) : null
           ]
         );
@@ -3382,7 +3455,7 @@ app.get('/sessions/:userId/groups', async (req, res) => {
 
     try {
       const [cached] = await db.execute(
-        'SELECT group_jid AS id, subject, participants_count, is_admin, announce, description AS `desc`, created_time, last_synced_at FROM whatsapp_groups WHERE user_id = ? ORDER BY subject ASC',
+        'SELECT group_jid AS id, subject, participants_count, is_admin, announce, description AS `desc`, profile_picture, created_time, last_synced_at FROM whatsapp_groups WHERE user_id = ? ORDER BY subject ASC',
         [userId]
       );
       return res.json({
@@ -3395,6 +3468,7 @@ app.get('/sessions/:userId/groups', async (req, res) => {
           is_admin: Boolean(r.is_admin),
           announce: Boolean(r.announce),
           desc: r.desc || '',
+          profile_picture: r.profile_picture || null,
           created_time: r.created_time,
           last_synced_at: r.last_synced_at
         })),
@@ -3418,8 +3492,8 @@ app.get('/sessions/:userId/status', (req, res) => {
 app.post('/sessions/:userId/start', async (req, res) => {
   try {
     const existing = getSession(req.params.userId);
-    const force = !['connected', 'connecting', 'qr'].includes(existing.state);
-    const session = await startSession(req.params.userId, force, false);
+    const restart = !['connected', 'connecting', 'qr'].includes(existing.state);
+    const session = await startSession(req.params.userId, { restart, resetAuth: false }, false);
     res.json({ ok: true, session: publicSession(session) });
   } catch (error) {
     const session = getSession(req.params.userId);
@@ -3529,12 +3603,10 @@ app.post('/sessions/:userId/logout', async (req, res) => {
     session.error = error.message;
   } finally {
     destroySocket(session);
-    try {
-      await rm(authDir, { recursive: true, force: true });
-    } catch (e) {}
-    try {
-      await clearSessionFromDb(req.params.userId, db, logger);
-    } catch (e) {}
+    await clearAuthState(req.params.userId, authDir, db, logger, {
+      clearDb: true,
+      reason: 'explicit_user_logout'
+    });
   }
 
   sessions.set(req.params.userId, emptySession(req.params.userId));
@@ -3587,22 +3659,43 @@ app.post('/sessions/:userId/storage-driver', async (req, res) => {
   const rawDriver = String(req.body?.storage_driver || '').trim().toLowerCase();
   const driver = (rawDriver === 'persistent_disk') ? 'persistent_disk' : 'database_encrypted';
   const authDir = join(SESSION_DIR, `user_${userId}`);
+  const isEphemeralHost = String(process.env.RENDER || '').toLowerCase() === 'true' && !process.env.RENDER_DISK_PATH;
 
   try {
-    await db.execute(
-      `UPDATE whatsapp_sessions SET storage_driver = ? WHERE user_id = ?`,
-      [driver, userId]
-    );
-
+    let warning = null;
     if (driver === 'persistent_disk') {
-      // Purge database copies to enforce strict persistent disk isolation
-      await clearSessionFromDb(userId, db, logger);
+      if (isEphemeralHost) {
+        warning = 'Ephemeral container filesystem detected (RENDER=true without RENDER_DISK_PATH); session files may be lost on redeploy.';
+      }
+      let local = await validateLocalAuthDir(authDir);
+      if (!local.valid && await hasRegisteredDbAuth(userId, db)) {
+        const restored = await restoreSessionFromDb(userId, authDir, db, logger);
+        if (!restored.ok) {
+          return res.status(409).json({
+            ok: false,
+            error: 'Cannot switch to persistent_disk: failed to verify or restore local auth copy; DB backup preserved.'
+          });
+        }
+        local = await validateLocalAuthDir(authDir);
+      }
+
+      await db.execute(
+        `UPDATE whatsapp_sessions SET storage_driver = ? WHERE user_id = ?`,
+        [driver, userId]
+      );
+
+      if (local.valid) {
+        await clearSessionFromDb(userId, db, logger);
+      }
     } else {
-      // Encrypted database mode: immediately back up current keys from disk if present
+      await db.execute(
+        `UPDATE whatsapp_sessions SET storage_driver = ? WHERE user_id = ?`,
+        [driver, userId]
+      );
       await backupSessionToDb(userId, authDir, db, logger);
     }
 
-    res.json({ ok: true, user_id: Number(userId), storage_driver: driver });
+    res.json({ ok: true, user_id: Number(userId), storage_driver: driver, ...(warning ? { warning } : {}) });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }
@@ -3760,10 +3853,11 @@ async function startWorker() {
         s.autoSleepTimeoutSeconds = Math.max(15, Math.min(86400, Number(row.auto_sleep_timeout_seconds) || 60));
       }
 
-      // Auto-reconnect previously linked sessions so WhatsApp Baileys sockets are restored on worker startup
-      if ((row.status === 'connected' || (row.status === 'disconnected' && row.phone)) && !s.sleeping) {
-        logger.info({ userId: uid }, 'Auto-reconnecting active WhatsApp session socket on worker startup');
-        startSession(uid, false, false).catch((reconnectErr) => {
+      // Auto-reconnect any registered/previously linked session on worker startup unless sleeping or logged out
+      const hasDbAuth = await hasRegisteredDbAuth(uid, db);
+      if (!s.sleeping && row.status !== 'logged_out' && (row.status === 'connected' || (row.status === 'disconnected' && row.phone) || hasDbAuth)) {
+        logger.info({ userId: uid, status: row.status, hasDbAuth }, 'Auto-reconnecting WhatsApp session socket on worker startup');
+        startSession(uid, { restart: false, resetAuth: false }, false).catch((reconnectErr) => {
           logger.warn({ err: reconnectErr.message, userId: uid }, 'Failed to auto-reconnect session on worker startup');
         });
       }
@@ -3787,17 +3881,35 @@ async function startWorker() {
       await globalDebouncer.flushAll();
     } catch (e) {}
     try {
+      const credsTasks = [];
       for (const [uid, sess] of sessions.entries()) {
+        if (sess?.leaseHeartbeat) {
+          clearInterval(sess.leaseHeartbeat);
+          sess.leaseHeartbeat = null;
+        }
         if (sess?.sock) {
-          const sDir = join(SESSION_DIR, `user_${uid}`);
-          await backupSessionToDb(uid, sDir, db, logger).catch(() => {});
           try { sess.sock.end(); } catch (_) {}
         }
+        const credsPath = join(SESSION_DIR, `user_${uid}`, 'creds.json');
+        if (existsSync(credsPath)) {
+          credsTasks.push(
+            readFile(credsPath, 'utf8')
+              .then((content) => syncKeyFileToDb(uid, 'creds.json', content, db, logger))
+              .catch(() => {})
+          );
+        }
       }
+      // Release leases immediately so the incoming Render container can take over without waiting 30s
       await db.execute(
         'UPDATE whatsapp_sessions SET locked_by = NULL, lease_expires_at = NULL WHERE locked_by = ?',
         [WORKER_ID]
       );
+      if (credsTasks.length > 0) {
+        await Promise.race([
+          Promise.allSettled(credsTasks),
+          new Promise((resolve) => setTimeout(resolve, 2000))
+        ]);
+      }
     } catch (e) {}
     process.exit(0);
   };

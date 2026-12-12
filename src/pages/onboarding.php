@@ -224,7 +224,7 @@ $defaultName = trim((string) ($user['name'] ?? ''));
                                 <span class="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-slate-100 text-slate-600 shrink-0">Local Files</span>
                             </div>
                             <p class="text-[11px] text-slate-600 mt-2.5 leading-relaxed">
-                                Stores session files directly on the server's local file storage. Credentials are not saved to the database.
+                                Stores session files directly on the server's local file storage. Requires a mounted persistent volume; ephemeral containers (e.g., Render without a Disk) will lose sessions on redeploy.
                             </p>
                         </label>
                     </div>

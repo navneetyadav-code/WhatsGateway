@@ -4,11 +4,11 @@
 // 1. 'database_encrypted' - AES-256-GCM encrypted persistence in MySQL (ideal for Render/cloud containers)
 // 2. 'persistent_disk'     - Local filesystem storage only (ideal for dedicated VPS / Render with Persistent Disk)
 
-import { existsSync, mkdirSync, writeFileSync } from 'fs';
-import { readdir, readFile, rm } from 'fs/promises';
-import { join } from 'path';
+import { existsSync } from 'fs';
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'fs/promises';
+import { basename, join } from 'path';
 import { BufferJSON } from '@whiskeysockets/baileys';
-import { encryptCredential, decryptCredential } from './crypto-helper.mjs';
+import { encryptCredential, decryptCredentialStrict, CredentialDecryptError } from './crypto-helper.mjs';
 
 /**
  * Resolves the configured storage driver for a user ('database_encrypted' | 'persistent_disk').
@@ -23,25 +23,105 @@ export async function getStorageDriver(userId, db) {
     if (rows?.[0]?.storage_driver) {
       return rows[0].storage_driver;
     }
-  } catch (_) {}
+  } catch (err) {
+    throw new Error(`Failed to resolve storage_driver for user ${uid}: ${err.message}`);
+  }
   return 'database_encrypted';
 }
 
 /**
- * Restores WhatsApp auth session keys from MySQL to disk if the local container directory is empty.
- * If driver is 'persistent_disk', skips database restore and uses local disk exclusively.
+ * Validates that a local Baileys auth directory contains parseable, registered creds.json.
+ */
+export async function validateLocalAuthDir(authDir) {
+  const credsPath = join(authDir, 'creds.json');
+  if (!existsSync(credsPath)) {
+    return { valid: false, registered: false, reason: 'missing_creds' };
+  }
+  try {
+    const raw = await readFile(credsPath, 'utf8');
+    const creds = JSON.parse(raw);
+    const registered = Boolean(creds?.registered && creds?.me?.id);
+    return { valid: true, registered, creds };
+  } catch (err) {
+    return { valid: false, registered: false, reason: 'corrupt_creds', error: err.message };
+  }
+}
+
+/**
+ * Checks whether registered DB auth exists for a user (used for startup auto-reconnect).
+ */
+export async function hasRegisteredDbAuth(userId, db) {
+  const uid = Number(userId);
+  try {
+    const [rows] = await db.execute(
+      "SELECT 1 FROM whatsapp_auth_keys WHERE user_id = ? AND key_id = 'creds.json' LIMIT 1",
+      [uid]
+    );
+    return Boolean(rows && rows.length > 0);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Quarantines a corrupt/stale local auth directory without deleting DB backup.
+ */
+export async function quarantineAuthDir(authDir, logger) {
+  if (!existsSync(authDir)) return null;
+  const quarantinePath = `${authDir}.quarantine-${Date.now()}`;
+  try {
+    await rename(authDir, quarantinePath);
+    logger?.warn?.({ authDir, quarantinePath }, 'Quarantined local WhatsApp auth directory');
+    return quarantinePath;
+  } catch (err) {
+    logger?.warn?.({ authDir, err: err.message }, 'Failed to quarantine auth dir; removing local copy only');
+    await rm(authDir, { recursive: true, force: true }).catch(() => {});
+    return null;
+  }
+}
+
+/**
+ * Single shared helper for clearing WhatsApp auth state.
+ * Only clears MySQL backup when clearDb === true (e.g., explicit logout or confirmed loggedOut 401).
+ */
+export async function clearAuthState(userId, authDir, db, logger, { clearDb = false, reason = 'unspecified' } = {}) {
+  const uid = Number(userId);
+  logger?.info?.({ userId: uid, clearDb, reason }, 'Clearing WhatsApp auth state');
+  try {
+    await rm(authDir, { recursive: true, force: true });
+  } catch (err) {
+    logger?.warn?.({ userId: uid, err: err.message }, 'Failed to remove local auth directory');
+  }
+  if (clearDb) {
+    await clearSessionFromDb(uid, db, logger);
+  }
+}
+
+/**
+ * Restores WhatsApp auth session keys from MySQL to disk atomically via a temp directory.
+ * Validates decrypted JSON before swapping into authDir.
+ * Never writes ciphertext to disk and never deletes DB rows on decrypt failure.
+ *
+ * Returns { ok: boolean, source: 'disk'|'db'|'none', reason?: string, error?: string, restoredCount?: number }
  */
 export async function restoreSessionFromDb(userId, authDir, db, logger) {
   const uid = Number(userId);
-  const driver = await getStorageDriver(uid, db);
+  let driver;
+  try {
+    driver = await getStorageDriver(uid, db);
+  } catch (err) {
+    logger?.error?.({ userId: uid, err: err.message }, 'Cannot resolve storage driver during restore');
+    return { ok: false, source: 'none', reason: 'db_error', error: err.message };
+  }
 
   if (driver === 'persistent_disk') {
     logger?.info?.({ userId: uid }, 'Persistent Disk driver active; skipping database restore');
-    return existsSync(join(authDir, 'creds.json'));
+    const local = await validateLocalAuthDir(authDir);
+    return { ok: local.valid, source: local.valid ? 'disk' : 'none', registered: local.registered };
   }
 
-  const credsPath = join(authDir, 'creds.json');
-  if (existsSync(credsPath)) {
+  const local = await validateLocalAuthDir(authDir);
+  if (local.valid && local.registered) {
     try {
       const [rows] = await db.execute(
         'SELECT COUNT(*) as cnt FROM whatsapp_auth_keys WHERE user_id = ?',
@@ -53,45 +133,82 @@ export async function restoreSessionFromDb(userId, authDir, db, logger) {
     } catch (err) {
       logger?.warn?.({ err: err.message, userId: uid }, 'Non-fatal check for session backup failed');
     }
-    return true;
+    return { ok: true, source: 'disk', registered: true };
   }
 
+  let rows;
   try {
-    const [rows] = await db.execute(
+    const [dbRows] = await db.execute(
       'SELECT key_id, value FROM whatsapp_auth_keys WHERE user_id = ?',
       [uid]
     );
+    rows = dbRows;
+  } catch (err) {
+    logger?.error?.({ err: err.message, userId: uid }, 'Failed to query WhatsApp auth keys from database');
+    return { ok: false, source: 'none', reason: 'db_error', error: err.message };
+  }
 
-    if (!rows || rows.length === 0) {
-      return false;
-    }
+  if (!rows || rows.length === 0) {
+    return { ok: false, source: 'none', reason: 'empty_db' };
+  }
 
-    if (!existsSync(authDir)) {
-      mkdirSync(authDir, { recursive: true });
-    }
-
+  const tempDir = `${authDir}.tmp-${process.pid}-${Date.now()}`;
+  try {
+    await mkdir(tempDir, { recursive: true });
     let restoredCount = 0;
+
     for (const row of rows) {
       if (!row.key_id || !row.value) continue;
-      const safeFileName = row.key_id.replace(/\//g, '__').replace(/:/g, '-');
-      const filePath = join(authDir, safeFileName);
-      // Decrypt AES-256 payload (or passthrough legacy unencrypted data)
-      const decrypted = decryptCredential(row.value);
-      writeFileSync(filePath, decrypted, 'utf8');
+      const safeFileName = basename(row.key_id.replace(/\//g, '__').replace(/:/g, '-'));
+      if (!safeFileName || safeFileName === '.' || safeFileName === '..') continue;
+
+      const decrypted = decryptCredentialStrict(row.value);
+      if (safeFileName.endsWith('.json')) {
+        JSON.parse(decrypted);
+      }
+      await writeFile(join(tempDir, safeFileName), decrypted, 'utf8');
       restoredCount++;
     }
 
+    const staged = await validateLocalAuthDir(tempDir);
+    if (!staged.valid) {
+      throw new Error(`Restored DB auth is missing or invalid creds.json (${staged.reason})`);
+    }
+
+    // Atomic swap: move old dir aside, promote tempDir, then remove old dir
+    let backupDir = null;
+    if (existsSync(authDir)) {
+      backupDir = `${authDir}.old-${Date.now()}`;
+      await rename(authDir, backupDir);
+    }
+    try {
+      await rename(tempDir, authDir);
+    } catch (swapErr) {
+      if (backupDir && existsSync(backupDir)) {
+        await rename(backupDir, authDir).catch(() => {});
+      }
+      throw swapErr;
+    }
+    if (backupDir) {
+      await rm(backupDir, { recursive: true, force: true }).catch(() => {});
+    }
+
     logger?.info?.(
-      { userId: uid, restoredCount, driver: 'database_encrypted' },
-      'Successfully restored and decrypted WhatsApp session auth keys from database'
+      { userId: uid, restoredCount, registered: staged.registered, driver: 'database_encrypted' },
+      'Successfully restored and validated WhatsApp session auth keys from database'
     );
-    return true;
+    return { ok: true, source: 'db', restoredCount, registered: staged.registered };
   } catch (err) {
+    await rm(tempDir, { recursive: true, force: true }).catch(() => {});
+    const isDecryptErr = err instanceof CredentialDecryptError;
+    const reason = isDecryptErr ? 'decrypt_error' : 'invalid_db_auth';
     logger?.error?.(
-      { err: err.message, userId: uid },
-      'Failed to restore WhatsApp session auth keys from database'
+      { err: err.message, userId: uid, reason },
+      isDecryptErr
+        ? 'Encryption key mismatch while restoring WhatsApp auth keys; DB rows preserved'
+        : 'Failed to validate restored WhatsApp auth keys; DB rows preserved'
     );
-    return false;
+    return { ok: false, source: 'none', reason, error: err.message };
   }
 }
 
@@ -99,14 +216,16 @@ export async function restoreSessionFromDb(userId, authDir, db, logger) {
  * Upserts a single auth key file content into MySQL with AES-256-GCM encryption.
  * Skips write if driver is 'persistent_disk'.
  */
-export async function syncKeyFileToDb(userId, keyId, content, db, logger) {
-  if (!keyId || typeof content !== 'string') return;
+export async function syncKeyFileToDb(userId, keyId, content, db, logger, skipDriverCheck = false) {
+  if (!keyId || typeof content !== 'string') return false;
   const uid = Number(userId);
 
   try {
-    const driver = await getStorageDriver(uid, db);
-    if (driver === 'persistent_disk') {
-      return; // Isolated to filesystem only
+    if (!skipDriverCheck) {
+      const driver = await getStorageDriver(uid, db);
+      if (driver === 'persistent_disk') {
+        return false; // Isolated to filesystem only
+      }
     }
 
     const payload = encryptCredential(content);
@@ -116,8 +235,10 @@ export async function syncKeyFileToDb(userId, keyId, content, db, logger) {
        ON DUPLICATE KEY UPDATE value = VALUES(value), updated_at = NOW()`,
       [uid, keyId, payload]
     );
+    return true;
   } catch (err) {
     logger?.warn?.({ err: err.message, userId: uid, keyId }, 'Failed to sync WhatsApp auth key to database');
+    return false;
   }
 }
 
@@ -173,11 +294,18 @@ export async function backupSessionToDb(userId, authDir, db, logger) {
     }
 
     let synced = 0;
-    for (const file of jsonFiles) {
-      const content = await readFile(join(authDir, file), 'utf8').catch(() => null);
-      if (content) {
-        await syncKeyFileToDb(uid, file, content, db, logger);
-        synced++;
+    const batchSize = 10;
+    for (let i = 0; i < jsonFiles.length; i += batchSize) {
+      const batch = jsonFiles.slice(i, i + batchSize);
+      const results = await Promise.allSettled(
+        batch.map(async (file) => {
+          const content = await readFile(join(authDir, file), 'utf8').catch(() => null);
+          if (!content) return false;
+          return await syncKeyFileToDb(uid, file, content, db, logger, true);
+        })
+      );
+      for (const r of results) {
+        if (r.status === 'fulfilled' && r.value) synced++;
       }
     }
 

@@ -89,11 +89,17 @@ export function buildSupportPrompt(systemPersona, retrievedChunks = [], options 
   const defaultPersona = 'You are a friendly, helpful, and professional customer support assistant for our business on WhatsApp. Provide clear, accurate answers grounded in our official company knowledge base. When asked about something not in the knowledge base, politely explain that you do not have that information and offer to connect them to our support team.';
   const persona = (systemPersona && systemPersona.trim()) ? systemPersona.trim() : defaultPersona;
 
+  const whatsappFormattingRule = `\n\nWHATSAPP FORMATTING RULES:
+- Use WhatsApp syntax ONLY: *bold*, _italic_, ~strikethrough~, \`code\`, and • bullets.
+- NEVER use **double asterisks**, # headings, Markdown [links](url), or Markdown tables.
+- NEVER use LaTeX (\\[...\\], \\(...\\), \\frac, \\text). Write math in plain text with Unicode symbols (e.g. c² = a² + b², ⇒, √, ×, ÷).
+- Always close every *bold* and _italic_ marker properly.`;
+
   const defaultInternal = `1. Base your factual answers STRICTLY on the knowledge base sources above.
 2. DO NOT invent, hallucinate, or assume facts not present in the sources.
 3. If the user asks something not covered in the sources, politely inform them that you do not have that specific detail and offer to connect them with human support.
 4. Language & Tone: Detect the user's language and mirror their style naturally. If they use Hindi or natural Hinglish, reply in warm, helpful Hinglish. If they use English, reply in professional, encouraging English.
-5. Format for WhatsApp: Use bold (*text*), clean bullet points, and appropriate emojis. Avoid long unbroken walls of text.`;
+5. Format for WhatsApp: Crisp, structured, and easy to read. Avoid long unbroken walls of text.`;
 
   const internalDirectives = (options.internalPrompt && options.internalPrompt.trim())
     ? options.internalPrompt.trim()
@@ -115,7 +121,7 @@ export function buildSupportPrompt(systemPersona, retrievedChunks = [], options 
     ? `\n\n--- CURRENT DATE & TIME ---\nToday is ${options.currentDateTime}. Use this for calculating relative dates.`
     : '';
 
-  let fullPrompt = persona + knowledgeBlock + temporalAnchor;
+  let fullPrompt = persona + knowledgeBlock + whatsappFormattingRule + temporalAnchor;
 
   if (Array.isArray(options.trainingExamples) && options.trainingExamples.length > 0) {
     const exBlocks = options.trainingExamples.map(e => `[User]: ${e.user_prompt}\n[Assistant]: ${e.assistant_response}`).join('\n\n');

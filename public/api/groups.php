@@ -36,7 +36,7 @@ $isLiveSync = false;
 $syncNotice = null;
 if ($forceRefresh || ($cachedCount === 0 && $deviceConnected)) {
     try {
-        $workerRes = worker_request('GET', 'sessions/' . $userId . '/groups', [], 15);
+        $workerRes = worker_request('GET', 'sessions/' . $userId . '/groups', [], 25);
         if (!empty($workerRes['ok']) && isset($workerRes['groups'])) {
             $isLiveSync = empty($workerRes['cached']);
             if (!empty($workerRes['notice'])) {
@@ -52,7 +52,7 @@ if ($forceRefresh || ($cachedCount === 0 && $deviceConnected)) {
 }
 
 // Query groups from database
-$sql = 'SELECT group_jid AS id, subject, participants_count, is_admin, announce, description, created_time, last_synced_at FROM whatsapp_groups WHERE user_id = ?';
+$sql = 'SELECT group_jid AS id, subject, participants_count, is_admin, announce, description, profile_picture, created_time, last_synced_at FROM whatsapp_groups WHERE user_id = ?';
 $params = [$userId];
 
 if ($search !== '') {
@@ -75,6 +75,7 @@ $formatted = array_map(static function (array $r): array {
         'is_admin' => (bool) ($r['is_admin'] ?? false),
         'announce' => (bool) ($r['announce'] ?? false),
         'description' => (string) ($r['description'] ?? ''),
+        'profile_picture' => !empty($r['profile_picture']) ? (string) $r['profile_picture'] : null,
         'created_time' => $r['created_time'] ?? null,
         'last_synced_at' => $r['last_synced_at'] ?? null,
     ];

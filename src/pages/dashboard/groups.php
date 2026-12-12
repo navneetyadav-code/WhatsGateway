@@ -58,13 +58,22 @@ declare(strict_types=1);
             $isAnnounce = !empty($grp['announce']);
             $initial = mb_strtoupper(mb_substr($subject, 0, 1, 'UTF-8'), 'UTF-8');
             $desc = trim((string) ($grp['description'] ?? ''));
+            $profilePic = trim((string) ($grp['profile_picture'] ?? ''));
+            $hasProfilePic = $profilePic !== '' && preg_match('/^https?:\/\//i', $profilePic) === 1;
         ?>
             <div class="group-card bg-white rounded-xl border border-slate-200/80 shadow-subtle hover:shadow-card hover:border-emerald-300/80 transition-all p-4 flex flex-col justify-between min-w-0" data-name="<?= e(strtolower($subject)) ?>" data-jid="<?= e(strtolower($jid)) ?>">
                 <div class="min-w-0">
                     <div class="flex items-start gap-3 mb-3">
-                        <div class="w-9 h-9 rounded-lg bg-emerald-600 text-white font-bold text-[13px] flex items-center justify-center shrink-0">
-                            <?= e($initial ?: 'G') ?>
-                        </div>
+                        <?php if ($hasProfilePic): ?>
+                            <div class="w-9 h-9 rounded-lg bg-emerald-600 text-white font-bold text-[13px] flex items-center justify-center shrink-0 overflow-hidden relative">
+                                <img src="<?= e($profilePic) ?>" alt="<?= e($subject) ?>" referrerpolicy="no-referrer" loading="lazy" class="w-full h-full object-cover" onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');">
+                                <span class="hidden"><?= e($initial ?: 'G') ?></span>
+                            </div>
+                        <?php else: ?>
+                            <div class="w-9 h-9 rounded-lg bg-emerald-600 text-white font-bold text-[13px] flex items-center justify-center shrink-0">
+                                <?= e($initial ?: 'G') ?>
+                            </div>
+                        <?php endif; ?>
                         <div class="flex-1 min-w-0">
                             <h3 class="text-[13px] font-bold text-slate-900 truncate" title="<?= e($subject) ?>"><?= e($subject) ?></h3>
                             <div class="flex flex-wrap items-center gap-1.5 mt-1">
@@ -315,18 +324,26 @@ function renderGroupsDOM(groups) {
         const isAnnounce = Boolean(grp.announce);
         const initial = subject.charAt(0).toUpperCase() || 'G';
         const desc = (grp.description || grp.desc || '').trim();
+        const profilePic = (grp.profile_picture || '').trim();
 
         const safeJid = escapeHtml(jid);
         const safeSubject = escapeHtml(subject);
         const safeDesc = escapeHtml(desc);
+        const safePic = /^https?:\/\//i.test(profilePic) ? escapeHtml(profilePic) : '';
+        const avatarHtml = safePic
+            ? `<div class="w-9 h-9 rounded-lg bg-emerald-600 text-white font-bold text-[13px] flex items-center justify-center shrink-0 overflow-hidden relative">
+                   <img src="${safePic}" alt="${safeSubject}" referrerpolicy="no-referrer" loading="lazy" class="w-full h-full object-cover" onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');">
+                   <span class="hidden">${escapeHtml(initial)}</span>
+               </div>`
+            : `<div class="w-9 h-9 rounded-lg bg-emerald-600 text-white font-bold text-[13px] flex items-center justify-center shrink-0">
+                   ${escapeHtml(initial)}
+               </div>`;
 
         return `
             <div class="group-card bg-white rounded-xl border border-slate-200/80 shadow-subtle hover:shadow-card hover:border-emerald-300/80 transition-all p-4 flex flex-col justify-between min-w-0" data-name="${escapeHtml(subject.toLowerCase())}" data-jid="${escapeHtml(jid.toLowerCase())}">
                 <div class="min-w-0">
                     <div class="flex items-start gap-3 mb-3">
-                        <div class="w-9 h-9 rounded-lg bg-emerald-600 text-white font-bold text-[13px] flex items-center justify-center shrink-0">
-                            ${escapeHtml(initial)}
-                        </div>
+                        ${avatarHtml}
                         <div class="flex-1 min-w-0">
                             <h3 class="text-[13px] font-bold text-slate-900 truncate" title="${safeSubject}">${safeSubject}</h3>
                             <div class="flex flex-wrap items-center gap-1.5 mt-1">
