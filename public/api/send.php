@@ -152,7 +152,18 @@ if (!empty($data['campaign_id'])) {
     $payload['campaign_id'] = (int) $data['campaign_id'];
 }
 
-$messageId = enqueue_message((int) $user['user_id'], (int) $user['id'], $to, $message, $payload, $priority);
+try {
+    $idempotencyKey = normalize_idempotency_key($_SERVER['HTTP_IDEMPOTENCY_KEY'] ?? ($data['idempotency_key'] ?? null));
+} catch (InvalidArgumentException $e) {
+    $requestId = log_api_request((int) $user['user_id'], (int) $user['id'], 'send', 422, $e->getMessage());
+    json_response([
+        'ok' => false,
+        'error' => $e->getMessage(),
+        'request_id' => $requestId,
+    ], 422);
+}
+$wasReplay = false;
+$messageId = enqueue_message((int) $user['user_id'], (int) $user['id'], $to, $message, $payload, $priority, $idempotencyKey, $wasReplay);
 $requestId = log_api_request((int) $user['user_id'], (int) $user['id'], 'send', 200);
 
 $cleanTo = preg_replace('/\D/', '', $to);
@@ -162,6 +173,7 @@ json_response([
     'ok' => true,
     'status' => 'queued',
     'message_id' => $messageId,
+    'idempotent_replay' => $wasReplay,
     'provider_message_id' => null,
     'request_id' => $requestId,
     'recipient' => $cleanTo,

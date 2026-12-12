@@ -133,3 +133,14 @@ export function decryptCredential(data) {
     return data; // Return original on error for non-auth legacy callers
   }
 }
+
+/**
+ * Signs an outbound webhook payload with HMAC-SHA256 over "<timestamp>.<bodyString>"
+ * to bind the timestamp to the payload and prevent replay attacks.
+ */
+export function signWebhookPayload(secret, timestamp, bodyString) {
+  return crypto
+    .createHmac('sha256', String(secret))
+    .update(`${String(timestamp)}.${String(bodyString)}`)
+    .digest('hex');
+}

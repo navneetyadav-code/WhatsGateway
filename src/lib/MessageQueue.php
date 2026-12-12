@@ -2,26 +2,80 @@
 
 declare(strict_types=1);
 
-function enqueue_message(int $userId, ?int $apiKeyId, string $to, string $message, array $payload = [], int $priority = 5): int
+function normalize_idempotency_key(?string $raw): ?string
 {
+    $clean = trim((string) $raw);
+    if ($clean === '') {
+        return null;
+    }
+    if (strlen($clean) > 128) {
+        throw new InvalidArgumentException('Idempotency-Key must be 128 characters or fewer.');
+    }
+    return $clean;
+}
+
+function find_idempotent_message(int $userId, string $idempotencyKey, ?PDO $pdo = null): ?array
+{
+    $db = $pdo ?? Database::pdo();
+    $stmt = $db->prepare(
+        'SELECT id, status, provider_message_id FROM message_queue WHERE user_id = ? AND idempotency_key = ? LIMIT 1'
+    );
+    $stmt->execute([$userId, $idempotencyKey]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    return $row ?: null;
+}
+
+function enqueue_message(
+    int $userId,
+    ?int $apiKeyId,
+    string $to,
+    string $message,
+    array $payload = [],
+    int $priority = 5,
+    ?string $idempotencyKey = null,
+    ?bool &$wasReplay = null
+): int {
+    $wasReplay = false;
+    $normalizedKey = normalize_idempotency_key($idempotencyKey);
+    $pdo = Database::pdo();
+
+    if ($normalizedKey !== null) {
+        $existing = find_idempotent_message($userId, $normalizedKey, $pdo);
+        if ($existing !== null) {
+            $wasReplay = true;
+            return (int) $existing['id'];
+        }
+    }
+
     $effectivePriority = isset($payload['priority']) ? (int) $payload['priority'] : $priority;
     $effectivePriority = max(1, min(100, $effectivePriority));
 
-    $stmt = Database::pdo()->prepare(
-        'INSERT INTO message_queue (user_id, api_key_id, recipient, message_type, body, payload, priority)
-         VALUES (?, ?, ?, ?, ?, ?, ?)'
-    );
-    $stmt->execute([
-        $userId,
-        $apiKeyId,
-        trim($to),
-        $payload['type'] ?? 'text',
-        $message,
-        json_encode($payload, JSON_UNESCAPED_SLASHES),
-        $effectivePriority,
-    ]);
-
-    $insertId = (int) Database::pdo()->lastInsertId();
+    try {
+        $stmt = $pdo->prepare(
+            'INSERT INTO message_queue (user_id, api_key_id, idempotency_key, recipient, message_type, body, payload, priority)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        );
+        $stmt->execute([
+            $userId,
+            $apiKeyId,
+            $normalizedKey,
+            trim($to),
+            $payload['type'] ?? 'text',
+            $message,
+            json_encode($payload, JSON_UNESCAPED_SLASHES),
+            $effectivePriority,
+        ]);
+        $insertId = (int) $pdo->lastInsertId();
+    } catch (PDOException $e) {
+        if ($normalizedKey !== null && (int) ($e->errorInfo[1] ?? 0) === 1062) {
+            $existing = find_idempotent_message($userId, $normalizedKey, $pdo);
+            if ($existing !== null) {
+                $wasReplay = true;
+                return (int) $existing['id'];
+            }
+        }
+        throw $e;
+    }
 
     try {
         worker_request('POST', 'queue/notify', ['user_id' => $userId], 1);

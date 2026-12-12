@@ -401,8 +401,8 @@ export async function handleDraftEmail(args, context) {
     return { error: 'Email body content is required.' };
   }
 
-  // Generate unique human-friendly draft code
-  const randomSuffix = Math.floor(1000 + Math.random() * 9000);
+  // Generate cryptographic 6-digit draft code
+  const randomSuffix = crypto.randomInt(100000, 1000000);
   const draftCode = `DRAFT-${randomSuffix}`;
 
   try {
@@ -450,11 +450,11 @@ export async function handleConfirmAction(args, context) {
     return { error: 'Database context unavailable for action confirmation.' };
   }
 
-  // Auto-resolve latest pending draft if code not explicitly provided
+  // Auto-resolve latest non-expired pending draft if code not explicitly provided
   if (!draftCode) {
     const [rows] = await db.execute(
       `SELECT draft_code FROM ai_action_drafts
-       WHERE user_id = ? AND conversation_id = ? AND status = 'pending'
+       WHERE user_id = ? AND conversation_id = ? AND status = 'pending' AND (expires_at IS NULL OR expires_at > NOW())
        ORDER BY id DESC LIMIT 1`,
       [userId, conversationId || 0]
     );
@@ -488,10 +488,21 @@ export async function handleConfirmAction(args, context) {
     };
   }
 
+  if (draft.expires_at && new Date(draft.expires_at).getTime() <= Date.now()) {
+    await db.execute(
+      `UPDATE ai_action_drafts SET status = 'expired' WHERE id = ? AND status = 'pending'`,
+      [draft.id]
+    );
+    return {
+      success: false,
+      error: `Draft "${draftCode}" has expired. Please draft a new email.`
+    };
+  }
+
   // Handle Cancellation
   if (action === 'cancel' || action === 'discard') {
     await db.execute(
-      `UPDATE ai_action_drafts SET status = 'cancelled' WHERE id = ?`,
+      `UPDATE ai_action_drafts SET status = 'cancelled' WHERE id = ? AND status = 'pending'`,
       [draft.id]
     );
     return {
@@ -511,8 +522,20 @@ export async function handleConfirmAction(args, context) {
     };
   }
 
-  // Dispatch Email via SMTP
+  // Dispatch Email via SMTP with atomic claim before send
   if (draft.action_type === 'send_email') {
+    const [claimRes] = await db.execute(
+      `UPDATE ai_action_drafts SET status = 'approved'
+       WHERE id = ? AND status = 'pending' AND (expires_at IS NULL OR expires_at > NOW())`,
+      [draft.id]
+    );
+    if (!claimRes || Number(claimRes.affectedRows || 0) !== 1) {
+      return {
+        success: false,
+        error: `Draft "${draftCode}" was already claimed, sent, or expired.`
+      };
+    }
+
     const to = draft.recipient;
     const subject = draft.subject;
     const body = draft.body_content;
@@ -526,6 +549,10 @@ export async function handleConfirmAction(args, context) {
     });
 
     if (!sendResult.success) {
+      await db.execute(
+        `UPDATE ai_action_drafts SET status = 'pending' WHERE id = ? AND status = 'approved'`,
+        [draft.id]
+      );
       return {
         success: false,
         error: `SMTP dispatch failed: ${sendResult.error}`
@@ -533,7 +560,7 @@ export async function handleConfirmAction(args, context) {
     }
 
     await db.execute(
-      `UPDATE ai_action_drafts SET status = 'sent' WHERE id = ?`,
+      `UPDATE ai_action_drafts SET status = 'sent' WHERE id = ? AND status = 'approved'`,
       [draft.id]
     );
 
@@ -1488,7 +1515,13 @@ export class UniversalToolsRegistry {
         return { error: `Pending action "${actionCode}" was not found, has already been executed, or has expired.` };
       }
       const pending = rows[0];
-      await db.execute('UPDATE ai_pending_actions SET status = "confirmed", updated_at = NOW() WHERE id = ?', [pending.id]);
+      const [claimRes] = await db.execute(
+        "UPDATE ai_pending_actions SET status = 'confirmed', updated_at = NOW() WHERE id = ? AND status = 'pending' AND expires_at > NOW()",
+        [pending.id]
+      );
+      if (!claimRes || Number(claimRes.affectedRows || 0) !== 1) {
+        return { error: `Pending action "${actionCode}" was already executed or expired.` };
+      }
       const targetArgs = typeof pending.tool_arguments === 'string' ? JSON.parse(pending.tool_arguments) : (pending.tool_arguments || {});
       return await UniversalToolsRegistry.executeTool(pending.tool_slug, targetArgs, tools, { ...context, skipConfirmation: true });
     }
