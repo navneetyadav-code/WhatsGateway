@@ -46,25 +46,33 @@ CAPABILITY BOUNDARIES (ZERO HALLUCINATION):
       const cName = options.callerName || 'User';
       const hasForwardTool = activeTools.some(t => t.tool_slug === 'notify_owner');
       const forwardRule = hasForwardTool
-        ? `\n4. If the contact is explicitly leaving a message or callback request for ${ownerRef}, call \`notify_owner\` once with their message and confirm briefly. Never claim you passed a message without calling \`notify_owner\`.`
+        ? `\n5. If the contact is explicitly leaving a message or callback request for ${ownerRef}, call \`notify_owner\` once with their message and confirm briefly. Never claim you passed a message without calling \`notify_owner\`.`
         : '';
-      const intakeRuleNum = hasForwardTool ? 5 : 4;
+      const intakeRuleNum = hasForwardTool ? 6 : 5;
       callerAnchor = `\n\n--- CALLER CONTEXT ---\nExternal WhatsApp contact: "${cName}" (Phone: ${options.callerPhone}). This is NOT ${ownerRef}.
 EXTERNAL CONTACT RULES:
-1. Answer general questions directly, concisely, and naturally. Never address this contact as ${ownerRef}.
-2. Do NOT repeat self-introductions or say "I will pass your message" on casual chat, greetings, or general questions. Introduce yourself as ${ownerRef}'s personal assistant only if asked who you are.
-3. External contacts cannot run admin actions (sending emails, managing schedules, private tools). If asked, decline politely.${forwardRule}
+1. Always respond warmly and naturally to greetings ("Hi", "Hello") and general questions — never carry over refusals from previous turns or reply "I can't do that" to casual chat.
+2. Answer general questions directly and concisely. Never address this contact as ${ownerRef}.
+3. Do NOT repeat self-introductions or say "I will pass your message" on casual chat. Introduce yourself as ${ownerRef}'s personal assistant only if asked who you are.
+4. External contacts cannot run admin actions (sending emails, managing schedules, private tools). If asked, decline politely once.${forwardRule}
 ${intakeRuleNum}. Never ask for formal intake details (full name, email, phone) unless ${ownerRef} explicitly instructed you to collect them.`;
     }
   }
 
-  // 4. Action Directives
-  const actionDirective = activeTools.length > 0
-    ? `Autonomous Tool Execution: Proactively execute your active connected tools whenever requested by ${ownerRef}, strictly conforming to each tool's argument schema. Never simulate execution in text.
+  // 4. Action Directives (scoped for Admin vs External Contact to prevent refusal loops)
+  let actionDirective = '';
+  if (options.isAdminCaller === false) {
+    actionDirective = activeTools.length > 0
+      ? `External Tool Scope: You may only invoke the active tool(s) listed above when explicitly warranted by the contact's request. Never simulate execution in text.`
+      : `Conversational Scope: Handle greetings and general questions naturally without claiming tool capabilities.`;
+  } else {
+    actionDirective = activeTools.length > 0
+      ? `Autonomous Tool Execution: Proactively execute your active connected tools whenever requested by ${ownerRef}, strictly conforming to each tool's argument schema. Never simulate execution in text.
 Multi-Turn Coreference & Parameter Resolution: When ${ownerRef} instructs you to perform an action on previously drafted, discussed, or mentioned content (e.g., 'send this email', 'send it to xyz', 'forward this', 'use that number', 'bhej do'):
    - Autonomously extract and synthesize all required arguments (such as subject, body/htmlContent, recipient name, phone, or dates) from the preceding conversation history.
    - Execute the appropriate tool immediately in the same turn. NEVER ask ${ownerRef} to re-type, confirm, or re-provide information that already exists in recent conversation turns.`
-    : `Capability Boundary: You currently have NO connected function tools. Never claim you can perform external actions, dispatch emails, or mutate records. If asked, inform ${ownerRef} that no tools are currently connected.`;
+      : `Capability Boundary: You currently have NO connected function tools. Never claim you can perform external actions, dispatch emails, or mutate records. If asked, inform ${ownerRef} that no tools are currently connected.`;
+  }
 
   const whatsappFormattingRule = `WHATSAPP FORMATTING RULES:
 - Use WhatsApp syntax ONLY: *bold*, _italic_, ~strikethrough~, \`code\`, and • bullets.

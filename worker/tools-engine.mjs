@@ -602,7 +602,7 @@ export function hasOwnerForwardIntent(text, ownerName = '') {
   const raw = String(text || '').trim();
   if (!raw || raw.length < 4) return false;
 
-  const explicitPhraseRe = /\b(tell|inform|ask|remind|update|notify|ping|forward|pass\s+(?:this|a|my|the)?\s*message|leave\s+(?:a\s+)?message|call\s*(?:me\s+)?back|talk\s+to|speak\s+(?:to|with)|connect\s+(?:me\s+)?(?:to|with)|urgent|waiting\s+(?:for|outside)|bata\s*do|bata\s*dena|bol\s*do|bol\s*dena|keh\s*dena|baat\s*kar(?:ni|na|wa)|call\s*karwa|message\s*(?:de|bhej|pohcha))\b/i;
+  const explicitPhraseRe = /\b(tell|inform|ask|remind|update|notify|ping|forward|pass\s+(?:this|a|my|the)?\s*message|leave\s+(?:a\s+)?message|call\s*(?:me\s+)?back|talk\s+to|speak\s+(?:to|with)|connect\s+(?:me\s+)?(?:to|with)|schedule|appointment|meeting|urgent|waiting\s+(?:for|outside)|bolo|kaho|batao|puchho|pucho|bata\s*do|bata\s*dena|bol\s*do|bol\s*dena|keh\s*do|keh\s*dena|baat\s*kar(?:ni|na|wa)|call\s*karwa|message\s*(?:de|bhej|pohcha))\b/i;
   if (explicitPhraseRe.test(raw)) {
     return true;
   }
@@ -610,8 +610,8 @@ export function hasOwnerForwardIntent(text, ownerName = '') {
   const cleanOwner = String(ownerName || '').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   if (cleanOwner && cleanOwner.toLowerCase() !== 'boss' && cleanOwner.toLowerCase() !== 'the owner') {
     const ownerRe = new RegExp(`\\b${cleanOwner}\\b`, 'i');
-    const actionWithOwnerRe = /\b(kahan|where|busy|free|available|call|meet|meeting|milna|aana|msg|message|urgent|kab)\b/i;
-    if (ownerRe.test(raw) && actionWithOwnerRe.test(raw)) {
+    const directedAtOwnerRe = new RegExp(`\\b(with|for|to|ko|se|ka|ki|ke)\\s+${cleanOwner}\\b|\\b${cleanOwner}\\s+(ko|se|kahan|where|busy|free|available|call|meet|meeting|milna|aana|msg|message|urgent|kab)\\b`, 'i');
+    if (ownerRe.test(raw) && directedAtOwnerRe.test(raw)) {
       return true;
     }
   }
@@ -697,7 +697,6 @@ export async function handleNotifyOwner(args, context) {
   return {
     success: true,
     delivered: true,
-    recipient_phone: targetPhone,
     message: `Delivered the message to ${ownerName || 'the owner'} on WhatsApp.`
   };
 }
