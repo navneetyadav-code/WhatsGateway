@@ -23,22 +23,38 @@ $apiKey = trim((string) ($input['api_key'] ?? ''));
 $pdo = Database::pdo();
 $userId = (int) $user['id'];
 
-// If ID is provided, look up saved key and its customized model
+// If ID is provided, look up saved key and prevent redirecting saved API key to an attacker-supplied endpoint
 $keyModel = null;
 $keyEndpoint = null;
+$usingSavedKey = false;
 if ($id !== null) {
     $stmt = $pdo->prepare('SELECT id, provider, api_key, label, model, endpoint FROM ai_provider_keys WHERE id = ? AND user_id = ? LIMIT 1');
     $stmt->execute([$id, $userId]);
     $keyRow = $stmt->fetch();
-    if ($keyRow) {
-        $rowProv = (string) $keyRow['provider'];
-        $provider = ($rowProv === 'openrouter') ? 'custom' : $rowProv;
-        $keyModel = !empty($keyRow['model']) ? trim((string) $keyRow['model']) : null;
-        $keyEndpoint = !empty($keyRow['endpoint']) ? trim((string) $keyRow['endpoint']) : null;
-        if ($apiKey === '') {
-            $apiKey = decrypt_credential((string) $keyRow['api_key']);
-        }
+    if (!$keyRow) {
+        json_response(['ok' => false, 'error' => 'AI provider key not found.'], 404);
+        exit;
     }
+
+    $rowProv = (string) $keyRow['provider'];
+    $savedProvider = ($rowProv === 'openrouter') ? 'custom' : $rowProv;
+    $keyModel = !empty($keyRow['model']) ? trim((string) $keyRow['model']) : null;
+    $keyEndpoint = !empty($keyRow['endpoint']) ? trim((string) $keyRow['endpoint']) : null;
+
+    if ($apiKey === '') {
+        $usingSavedKey = true;
+        $requestedEndpoint = trim((string) ($input['endpoint'] ?? ''));
+        if (($provider !== '' && $provider !== $savedProvider)
+            || ($requestedEndpoint !== '' && $requestedEndpoint !== (string) ($keyEndpoint ?? ''))) {
+            json_response([
+                'ok' => false,
+                'error' => 'Cannot override provider or endpoint when testing a saved API key. Supply the API key explicitly to test a different endpoint.',
+            ], 422);
+            exit;
+        }
+        $apiKey = decrypt_credential((string) $keyRow['api_key']);
+    }
+    $provider = $savedProvider;
 }
 
 if ($apiKey === '') {
