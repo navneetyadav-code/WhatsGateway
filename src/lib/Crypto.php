@@ -78,10 +78,11 @@ final class Crypto
     }
 
     /**
-     * Decrypts AES-256-GCM ciphertext.
-     * Gracefully returns unencrypted input if not prefixed with enc:v1: for backward compatibility.
+     * Strictly decrypts AES-256-GCM ciphertext.
+     * Passes through legacy unencrypted values (not prefixed with enc:v1:).
+     * Throws RuntimeException on malformed payloads or key mismatches.
      */
-    public static function decrypt(string $data): string
+    public static function decryptStrict(string $data): string
     {
         if ($data === '' || !str_starts_with($data, self::PREFIX)) {
             return $data; // Legacy unencrypted plaintext fallback
@@ -90,7 +91,7 @@ final class Crypto
         $raw = substr($data, strlen(self::PREFIX));
         $combined = base64_decode($raw, true);
         if ($combined === false || strlen($combined) < (self::IV_LEN + self::TAG_LEN)) {
-            return $data;
+            throw new RuntimeException('Encrypted credential payload is truncated or malformed.');
         }
 
         $iv = substr($combined, 0, self::IV_LEN);
@@ -107,7 +108,24 @@ final class Crypto
             $tag
         );
 
-        return ($decrypted !== false) ? $decrypted : $data;
+        if ($decrypted === false) {
+            throw new RuntimeException('Failed to decrypt credential (APP_KEY / SYSTEM_API_SECRET / WORKER_TOKEN mismatch).');
+        }
+
+        return $decrypted;
+    }
+
+    /**
+     * Decrypts AES-256-GCM ciphertext.
+     * Gracefully returns original input on failure or if not prefixed with enc:v1: for backward compatibility.
+     */
+    public static function decrypt(string $data): string
+    {
+        try {
+            return self::decryptStrict($data);
+        } catch (\Throwable $e) {
+            return $data;
+        }
     }
 }
 
@@ -122,4 +140,9 @@ function encrypt_credential(string $plaintext): string
 function decrypt_credential(string $data): string
 {
     return Crypto::decrypt($data);
+}
+
+function decrypt_credential_strict(string $data): string
+{
+    return Crypto::decryptStrict($data);
 }

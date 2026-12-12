@@ -135,8 +135,12 @@ test('Issue #42: corrupt local creds.json does not block DB restore', async () =
 
   try {
     const validCreds = JSON.stringify({ registered: true, me: { id: '222@s.whatsapp.net' } });
+    const preKey = JSON.stringify({ private: 'k1', public: 'k2' });
     const db = makeMockDb({
-      rows: [{ key_id: 'creds.json', value: encryptCredential(validCreds) }]
+      rows: [
+        { key_id: 'creds.json', value: encryptCredential(validCreds) },
+        { key_id: 'pre-key-1.json', value: encryptCredential(preKey) }
+      ]
     });
 
     // Write corrupt local creds.json
@@ -214,4 +218,91 @@ test('Issue #42: schema.sql and prod/schema_production.sql include whatsapp_auth
     assert.match(sql, /`storage_driver` enum\('database_encrypted','persistent_disk'\)/, `${name} must define storage_driver`);
     assert.match(sql, /`lease_expires_at` timestamp/, `${name} must define lease_expires_at`);
   }
+});
+
+import { execFileSync } from 'node:child_process';
+
+test('Residual Gap 1: valid creds.json with missing signal-key files triggers DB restore', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wa-missing-keys-'));
+  const authDir = join(dir, 'user_6');
+  const prevKey = process.env.APP_KEY;
+  process.env.APP_KEY = 'test-signal-keys-32-chars-secret!';
+
+  try {
+    const validCreds = JSON.stringify({ registered: true, me: { id: '333@s.whatsapp.net' } });
+    const preKey = JSON.stringify({ private: 'p', public: 'q' });
+    const db = makeMockDb({
+      rows: [
+        { key_id: 'creds.json', value: encryptCredential(validCreds) },
+        { key_id: 'pre-key-1.json', value: encryptCredential(preKey) }
+      ]
+    });
+
+    const fs = await import('node:fs');
+    fs.mkdirSync(authDir, { recursive: true });
+    writeFileSync(join(authDir, 'creds.json'), validCreds, 'utf8');
+
+    const localBefore = await validateLocalAuthDir(authDir);
+    assert.equal(localBefore.valid, false);
+    assert.equal(localBefore.reason, 'missing_signal_keys');
+
+    const result = await restoreSessionFromDb(6, authDir, db, null);
+    assert.equal(result.ok, true);
+    assert.equal(result.source, 'db');
+    assert.equal(existsSync(join(authDir, 'pre-key-1.json')), true);
+  } finally {
+    if (prevKey === undefined) delete process.env.APP_KEY;
+    else process.env.APP_KEY = prevKey;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Residual Gap 1b: valid creds.json with corrupt signal-key file triggers DB restore', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wa-corrupt-keys-'));
+  const authDir = join(dir, 'user_7');
+  const prevKey = process.env.APP_KEY;
+  process.env.APP_KEY = 'test-corrupt-keys-32-chars-secret';
+
+  try {
+    const validCreds = JSON.stringify({ registered: true, me: { id: '444@s.whatsapp.net' } });
+    const preKey = JSON.stringify({ private: 'p2', public: 'q2' });
+    const db = makeMockDb({
+      rows: [
+        { key_id: 'creds.json', value: encryptCredential(validCreds) },
+        { key_id: 'pre-key-1.json', value: encryptCredential(preKey) }
+      ]
+    });
+
+    const fs = await import('node:fs');
+    fs.mkdirSync(authDir, { recursive: true });
+    writeFileSync(join(authDir, 'creds.json'), validCreds, 'utf8');
+    writeFileSync(join(authDir, 'pre-key-1.json'), '{not-valid-json', 'utf8');
+
+    const result = await restoreSessionFromDb(7, authDir, db, null);
+    assert.equal(result.ok, true);
+    assert.equal(result.source, 'db');
+    assert.equal(JSON.parse(readFileSync(join(authDir, 'pre-key-1.json'), 'utf8')).private, 'p2');
+  } finally {
+    if (prevKey === undefined) delete process.env.APP_KEY;
+    else process.env.APP_KEY = prevKey;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Residual Gap 2: PHP Crypto::decryptStrict throws RuntimeException on key mismatch', () => {
+  const phpCode = `
+    require 'src/lib/Crypto.php';
+    putenv('APP_KEY=php-key-one-32-chars-minimum-123');
+    $enc = Crypto::encrypt('super-secret-api-key');
+    putenv('APP_KEY=php-key-two-different-secret-456');
+    try {
+      Crypto::decryptStrict($enc);
+      echo 'NO_THROW';
+      exit(1);
+    } catch (RuntimeException $e) {
+      echo 'THREW_STRICT';
+    }
+  `;
+  const out = execFileSync('php', ['-r', phpCode], { encoding: 'utf8' });
+  assert.equal(out.trim(), 'THREW_STRICT');
 });
