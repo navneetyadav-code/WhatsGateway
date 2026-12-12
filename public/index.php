@@ -1433,25 +1433,41 @@ if ($page === 'session-auto-sleep' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect_to("index.php?page={$returnTo}");
 }
 
+function apply_storage_driver_change(int $userId, string $driver): array
+{
+    $normalized = ($driver === 'persistent_disk') ? 'persistent_disk' : 'database_encrypted';
+    $res = worker_request('POST', "sessions/{$userId}/storage-driver", [
+        'storage_driver' => $normalized,
+    ], 5);
+
+    if (!is_array($res) || empty($res['ok'])) {
+        $msg = is_array($res) && !empty($res['error'])
+            ? (string) $res['error']
+            : 'Worker failed to apply storage driver change.';
+        throw new \RuntimeException($msg);
+    }
+
+    return $res;
+}
+
 if ($page === 'settings-storage-driver' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
     $rawDriver = trim((string) ($_POST['storage_driver'] ?? 'database_encrypted'));
     $driver = ($rawDriver === 'persistent_disk') ? 'persistent_disk' : 'database_encrypted';
 
-    $stmt = Database::pdo()->prepare(
-        'UPDATE whatsapp_sessions SET storage_driver = ?, updated_at = NOW() WHERE user_id = ?'
-    );
-    $stmt->execute([$driver, (int) $user['id']]);
-
     try {
-        worker_request('POST', "sessions/{$user['id']}/storage-driver", [
-            'storage_driver' => $driver,
-        ], 5);
-    } catch (\Throwable $e) {}
+        $res = apply_storage_driver_change((int) $user['id'], $driver);
+        $driverName = $driver === 'persistent_disk' ? 'Persistent Disk' : 'Encrypted Database';
+        if (!empty($res['warning'])) {
+            flash('warning', "Storage driver updated to {$driverName}. Warning: {$res['warning']}");
+        } else {
+            flash('success', "Session memory storage driver updated to {$driverName}.");
+        }
+    } catch (\Throwable $e) {
+        flash('error', 'Failed to update storage driver: ' . $e->getMessage());
+    }
 
-    $driverName = $driver === 'persistent_disk' ? 'Persistent Disk' : 'Encrypted Database';
-    flash('success', "Session memory storage driver updated to {$driverName}.");
     redirect_to('index.php?page=settings');
 }
 
@@ -1590,6 +1606,13 @@ if ($page === 'onboarding-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         flash('error', 'Failed to save workspace setup. Please try again.');
         redirect_to('index.php?page=onboarding');
+    }
+
+    try {
+        apply_storage_driver_change($userId, $storageDriver);
+    } catch (\Throwable $e) {
+        flash('error', 'Workspace saved, but worker failed to apply storage driver: ' . $e->getMessage());
+        redirect_to('index.php?page=settings');
     }
 
     if ($rawMode === 'api_only') {

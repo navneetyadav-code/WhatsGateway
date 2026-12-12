@@ -44,22 +44,33 @@ export function encryptCredential(plaintext) {
   return PREFIX + combined.toString('base64');
 }
 
+export class CredentialDecryptError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'CredentialDecryptError';
+  }
+}
+
 /**
- * Decrypts an AES-256-GCM encrypted string.
- * Gracefully returns original plaintext if not prefixed with enc:v1: (backward compatibility).
+ * Strictly decrypts an AES-256-GCM encrypted string.
+ * Passes through legacy unencrypted values (not prefixed with enc:v1:).
+ * Throws CredentialDecryptError on malformed payloads or key mismatches.
  */
-export function decryptCredential(data) {
-  if (!data || typeof data !== 'string' || !data.startsWith(PREFIX)) {
-    return data || '';
+export function decryptCredentialStrict(data) {
+  if (!data || typeof data !== 'string') {
+    return '';
+  }
+  if (!data.startsWith(PREFIX)) {
+    return data;
+  }
+
+  const raw = data.slice(PREFIX.length);
+  const combined = Buffer.from(raw, 'base64');
+  if (combined.length < (IV_LEN + TAG_LEN)) {
+    throw new CredentialDecryptError('Encrypted credential payload is truncated or malformed.');
   }
 
   try {
-    const raw = data.slice(PREFIX.length);
-    const combined = Buffer.from(raw, 'base64');
-    if (combined.length < (IV_LEN + TAG_LEN)) {
-      return data;
-    }
-
     const iv = combined.subarray(0, IV_LEN);
     const tag = combined.subarray(IV_LEN, IV_LEN + TAG_LEN);
     const ciphertext = combined.subarray(IV_LEN + TAG_LEN);
@@ -70,7 +81,25 @@ export function decryptCredential(data) {
 
     const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
     return decrypted.toString('utf8');
+  } catch (err) {
+    throw new CredentialDecryptError(
+      `Failed to decrypt credential (APP_KEY / SYSTEM_API_SECRET / WORKER_TOKEN mismatch): ${err.message}`
+    );
+  }
+}
+
+/**
+ * Decrypts an AES-256-GCM encrypted string.
+ * Gracefully returns original plaintext if not prefixed with enc:v1: (backward compatibility).
+ */
+export function decryptCredential(data) {
+  if (!data || typeof data !== 'string' || !data.startsWith(PREFIX)) {
+    return data || '';
+  }
+
+  try {
+    return decryptCredentialStrict(data);
   } catch {
-    return data; // Return original on error (prevents crashing if key mismatch)
+    return data; // Return original on error for non-auth legacy callers
   }
 }

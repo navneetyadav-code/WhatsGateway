@@ -39,6 +39,10 @@ import { decryptCredential } from './crypto-helper.mjs';
 import {
   restoreSessionFromDb,
   clearSessionFromDb,
+  clearAuthState,
+  quarantineAuthDir,
+  validateLocalAuthDir,
+  hasRegisteredDbAuth,
   backupSessionToDb,
   syncKeyFileToDb,
   wrapAuthStateWithDbSync
@@ -469,31 +473,34 @@ function parseEmojiPool(rawValue) {
 }
 
 async function updateSessionRecord(userId, session) {
-  try {
-    if (supportsSleepingColumn) {
-      await db.execute(
-        `UPDATE whatsapp_sessions
-         SET status = ?, sleeping = ?, phone = ?, push_name = ?,
-             connected_at = IF(? = 'connected', NOW(), connected_at),
-             disconnected_at = IF(? IN ('disconnected', 'error', 'idle'), NOW(), disconnected_at),
-             last_error = ?
-         WHERE user_id = ?`,
-        [session.state, Number(Boolean(session.sleeping)), session.phone, session.pushName, session.state, session.state, session.error, userId]
-      );
-      return;
-    }
+  const includeSleeping = supportsSleepingColumn;
+  const sets = [
+    'status = ?',
+    ...(includeSleeping ? ['sleeping = ?'] : []),
+    'phone = ?',
+    'push_name = ?',
+    "connected_at = IF(? = 'connected', NOW(), connected_at)",
+    "disconnected_at = IF(? IN ('disconnected', 'error', 'idle'), NOW(), disconnected_at)",
+    'last_error = ?'
+  ];
+  const params = [
+    session.state,
+    ...(includeSleeping ? [Number(Boolean(session.sleeping))] : []),
+    session.phone,
+    session.pushName,
+    session.state,
+    session.state,
+    session.error,
+    userId
+  ];
 
+  try {
     await db.execute(
-      `UPDATE whatsapp_sessions
-       SET status = ?, phone = ?, push_name = ?,
-           connected_at = IF(? = 'connected', NOW(), connected_at),
-           disconnected_at = IF(? IN ('disconnected', 'error', 'idle'), NOW(), disconnected_at),
-           last_error = ?
-       WHERE user_id = ?`,
-      [session.state, session.phone, session.pushName, session.state, session.state, session.error, userId]
+      `UPDATE whatsapp_sessions SET ${sets.join(', ')} WHERE user_id = ?`,
+      params
     );
   } catch (error) {
-    if (supportsSleepingColumn && isMissingSleepingColumnError(error)) {
+    if (includeSleeping && isMissingSleepingColumnError(error)) {
       supportsSleepingColumn = false;
       await updateSessionRecord(userId, session);
       return;
@@ -864,8 +871,8 @@ async function acquireSessionLease(userId, workerId, leaseSeconds = 30) {
     }
     return false;
   } catch (err) {
-    logger.warn({ err: err.message, userId }, 'Error checking session lease, allowing local session startup');
-    return true;
+    logger.error({ err: err.message, userId }, 'Error checking session lease; failing closed to prevent split-brain session');
+    return false;
   }
 }
 
@@ -898,7 +905,10 @@ async function acquireSessionLeaseWithRetry(userId, workerId, leaseSeconds = 30,
   return false;
 }
 
-async function startSession(userId, force = false, waitForReady = true) {
+async function startSession(userId, forceOrOptions = false, waitForReady = true) {
+  const { restart, resetAuth } = typeof forceOrOptions === 'object' && forceOrOptions !== null
+    ? { restart: Boolean(forceOrOptions.restart), resetAuth: Boolean(forceOrOptions.resetAuth) }
+    : { restart: Boolean(forceOrOptions), resetAuth: false };
   const session = getSession(userId);
 
   try {
@@ -920,7 +930,7 @@ async function startSession(userId, force = false, waitForReady = true) {
     logger.warn({ err: err.message, userId }, 'Could not read auto_sleep settings from database in startSession');
   }
 
-  if (!force && ((session.state === 'connected' && session.sock) || session.starting)) {
+  if (!restart && ((session.state === 'connected' && session.sock) || session.starting)) {
     if (waitForReady && session.starting) {
       await session.starting;
     }
@@ -936,7 +946,7 @@ async function startSession(userId, force = false, waitForReady = true) {
     logger.warn({ userId, workerId: WORKER_ID }, 'Skipping session startup: active lease held by another worker replica; scheduling retry');
     session.state = 'disconnected';
     session.error = 'Session is active on another worker instance. Retrying handover...';
-    if (!force && !session.sleeping && !session.reconnectTimer) {
+    if (!restart && !session.sleeping && !session.reconnectTimer) {
       session.reconnectTimer = setTimeout(() => {
         session.reconnectTimer = null;
         startSession(userId, false, false).catch((err) => {
@@ -952,27 +962,23 @@ async function startSession(userId, force = false, waitForReady = true) {
   session.error = null;
 
   const authDir = join(SESSION_DIR, `user_${userId}`);
-  // Restore encrypted session keys from MySQL BEFORE checking whether creds.json is registered.
-  // Otherwise, on a fresh container redeploy (empty disk), force=true would see no local creds.json
-  // and wipe valid encrypted keys from the database before restoring them.
-  await restoreSessionFromDb(userId, authDir, db, logger);
+  const restoreResult = await restoreSessionFromDb(userId, authDir, db, logger);
+  if (!restoreResult.ok && restoreResult.reason === 'decrypt_error') {
+    await releaseSessionLease(userId, WORKER_ID);
+    session.state = 'error';
+    session.error = 'Encryption key mismatch while restoring WhatsApp session. Check APP_KEY / WORKER_TOKEN consistency; saved DB credentials were preserved.';
+    await updateSessionRecord(userId, session);
+    return session;
+  }
 
-  if (force) {
-    try {
-      const credsFile = join(authDir, 'creds.json');
-      let isRegistered = false;
-      if (existsSync(credsFile)) {
-        try {
-          const parsed = JSON.parse(readFileSync(credsFile, 'utf8') || '{}');
-          isRegistered = Boolean(parsed.registered);
-        } catch (_) {}
-      }
-      if (!isRegistered) {
-        logger.info({ userId, authDir }, 'Removing stale unregistered WhatsApp auth before starting new QR flow');
-        await rm(authDir, { recursive: true, force: true });
-        await clearSessionFromDb(userId, db, logger);
-      }
-    } catch (_) {}
+  if (resetAuth) {
+    const local = await validateLocalAuthDir(authDir);
+    if (!local.registered) {
+      await clearAuthState(userId, authDir, db, logger, {
+        clearDb: true,
+        reason: 'explicit_reset_unregistered'
+      });
+    }
   }
 
   session.starting = (async () => {
@@ -1109,41 +1115,47 @@ async function startSession(userId, force = false, waitForReady = true) {
             || disconnectMessage.toLowerCase().includes('replaced');
           const isQrExpired = disconnectMessage.includes('QR refs attempts ended');
 
-          if (isTransientBadSession && (session.badSessionRetries || 0) < 2) {
+          if ((isTransientBadSession || isHardInvalidSession) && (session.badSessionRetries || 0) < 2) {
             session.badSessionRetries = (session.badSessionRetries || 0) + 1;
-            logger.warn({ userId, code, disconnectMessage, attempt: session.badSessionRetries }, 'Transient badSession received; attempting reconnect without wiping auth keys');
+            logger.warn({ userId, code, disconnectMessage, attempt: session.badSessionRetries }, 'Recoverable session error received; quarantining local auth and re-restoring from DB');
             destroySocket(session);
+            await quarantineAuthDir(authDir, logger);
             session.state = 'disconnected';
             session.qr = null;
             session.hasQr = false;
-            session.error = `Transient WhatsApp session error [code=${code ?? 'unknown'}] (retry ${session.badSessionRetries}/2)${disconnectMessage ? ': ' + disconnectMessage : ''}`;
+            session.error = `Recoverable WhatsApp session error [code=${code ?? 'unknown'}] (retry ${session.badSessionRetries}/2)${disconnectMessage ? ': ' + disconnectMessage : ''}`;
             await updateSessionRecord(userId, session);
             session.reconnectTimer = setTimeout(() => {
               session.reconnectTimer = null;
-              startSession(userId, false).catch((error) => {
-                logger.error({ error, userId }, 'Reconnect after transient badSession failed');
+              startSession(userId, { restart: false, resetAuth: false }).catch((error) => {
+                logger.error({ error, userId }, 'Reconnect after recoverable session error failed');
               });
             }, 3000);
             return;
           }
 
           if (isLoggedOut || isHardInvalidSession || isTransientBadSession) {
-            logger.warn({ userId, code, disconnectMessage, badSessionRetries: session.badSessionRetries || 0 }, 'Unrecoverable WhatsApp disconnect; clearing saved session');
+            const shouldClearDb = isLoggedOut;
+            logger.warn({ userId, code, disconnectMessage, shouldClearDb, badSessionRetries: session.badSessionRetries || 0 }, 'WhatsApp disconnect; clearing local auth state');
             destroySocket(session);
-            try { await rm(authDir, { recursive: true, force: true }); } catch (e) {}
-            try { await clearSessionFromDb(userId, db, logger); } catch (e) {}
-            session.state = 'idle';
+            await clearAuthState(userId, authDir, db, logger, {
+              clearDb: shouldClearDb,
+              reason: isLoggedOut ? 'whatsapp_logged_out' : 'invalid_local_session_after_retries'
+            });
+            session.state = isLoggedOut ? 'idle' : 'error';
             session.qr = null;
             session.hasQr = false;
             session.pairingCode = null;
-            session.phone = null;
-            session.pushName = null;
-            session.profilePicture = null;
+            if (isLoggedOut) {
+              session.phone = null;
+              session.pushName = null;
+              session.profilePicture = null;
+            }
             session.badSessionRetries = 0;
             const reasonDetail = `[code=${code ?? 'unknown'}${disconnectMessage ? ', ' + disconnectMessage : ''}]`;
             session.error = isLoggedOut
               ? `Device was unlinked ${reasonDetail}. Please click Connect to scan again.`
-              : `Saved WhatsApp login was invalid ${reasonDetail}. Click Connect to generate a fresh QR code.`;
+              : `WhatsApp session failed after recovery retries ${reasonDetail}. Saved DB credentials were preserved; click Connect to retry or Logout to re-pair.`;
             await updateSessionRecord(userId, session);
             return;
           }
@@ -1176,12 +1188,21 @@ async function startSession(userId, force = false, waitForReady = true) {
 
           if (isQrExpired) {
             destroySocket(session);
-            try { await rm(authDir, { recursive: true, force: true }); } catch (e) {}
-            try { await clearSessionFromDb(userId, db, logger); } catch (e) {}
-            session.state = 'idle';
+            const local = await validateLocalAuthDir(authDir);
+            if (!local.registered) {
+              await clearAuthState(userId, authDir, db, logger, {
+                clearDb: true,
+                reason: 'qr_expired_unregistered'
+              });
+              session.state = 'idle';
+              session.error = 'QR code expired. Click Connect to generate a new QR code.';
+            } else {
+              logger.warn({ userId }, 'QR-expired disconnect observed on already-registered session; preserving DB auth');
+              session.state = 'disconnected';
+              session.error = 'QR session interrupted; saved credentials preserved. Click Connect to reconnect.';
+            }
             session.qr = null;
             session.hasQr = false;
-            session.error = 'QR code expired. Click Connect to generate a new QR code.';
             await updateSessionRecord(userId, session);
             return;
           }
@@ -3240,7 +3261,7 @@ app.post('/queue/notify', (req, res) => {
 const REQUIRED_TABLES = [
   'users', 'api_keys', 'api_request_logs', 'campaigns', 'chatbot_rules', 'contacts',
   'login_attempts', 'message_logs', 'message_queue', 'password_resets',
-  'webhooks', 'webhook_deliveries', 'whatsapp_sessions'
+  'webhooks', 'webhook_deliveries', 'whatsapp_sessions', 'whatsapp_auth_keys'
 ];
 
 async function databaseHealth() {
@@ -3471,8 +3492,8 @@ app.get('/sessions/:userId/status', (req, res) => {
 app.post('/sessions/:userId/start', async (req, res) => {
   try {
     const existing = getSession(req.params.userId);
-    const force = !['connected', 'connecting', 'qr'].includes(existing.state);
-    const session = await startSession(req.params.userId, force, false);
+    const restart = !['connected', 'connecting', 'qr'].includes(existing.state);
+    const session = await startSession(req.params.userId, { restart, resetAuth: false }, false);
     res.json({ ok: true, session: publicSession(session) });
   } catch (error) {
     const session = getSession(req.params.userId);
@@ -3582,12 +3603,10 @@ app.post('/sessions/:userId/logout', async (req, res) => {
     session.error = error.message;
   } finally {
     destroySocket(session);
-    try {
-      await rm(authDir, { recursive: true, force: true });
-    } catch (e) {}
-    try {
-      await clearSessionFromDb(req.params.userId, db, logger);
-    } catch (e) {}
+    await clearAuthState(req.params.userId, authDir, db, logger, {
+      clearDb: true,
+      reason: 'explicit_user_logout'
+    });
   }
 
   sessions.set(req.params.userId, emptySession(req.params.userId));
@@ -3640,22 +3659,43 @@ app.post('/sessions/:userId/storage-driver', async (req, res) => {
   const rawDriver = String(req.body?.storage_driver || '').trim().toLowerCase();
   const driver = (rawDriver === 'persistent_disk') ? 'persistent_disk' : 'database_encrypted';
   const authDir = join(SESSION_DIR, `user_${userId}`);
+  const isEphemeralHost = String(process.env.RENDER || '').toLowerCase() === 'true' && !process.env.RENDER_DISK_PATH;
 
   try {
-    await db.execute(
-      `UPDATE whatsapp_sessions SET storage_driver = ? WHERE user_id = ?`,
-      [driver, userId]
-    );
-
+    let warning = null;
     if (driver === 'persistent_disk') {
-      // Purge database copies to enforce strict persistent disk isolation
-      await clearSessionFromDb(userId, db, logger);
+      if (isEphemeralHost) {
+        warning = 'Ephemeral container filesystem detected (RENDER=true without RENDER_DISK_PATH); session files may be lost on redeploy.';
+      }
+      let local = await validateLocalAuthDir(authDir);
+      if (!local.valid && await hasRegisteredDbAuth(userId, db)) {
+        const restored = await restoreSessionFromDb(userId, authDir, db, logger);
+        if (!restored.ok) {
+          return res.status(409).json({
+            ok: false,
+            error: 'Cannot switch to persistent_disk: failed to verify or restore local auth copy; DB backup preserved.'
+          });
+        }
+        local = await validateLocalAuthDir(authDir);
+      }
+
+      await db.execute(
+        `UPDATE whatsapp_sessions SET storage_driver = ? WHERE user_id = ?`,
+        [driver, userId]
+      );
+
+      if (local.valid) {
+        await clearSessionFromDb(userId, db, logger);
+      }
     } else {
-      // Encrypted database mode: immediately back up current keys from disk if present
+      await db.execute(
+        `UPDATE whatsapp_sessions SET storage_driver = ? WHERE user_id = ?`,
+        [driver, userId]
+      );
       await backupSessionToDb(userId, authDir, db, logger);
     }
 
-    res.json({ ok: true, user_id: Number(userId), storage_driver: driver });
+    res.json({ ok: true, user_id: Number(userId), storage_driver: driver, ...(warning ? { warning } : {}) });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }
@@ -3813,10 +3853,11 @@ async function startWorker() {
         s.autoSleepTimeoutSeconds = Math.max(15, Math.min(86400, Number(row.auto_sleep_timeout_seconds) || 60));
       }
 
-      // Auto-reconnect previously linked sessions so WhatsApp Baileys sockets are restored on worker startup
-      if ((row.status === 'connected' || (row.status === 'disconnected' && row.phone)) && !s.sleeping) {
-        logger.info({ userId: uid }, 'Auto-reconnecting active WhatsApp session socket on worker startup');
-        startSession(uid, false, false).catch((reconnectErr) => {
+      // Auto-reconnect any registered/previously linked session on worker startup unless sleeping or logged out
+      const hasDbAuth = await hasRegisteredDbAuth(uid, db);
+      if (!s.sleeping && row.status !== 'logged_out' && (row.status === 'connected' || (row.status === 'disconnected' && row.phone) || hasDbAuth)) {
+        logger.info({ userId: uid, status: row.status, hasDbAuth }, 'Auto-reconnecting WhatsApp session socket on worker startup');
+        startSession(uid, { restart: false, resetAuth: false }, false).catch((reconnectErr) => {
           logger.warn({ err: reconnectErr.message, userId: uid }, 'Failed to auto-reconnect session on worker startup');
         });
       }
@@ -3848,14 +3889,14 @@ async function startWorker() {
         }
         if (sess?.sock) {
           try { sess.sock.end(); } catch (_) {}
-          const credsPath = join(SESSION_DIR, `user_${uid}`, 'creds.json');
-          if (existsSync(credsPath)) {
-            credsTasks.push(
-              readFile(credsPath, 'utf8')
-                .then((content) => syncKeyFileToDb(uid, 'creds.json', content, db, logger))
-                .catch(() => {})
-            );
-          }
+        }
+        const credsPath = join(SESSION_DIR, `user_${uid}`, 'creds.json');
+        if (existsSync(credsPath)) {
+          credsTasks.push(
+            readFile(credsPath, 'utf8')
+              .then((content) => syncKeyFileToDb(uid, 'creds.json', content, db, logger))
+              .catch(() => {})
+          );
         }
       }
       // Release leases immediately so the incoming Render container can take over without waiting 30s

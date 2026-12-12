@@ -237,11 +237,26 @@ CREATE TABLE `whatsapp_sessions` (
   `connected_at` timestamp NULL DEFAULT NULL,
   `disconnected_at` timestamp NULL DEFAULT NULL,
   `last_error` text DEFAULT NULL,
+  `storage_driver` enum('database_encrypted','persistent_disk') NOT NULL DEFAULT 'database_encrypted',
+  `locked_by` varchar(120) DEFAULT NULL,
+  `lease_expires_at` timestamp NULL DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `user_id` (`user_id`),
   CONSTRAINT `fk_whatsapp_sessions_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `whatsapp_auth_keys` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `user_id` bigint(20) unsigned NOT NULL,
+  `key_id` varchar(191) NOT NULL,
+  `value` longtext NOT NULL,
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_user_key` (`user_id`, `key_id`),
+  KEY `idx_auth_keys_user` (`user_id`),
+  CONSTRAINT `fk_whatsapp_auth_keys_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 
