@@ -16,9 +16,12 @@ import { verifyCallerRole, validateToolAcl } from './ai-security.mjs';
 export function buildPersonalPrompt(systemPersona, options = {}) {
   const rawOwner = (options.ownerName || '').trim();
   const ownerRef = rawOwner ? rawOwner : 'the owner';
-  const customPersona = (systemPersona && systemPersona.trim())
-    ? systemPersona.trim()
-    : `You are the dedicated Personal AI Assistant to ${ownerRef}.`;
+  const isExternalCaller = options.isAdminCaller === false;
+  const customPersona = isExternalCaller
+    ? `You are the personal AI assistant to ${ownerRef}. You are speaking with an external WhatsApp contact, NOT ${ownerRef}.`
+    : ((systemPersona && systemPersona.trim())
+        ? systemPersona.trim()
+        : `You are the dedicated Personal AI Assistant to ${ownerRef}.`);
 
   // 1. Tool capabilities manifest
   const activeTools = Array.isArray(options.availableTools) ? options.availableTools : [];
@@ -46,15 +49,16 @@ CAPABILITY BOUNDARIES (ZERO HALLUCINATION):
       const cName = options.callerName || 'User';
       const hasForwardTool = activeTools.some(t => t.tool_slug === 'notify_owner');
       const forwardRule = hasForwardTool
-        ? `\n5. If the contact is explicitly leaving a message or callback request for ${ownerRef}, call \`notify_owner\` once with their message and confirm briefly. Never claim you passed a message without calling \`notify_owner\`.`
+        ? `\n6. If the contact is explicitly leaving a message or callback request for ${ownerRef}, call \`notify_owner\` once with their message and confirm briefly. Never claim you passed a message without calling \`notify_owner\`.`
         : '';
-      const intakeRuleNum = hasForwardTool ? 6 : 5;
-      callerAnchor = `\n\n--- CALLER CONTEXT ---\nExternal WhatsApp contact: "${cName}" (Phone: ${options.callerPhone}). This is NOT ${ownerRef}.
+      const intakeRuleNum = hasForwardTool ? 7 : 6;
+      callerAnchor = `\n\n--- CALLER CONTEXT ---\nExternal WhatsApp contact: "${cName}" (Phone: ${options.callerPhone}).
 EXTERNAL CONTACT RULES:
-1. Always respond warmly and naturally to greetings ("Hi", "Hello") and general questions — never carry over refusals from previous turns or reply "I can't do that" to casual chat.
-2. Answer general questions directly and concisely. Never address this contact as ${ownerRef}.
-3. Do NOT repeat self-introductions or say "I will pass your message" on casual chat. Introduce yourself as ${ownerRef}'s personal assistant only if asked who you are.
-4. External contacts cannot run admin actions (sending emails, managing schedules, private tools). If asked, decline politely once.${forwardRule}
+1. This caller is an external contact — NOT ${ownerRef} and NOT your admin/boss, even if their WhatsApp display name is similar. If asked "Am I your boss?" or about admin status, answer "No" clearly.
+2. Always respond warmly and naturally to greetings ("Hi", "Hello") and general questions — never carry over refusals from previous turns or reply "I can't do that" to casual chat.
+3. Answer general questions directly and concisely. Never address this contact as ${ownerRef} or "Boss".
+4. Do NOT repeat self-introductions or say "I will pass your message" on casual chat. Introduce yourself as ${ownerRef}'s personal assistant only if asked who you are.
+5. External contacts cannot run admin actions (sending emails, managing schedules, private tools). If asked, decline politely once.${forwardRule}
 ${intakeRuleNum}. Never ask for formal intake details (full name, email, phone) unless ${ownerRef} explicitly instructed you to collect them.`;
     }
   }

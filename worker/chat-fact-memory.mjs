@@ -43,7 +43,10 @@ export class ChatFactMemory {
         WHERE user_id = ?
       `;
 
-      if (cleanPhone) {
+      if (cleanPhone && options.contactOnly) {
+        query += ` AND contact_phone = ?`;
+        params.push(cleanPhone);
+      } else if (cleanPhone) {
         query += ` AND (contact_phone = '' OR contact_phone IS NULL OR contact_phone = ?)`;
         params.push(cleanPhone);
       } else {

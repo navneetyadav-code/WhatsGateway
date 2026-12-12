@@ -1864,7 +1864,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
             if (process.env.CUSTOM_MODEL) aiSettings.custom_model = process.env.CUSTOM_MODEL;
             if (process.env.CUSTOM_ENDPOINT) aiSettings.custom_endpoint = process.env.CUSTOM_ENDPOINT;
           }
-          const ownerName = aiSettings?.owner_name || 'Boss';
+          const ownerName = (aiSettings?.owner_name || '').trim() || 'the owner';
 
           let toolsConfig = null;
           if (aiSettings?.tools_config) {
@@ -2185,7 +2185,9 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
 
                             // In Personal Assistant mode, business customer support knowledge base retrieval is strictly banned/disabled!
                             const relevantChunks = isPersonalMode ? [] : await retrieveRelevantKnowledge(db, userId, consolidatedText, 3, 0.15);
-                            const userFacts = isPersonalMode ? await ChatFactMemory.loadUserFacts(db, userId, senderPhone, consolidatedText) : { factsText: '' };
+                            const userFacts = isPersonalMode
+                              ? await ChatFactMemory.loadUserFacts(db, userId, senderPhone, consolidatedText, { contactOnly: !isAdminCaller })
+                              : { factsText: '' };
                             const relevantTrainingExamples = await getRelevantTrainingExamples(db, userId, consolidatedText, 2);
                             const currentDateTime = new Date().toLocaleString('en-US', {
                               timeZone: process.env.APP_TIMEZONE || 'UTC',
@@ -2252,7 +2254,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                               callerRole,
                               isAdminCaller,
                               agentMode: aiSettings.agent_mode || 'support',
-                              ownerName: aiSettings.owner_name || 'Boss',
+                              ownerName: (aiSettings.owner_name || '').trim() || 'the owner',
                               ownerNotifyPhones: adminPhones,
                               notifyOwnerCallback: async (targetPhone, text) => {
                                 const jid = String(targetPhone).includes('@') ? String(targetPhone) : `${String(targetPhone).replace(/[^\d]/g, '')}@s.whatsapp.net`;
