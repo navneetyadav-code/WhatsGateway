@@ -2188,7 +2188,9 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                             const userFacts = isPersonalMode
                               ? await ChatFactMemory.loadUserFacts(db, userId, senderPhone, consolidatedText, { contactOnly: !isAdminCaller })
                               : { factsText: '' };
-                            const relevantTrainingExamples = await getRelevantTrainingExamples(db, userId, consolidatedText, 2);
+                            const relevantTrainingExamples = (!isPersonalMode || isAdminCaller)
+                              ? await getRelevantTrainingExamples(db, userId, consolidatedText, 2)
+                              : [];
                             const currentDateTime = new Date().toLocaleString('en-US', {
                               timeZone: process.env.APP_TIMEZONE || 'UTC',
                               dateStyle: 'full',
