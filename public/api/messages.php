@@ -24,6 +24,7 @@ if ($method === 'GET') {
             ],
         ], 401);
     }
+    require_api_scope($user, 'read');
 
     $id = trim((string) ($_GET['id'] ?? ''));
     if ($id === '') {

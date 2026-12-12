@@ -27,6 +27,7 @@ $user = ApiHelper::authenticateSessionOrApiKey([
     'method' => $method,
     'enforce_session_csrf' => 'strict',
     'rate_limit_endpoint' => 'contacts',
+    'required_scope' => 'contacts',
     'include_meta_error' => true,
     'unauthorized_error' => 'Invalid or missing API key. Provide Authorization: Bearer <key> or X-API-Key header.',
 ]);

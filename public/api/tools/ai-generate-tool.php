@@ -13,6 +13,7 @@ $user = ApiHelper::authenticateSessionOrApiKey([
     'method' => $method,
     'enforce_session_csrf' => 'strict',
     'fetch_full_user' => true,
+    'required_scope' => 'tools',
     'unauthorized_error' => 'Unauthorized. Please log in to your dashboard to use the AI Tool Generator.',
 ]);
 

@@ -20,6 +20,7 @@ if (!$user) {
         ],
     ], 401);
 }
+require_api_scope($user, 'send');
 
 $rate = api_key_rate_status($user);
 if (!$rate['allowed']) {

@@ -101,6 +101,7 @@ final class ApiHelper
         $csrfMode = $options['enforce_session_csrf'] ?? 'none';
         $rateEndpoint = $options['rate_limit_endpoint'] ?? null;
         $fetchFullUser = (bool) ($options['fetch_full_user'] ?? false);
+        $requiredScope = trim((string) ($options['required_scope'] ?? '*'));
         $includeMetaError = (bool) ($options['include_meta_error'] ?? false);
         $unauthorizedError = (string) ($options['unauthorized_error'] ?? 'Unauthorized. Please log in or provide a valid X-API-Key header.');
 
@@ -143,10 +144,14 @@ final class ApiHelper
             ];
         };
 
-        $resolveApiKey = static function () use ($fetchFullUser): ?array {
+        $resolveApiKey = static function () use ($fetchFullUser, $requiredScope): ?array {
             $apiUser = authenticate_api_request();
             if (!$apiUser) {
                 return null;
+            }
+
+            if ($requiredScope !== '*' && $requiredScope !== '' && function_exists('require_api_scope')) {
+                require_api_scope($apiUser, $requiredScope);
             }
 
             if ($fetchFullUser && !empty($apiUser['user_id'])) {

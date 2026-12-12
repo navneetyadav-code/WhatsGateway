@@ -11,6 +11,14 @@
                 <span>Docs</span>
             </a>
 
+            <form method="post" action="<?= e(base_url('index.php?page=api-key-regenerate')) ?>" class="inline-block" onsubmit="return confirm('Regenerate API key? This will immediately revoke ALL existing API keys and issue a new full-access key.');">
+                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                <input type="hidden" name="scopes[]" value="*">
+                <button type="submit" class="px-3.5 py-2 text-[12px] font-semibold text-rose-700 bg-white border border-rose-200 rounded-lg shadow-subtle hover:bg-rose-50 transition-all flex items-center gap-1.5 cursor-pointer">
+                    <span>Regenerate All</span>
+                </button>
+            </form>
+
             <button type="button" onclick="openCreateModal()" class="px-4 py-2 text-[12px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-subtle focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-600 transition-all flex items-center gap-1.5 btn-tactile active:scale-[0.98] touch-manipulation cursor-pointer">
                 <svg class="w-3.5 h-3.5 text-emerald-100" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path></svg>
                 <span>Create API Key</span>
@@ -114,6 +122,8 @@
                     <tr class="bg-slate-50/70 text-[10px] font-bold text-slate-400 uppercase tracking-widest border-b border-slate-100 font-mono">
                         <th class="px-4 sm:px-5 py-3">Key</th>
                         <th class="px-4 sm:px-5 py-3">Status</th>
+                        <th class="px-4 sm:px-5 py-3">Scopes</th>
+                        <th class="px-4 sm:px-5 py-3">Expires</th>
                         <th class="px-4 sm:px-5 py-3">Rate Limits</th>
                         <th class="px-4 sm:px-5 py-3">IP Allowlist</th>
                         <th class="px-4 sm:px-5 py-3">Delivery</th>
@@ -137,10 +147,31 @@
                                 </div>
                             </td>
                             <td class="px-4 sm:px-5 py-3">
-                                <span class="px-2 py-0.5 text-[10px] font-semibold rounded-md border inline-flex items-center gap-1.5 <?= e($key['status'] === 'active' ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80' : 'bg-slate-100 text-slate-600 border-slate-200') ?>">
-                                    <span class="w-1.5 h-1.5 rounded-full <?= e($key['status'] === 'active' ? 'bg-emerald-500' : 'bg-slate-400') ?>"></span>
-                                    <?= e(ucfirst($key['status'])) ?>
+                                <?php
+                                $isRevoked = !empty($key['revoked_at']) || $key['status'] !== 'active';
+                                $isExpired = !empty($key['expires_at']) && strtotime((string) $key['expires_at'] . ' UTC') <= time();
+                                $statusLabel = $isExpired ? 'Expired' : (!empty($key['revoked_at']) ? 'Revoked' : ucfirst((string) $key['status']));
+                                $statusBadge = (!$isRevoked && !$isExpired)
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
+                                    : 'bg-slate-100 text-slate-600 border-slate-200';
+                                $statusDot = (!$isRevoked && !$isExpired) ? 'bg-emerald-500' : 'bg-slate-400';
+                                ?>
+                                <span class="px-2 py-0.5 text-[10px] font-semibold rounded-md border inline-flex items-center gap-1.5 <?= e($statusBadge) ?>">
+                                    <span class="w-1.5 h-1.5 rounded-full <?= e($statusDot) ?>"></span>
+                                    <?= e($statusLabel) ?>
                                 </span>
+                            </td>
+                            <td class="px-4 sm:px-5 py-3">
+                                <span class="px-2 py-0.5 text-[10px] font-mono font-semibold bg-slate-100 text-slate-700 rounded border border-slate-200/80">
+                                    <?= e(($key['scopes'] ?? '*') === '*' ? 'all (*)' : (string) $key['scopes']) ?>
+                                </span>
+                            </td>
+                            <td class="px-4 sm:px-5 py-3 text-[11px] font-mono text-slate-500">
+                                <?php if (!empty($key['expires_at'])): ?>
+                                    <?= e(date('M j, Y', strtotime((string) $key['expires_at']))) ?>
+                                <?php else: ?>
+                                    <span class="text-slate-400">Never</span>
+                                <?php endif; ?>
                             </td>
                             <td class="px-4 sm:px-5 py-3">
                                 <div class="flex items-center gap-1 text-[11px] text-slate-600 font-mono tabular-nums">
@@ -169,14 +200,26 @@
                                         Edit
                                     </button>
 
-                                    <form method="post" action="<?= e(base_url('index.php?page=api-key-status')) ?>" class="inline-block">
-                                        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                                        <input type="hidden" name="id" value="<?= (int) $key['id'] ?>">
-                                        <input type="hidden" name="status" value="<?= e($key['status'] === 'active' ? 'disabled' : 'active') ?>">
-                                        <button type="submit" class="px-2.5 py-1 text-[11px] font-semibold <?= $key['status'] === 'active' ? 'text-amber-700 hover:bg-amber-50 border-amber-200' : 'text-emerald-700 hover:bg-emerald-50 border-emerald-200' ?> bg-white border rounded-md transition-colors cursor-pointer">
-                                            <?= e($key['status'] === 'active' ? 'Disable' : 'Enable') ?>
-                                        </button>
-                                    </form>
+                                    <?php if (empty($key['revoked_at'])): ?>
+                                        <form method="post" action="<?= e(base_url('index.php?page=api-key-status')) ?>" class="inline-block">
+                                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                                            <input type="hidden" name="id" value="<?= (int) $key['id'] ?>">
+                                            <input type="hidden" name="status" value="<?= e($key['status'] === 'active' ? 'disabled' : 'active') ?>">
+                                            <button type="submit" class="px-2.5 py-1 text-[11px] font-semibold <?= $key['status'] === 'active' ? 'text-amber-700 hover:bg-amber-50 border-amber-200' : 'text-emerald-700 hover:bg-emerald-50 border-emerald-200' ?> bg-white border rounded-md transition-colors cursor-pointer">
+                                                <?= e($key['status'] === 'active' ? 'Disable' : 'Enable') ?>
+                                            </button>
+                                        </form>
+                                    <?php endif; ?>
+
+                                    <?php if ($key['status'] === 'active' && empty($key['revoked_at'])): ?>
+                                        <form method="post" action="<?= e(base_url('index.php?page=api-key-revoke')) ?>" class="inline-block" onsubmit="return confirm('Revoke API key \'<?= e(addslashes($key['name'])) ?>\'? This immediately invalidates it.');">
+                                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                                            <input type="hidden" name="id" value="<?= (int) $key['id'] ?>">
+                                            <button type="submit" class="px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 bg-white border border-rose-200 rounded-md transition-colors cursor-pointer">
+                                                Revoke
+                                            </button>
+                                        </form>
+                                    <?php endif; ?>
 
                                     <form method="post" action="<?= e(base_url('index.php?page=api-key-delete')) ?>" class="inline-block" onsubmit="return confirm('Permanently delete API key \'<?= e(addslashes($key['name'])) ?>\'?');">
                                         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
@@ -191,7 +234,7 @@
 
                         <!-- Inline Configuration Drawer -->
                         <tr id="settings-<?= (int) $key['id'] ?>" class="hidden bg-slate-50/70 border-b border-slate-200/70 whitespace-normal">
-                            <td colspan="6" class="p-4 sm:p-5">
+                            <td colspan="8" class="p-4 sm:p-5">
                                 <form method="post" action="<?= e(base_url('index.php?page=api-key-limits')) ?>" class="space-y-4 max-w-3xl">
                                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                     <input type="hidden" name="id" value="<?= (int) $key['id'] ?>">
@@ -313,6 +356,23 @@
                             <label class="block text-[10px] sm:text-[11px] font-semibold text-slate-700 mb-1">Per Day</label>
                             <input id="rateDayInput" name="rate_per_day" type="number" min="1" max="50000" value="1000" autocomplete="off" required class="block w-full px-2.5 py-1.5 text-[12px] border border-slate-200 rounded-lg bg-white font-mono tabular-nums">
                         </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-[11px] font-semibold text-slate-700 mb-1.5">Scopes</label>
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                            <?php foreach (['send' => 'Send', 'read' => 'Read', 'chat' => 'Live Chat', 'memory' => 'Memory', 'tools' => 'Tools', 'contacts' => 'Contacts', 'groups' => 'Groups'] as $scVal => $scLabel): ?>
+                                <label class="flex items-center gap-1.5 cursor-pointer select-none">
+                                    <input type="checkbox" name="scopes[]" value="<?= e($scVal) ?>" checked class="w-3.5 h-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
+                                    <span class="text-slate-700 font-medium"><?= e($scLabel) ?></span>
+                                </label>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-[11px] font-semibold text-slate-700 mb-1">Expires At <span class="text-slate-400 font-normal">(optional, blank = never)</span></label>
+                        <input name="expires_at" type="datetime-local" class="block w-full px-3 py-1.5 text-[12px] border border-slate-200 rounded-lg bg-white font-mono">
                     </div>
 
                     <div>
