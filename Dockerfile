@@ -26,14 +26,17 @@ WORKDIR /var/www/html
 # Copy repository files
 COPY . /var/www/html
 
-# Create session directory, dummy .env, and set permissions
-RUN mkdir -p /var/www/html/whatsapp-api-data/sessions /var/log/supervisor \
+# Create writable volume mount points, dummy .env, and set read-only code permissions (root:www-data)
+RUN mkdir -p /var/www/html/whatsapp-api-data/sessions /var/www/html/public/uploads /var/www/html/storage/backups /var/log/supervisor \
     && touch /var/www/html/.env \
     && ln -sf /var/www/html/public /var/www/html/public/public \
-    && chown -R www-data:www-data /var/www/html
+    && chown -R root:www-data /var/www/html \
+    && chmod -R u=rwX,g=rX,o= /var/www/html \
+    && chown -R www-data:www-data /var/www/html/whatsapp-api-data/sessions /var/www/html/public/uploads /var/www/html/storage/backups \
+    && chmod 0770 /var/www/html/whatsapp-api-data/sessions /var/www/html/public/uploads /var/www/html/storage/backups
 
 # Install worker dependencies reproducibly from package-lock.json
-RUN cd /var/www/html/worker && npm ci --omit=dev
+RUN cd /var/www/html/worker && npm ci --omit=dev && chown -R root:www-data /var/www/html/worker/node_modules && chmod -R u=rwX,g=rX,o= /var/www/html/worker/node_modules
 
 # Copy supervisor configuration and set entrypoint
 COPY docker/supervisord.conf /etc/supervisor/conf.d/supervisord.conf

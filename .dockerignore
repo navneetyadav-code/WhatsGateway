@@ -1,9 +1,22 @@
 .git
 .github
 .env
+.env.*
+!.env.example
 node_modules
 worker/node_modules
 vendor
 scratch
 *.log
+*.md
+AGENTS.md
 whatsapp-api-data
+storage/backups
+public/uploads
+training
+tests
+docs
+reports
+examples
+quickstart
+AI-Prod Traning
