@@ -40,6 +40,7 @@ import {
   restoreSessionFromDb,
   clearSessionFromDb,
   backupSessionToDb,
+  syncKeyFileToDb,
   wrapAuthStateWithDbSync
 } from './auth-state-sync.mjs';
 
@@ -885,7 +886,7 @@ async function releaseSessionLease(userId, workerId) {
  * Retries session lease acquisition with backoff.
  * Smooths rolling deployments on Render where the terminating container hands over to the new container.
  */
-async function acquireSessionLeaseWithRetry(userId, workerId, leaseSeconds = 30, retries = 4, delayMs = 2500) {
+async function acquireSessionLeaseWithRetry(userId, workerId, leaseSeconds = 30, retries = 13, delayMs = 2500) {
   for (let i = 0; i <= retries; i++) {
     const acquired = await acquireSessionLease(userId, workerId, leaseSeconds);
     if (acquired) return true;
@@ -932,9 +933,17 @@ async function startSession(userId, force = false, waitForReady = true) {
   // DIST-02: Multi-worker collision guard with retry for rolling deployment handover
   const hasLease = await acquireSessionLeaseWithRetry(userId, WORKER_ID, 30);
   if (!hasLease) {
-    logger.warn({ userId, workerId: WORKER_ID }, 'Skipping session startup: active lease held by another worker replica');
+    logger.warn({ userId, workerId: WORKER_ID }, 'Skipping session startup: active lease held by another worker replica; scheduling retry');
     session.state = 'disconnected';
-    session.error = 'Session is active on another worker instance.';
+    session.error = 'Session is active on another worker instance. Retrying handover...';
+    if (!force && !session.sleeping && !session.reconnectTimer) {
+      session.reconnectTimer = setTimeout(() => {
+        session.reconnectTimer = null;
+        startSession(userId, false, false).catch((err) => {
+          logger.warn({ err: err.message, userId }, 'Scheduled lease-handover retry failed');
+        });
+      }, 10000);
+    }
     return session;
   }
 
@@ -3838,7 +3847,7 @@ async function startWorker() {
       await globalDebouncer.flushAll();
     } catch (e) {}
     try {
-      const backupTasks = [];
+      const credsTasks = [];
       for (const [uid, sess] of sessions.entries()) {
         if (sess?.leaseHeartbeat) {
           clearInterval(sess.leaseHeartbeat);
@@ -3846,17 +3855,27 @@ async function startWorker() {
         }
         if (sess?.sock) {
           try { sess.sock.end(); } catch (_) {}
-          const sDir = join(SESSION_DIR, `user_${uid}`);
-          backupTasks.push(backupSessionToDb(uid, sDir, db, logger).catch(() => {}));
+          const credsPath = join(SESSION_DIR, `user_${uid}`, 'creds.json');
+          if (existsSync(credsPath)) {
+            credsTasks.push(
+              readFile(credsPath, 'utf8')
+                .then((content) => syncKeyFileToDb(uid, 'creds.json', content, db, logger))
+                .catch(() => {})
+            );
+          }
         }
       }
-      if (backupTasks.length > 0) {
-        await Promise.allSettled(backupTasks);
-      }
+      // Release leases immediately so the incoming Render container can take over without waiting 30s
       await db.execute(
         'UPDATE whatsapp_sessions SET locked_by = NULL, lease_expires_at = NULL WHERE locked_by = ?',
         [WORKER_ID]
       );
+      if (credsTasks.length > 0) {
+        await Promise.race([
+          Promise.allSettled(credsTasks),
+          new Promise((resolve) => setTimeout(resolve, 2000))
+        ]);
+      }
     } catch (e) {}
     process.exit(0);
   };
