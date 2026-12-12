@@ -5,6 +5,12 @@ declare(strict_types=1);
 $userId = (int) ($user['id'] ?? ($_SESSION['user_id'] ?? 1));
 $pdo = Database::pdo();
 
+$pwStmt = $pdo->prepare('SELECT password_hash FROM users WHERE id = ? LIMIT 1');
+$pwStmt->execute([$userId]);
+$hasPassword = !empty($pwStmt->fetchColumn());
+$sec = function_exists('get_user_security') ? get_user_security($userId) : [];
+$isTotpEnabled = !empty($sec['totp_enabled']);
+
 // 1. Fetch AI Provider Keys grouped by provider, ordered by priority ASC, id ASC
 $keysStmt = $pdo->prepare(
     'SELECT id, provider, label, api_key, model, endpoint, priority, is_active, status, fail_count, last_used_at, last_error, updated_at
@@ -20,7 +26,11 @@ $groqKeys = [];
 $customKeys = [];
 
 foreach ($allKeys as &$k) {
-    $k['api_key'] = decrypt_credential((string) $k['api_key']);
+    $decrypted = decrypt_credential((string) $k['api_key']);
+    $k['masked_key'] = (strlen($decrypted) > 11)
+        ? (substr($decrypted, 0, 7) . '••••••••' . substr($decrypted, -4))
+        : (strlen($decrypted) > 4 ? substr($decrypted, 0, 3) . '••••' : '••••••••');
+    $k['api_key'] = '';
     if ($k['provider'] === 'gemini') {
         $geminiKeys[] = $k;
     } elseif ($k['provider'] === 'groq') {
@@ -42,7 +52,7 @@ $smtpStmt = $pdo->prepare(
 $smtpStmt->execute([$userId]);
 $smtpServers = $smtpStmt->fetchAll(PDO::FETCH_ASSOC);
 foreach ($smtpServers as &$s) {
-    $s['password'] = decrypt_credential((string) ($s['password'] ?? ''));
+    $s['password'] = '';
 }
 unset($s);
 

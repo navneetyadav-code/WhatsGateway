@@ -29,20 +29,40 @@ $testRecipient = trim((string) ($input['test_recipient'] ?? ''));
 $pdo = Database::pdo();
 $userId = (int) $user['id'];
 
-// If record ID passed, fill missing fields from DB
+// If record ID passed, fill missing fields from DB and prevent redirecting saved credentials to another host
 if ($id !== null) {
     $stmt = $pdo->prepare('SELECT * FROM user_smtp_credentials WHERE id = ? AND user_id = ? LIMIT 1');
     $stmt->execute([$id, $userId]);
     $smtpRow = $stmt->fetch();
-    if ($smtpRow) {
+    if (!$smtpRow) {
+        json_response(['ok' => false, 'error' => 'SMTP credential not found.'], 404);
+        exit;
+    }
+
+    $usingSavedPassword = ($password === '');
+    if ($usingSavedPassword) {
+        if (($host !== '' && strcasecmp($host, (string) $smtpRow['host']) !== 0)
+            || ($username !== '' && $username !== (string) $smtpRow['username'])
+            || ($port > 0 && $port !== (int) $smtpRow['port'])) {
+            json_response([
+                'ok' => false,
+                'error' => 'Cannot override host, port, or username when testing a saved SMTP password. Supply the password explicitly to test a different server.',
+            ], 422);
+            exit;
+        }
+        $host = (string) $smtpRow['host'];
+        $port = (int) $smtpRow['port'];
+        $encryption = (string) $smtpRow['encryption'];
+        $username = (string) $smtpRow['username'];
+        $password = decrypt_credential((string) $smtpRow['password']);
+    } else {
         if ($host === '') $host = (string) $smtpRow['host'];
         if ($port <= 0) $port = (int) $smtpRow['port'];
         if ($encryption === '') $encryption = (string) $smtpRow['encryption'];
         if ($username === '') $username = (string) $smtpRow['username'];
-        if ($password === '') $password = decrypt_credential((string) $smtpRow['password']);
-        if ($fromEmail === '') $fromEmail = (string) $smtpRow['from_email'];
-        if ($fromName === '') $fromName = (string) $smtpRow['from_name'];
     }
+    if ($fromEmail === '') $fromEmail = (string) $smtpRow['from_email'];
+    if ($fromName === '') $fromName = (string) $smtpRow['from_name'];
 }
 
 if ($host === '' || $username === '' || $password === '') {

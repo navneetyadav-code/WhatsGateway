@@ -50,6 +50,7 @@ jobs:
           php tests/setup-protection.test.php
           php tests/worker-health.test.php
           php tests/api-key-scopes-and-reauth.test.php
+          php tests/tenant-isolation-and-secrets.test.php
 
   node-ci:
     name: Node.js Worker Lint, Audit & Tests
