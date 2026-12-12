@@ -101,7 +101,8 @@ jobs:
             tests/worker-token-timing.test.mjs \
             tests/tools-dashboard-ui-audit.test.mjs \
             tests/wa-studio-editor.test.mjs \
-            tests/database-init.test.mjs
+            tests/database-init.test.mjs \
+            tests/messaging-integrity.test.mjs
 
   docker-ci:
     name: Docker & Compose Build Check

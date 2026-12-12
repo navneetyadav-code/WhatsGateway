@@ -209,6 +209,7 @@ CREATE TABLE IF NOT EXISTS `message_queue` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `user_id` bigint(20) unsigned NOT NULL,
   `api_key_id` bigint(20) unsigned DEFAULT NULL,
+  `idempotency_key` varchar(128) DEFAULT NULL,
   `recipient` varchar(80) NOT NULL,
   `normalized_recipient` varchar(80) DEFAULT NULL,
   `message_type` enum('text','image','document','video') NOT NULL DEFAULT 'text',
@@ -235,6 +236,7 @@ CREATE TABLE IF NOT EXISTS `message_queue` (
   KEY `idx_message_queue_user_created` (`user_id`,`created_at`),
   KEY `idx_message_queue_api_key_created` (`api_key_id`,`created_at`),
   KEY `idx_message_queue_provider_msg` (`provider_message_id`),
+  UNIQUE KEY `uq_message_queue_idempotency` (`user_id`,`idempotency_key`),
   CONSTRAINT `fk_message_queue_api_key` FOREIGN KEY (`api_key_id`) REFERENCES `api_keys` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_message_queue_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -383,6 +385,7 @@ CREATE TABLE IF NOT EXISTS `chat_messages` (
   KEY `idx_chat_messages_conv_created` (`conversation_id`, `created_at`),
   KEY `idx_chat_messages_user_created` (`user_id`, `created_at`),
   KEY `idx_chat_messages_wa_id` (`wa_message_id`),
+  UNIQUE KEY `uq_chat_messages_user_wa_id` (`user_id`, `wa_message_id`),
   CONSTRAINT `fk_chat_messages_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_chat_messages_conv` FOREIGN KEY (`conversation_id`) REFERENCES `chat_conversations` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -8,7 +8,7 @@ const workerSource = readFileSync(new URL('../worker/server.mjs', import.meta.ur
 test('Phase 1: Inbound message normalization extracts all core fields and prevents credential leakage', () => {
   // Test the normalization logic structure
   assert.match(workerSource, /function normalizeInboundMessage/, 'normalizeInboundMessage must be defined');
-  assert.match(workerSource, /eventId = `evt_\${crypto\.randomUUID\(\)}`/, 'Each normalized inbound message receives a unique event ID');
+  assert.match(workerSource, /createHash\('sha256'\)\.update\(`\$\{userId\}:\$\{messageId\}`\)/, 'Normalized inbound message receives a deterministic event ID from userId + messageId');
   assert.match(workerSource, /isGroup = remoteJid\.endsWith\('@g\.us'\)/, 'Group messages are properly flagged');
   
   // Verify support for diverse message types
@@ -48,13 +48,14 @@ test('Phase 1: Webhook signing with HMAC-SHA256, timestamps, event IDs, and secr
   assert.match(workerSource, /X-WA-Hub-Signature/, 'Headers must include X-WA-Hub-Signature');
   assert.match(workerSource, /X-Hub-Signature-256/, 'Headers must include X-Hub-Signature-256');
   assert.match(workerSource, /X-WA-Hub-Signature-Old/, 'Headers must support secondary secret during rotation');
-  assert.match(workerSource, /crypto\.createHmac\('sha256',\s*webhook\.secret\)\.update\(bodyString\)\.digest\('hex'\)/, 'Signature must be HMAC-SHA256 over exact bodyString');
+  assert.match(workerSource, /signWebhookPayload\(webhook\.secret,\s*timestamp,\s*bodyString\)/, 'Signature must be HMAC-SHA256 over timestamp + bodyString');
 
   // Verify HMAC computation math directly
   const secret = 'my_test_webhook_secret_key_123';
+  const timestamp = '1700000000';
   const body = JSON.stringify({ event: 'message.received', event_id: 'evt_test_123' });
-  const sig = crypto.createHmac('sha256', secret).update(body).digest('hex');
-  const expectedSig = crypto.createHmac('sha256', secret).update(body).digest('hex');
+  const sig = crypto.createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
+  const expectedSig = crypto.createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
   assert.equal(sig, expectedSig);
   assert.equal(sig.length, 64);
 });

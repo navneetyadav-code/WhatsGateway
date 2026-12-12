@@ -36,7 +36,7 @@ import { ChatPresenceManager } from './chat-presence.mjs';
 import { ChatResolutionEngine } from './chat-resolution.mjs';
 import { detectIntents, composeSkillsAndTools, getRelevantTrainingExamples } from './intent-router.mjs';
 import { UniversalToolsRegistry, NOTIFY_OWNER_TOOL_DEF } from './tools-engine.mjs';
-import { decryptCredential } from './crypto-helper.mjs';
+import { decryptCredential, signWebhookPayload } from './crypto-helper.mjs';
 import { normalizeVoiceConfig, transcribeAudio } from './voice-transcriber.mjs';
 import {
   restoreSessionFromDb,
@@ -1398,7 +1398,9 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
   const participant = msg.key?.participant || null;
   const senderName = msg.pushName || null;
   const timestamp = Number(msg.messageTimestamp) || Math.floor(Date.now() / 1000);
-  const eventId = `evt_${crypto.randomUUID()}`;
+  const eventId = messageId
+    ? `evt_${crypto.createHash('sha256').update(`${userId}:${messageId}`).digest('hex').slice(0, 24)}`
+    : `evt_${crypto.randomUUID()}`;
 
   let messageType = 'text';
   let body = '';
@@ -1675,8 +1677,8 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
 
               if (conversationId) {
                 const mediaUrl = norm.payload?.media_url || norm.payload?.file_url || null;
-                await db.execute(
-                  `INSERT INTO chat_messages
+                const [chatInsertRes] = await db.execute(
+                  `INSERT IGNORE INTO chat_messages
                    (user_id, conversation_id, session_uuid, sender_type, sender_name, message_type, body, media_url, wa_message_id, status)
                    VALUES (?, ?, ?, 'contact', ?, ?, ?, ?, ?, 'delivered')`,
                   [
@@ -1690,6 +1692,10 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                     norm.messageId
                   ]
                 );
+                if (norm.messageId && Number(chatInsertRes?.affectedRows ?? 1) === 0) {
+                  logger.info({ userId, messageId: norm.messageId }, 'Duplicate inbound wa_message_id ignored; skipping AI reply');
+                  continue;
+                }
               }
             } catch (convErr) {
               logger.warn({ convErr: convErr.message, userId }, 'Failed to record native chat message');
@@ -2906,14 +2912,14 @@ async function deliverWebhookJob(job) {
   };
 
   if (webhook.secret) {
-    const sig = crypto.createHmac('sha256', webhook.secret).update(bodyString).digest('hex');
+    const sig = signWebhookPayload(webhook.secret, timestamp, bodyString);
     headers['X-WA-Hub-Signature'] = sig;
     headers['X-Hub-Signature-256'] = `sha256=${sig}`;
   }
 
   // Secret rotation support: if secondary secret exists, sign with that too
   if (webhook.secret_alt) {
-    const oldSig = crypto.createHmac('sha256', webhook.secret_alt).update(bodyString).digest('hex');
+    const oldSig = signWebhookPayload(webhook.secret_alt, timestamp, bodyString);
     headers['X-WA-Hub-Signature-Old'] = oldSig;
   }
 
