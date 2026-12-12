@@ -594,6 +594,89 @@ export async function handleUpdateMemory(args, context) {
 }
 
 /**
+ * Built-in tool definition for forwarding an external contact's message to the owner in Personal Mode.
+ */
+export const NOTIFY_OWNER_TOOL_DEF = Object.freeze({
+  tool_slug: 'notify_owner',
+  display_name: 'Notify Owner',
+  category: 'builtin',
+  description: 'Forward a concrete message or callback request from an external WhatsApp contact directly to the owner on WhatsApp. Call this ONLY when the contact explicitly gives a message to pass along—never call repeatedly for casual greetings or "ok/thanks".',
+  parameters_schema: {
+    type: 'object',
+    properties: {
+      message: {
+        type: 'string',
+        description: 'The concise, accurate message or callback request from the contact to deliver to the owner.'
+      }
+    },
+    required: ['message']
+  },
+  execution_config: { handler: 'notify_owner' },
+  rbac_roles: ['guest', 'customer', 'admin'],
+  is_active: 1,
+  requires_confirmation: 0,
+  confirmation_prompt: ''
+});
+
+/**
+ * Forward an external contact's message to the owner's WhatsApp and deduplicate per session.
+ */
+export async function handleNotifyOwner(args, context) {
+  const { db, userId, conversationId, sessionUuid, callerPhone, callerName, ownerName, ownerNotifyPhones, notifyOwnerCallback } = context;
+  const rawMessage = String(args?.message || '').trim();
+  if (!rawMessage) {
+    return { error: 'A non-empty message is required to notify the owner.' };
+  }
+
+  const phones = Array.isArray(ownerNotifyPhones) ? ownerNotifyPhones.filter(Boolean) : [];
+  if (phones.length === 0) {
+    return { error: 'Owner WhatsApp number is not configured; cannot deliver notification.' };
+  }
+  if (typeof notifyOwnerCallback !== 'function') {
+    return { error: 'WhatsApp notification transport is unavailable.' };
+  }
+
+  // Deduplicate identical forwards within the same session
+  if (db && conversationId && sessionUuid) {
+    try {
+      const [recent] = await db.execute(
+        `SELECT input_payload FROM ai_action_audit_log
+         WHERE user_id = ? AND conversation_id = ? AND session_uuid = ? AND tool_slug = 'notify_owner'
+         ORDER BY id DESC LIMIT 1`,
+        [userId, conversationId, sessionUuid]
+      );
+      if (recent && recent.length > 0) {
+        const prev = JSON.parse(recent[0].input_payload || '{}');
+        if (String(prev?.message || '').trim().toLowerCase() === rawMessage.toLowerCase()) {
+          return {
+            success: true,
+            already_forwarded: true,
+            message: `This message was already delivered to ${ownerName || 'the owner'}. Do not repeat the confirmation.`
+          };
+        }
+      }
+    } catch (_) {}
+  }
+
+  const targetPhone = String(phones[0]).replace(/[^\d]/g, '');
+  if (!targetPhone) {
+    return { error: 'Owner WhatsApp number is invalid.' };
+  }
+
+  const senderLabel = callerName ? `${callerName} (${callerPhone || 'Unknown'})` : (callerPhone || 'Unknown');
+  const alertText = `📩 *Message for ${ownerName || 'Owner'}*\n*From:* ${senderLabel}\n*Message:* ${rawMessage}`;
+
+  await notifyOwnerCallback(targetPhone, alertText);
+
+  return {
+    success: true,
+    delivered: true,
+    recipient_phone: targetPhone,
+    message: `Delivered the message to ${ownerName || 'the owner'} on WhatsApp.`
+  };
+}
+
+/**
  * Universal Action Inspection Handler: Retrieves recent verified tool executions
  * completely tool-agnostic without knowing schemas or parameter names.
  */
@@ -1490,6 +1573,8 @@ export class UniversalToolsRegistry {
           result = await handleConfirmAction(args, context);
         } else if (handler === 'update_memory') {
           result = await handleUpdateMemory(args, context);
+        } else if (handler === 'notify_owner') {
+          result = await handleNotifyOwner(args, context);
         } else if (handler === 'inspect_recent_actions' || handler === 'builtin_audit_inspect') {
           result = await handleInspectRecentActions(args, context);
         } else {
