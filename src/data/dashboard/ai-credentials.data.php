@@ -5,6 +5,12 @@ declare(strict_types=1);
 $userId = (int) ($user['id'] ?? ($_SESSION['user_id'] ?? 1));
 $pdo = Database::pdo();
 
+$pwStmt = $pdo->prepare('SELECT password_hash FROM users WHERE id = ? LIMIT 1');
+$pwStmt->execute([$userId]);
+$hasPassword = !empty($pwStmt->fetchColumn());
+$sec = function_exists('get_user_security') ? get_user_security($userId) : [];
+$isTotpEnabled = !empty($sec['totp_enabled']);
+
 // 1. Fetch AI Provider Keys grouped by provider, ordered by priority ASC, id ASC
 $keysStmt = $pdo->prepare(
     'SELECT id, provider, label, api_key, model, endpoint, priority, is_active, status, fail_count, last_used_at, last_error, updated_at

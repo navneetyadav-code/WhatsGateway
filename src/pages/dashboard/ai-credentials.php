@@ -955,6 +955,8 @@ $preparedAiKeys = array_map(static function (array $k): array {
         },
         customEndpoint: <?= json_encode((string) ($aiSettings['custom_endpoint'] ?? 'https://api.openai.com/v1')) ?>,
         defaultFromName: <?= json_encode(($aiSettings['owner_name'] ?? 'AI Assistant') . ' Assistant') ?>,
+        hasPassword: <?= !empty($hasPassword) ? 'true' : 'false' ?>,
+        isTotpEnabled: <?= !empty($isTotpEnabled) ? 'true' : 'false' ?>,
         voiceKeyCounts: {
             groq: <?= $activeGroqCount ?>,
             gemini: <?= $activeGeminiCount ?>,

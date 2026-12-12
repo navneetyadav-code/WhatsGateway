@@ -16,14 +16,38 @@ $input = ApiHelper::jsonInput();
 $type = trim((string) ($input['type'] ?? 'ai_key'));
 $id = (int) ($input['id'] ?? 0);
 $currentPassword = (string) ($input['current_password'] ?? '');
+$totpCode = trim((string) ($input['totp_code'] ?? ''));
 
 if ($id <= 0) {
     json_response(['ok' => false, 'error' => 'Valid credential ID is required.'], 422);
 }
 
+$lockKey = "reveal:user:{$userId}";
+$lockedFor = login_lockout_seconds($lockKey);
+if ($lockedFor > 0) {
+    json_response([
+        'ok' => false,
+        'error' => 'Too many failed verification attempts. Try again in about ' . (int) ceil($lockedFor / 60) . ' minutes.',
+    ], 429);
+}
+
 $pwCheck = verify_user_current_password($userId, $currentPassword);
-if ($pwCheck['has_password'] && !$pwCheck['valid']) {
-    json_response(['ok' => false, 'error' => 'Current password verification failed.'], 403);
+if ($pwCheck['has_password']) {
+    if (!$pwCheck['valid']) {
+        record_failed_login($lockKey);
+        json_response(['ok' => false, 'error' => 'Current password verification failed.'], 403);
+    }
+    clear_failed_logins($lockKey);
+} else {
+    $sec = get_user_security($userId);
+    if (!empty($sec['totp_enabled']) && !empty($sec['totp_secret'])) {
+        if ($totpCode === '' || !totp_verify((string) $sec['totp_secret'], $totpCode)) {
+            record_failed_login($lockKey);
+            json_response(['ok' => false, 'error' => 'Two-factor verification code is required.'], 403);
+        }
+        clear_failed_logins($lockKey);
+    }
+    // Passwordless, TOTP-less Google-only account: relies on authenticated session + CSRF.
 }
 
 $pdo = Database::pdo();

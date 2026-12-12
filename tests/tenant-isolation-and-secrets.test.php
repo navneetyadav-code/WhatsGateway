@@ -29,6 +29,9 @@ assert_true(str_contains($revealSrc, "ApiHelper::requireMethod('POST'"), 'reveal
 assert_true(str_contains($revealSrc, 'ApiHelper::requireSession('), 'reveal.php must enforce session');
 assert_true(str_contains($revealSrc, 'verify_api_csrf()'), 'reveal.php must enforce CSRF');
 assert_true(str_contains($revealSrc, 'verify_user_current_password('), 'reveal.php must verify current password');
+assert_true(str_contains($revealSrc, 'login_lockout_seconds('), 'reveal.php must check lockout before verifying');
+assert_true(str_contains($revealSrc, 'record_failed_login('), 'reveal.php must record failed verification attempts');
+assert_true(str_contains($revealSrc, 'totp_verify('), 'reveal.php must enforce TOTP on passwordless 2FA accounts');
 assert_true(str_contains($revealSrc, 'Cache-Control: no-store'), 'reveal.php must emit Cache-Control: no-store');
 
 // 3. Test endpoints block redirecting saved credentials to attacker-supplied host/endpoint

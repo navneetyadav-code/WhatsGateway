@@ -157,8 +157,16 @@
     };
 
     window.revealAndCopyKey = async function (id, btn) {
-        const pwd = window.prompt('Enter your current account password to copy this API key:');
-        if (pwd === null) return;
+        const payload = { type: 'ai_key', id: id };
+        if (CFG.hasPassword) {
+            const pwd = window.prompt('Enter your current account password to copy this API key:');
+            if (pwd === null) return;
+            payload.current_password = pwd;
+        } else if (CFG.isTotpEnabled) {
+            const code = window.prompt('Enter your 6-digit authenticator code to copy this API key:');
+            if (code === null) return;
+            payload.totp_code = code;
+        }
         try {
             const res = await fetch(CFG.urls.revealCredential, {
                 method: 'POST',
@@ -166,7 +174,7 @@
                     'Content-Type': 'application/json',
                     'X-CSRF-Token': CFG.csrfToken
                 },
-                body: JSON.stringify({ type: 'ai_key', id: id, current_password: pwd })
+                body: JSON.stringify(payload)
             });
             const data = await res.json();
             if (!res.ok || !data.ok || !data.secret) {
