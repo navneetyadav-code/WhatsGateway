@@ -30,8 +30,8 @@ export class ChatMemoryEngine {
     const params = [conversationId];
 
     if (sessionUuid) {
-      // Prioritize active session but retain recent historical continuity (up to 24h)
-      query += ' AND (session_uuid = ? OR session_uuid IS NULL OR created_at >= NOW() - INTERVAL 24 HOUR)';
+      // Strict session boundary: never bleed turns across /clear, /start, or mode switches
+      query += ' AND session_uuid = ?';
       params.push(sessionUuid);
     }
 
