@@ -30,20 +30,41 @@ export async function getStorageDriver(userId, db) {
 }
 
 /**
- * Validates that a local Baileys auth directory contains parseable, registered creds.json.
+ * Validates that a local Baileys auth directory contains parseable creds.json
+ * and valid, non-empty signal key files when registered.
  */
 export async function validateLocalAuthDir(authDir) {
   const credsPath = join(authDir, 'creds.json');
   if (!existsSync(credsPath)) {
-    return { valid: false, registered: false, reason: 'missing_creds' };
+    return { valid: false, registered: false, reason: 'missing_creds', totalJsonFiles: 0 };
   }
   try {
     const raw = await readFile(credsPath, 'utf8');
     const creds = JSON.parse(raw);
     const registered = Boolean(creds?.registered && creds?.me?.id);
-    return { valid: true, registered, creds };
+
+    const files = await readdir(authDir);
+    const jsonFiles = files.filter((f) => f.endsWith('.json'));
+    for (const file of jsonFiles) {
+      if (file === 'creds.json') continue;
+      const content = await readFile(join(authDir, file), 'utf8');
+      JSON.parse(content);
+    }
+
+    const keyFileCount = jsonFiles.length - 1;
+    if (registered && keyFileCount === 0) {
+      return {
+        valid: false,
+        registered: true,
+        reason: 'missing_signal_keys',
+        creds,
+        totalJsonFiles: jsonFiles.length
+      };
+    }
+
+    return { valid: true, registered, creds, keyFileCount, totalJsonFiles: jsonFiles.length };
   } catch (err) {
-    return { valid: false, registered: false, reason: 'corrupt_creds', error: err.message };
+    return { valid: false, registered: false, reason: 'corrupt_auth_file', error: err.message, totalJsonFiles: 0 };
   }
 }
 
@@ -122,18 +143,28 @@ export async function restoreSessionFromDb(userId, authDir, db, logger) {
 
   const local = await validateLocalAuthDir(authDir);
   if (local.valid && local.registered) {
+    let dbCount = 0;
+    let countChecked = false;
     try {
       const [rows] = await db.execute(
         'SELECT COUNT(*) as cnt FROM whatsapp_auth_keys WHERE user_id = ?',
         [uid]
       );
-      if (rows?.[0]?.cnt === 0) {
+      dbCount = Number(rows?.[0]?.cnt || 0);
+      countChecked = true;
+      if (dbCount === 0) {
         await backupSessionToDb(uid, authDir, db, logger);
       }
     } catch (err) {
       logger?.warn?.({ err: err.message, userId: uid }, 'Non-fatal check for session backup failed');
     }
-    return { ok: true, source: 'disk', registered: true };
+    if (!countChecked || dbCount <= local.totalJsonFiles) {
+      return { ok: true, source: 'disk', registered: true };
+    }
+    logger?.info?.(
+      { userId: uid, localFiles: local.totalJsonFiles, dbCount },
+      'Local auth dir has fewer key files than DB; restoring complete set from DB'
+    );
   }
 
   let rows;
