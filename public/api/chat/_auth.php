@@ -18,6 +18,7 @@ function get_chat_authenticated_user(): array
         'order' => 'session_first',
         'enforce_session_csrf' => 'none',
         'fetch_full_user' => true,
+        'required_scope' => 'chat',
         'unauthorized_error' => 'Unauthorized. Please log in or provide a valid X-API-Key header.',
     ]);
 }

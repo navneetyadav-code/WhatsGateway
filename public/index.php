@@ -101,12 +101,41 @@ if ($page === 'credentials' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
     $name = trim((string) ($_POST['name'] ?? 'API key'));
-    $creds = create_api_key((int) $user['id'], $name);
-    if (isset($_POST['rate_per_minute']) || isset($_POST['rate_per_hour']) || isset($_POST['rate_per_day']) || isset($_POST['ip_allowlist']) || isset($_POST['allow_humanize'])) {
-        update_api_key_limits((int) $user['id'], (int) $creds['id'], $_POST);
+    $scopes = $_POST['scopes'] ?? ['*'];
+    $expiresAt = isset($_POST['expires_at']) ? trim((string) $_POST['expires_at']) : null;
+    try {
+        $creds = create_api_key((int) $user['id'], $name, $scopes, $expiresAt !== '' ? $expiresAt : null);
+        if (isset($_POST['rate_per_minute']) || isset($_POST['rate_per_hour']) || isset($_POST['rate_per_day']) || isset($_POST['ip_allowlist']) || isset($_POST['allow_humanize'])) {
+            update_api_key_limits((int) $user['id'], (int) $creds['id'], $_POST);
+        }
+        $_SESSION['new_api_credentials'] = $creds;
+        flash('success', 'New API key generated successfully. Copy it now; the secret is shown once.');
+    } catch (InvalidArgumentException $e) {
+        flash('error', $e->getMessage());
     }
-    $_SESSION['new_api_credentials'] = $creds;
-    flash('success', 'New API key generated successfully. Copy it now; the secret is shown once.');
+    redirect_to('index.php?page=api-keys');
+}
+
+if ($page === 'api-key-regenerate' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $user = require_auth();
+    verify_csrf();
+    $scopes = $_POST['scopes'] ?? ['*'];
+    $expiresAt = isset($_POST['expires_at']) ? trim((string) $_POST['expires_at']) : null;
+    try {
+        $creds = regenerate_api_credentials((int) $user['id'], $scopes, $expiresAt !== '' ? $expiresAt : null);
+        $_SESSION['new_api_credentials'] = $creds;
+        flash('success', 'API key regenerated. All previous API keys have been revoked.');
+    } catch (InvalidArgumentException $e) {
+        flash('error', $e->getMessage());
+    }
+    redirect_to('index.php?page=api-keys');
+}
+
+if ($page === 'api-key-revoke' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $user = require_auth();
+    verify_csrf();
+    revoke_api_key((int) $user['id'], (int) ($_POST['id'] ?? 0));
+    flash('success', 'API key revoked.');
     redirect_to('index.php?page=api-keys');
 }
 

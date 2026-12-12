@@ -205,6 +205,12 @@ $googleLinkedEmail = $sec['google_email'] ?: $securityEmail;
                             <form method="post"<?= $formActionAttr ?> class="flex flex-wrap items-center gap-2">
                                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                 <input type="hidden" name="action" value="confirm_totp">
+                                <?php if ($hasPassword): ?>
+                                    <input type="password" name="current_password"
+                                           placeholder="Current password"
+                                           class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                                           required>
+                                <?php endif; ?>
                                 <input type="text" name="totp_code"
                                        placeholder="123456"
                                        class="px-2.5 py-1.5 text-xs font-mono tracking-widest text-center w-28 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
@@ -295,9 +301,10 @@ $googleLinkedEmail = $sec['google_email'] ?: $securityEmail;
                     <div class="shrink-0 flex items-center gap-2">
                         <?php if ($isGoogleLinked): ?>
                             <?php if ($hasPassword): ?>
-                                <form method="post"<?= $formActionAttr ?> onsubmit="return confirm('Disconnect Google sign-in? You will use your email and password to sign in.');">
+                                <form method="post"<?= $formActionAttr ?> class="flex flex-wrap items-center gap-2" onsubmit="return confirm('Disconnect Google sign-in? You will use your email and password to sign in.');">
                                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                     <input type="hidden" name="action" value="unlink_google">
+                                    <input type="password" name="current_password" placeholder="Current password" required class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-rose-500">
                                     <button type="submit" class="px-3 py-1.5 text-xs font-semibold text-rose-700 bg-white border border-rose-200 hover:bg-rose-50 rounded-lg shadow-xs transition-colors cursor-pointer">
                                         Disconnect
                                     </button>

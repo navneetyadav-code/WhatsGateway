@@ -2,16 +2,56 @@
 
 declare(strict_types=1);
 
-function create_api_key(int $userId, string $name = 'API key'): array
+const API_KEY_ALLOWED_SCOPES = ['*', 'send', 'read', 'chat', 'memory', 'tools', 'contacts', 'groups'];
+
+function normalize_api_key_scopes(array|string $scopes): string
+{
+    $list = is_array($scopes) ? $scopes : explode(',', $scopes);
+    $clean = [];
+    foreach ($list as $scope) {
+        $s = strtolower(trim((string) $scope));
+        if ($s !== '' && in_array($s, API_KEY_ALLOWED_SCOPES, true)) {
+            if ($s === '*') {
+                return '*';
+            }
+            $clean[$s] = true;
+        }
+    }
+
+    return $clean === [] ? '*' : implode(',', array_keys($clean));
+}
+
+function normalize_api_key_expiry(?string $expiresAt): ?string
+{
+    $raw = trim((string) $expiresAt);
+    if ($raw === '') {
+        return null;
+    }
+
+    $ts = strtotime($raw);
+    if ($ts === false) {
+        throw new InvalidArgumentException('Invalid API key expiration timestamp.');
+    }
+    if ($ts <= time()) {
+        throw new InvalidArgumentException('API key expiration timestamp must be in the future.');
+    }
+
+    return gmdate('Y-m-d H:i:s', $ts);
+}
+
+function create_api_key(int $userId, string $name = 'API key', array|string $scopes = ['*'], ?string $expiresAt = null): array
 {
     // SEC-06: Formalize Single Bearer Token Model.
     // The API token is a high-entropy 192-bit cryptographic secret token ('wa_live_...').
     // It is stored at rest as a SHA-256 hash (key_hash) and serves as the sole authentication secret.
     $apiKey = 'wa_live_' . bin2hex(random_bytes(24));
     $keyHash = hash('sha256', $apiKey);
+    $normalizedScopes = normalize_api_key_scopes($scopes);
+    $normalizedExpiry = normalize_api_key_expiry($expiresAt);
 
-    $stmt = Database::pdo()->prepare(
-        'INSERT INTO api_keys (user_id, name, key_hash, key_prefix, secret_hash) VALUES (?, ?, ?, ?, ?)'
+    $pdo = Database::pdo();
+    $stmt = $pdo->prepare(
+        'INSERT INTO api_keys (user_id, name, key_hash, key_prefix, secret_hash, scopes, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
     );
     $stmt->execute([
         $userId,
@@ -19,28 +59,118 @@ function create_api_key(int $userId, string $name = 'API key'): array
         $keyHash,
         substr($apiKey, 0, 22),
         password_hash($apiKey, PASSWORD_DEFAULT),
+        $normalizedScopes,
+        $normalizedExpiry,
     ]);
 
     return [
-        'id' => (int) Database::pdo()->lastInsertId(),
+        'id' => (int) $pdo->lastInsertId(),
         'api_key' => $apiKey,
         'api_secret' => $apiKey, // Backwards compatibility for callers inspecting credentials array
+        'scopes' => $normalizedScopes,
+        'expires_at' => $normalizedExpiry,
     ];
 }
 
-function regenerate_api_credentials(int $userId): array
+function revoke_api_key(int $userId, int $keyId): bool
 {
-    return create_api_key($userId, 'Generated key');
+    $stmt = Database::pdo()->prepare(
+        "UPDATE api_keys SET status = 'disabled', revoked_at = COALESCE(revoked_at, NOW()) WHERE id = ? AND user_id = ?"
+    );
+    $stmt->execute([$keyId, $userId]);
+    return $stmt->rowCount() > 0;
+}
+
+function revoke_all_api_keys(int $userId): int
+{
+    $stmt = Database::pdo()->prepare(
+        "UPDATE api_keys SET status = 'disabled', revoked_at = COALESCE(revoked_at, NOW()) WHERE user_id = ? AND (status = 'active' OR revoked_at IS NULL)"
+    );
+    $stmt->execute([$userId]);
+    return $stmt->rowCount();
+}
+
+/**
+ * Regenerates API credentials for a user, revoking all previously active keys.
+ * Breaking change: prior keys are immediately invalidated on regeneration.
+ */
+function regenerate_api_credentials(int $userId, array|string $scopes = ['*'], ?string $expiresAt = null): array
+{
+    $pdo = Database::pdo();
+    $startedTx = !$pdo->inTransaction();
+    if ($startedTx) {
+        $pdo->beginTransaction();
+    }
+
+    try {
+        revoke_all_api_keys($userId);
+        $creds = create_api_key($userId, 'Generated key', $scopes, $expiresAt);
+        if ($startedTx) {
+            $pdo->commit();
+        }
+        return $creds;
+    } catch (Throwable $e) {
+        if ($startedTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
 }
 
 function list_api_keys(int $userId): array
 {
     $stmt = Database::pdo()->prepare(
-        'SELECT id, name, key_prefix, status, ip_allowlist, rate_per_minute, rate_per_hour, rate_per_day, last_used_at, created_at, allow_humanize
+        'SELECT id, name, key_prefix, status, scopes, expires_at, revoked_at, ip_allowlist, rate_per_minute, rate_per_hour, rate_per_day, last_used_at, created_at, allow_humanize
          FROM api_keys WHERE user_id = ? ORDER BY id DESC'
     );
     $stmt->execute([$userId]);
     return $stmt->fetchAll();
+}
+
+function api_key_is_revoked(array $apiKey): bool
+{
+    return ($apiKey['status'] ?? '') !== 'active' || !empty($apiKey['revoked_at']);
+}
+
+function api_key_is_expired(array $apiKey, ?int $nowTs = null): bool
+{
+    $expiresAt = trim((string) ($apiKey['expires_at'] ?? ''));
+    if ($expiresAt === '') {
+        return false;
+    }
+
+    $ts = strtotime($expiresAt . ' UTC');
+    if ($ts === false) {
+        $ts = strtotime($expiresAt);
+    }
+    return $ts !== false && $ts <= ($nowTs ?? time());
+}
+
+function api_key_has_scope(array $apiKey, string $requiredScope): bool
+{
+    $required = strtolower(trim($requiredScope));
+    if ($required === '' || $required === '*') {
+        return true;
+    }
+
+    // Legacy / session-emulated contexts without explicit scopes column default to full access
+    $rawScopes = trim((string) ($apiKey['scopes'] ?? '*'));
+    if ($rawScopes === '' || $rawScopes === '*') {
+        return true;
+    }
+
+    $granted = array_map(static fn (string $s): string => strtolower(trim($s)), explode(',', $rawScopes));
+    return in_array('*', $granted, true) || in_array($required, $granted, true);
+}
+
+function require_api_scope(array $apiKey, string $requiredScope): void
+{
+    if (!api_key_has_scope($apiKey, $requiredScope)) {
+        json_response([
+            'ok' => false,
+            'error' => "API key lacks required scope: {$requiredScope}",
+        ], 403);
+    }
 }
 
 function update_api_key_status(int $userId, int $keyId, string $status): void
@@ -128,7 +258,7 @@ function authenticate_api_request(): ?array
     $stmt->execute([hash('sha256', $key)]);
     $apiKey = $stmt->fetch();
 
-    if (!$apiKey || $apiKey['status'] !== 'active') {
+    if (!$apiKey || api_key_is_revoked($apiKey) || api_key_is_expired($apiKey)) {
         return null;
     }
 
