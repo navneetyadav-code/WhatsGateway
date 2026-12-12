@@ -594,6 +594,32 @@ export async function handleUpdateMemory(args, context) {
 }
 
 /**
+ * Intent gate: returns true only when an external contact's message genuinely asks
+ * to reach, notify, leave a message for, or request a callback from the owner.
+ * Prevents casual greetings, "ok/thanks", and general Q&A from triggering notify_owner.
+ */
+export function hasOwnerForwardIntent(text, ownerName = '') {
+  const raw = String(text || '').trim();
+  if (!raw || raw.length < 4) return false;
+
+  const explicitPhraseRe = /\b(tell|inform|ask|remind|update|notify|ping|forward|pass\s+(?:this|a|my|the)?\s*message|leave\s+(?:a\s+)?message|call\s*(?:me\s+)?back|talk\s+to|speak\s+(?:to|with)|connect\s+(?:me\s+)?(?:to|with)|urgent|waiting\s+(?:for|outside)|bata\s*do|bata\s*dena|bol\s*do|bol\s*dena|keh\s*dena|baat\s*kar(?:ni|na|wa)|call\s*karwa|message\s*(?:de|bhej|pohcha))\b/i;
+  if (explicitPhraseRe.test(raw)) {
+    return true;
+  }
+
+  const cleanOwner = String(ownerName || '').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (cleanOwner && cleanOwner.toLowerCase() !== 'boss' && cleanOwner.toLowerCase() !== 'the owner') {
+    const ownerRe = new RegExp(`\\b${cleanOwner}\\b`, 'i');
+    const actionWithOwnerRe = /\b(kahan|where|busy|free|available|call|meet|meeting|milna|aana|msg|message|urgent|kab)\b/i;
+    if (ownerRe.test(raw) && actionWithOwnerRe.test(raw)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
  * Built-in tool definition for forwarding an external contact's message to the owner in Personal Mode.
  */
 export const NOTIFY_OWNER_TOOL_DEF = Object.freeze({
