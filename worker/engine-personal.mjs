@@ -49,7 +49,7 @@ CAPABILITY BOUNDARIES (ZERO HALLUCINATION):
       const cName = options.callerName || 'User';
       const hasForwardTool = activeTools.some(t => t.tool_slug === 'notify_owner');
       const forwardRule = hasForwardTool
-        ? `\n6. If the contact is explicitly leaving a message or callback request for ${ownerRef}, call \`notify_owner\` once with their message and confirm briefly. Never claim you passed a message without calling \`notify_owner\`.`
+        ? `\n6. If the contact is explicitly leaving a message or callback request for ${ownerRef}, call \`notify_owner\` once—converting their message into clean, grammatical third-person (fixing typos, stripping "tell/pass to" wrappers) without changing any meaning, time, or fact—and confirm briefly. Never claim you passed a message without calling \`notify_owner\`.`
         : '';
       const intakeRuleNum = hasForwardTool ? 7 : 6;
       callerAnchor = `\n\n--- CALLER CONTEXT ---\nExternal WhatsApp contact: "${cName}" (Phone: ${options.callerPhone}).

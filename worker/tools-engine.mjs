@@ -612,7 +612,7 @@ export const NOTIFY_OWNER_TOOL_DEF = Object.freeze({
       },
       message: {
         type: 'string',
-        description: 'The concise, accurate message or request from the contact to deliver to the owner.'
+        description: 'Clean, grammatical third-person summary of the contact\'s message. Strip wrapper phrases ("tell/pass to ..."), fix typos, and convert "I/me" to the contact\'s name or "they/them" WITHOUT changing meaning, times, dates, or adding facts. Example: "ankit i will avaible by today 8 pm you can message me" -> "They will be available by 8:00 PM today and asked you to message them."'
       }
     },
     required: ['intent_category', 'message']
