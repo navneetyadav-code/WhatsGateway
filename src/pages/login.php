@@ -5,32 +5,54 @@ if (current_user()) {
 }
 
 if (isset($_GET['action']) && $_GET['action'] === 'cancel_2fa') {
-    unset($_SESSION['2fa_pending_user_id']);
+    clear_pending_2fa();
     redirect_to('index.php?page=login');
 }
 
 $pending2faUserId = $_SESSION['2fa_pending_user_id'] ?? null;
 $error = null;
 
+// Enforce 5-minute expiry on pending 2FA session
+if ($pending2faUserId && (time() - (int) ($_SESSION['2fa_pending_started_at'] ?? 0)) > 300) {
+    clear_pending_2fa();
+    $pending2faUserId = null;
+    $error = 'Your two-factor verification session expired. Please sign in again.';
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
 
     if ($pending2faUserId) {
-        $code = trim((string) ($_POST['totp_code'] ?? ''));
-        $sec = get_user_security((int) $pending2faUserId);
-        $verified = false;
-
-        if (!empty($sec['totp_secret']) && totp_verify($sec['totp_secret'], $code)) {
-            $verified = true;
-        } elseif (verify_and_consume_backup_code((int) $pending2faUserId, $code)) {
-            $verified = true;
-        }
-
-        if ($verified) {
-            complete_2fa_login((int) $pending2faUserId);
-            redirect_to('index.php?page=dashboard');
+        $twoFaLockKey = '2fa:user:' . (int) $pending2faUserId;
+        $lockedFor = login_lockout_seconds($twoFaLockKey);
+        if ($lockedFor > 0) {
+            $error = 'Too many 2FA attempts. Try again in about ' . (int) ceil($lockedFor / 60) . ' minutes.';
         } else {
-            $error = 'Invalid 6-digit verification code or backup recovery code.';
+            $code = trim((string) ($_POST['totp_code'] ?? ''));
+            $sec = get_user_security((int) $pending2faUserId);
+            $verified = false;
+
+            if (!empty($sec['totp_secret']) && totp_verify($sec['totp_secret'], $code)) {
+                $verified = true;
+            } elseif (verify_and_consume_backup_code((int) $pending2faUserId, $code)) {
+                $verified = true;
+            }
+
+            if ($verified) {
+                clear_failed_logins($twoFaLockKey);
+                complete_2fa_login((int) $pending2faUserId);
+                redirect_to('index.php?page=dashboard');
+            } else {
+                record_failed_login($twoFaLockKey);
+                $_SESSION['2fa_failed_attempts'] = ((int) ($_SESSION['2fa_failed_attempts'] ?? 0)) + 1;
+                if ($_SESSION['2fa_failed_attempts'] >= 5) {
+                    clear_pending_2fa();
+                    $pending2faUserId = null;
+                    $error = 'Too many invalid 2FA attempts. Please sign in again.';
+                } else {
+                    $error = 'Invalid 6-digit verification code or backup recovery code.';
+                }
+            }
         }
     } else {
         $email = trim((string) ($_POST['email'] ?? ''));

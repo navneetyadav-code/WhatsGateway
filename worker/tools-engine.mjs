@@ -1556,7 +1556,12 @@ export class UniversalToolsRegistry {
         await UniversalToolsRegistry.logInvocation(db, userId, context.callerPhone, callerRole, toolName, args, stageResult, Date.now() - startTime, 'staged');
         return stageResult;
       } catch (stageErr) {
-        console.error('[UniversalToolsRegistry] Action staging failed:', stageErr.message);
+        console.error('[UniversalToolsRegistry] Action staging failed (failing closed):', stageErr.message);
+        return {
+          staged: false,
+          requires_confirmation: true,
+          error: 'Failed to stage action for confirmation; execution aborted for safety.'
+        };
       }
     }
 

@@ -114,6 +114,7 @@ if [ -z "$DB_PASS" ]; then
   DB_PASS=$(openssl rand -base64 18 | tr -dc 'a-zA-Z0-9' | head -c 18)
 fi
 
+APP_KEY=$(openssl rand -hex 32)
 WORKER_TOKEN=$(openssl rand -hex 24)
 SYSTEM_API_SECRET=$(openssl rand -hex 32)
 
@@ -185,6 +186,7 @@ echo -e "${BLUE}[5/7] Creating production .env file...${NC}"
 cat > "${SITE_DIR}/.env" <<EOF
 # Generated automatically by setup-cloudpanel.sh
 APP_ENV=production
+APP_KEY=${APP_KEY}
 APP_NAME="WhatsGateway"
 APP_PUBLIC_URL=https://${DOMAIN}
 APP_BASE_PATH=
@@ -192,7 +194,7 @@ APP_SESSION_NAME=wa_api_hub
 APP_SECURE_COOKIES=true
 ENABLE_REGISTRATION=false
 DISABLE_PASSWORD_LOGIN=false
-ALLOW_NEW_DEVICES=true
+ALLOW_NEW_DEVICES=false
 
 DB_HOST=127.0.0.1
 DB_PORT=3306
