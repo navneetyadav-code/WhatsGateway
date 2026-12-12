@@ -594,28 +594,48 @@ export async function handleUpdateMemory(args, context) {
 }
 
 /**
+ * Intent gate: returns true only when an external contact's message genuinely asks
+ * to reach, notify, leave a message for, or request a callback from the owner.
+ * Prevents casual greetings, "ok/thanks", and general Q&A from triggering notify_owner.
+ */
+export function hasOwnerForwardIntent(text, ownerName = '') {
+  const raw = String(text || '').trim();
+  if (!raw || raw.length < 4) return false;
+
+  const explicitPhraseRe = /\b(tell|inform|ask|remind|update|notify|ping|forward|pass\s+(?:this|a|my|the)?\s*message|leave\s+(?:a\s+)?message|call\s*(?:me\s+)?back|talk\s+to|speak\s+(?:to|with)|connect\s+(?:me\s+)?(?:to|with)|schedule|appointment|meeting|urgent|waiting\s+(?:for|outside)|bolo|kaho|batao|puchho|pucho|bata\s*do|bata\s*dena|bol\s*do|bol\s*dena|keh\s*do|keh\s*dena|baat\s*kar(?:ni|na|wa)|call\s*karwa|message\s*(?:de|bhej|pohcha))\b/i;
+  if (explicitPhraseRe.test(raw)) {
+    return true;
+  }
+
+  const cleanOwner = String(ownerName || '').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (cleanOwner && cleanOwner.toLowerCase() !== 'boss' && cleanOwner.toLowerCase() !== 'the owner') {
+    const ownerRe = new RegExp(`\\b${cleanOwner}\\b`, 'i');
+    const directedAtOwnerRe = new RegExp(`\\b(with|for|to|ko|se|ka|ki|ke)\\s+${cleanOwner}\\b|\\b${cleanOwner}\\s+(ko|se|kahan|where|busy|free|available|call|meet|meeting|milna|aana|msg|message|urgent|kab)\\b`, 'i');
+    if (ownerRe.test(raw) && directedAtOwnerRe.test(raw)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
  * Built-in tool definition for forwarding an external contact's message to the owner in Personal Mode.
- * Single-turn native intent classification via intent_category (zero brittle regex gating).
  */
 export const NOTIFY_OWNER_TOOL_DEF = Object.freeze({
   tool_slug: 'notify_owner',
   display_name: 'Notify Owner',
   category: 'builtin',
-  description: 'Forward an explicit message, callback, meeting, quote, or urgent request from an external WhatsApp contact to the owner. NEVER call for casual greetings ("hi", "hello", "ok", "thanks") or general Q&A.',
+  description: 'Forward a concrete message or callback request from an external WhatsApp contact directly to the owner on WhatsApp. Call this ONLY when the contact explicitly gives a message to pass along—never call repeatedly for casual greetings or "ok/thanks".',
   parameters_schema: {
     type: 'object',
     properties: {
-      intent_category: {
-        type: 'string',
-        enum: ['message', 'callback', 'meeting', 'quote_approval', 'order_delivery', 'urgent'],
-        description: 'Classified business/personal intent of the external contact request.'
-      },
       message: {
         type: 'string',
-        description: 'The concise, accurate message or request from the contact to deliver to the owner.'
+        description: 'The concise, accurate message or callback request from the contact to deliver to the owner.'
       }
     },
-    required: ['intent_category', 'message']
+    required: ['message']
   },
   execution_config: { handler: 'notify_owner' },
   rbac_roles: ['guest', 'customer', 'admin'],
@@ -669,9 +689,8 @@ export async function handleNotifyOwner(args, context) {
     return { error: 'Owner WhatsApp number is invalid.' };
   }
 
-  const intentTag = String(args?.intent_category || 'message').trim().toUpperCase().replace(/[^A-Z_]/g, '') || 'MESSAGE';
   const senderLabel = callerName ? `${callerName} (${callerPhone || 'Unknown'})` : (callerPhone || 'Unknown');
-  const alertText = `📩 *[${intentTag}] For ${ownerName || 'Owner'}*\n*From:* ${senderLabel}\n*Message:* ${rawMessage}`;
+  const alertText = `📩 *Message for ${ownerName || 'Owner'}*\n*From:* ${senderLabel}\n*Message:* ${rawMessage}`;
 
   await notifyOwnerCallback(targetPhone, alertText);
 
