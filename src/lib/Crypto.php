@@ -16,33 +16,44 @@ final class Crypto
     private const PREFIX = 'enc:v1:';
     private const IV_LEN = 12; // 96 bits for GCM
     private const TAG_LEN = 16; // 128-bit authentication tag
+    private const MIN_KEY_LEN = 32;
+    private const PLACEHOLDER_SECRETS = [
+        'change-this-worker-token-before-production',
+        'generate-a-strong-secret-token-here',
+        'generate-a-strong-secret-token-32-chars-long',
+        'generate-a-strong-32-char-encryption-key-for-credentials-at-rest',
+        'default-whats-gateway-secure-key-32b',
+    ];
+
+    private static function isValidProductionSecret(string $secret): bool
+    {
+        return strlen($secret) >= self::MIN_KEY_LEN
+            && !in_array($secret, self::PLACEHOLDER_SECRETS, true);
+    }
 
     /**
-     * Resolves the 32-byte binary key derived from APP_KEY or system secrets.
+     * Resolves the 32-byte binary key derived from APP_KEY (or legacy SYSTEM_API_SECRET).
+     * Decoupled from WORKER_TOKEN so rotating the worker token never breaks stored credentials.
      */
     private static function getKey(): string
     {
         $appEnv = strtolower(trim((string) (getenv('APP_ENV') ?: ($_ENV['APP_ENV'] ?? 'local'))));
         $appKey = trim((string) (getenv('APP_KEY') ?: ($_ENV['APP_KEY'] ?? '')));
         $sysSecret = trim((string) (getenv('SYSTEM_API_SECRET') ?: ($_ENV['SYSTEM_API_SECRET'] ?? '')));
-        $workerToken = trim((string) (getenv('WORKER_TOKEN') ?: ($_ENV['WORKER_TOKEN'] ?? '')));
 
-        $usableWorkerToken = ($workerToken !== '' && $workerToken !== 'change-this-worker-token-before-production' && strlen($workerToken) >= 32)
-            ? $workerToken
-            : '';
+        $candidate = $appKey !== '' ? $appKey : $sysSecret;
 
-        $raw = $appKey !== ''
-            ? $appKey
-            : ($sysSecret !== '' ? $sysSecret : $usableWorkerToken);
-
-        if ($raw === '') {
-            if ($appEnv === 'production') {
-                throw new RuntimeException('APP_KEY (or SYSTEM_API_SECRET / strong WORKER_TOKEN) must be configured in production.');
+        if ($appEnv === 'production') {
+            if (!self::isValidProductionSecret($candidate)) {
+                throw new RuntimeException(
+                    'A strong non-placeholder APP_KEY (at least 32 characters) must be configured in production.'
+                );
             }
-            $raw = $workerToken !== '' ? $workerToken : 'default-whats-gateway-secure-key-32b';
+            return hash('sha256', $candidate, true);
         }
 
-        return hash('sha256', (string) $raw, true);
+        $raw = $candidate !== '' ? $candidate : 'default-whats-gateway-secure-key-32b';
+        return hash('sha256', $raw, true);
     }
 
     /**
@@ -78,6 +89,19 @@ final class Crypto
     }
 
     /**
+     * Resolves the legacy WORKER_TOKEN-derived key for read-only backward compatibility
+     * when upgrading existing installs that previously encrypted credentials without APP_KEY.
+     */
+    private static function getLegacyWorkerKey(): ?string
+    {
+        $workerToken = trim((string) (getenv('WORKER_TOKEN') ?: ($_ENV['WORKER_TOKEN'] ?? '')));
+        if (!self::isValidProductionSecret($workerToken)) {
+            return null;
+        }
+        return hash('sha256', $workerToken, true);
+    }
+
+    /**
      * Strictly decrypts AES-256-GCM ciphertext.
      * Passes through legacy unencrypted values (not prefixed with enc:v1:).
      * Throws RuntimeException on malformed payloads or key mismatches.
@@ -107,6 +131,20 @@ final class Crypto
             $iv,
             $tag
         );
+
+        if ($decrypted === false) {
+            $legacyKey = self::getLegacyWorkerKey();
+            if ($legacyKey !== null && !hash_equals($key, $legacyKey)) {
+                $decrypted = openssl_decrypt(
+                    $ciphertext,
+                    self::CIPHER,
+                    $legacyKey,
+                    OPENSSL_RAW_DATA,
+                    $iv,
+                    $tag
+                );
+            }
+        }
 
         if ($decrypted === false) {
             throw new RuntimeException('Failed to decrypt credential (APP_KEY / SYSTEM_API_SECRET / WORKER_TOKEN mismatch).');

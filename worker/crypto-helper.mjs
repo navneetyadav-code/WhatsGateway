@@ -4,24 +4,36 @@ const CIPHER = 'aes-256-gcm';
 const PREFIX = 'enc:v1:';
 const IV_LEN = 12; // 96 bits for GCM
 const TAG_LEN = 16; // 128-bit authentication tag
+const MIN_KEY_LEN = 32;
+const PLACEHOLDER_SECRETS = new Set([
+  'change-this-worker-token-before-production',
+  'generate-a-strong-secret-token-here',
+  'generate-a-strong-secret-token-32-chars-long',
+  'generate-a-strong-32-char-encryption-key-for-credentials-at-rest',
+  'default-whats-gateway-secure-key-32b',
+]);
+
+function isValidProductionSecret(secret) {
+  return typeof secret === 'string'
+    && secret.length >= MIN_KEY_LEN
+    && !PLACEHOLDER_SECRETS.has(secret);
+}
 
 function getKey() {
   const appEnv = String(process.env.APP_ENV || 'local').trim().toLowerCase();
   const appKey = String(process.env.APP_KEY || '').trim();
   const sysSecret = String(process.env.SYSTEM_API_SECRET || '').trim();
-  const workerToken = String(process.env.WORKER_TOKEN || '').trim();
-  const usableWorkerToken = (workerToken && workerToken !== 'change-this-worker-token-before-production' && workerToken.length >= 32)
-    ? workerToken
-    : '';
+  const candidate = appKey || sysSecret;
 
-  let raw = appKey || sysSecret || usableWorkerToken;
-  if (!raw) {
-    if (appEnv === 'production') {
-      throw new Error('APP_KEY (or SYSTEM_API_SECRET / strong WORKER_TOKEN) must be configured in production.');
+  if (appEnv === 'production') {
+    if (!isValidProductionSecret(candidate)) {
+      throw new Error('A strong non-placeholder APP_KEY (at least 32 characters) must be configured in production.');
     }
-    raw = workerToken || 'default-whats-gateway-secure-key-32b';
+    return crypto.createHash('sha256').update(candidate).digest();
   }
-  return crypto.createHash('sha256').update(String(raw)).digest();
+
+  const raw = candidate || 'default-whats-gateway-secure-key-32b';
+  return crypto.createHash('sha256').update(raw).digest();
 }
 
 /**
@@ -51,6 +63,20 @@ export class CredentialDecryptError extends Error {
   }
 }
 
+function getLegacyWorkerKey() {
+  const workerToken = String(process.env.WORKER_TOKEN || '').trim();
+  if (!isValidProductionSecret(workerToken)) {
+    return null;
+  }
+  return crypto.createHash('sha256').update(workerToken).digest();
+}
+
+function decryptWithKey(ciphertext, key, iv, tag) {
+  const decipher = crypto.createDecipheriv(CIPHER, key, iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
+}
+
 /**
  * Strictly decrypts an AES-256-GCM encrypted string.
  * Passes through legacy unencrypted values (not prefixed with enc:v1:).
@@ -70,18 +96,22 @@ export function decryptCredentialStrict(data) {
     throw new CredentialDecryptError('Encrypted credential payload is truncated or malformed.');
   }
 
+  const iv = combined.subarray(0, IV_LEN);
+  const tag = combined.subarray(IV_LEN, IV_LEN + TAG_LEN);
+  const ciphertext = combined.subarray(IV_LEN + TAG_LEN);
+  const key = getKey();
+
   try {
-    const iv = combined.subarray(0, IV_LEN);
-    const tag = combined.subarray(IV_LEN, IV_LEN + TAG_LEN);
-    const ciphertext = combined.subarray(IV_LEN + TAG_LEN);
-
-    const key = getKey();
-    const decipher = crypto.createDecipheriv(CIPHER, key, iv);
-    decipher.setAuthTag(tag);
-
-    const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
-    return decrypted.toString('utf8');
+    return decryptWithKey(ciphertext, key, iv, tag);
   } catch (err) {
+    const legacyKey = getLegacyWorkerKey();
+    if (legacyKey && !legacyKey.equals(key)) {
+      try {
+        return decryptWithKey(ciphertext, legacyKey, iv, tag);
+      } catch (_) {
+        // Fall through to throw primary error
+      }
+    }
     throw new CredentialDecryptError(
       `Failed to decrypt credential (APP_KEY / SYSTEM_API_SECRET / WORKER_TOKEN mismatch): ${err.message}`
     );

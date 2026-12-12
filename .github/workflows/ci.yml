@@ -111,6 +111,11 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Validate docker-compose.yml
+        env:
+          MYSQL_ROOT_PASSWORD: ci-dummy-root-password
+          DB_PASSWORD: ci-dummy-db-password
+          APP_KEY: ci-dummy-app-key-32-characters-min
+          WORKER_TOKEN: ci-dummy-worker-token-32-chars-min
         run: docker compose config --quiet
 
       - name: Set up Docker Buildx

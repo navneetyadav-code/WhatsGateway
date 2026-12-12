@@ -198,18 +198,20 @@ try {
 // 3. Generate .env file
 echo "\n--- [Step 4/5] Generating Environment File (.env) ---\n";
 try {
+    $appKey = bin2hex(random_bytes(32));
     $workerToken = bin2hex(random_bytes(32));
     $envContent = <<<ENV
 APP_ENV=local
+APP_KEY={$appKey}
 APP_NAME="WhatsGateway"
 APP_PUBLIC_URL=http://localhost/whatsapp-api/public
 APP_BASE_PATH=/whatsapp-api/public
 APP_SESSION_NAME=wa_api_hub
 APP_SECURE_COOKIES=false
-ENABLE_TEST_PAGE=true
+ENABLE_TEST_PAGE=false
 
 # Security & Private Instance Lockdown
-ENABLE_REGISTRATION=true
+ENABLE_REGISTRATION=false
 DISABLE_PASSWORD_LOGIN=false
 ALLOW_NEW_DEVICES=false
 ADMIN_EMAIL={$adminEmail}

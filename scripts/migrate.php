@@ -2,6 +2,11 @@
 
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+
 require_once dirname(__DIR__) . '/src/bootstrap.php';
 
 function migrationSafeError(Throwable $error): string
@@ -39,79 +44,89 @@ function migrationRun(): void
         throw new RuntimeException('Database initialization refused: no database selected.');
     }
 
-    $pdo->exec(
-        'CREATE TABLE IF NOT EXISTS `schema_migrations` (' .
-        '`version` varchar(120) NOT NULL, `applied_at` timestamp NOT NULL DEFAULT current_timestamp(), ' .
-        'PRIMARY KEY (`version`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
-    );
+    $lockStmt = $pdo->query("SELECT GET_LOCK('whatsgateway_migrations', 30)");
+    $lockAcquired = (int) ($lockStmt ? $lockStmt->fetchColumn() : 0) === 1;
+    if (!$lockAcquired) {
+        throw new RuntimeException('Could not acquire migration advisory lock within 30 seconds.');
+    }
 
-    $appliedStmt = $pdo->query('SELECT `version` FROM `schema_migrations`');
-    $appliedVersions = $appliedStmt ? $appliedStmt->fetchAll(PDO::FETCH_COLUMN) : [];
-    $appliedSet = array_flip($appliedVersions);
+    try {
+        $pdo->exec(
+            'CREATE TABLE IF NOT EXISTS `schema_migrations` (' .
+            '`version` varchar(120) NOT NULL, `applied_at` timestamp NOT NULL DEFAULT current_timestamp(), ' .
+            'PRIMARY KEY (`version`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
 
-    $migrationFiles = glob(dirname(__DIR__) . '/migrations/*.sql');
-    sort($migrationFiles);
-    $tableDefinitions = [];
+        $appliedStmt = $pdo->query('SELECT `version` FROM `schema_migrations`');
+        $appliedVersions = $appliedStmt ? $appliedStmt->fetchAll(PDO::FETCH_COLUMN) : [];
+        $appliedSet = array_flip($appliedVersions);
 
-    foreach ($migrationFiles as $migrationPath) {
-        $version = basename($migrationPath, '.sql');
-        $isAlreadyApplied = isset($appliedSet[$version]);
-        $sql = file_get_contents($migrationPath);
-        if ($sql === false) {
-            throw new RuntimeException("Could not read {$migrationPath}.");
-        }
+        $migrationFiles = glob(dirname(__DIR__) . '/migrations/*.sql');
+        sort($migrationFiles);
+        $tableDefinitions = [];
 
-        $sql = preg_replace('/^\s*--.*$/m', '', $sql) ?? $sql;
-        $statements = preg_split('/;\s*(?:\R|$)/', $sql, -1, PREG_SPLIT_NO_EMPTY) ?: [];
-        foreach ($statements as $statement) {
-            $statement = trim($statement);
-            if ($statement === '') {
-                continue;
+        foreach ($migrationFiles as $migrationPath) {
+            $version = basename($migrationPath, '.sql');
+            $isAlreadyApplied = isset($appliedSet[$version]);
+            $sql = file_get_contents($migrationPath);
+            if ($sql === false) {
+                throw new RuntimeException("Could not read {$migrationPath}.");
             }
-            if (preg_match('/^CREATE TABLE IF NOT EXISTS `([a-z0-9_]+)`/i', $statement, $matches)) {
-                $tableDefinitions[$matches[1]] = $statement;
-            }
-            if (!$isAlreadyApplied) {
-                try {
-                    $pdo->exec($statement);
-                } catch (PDOException $e) {
-                    $code = (int) ($e->errorInfo[1] ?? 0);
-                    // Ignore duplicate table (1050), duplicate column (1060), duplicate key (1061)
-                    if (!in_array($code, [1050, 1060, 1061], true)) {
-                        throw $e;
+
+            $sql = preg_replace('/^\s*--.*$/m', '', $sql) ?? $sql;
+            $statements = preg_split('/;\s*(?:\R|$)/', $sql, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            foreach ($statements as $statement) {
+                $statement = trim($statement);
+                if ($statement === '') {
+                    continue;
+                }
+                if (preg_match('/^CREATE TABLE IF NOT EXISTS `([a-z0-9_]+)`/i', $statement, $matches)) {
+                    $tableDefinitions[$matches[1]] = $statement;
+                }
+                if (!$isAlreadyApplied) {
+                    try {
+                        $pdo->exec($statement);
+                    } catch (PDOException $e) {
+                        $code = (int) ($e->errorInfo[1] ?? 0);
+                        // Ignore duplicate table (1050), duplicate column (1060), duplicate key (1061)
+                        if (!in_array($code, [1050, 1060, 1061], true)) {
+                            throw $e;
+                        }
                     }
                 }
             }
+            if (!$isAlreadyApplied) {
+                $pdo->prepare('INSERT IGNORE INTO schema_migrations (version) VALUES (?)')->execute([$version]);
+            }
         }
-        if (!$isAlreadyApplied) {
-            $pdo->prepare('INSERT IGNORE INTO schema_migrations (version) VALUES (?)')->execute([$version]);
+
+        foreach ($tableDefinitions as $table => $definition) {
+            migrationEnsureColumns($pdo, $table, $definition);
+            migrationEnsureIndexes($pdo, $table, $definition);
+            migrationEnsureForeignKeys($pdo, $table, $definition);
+        }
+
+        $requiredTables = array_keys($tableDefinitions);
+        $placeholders = implode(',', array_fill(0, count($requiredTables), '?'));
+        $query = $pdo->prepare(
+            'SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() ' .
+            "AND table_name IN ({$placeholders})"
+        );
+        $query->execute($requiredTables);
+        $existing = $query->fetchAll(PDO::FETCH_COLUMN);
+        $missing = array_values(array_diff($requiredTables, $existing));
+        if ($missing !== []) {
+            throw new RuntimeException('Required database tables are missing: ' . implode(', ', $missing));
+        }
+
+        fwrite(STDOUT, 'Database schema is ready: ' . count($requiredTables) . ' application tables in ' . $database . '.' . PHP_EOL);
+    } finally {
+        try {
+            $pdo->query("SELECT RELEASE_LOCK('whatsgateway_migrations')");
+        } catch (Throwable) {
+            // Best-effort lock release
         }
     }
-
-    foreach ($tableDefinitions as $table => $definition) {
-        migrationEnsureColumns($pdo, $table, $definition);
-        migrationEnsureIndexes($pdo, $table, $definition);
-        migrationEnsureForeignKeys($pdo, $table, $definition);
-    }
-
-    $requiredTables = array_keys($tableDefinitions);
-    $placeholders = implode(',', array_fill(0, count($requiredTables), '?'));
-    $query = $pdo->prepare(
-        'SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() ' .
-        "AND table_name IN ({$placeholders})"
-    );
-    $query->execute($requiredTables);
-    $existing = $query->fetchAll(PDO::FETCH_COLUMN);
-    $missing = array_values(array_diff($requiredTables, $existing));
-    if ($missing !== []) {
-        throw new RuntimeException('Required database tables are missing: ' . implode(', ', $missing));
-    }
-
-    $record = $pdo->prepare('INSERT IGNORE INTO schema_migrations (version) VALUES (?)');
-    foreach ($migrationFiles as $migrationPath) {
-        $record->execute([basename($migrationPath, '.sql')]);
-    }
-    fwrite(STDOUT, 'Database schema is ready: ' . count($requiredTables) . ' application tables in ' . $database . '.' . PHP_EOL);
 }
 
 function migrationEnsureIndexes(PDO $pdo, string $table, string $definition): void
@@ -185,8 +200,9 @@ function migrationEnsureForeignKeys(PDO $pdo, string $table, string $definition)
             );
         } catch (PDOException $e) {
             $code = (int) ($e->errorInfo[1] ?? 0);
-            if ($code !== 1061) {
-                // Ignore constraint already exists
+            // Ignore duplicate constraint/key (1022, 1061, 1826), fail loudly on all other FK errors
+            if (!in_array($code, [1022, 1061, 1826], true)) {
+                throw $e;
             }
         }
     }

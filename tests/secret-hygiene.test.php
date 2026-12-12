@@ -14,24 +14,48 @@ echo "Running secret hygiene tests (SEC-02)...\n";
 
 $rootDir = dirname(__DIR__);
 
-// 1. Test: No live API keys in tracked repository files (excluding tests & ignored .env)
-$scanDirs = ['examples', 'prod', 'public', 'quickstart', 'scripts', 'src', 'config'];
+// 1. Test: No live API keys or private keys in tracked repository files
+$scanDirs = ['examples', 'prod', 'public', 'quickstart', 'scripts', 'src', 'config', 'worker', 'docs', 'training', 'reports', 'tests'];
 $liveKeyPattern = '/wa_live_[0-9a-f]{24,}/i';
+$privateKeyPattern = '/-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/';
 
 foreach ($scanDirs as $dir) {
     $fullDir = $rootDir . DIRECTORY_SEPARATOR . $dir;
-    if (!is_dir($fullDir)) continue;
+    if (!is_dir($fullDir)) {
+        continue;
+    }
 
     $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($fullDir));
     foreach ($iterator as $file) {
-        if ($file->isDir()) continue;
+        if ($file->isDir()) {
+            continue;
+        }
         $filePath = $file->getPathname();
-        if (str_contains($filePath, 'node_modules') || str_contains($filePath, '.git')) continue;
+        if (
+            str_contains($filePath, 'node_modules')
+            || str_contains($filePath, '.git')
+            || str_contains($filePath, 'vendor')
+        ) {
+            continue;
+        }
 
         $content = file_get_contents($filePath);
+        if ($content === false) {
+            continue;
+        }
+
+        // Skip the regex definition line in this test file itself
+        if (realpath($filePath) === realpath(__FILE__)) {
+            continue;
+        }
+
         hygiene_assert(
             !preg_match($liveKeyPattern, $content),
             "No live API keys should be embedded in {$filePath}"
+        );
+        hygiene_assert(
+            !preg_match($privateKeyPattern, $content),
+            "No private keys should be embedded in {$filePath}"
         );
     }
 }
@@ -40,7 +64,9 @@ foreach ($scanDirs as $dir) {
 $sqlFiles = ['clean_tidb_import.sql', 'schema_export.sql', 'database.sql', 'prod/schema_production.sql'];
 foreach ($sqlFiles as $sqlRel) {
     $sqlPath = $rootDir . DIRECTORY_SEPARATOR . $sqlRel;
-    if (!file_exists($sqlPath)) continue;
+    if (!file_exists($sqlPath)) {
+        continue;
+    }
 
     $content = file_get_contents($sqlPath);
     hygiene_assert(
@@ -49,28 +75,32 @@ foreach ($sqlFiles as $sqlRel) {
     );
 }
 
-// 3. Test: Documentation instructions use generic placeholders
+// 3. Test: Documentation instructions use generic placeholders (no real TiDB users or 32-char hex tokens)
 $instructionsPath = $rootDir . '/prod/INSTRUCTIONS.md';
 if (file_exists($instructionsPath)) {
     $instructions = file_get_contents($instructionsPath);
     hygiene_assert(
-        !str_contains($instructions, '3QGgvLi97sMDpPA.root'),
+        !preg_match('/\b[A-Za-z0-9]{10,}\.root\b/', $instructions),
         'prod/INSTRUCTIONS.md must not contain live TiDB usernames'
     );
     hygiene_assert(
-        !str_contains($instructions, 'a7c8e547f63d410db901e149c71c6ae2'),
-        'prod/INSTRUCTIONS.md must not contain hardcoded worker tokens'
+        !preg_match('/\b[0-9a-f]{32}\b/i', $instructions),
+        'prod/INSTRUCTIONS.md must not contain hardcoded 32-char hex worker tokens'
     );
 }
 
-// 4. Test: Demo CSV templates use mock phone numbers
+// 4. Test: Demo CSV templates use mock phone numbers only
 $csvPath = $rootDir . '/public/assets/birthday-task-template.csv';
 if (file_exists($csvPath)) {
     $csv = file_get_contents($csvPath);
-    hygiene_assert(
-        !str_contains($csv, '9507286092'),
-        'CSV templates must not expose personal phone numbers'
-    );
+    if (preg_match_all('/\+\d{10,15}/', $csv, $matches)) {
+        foreach ($matches[0] as $phone) {
+            hygiene_assert(
+                in_array($phone, ['+919876543210', '+15551234567', '+15550000000'], true),
+                "CSV template must use standard mock phone numbers, found: {$phone}"
+            );
+        }
+    }
 }
 
 echo "All secret hygiene unit tests passed successfully!\n";

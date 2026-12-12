@@ -21,9 +21,14 @@ test('SEC-05: worker/server.mjs removes vulnerable p.endsWith(cleanPhone) wildca
     'worker/server.mjs must NOT contain vulnerable p.endsWith(cleanPhone) condition'
   );
   assert.equal(
-    serverSource.includes('SEC-05: Prevent privilege escalation via suffix spoofing'),
+    serverSource.includes('cleanPhone.slice(-10) === adminP.slice(-10)'),
+    false,
+    'worker/server.mjs must NOT contain vulnerable slice(-10) suffix matching'
+  );
+  assert.equal(
+    serverSource.includes('SEC-05: Strict exact normalized E.164 digit equality'),
     true,
-    'worker/server.mjs must contain SEC-05 hardened admin phone matcher'
+    'worker/server.mjs must contain SEC-05 hardened exact E.164 admin phone matcher'
   );
 });
 
@@ -33,12 +38,7 @@ test('SEC-05: Admin phone matcher security invariants', () => {
     return adminPhones.length > 0 && adminPhones.some(p => {
       if (!p || typeof p !== 'string') return false;
       const adminP = p.replace(/[^\d]/g, '');
-      if (adminP.length < 8) return false;
-      if (cleanPhone === adminP) return true;
-      if (cleanPhone.length >= 10 && adminP.length >= 10 && cleanPhone.slice(-10) === adminP.slice(-10)) {
-        return true;
-      }
-      return false;
+      return adminP.length >= 8 && cleanPhone === adminP;
     });
   }
 
@@ -48,9 +48,9 @@ test('SEC-05: Admin phone matcher security invariants', () => {
   assert.equal(checkIsAdminCaller(registeredAdminPhones, '919876543210'), true);
   assert.equal(checkIsAdminCaller(registeredAdminPhones, '15551234567'), true);
 
-  // 2. Match local national 10-digit number without country code
-  assert.equal(checkIsAdminCaller(['9876543210'], '919876543210'), true);
-  assert.equal(checkIsAdminCaller(['919876543210'], '9876543210'), true);
+  // 2. Reject 10-digit national number without country code (prevents cross-country suffix spoofing)
+  assert.equal(checkIsAdminCaller(['9876543210'], '919876543210'), false);
+  assert.equal(checkIsAdminCaller(['919876543210'], '9876543210'), false);
 
   // 3. SEC-05 EXPLOIT TEST: Attacker calling from short number or spoofed suffix MUST BE REJECTED
   assert.equal(checkIsAdminCaller(registeredAdminPhones, '543210'), false, 'Short suffix 543210 must NOT match admin 919876543210');
