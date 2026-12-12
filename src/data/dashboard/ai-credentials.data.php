@@ -20,7 +20,11 @@ $groqKeys = [];
 $customKeys = [];
 
 foreach ($allKeys as &$k) {
-    $k['api_key'] = decrypt_credential((string) $k['api_key']);
+    $decrypted = decrypt_credential((string) $k['api_key']);
+    $k['masked_key'] = (strlen($decrypted) > 11)
+        ? (substr($decrypted, 0, 7) . '••••••••' . substr($decrypted, -4))
+        : (strlen($decrypted) > 4 ? substr($decrypted, 0, 3) . '••••' : '••••••••');
+    $k['api_key'] = '';
     if ($k['provider'] === 'gemini') {
         $geminiKeys[] = $k;
     } elseif ($k['provider'] === 'groq') {
@@ -42,7 +46,7 @@ $smtpStmt = $pdo->prepare(
 $smtpStmt->execute([$userId]);
 $smtpServers = $smtpStmt->fetchAll(PDO::FETCH_ASSOC);
 foreach ($smtpServers as &$s) {
-    $s['password'] = decrypt_credential((string) ($s['password'] ?? ''));
+    $s['password'] = '';
 }
 unset($s);
 

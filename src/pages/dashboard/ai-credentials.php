@@ -50,17 +50,12 @@ $preparedAiKeys = array_map(static function (array $k): array {
         'custom', 'openrouter' => 'Custom API',
         default => strtoupper($prov),
     };
-    $rawKey = (string) $k['api_key'];
-    $cleanKey = str_starts_with($rawKey, 'enc:v1:') ? decrypt_credential($rawKey) : $rawKey;
-    $maskedKey = (strlen($cleanKey) > 11)
-        ? (substr($cleanKey, 0, 7) . '••••••••' . substr($cleanKey, -4))
-        : (strlen($cleanKey) > 4 ? substr($cleanKey, 0, 3) . '••••' : '••••••••');
+    $maskedKey = (string) ($k['masked_key'] ?? '••••••••');
     return [
         'row' => $k,
         'prov' => $prov,
         'badgeClass' => $badgeClass,
         'provLabel' => $provLabel,
-        'cleanKey' => $cleanKey,
         'maskedKey' => $maskedKey,
     ];
 }, $allKeys);
@@ -153,7 +148,6 @@ $preparedAiKeys = array_map(static function (array $k): array {
                     $prov = $item['prov'];
                     $badgeClass = $item['badgeClass'];
                     $provLabel = $item['provLabel'];
-                    $cleanKey = $item['cleanKey'];
                     $maskedKey = $item['maskedKey'];
                     ?>
                     <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs space-y-3">
@@ -199,7 +193,7 @@ $preparedAiKeys = array_map(static function (array $k): array {
                                 <span class="text-slate-400 text-[10px] uppercase font-bold tracking-wider">Key</span>
                                 <div class="inline-flex items-center gap-1.5 text-slate-700 text-[11px]">
                                     <span><?= e($maskedKey) ?></span>
-                                    <button type="button" onclick="copyKeyText('<?= e($cleanKey) ?>', this)" class="text-slate-400 hover:text-slate-700 p-0.5 rounded cursor-pointer" title="Copy Key">
+                                    <button type="button" onclick="revealAndCopyKey(<?= (int) $k['id'] ?>, this)" class="text-slate-400 hover:text-slate-700 p-0.5 rounded cursor-pointer" title="Reveal &amp; Copy Key">
                                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
                                     </button>
                                 </div>
@@ -236,11 +230,11 @@ $preparedAiKeys = array_map(static function (array $k): array {
                                             <span>Activate Key</span>
                                         <?php endif; ?>
                                     </button>
-                                    <button type="button" onclick="editAiKey(<?= htmlspecialchars(json_encode(array_merge($k, ['api_key' => $cleanKey])), ENT_QUOTES, 'UTF-8') ?>); closeAllActionMenus();" class="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors cursor-pointer">
+                                    <button type="button" onclick="editAiKey(<?= htmlspecialchars(json_encode(array_merge($k, ['api_key' => ''])), ENT_QUOTES, 'UTF-8') ?>); closeAllActionMenus();" class="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors cursor-pointer">
                                         <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
                                         <span>Edit Configuration</span>
                                     </button>
-                                    <button type="button" onclick="copyKeyText('<?= e($cleanKey) ?>', this); closeAllActionMenus();" class="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors cursor-pointer">
+                                    <button type="button" onclick="revealAndCopyKey(<?= (int) $k['id'] ?>, this); closeAllActionMenus();" class="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors cursor-pointer">
                                         <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
                                         <span>Copy API Key</span>
                                     </button>
@@ -285,7 +279,6 @@ $preparedAiKeys = array_map(static function (array $k): array {
                                 $prov = $item['prov'];
                                 $badgeClass = $item['badgeClass'];
                                 $provLabel = $item['provLabel'];
-                                $cleanKey = $item['cleanKey'];
                                 $maskedKey = $item['maskedKey'];
                                 ?>
                                 <tr class="hover:bg-slate-50/60 transition-colors">
@@ -308,7 +301,7 @@ $preparedAiKeys = array_map(static function (array $k): array {
                                     <td class="px-4 py-3.5 align-middle">
                                         <div class="inline-flex items-center gap-1.5 px-2 py-1 rounded bg-slate-50 border border-slate-200/80 font-mono text-[11px] text-slate-700 max-w-full">
                                             <span class="truncate"><?= e($maskedKey) ?></span>
-                                            <button type="button" onclick="copyKeyText('<?= e($cleanKey) ?>', this)" class="text-slate-400 hover:text-slate-700 p-0.5 rounded cursor-pointer shrink-0" title="Copy Key">
+                                            <button type="button" onclick="revealAndCopyKey(<?= (int) $k['id'] ?>, this)" class="text-slate-400 hover:text-slate-700 p-0.5 rounded cursor-pointer shrink-0" title="Reveal &amp; Copy Key">
                                                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
                                             </button>
                                         </div>
@@ -380,11 +373,11 @@ $preparedAiKeys = array_map(static function (array $k): array {
                                                         <span>Activate Key</span>
                                                     <?php endif; ?>
                                                 </button>
-                                                <button type="button" onclick="editAiKey(<?= htmlspecialchars(json_encode(array_merge($k, ['api_key' => $cleanKey])), ENT_QUOTES, 'UTF-8') ?>); closeAllActionMenus();" class="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors cursor-pointer">
+                                                <button type="button" onclick="editAiKey(<?= htmlspecialchars(json_encode(array_merge($k, ['api_key' => ''])), ENT_QUOTES, 'UTF-8') ?>); closeAllActionMenus();" class="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors cursor-pointer">
                                                     <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
                                                     <span>Edit Configuration</span>
                                                 </button>
-                                                <button type="button" onclick="copyKeyText('<?= e($cleanKey) ?>', this); closeAllActionMenus();" class="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors cursor-pointer">
+                                                <button type="button" onclick="revealAndCopyKey(<?= (int) $k['id'] ?>, this); closeAllActionMenus();" class="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors cursor-pointer">
                                                     <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
                                                     <span>Copy API Key</span>
                                                 </button>
@@ -969,6 +962,7 @@ $preparedAiKeys = array_map(static function (array $k): array {
         },
         urls: {
             saveAiKey: <?= json_encode(base_url('api/credentials/save-ai-key.php')) ?>,
+            revealCredential: <?= json_encode(base_url('api/credentials/reveal.php')) ?>,
             testAiKey: <?= json_encode(base_url('api/credentials/test-ai-key.php')) ?>,
             toggleAiKey: <?= json_encode(base_url('api/credentials/toggle-ai-key.php')) ?>,
             deleteAiKey: <?= json_encode(base_url('api/credentials/delete-ai-key.php')) ?>,

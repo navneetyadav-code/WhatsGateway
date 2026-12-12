@@ -13,7 +13,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         'SELECT e.id, e.conversation_id, e.reason_code, e.trigger_text, e.status, e.created_at, e.acknowledged_at,
                 c.phone, c.contact_name
          FROM chat_escalations e
-         JOIN chat_conversations c ON e.conversation_id = c.id
+         JOIN chat_conversations c ON e.conversation_id = c.id AND c.user_id = e.user_id
          WHERE e.user_id = ? AND e.status = "active"
          ORDER BY e.created_at DESC'
     );
@@ -99,6 +99,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($conversationId <= 0) {
             json_response(['ok' => false, 'error' => 'Valid conversation_id or phone required'], 422);
+        }
+
+        // Verify conversation ownership before creating escalation (prevents cross-tenant IDOR)
+        $ownStmt = $pdo->prepare('SELECT id FROM chat_conversations WHERE id = ? AND user_id = ? LIMIT 1');
+        $ownStmt->execute([$conversationId, $userId]);
+        if (!$ownStmt->fetchColumn()) {
+            json_response(['ok' => false, 'error' => 'Conversation not found.'], 404);
         }
 
         $reason = trim((string) ($data['reason'] ?? 'manual_agent_escalation'));

@@ -142,7 +142,7 @@
         });
     };
 
-    // 2. Clipboard Copy Helper
+    // 2. Clipboard Copy Helper & Re-auth Reveal
     window.copyKeyText = function (text, btn) {
         if (window.WGCore && typeof window.WGCore.copyText === 'function') {
             window.WGCore.copyText(text, btn, '');
@@ -154,6 +154,29 @@
             btn.innerHTML = '<svg class="w-3.5 h-3.5 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>';
             setTimeout(function () { btn.innerHTML = orig; }, 1800);
         });
+    };
+
+    window.revealAndCopyKey = async function (id, btn) {
+        const pwd = window.prompt('Enter your current account password to copy this API key:');
+        if (pwd === null) return;
+        try {
+            const res = await fetch(CFG.urls.revealCredential, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': CFG.csrfToken
+                },
+                body: JSON.stringify({ type: 'ai_key', id: id, current_password: pwd })
+            });
+            const data = await res.json();
+            if (!res.ok || !data.ok || !data.secret) {
+                alert(data.error || 'Failed to reveal API key.');
+                return;
+            }
+            window.copyKeyText(data.secret, btn);
+        } catch (err) {
+            alert('Network error while revealing API key.');
+        }
     };
 
     // 2.5 Action Menu Dropdown Controller
