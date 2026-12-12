@@ -10,6 +10,7 @@
  */
 
 import { tokenize } from './lib/vector-search.mjs';
+import { fenceUntrustedData } from './prompt-guard.mjs';
 
 const ROUTER_STOP_WORDS = new Set([
   'a', 'an', 'the', 'is', 'are', 'was', 'were', 'am', 'and', 'or', 'to', 'in', 'on', 'at', 'by',
@@ -232,7 +233,8 @@ export function composeSkillsAndTools(intents = [], allTools = [], isPersonalMod
     candidateTools = [SYSTEM_CONFIRM_TOOL, SYSTEM_CANCEL_TOOL, ...candidateTools];
     skillDirectives.push(
       `PENDING ACTION APPROVAL (${pa.action_code}):\n` +
-      `• A previous action is awaiting approval: "${pa.preview_summary}".\n` +
+      `• A previous action is awaiting approval, preview:\n` +
+      `${fenceUntrustedData('pending_action_preview', pa.preview_summary, 800)}\n` +
       `• If approved (e.g. user says "yes", "confirm", "proceed", "send", "bhej do"), call confirm_pending_action with action_code="${pa.action_code}".\n` +
       `• If cancelled (e.g. user says "no", "cancel", "stop", "mat bhejo"), call cancel_pending_action with action_code="${pa.action_code}".`
     );

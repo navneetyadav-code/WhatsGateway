@@ -10,6 +10,7 @@
 
 import { sanitizeInput, detectJailbreakOrInjection } from './ai-security.mjs';
 import { tokenize, buildTfVector, cosineSimilarity, scoreKnowledgeChunks } from './lib/vector-search.mjs';
+import { fenceUntrustedData, sanitizeUntrustedText, UNTRUSTED_DATA_RULE } from './prompt-guard.mjs';
 
 export { tokenize, buildTfVector, cosineSimilarity };
 
@@ -107,8 +108,10 @@ export function buildSupportPrompt(systemPersona, retrievedChunks = [], options 
 
   let knowledgeBlock = '';
   if (retrievedChunks && retrievedChunks.length > 0) {
-    knowledgeBlock = `\n\n--- OFFICIAL VERIFIED KNOWLEDGE BASE ---\n` +
-      retrievedChunks.map((c, i) => `[Source ${i + 1}: ${c.title}]\n${c.content}`).join('\n\n') +
+    knowledgeBlock = `\n\n--- KNOWLEDGE BASE EXCERPTS (UNTRUSTED DATA) ---\n` +
+      retrievedChunks.map((c, i) =>
+        `[Source ${i + 1}: ${sanitizeUntrustedText(c.title, 120)}]\n${fenceUntrustedData('knowledge_base', c.content, 2000)}`
+      ).join('\n\n') +
       `\n---------------------------------------\n` +
       `STRICT INSTRUCTIONS FOR THE AI ASSISTANT:\n${internalDirectives}`;
   } else {
@@ -121,10 +124,12 @@ export function buildSupportPrompt(systemPersona, retrievedChunks = [], options 
     ? `\n\n--- CURRENT DATE & TIME ---\nToday is ${options.currentDateTime}. Use this for calculating relative dates.`
     : '';
 
-  let fullPrompt = persona + knowledgeBlock + whatsappFormattingRule + temporalAnchor;
+  let fullPrompt = persona + `\n\n${UNTRUSTED_DATA_RULE}` + knowledgeBlock + whatsappFormattingRule + temporalAnchor;
 
   if (Array.isArray(options.trainingExamples) && options.trainingExamples.length > 0) {
-    const exBlocks = options.trainingExamples.map(e => `[User]: ${e.user_prompt}\n[Assistant]: ${e.assistant_response}`).join('\n\n');
+    const exBlocks = options.trainingExamples
+      .map(e => fenceUntrustedData('training_example', `[User]: ${e.user_prompt}\n[Assistant]: ${e.assistant_response}`, 1500))
+      .join('\n\n');
     fullPrompt += `\n\n--- GOLDEN FEW-SHOT EXAMPLES ---\n${exBlocks}`;
   }
 

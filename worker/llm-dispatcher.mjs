@@ -8,6 +8,7 @@
 import { ChatMemoryEngine } from './chat-memory.mjs';
 import { UniversalToolsRegistry } from './tools-engine.mjs';
 import { scrubSecrets, validateToolAcl } from './ai-security.mjs';
+import { truncateToolOutput, userAiBudget } from './prompt-guard.mjs';
 
 function sanitizeJsonSchemaForOpenAi(schema) {
   if (!schema || typeof schema !== 'object') {
@@ -59,7 +60,12 @@ async function executeToolWithAcl(fnName, fnArgs, userTools, toolsContext) {
   if (!aclCheck.allowed) {
     return { error: aclCheck.reason };
   }
-  return await UniversalToolsRegistry.executeTool(fnName, fnArgs, userTools, toolsContext);
+  const budget = userAiBudget.consumeToolCall(toolsContext?.userId);
+  if (!budget.allowed) {
+    return { error: 'Per-user tool call budget exceeded. Please try again shortly.' };
+  }
+  const rawResult = await UniversalToolsRegistry.executeTool(fnName, fnArgs, userTools, toolsContext);
+  return truncateToolOutput(rawResult, 8000);
 }
 
 /**
@@ -335,6 +341,12 @@ async function callCustomApi(apiKey, model, endpoint, systemPrompt, userMessage,
  * Multi-Provider Cascade Dispatcher
  */
 export async function dispatchLlmCascade(settings, systemPrompt, customerMessage, conversationHistory = [], toolsContext = null) {
+  if (toolsContext?.userId) {
+    const aiBudget = userAiBudget.consumeAiCall(toolsContext.userId);
+    if (!aiBudget.allowed) {
+      throw new Error('Per-user AI hourly call budget exceeded.');
+    }
+  }
   const priority = settings.provider_priority || 'gemini';
   const providers = [];
 
