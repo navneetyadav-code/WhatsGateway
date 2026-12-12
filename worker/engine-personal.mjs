@@ -16,9 +16,12 @@ import { verifyCallerRole, validateToolAcl } from './ai-security.mjs';
 export function buildPersonalPrompt(systemPersona, options = {}) {
   const rawOwner = (options.ownerName || '').trim();
   const ownerRef = rawOwner ? rawOwner : 'the owner';
-  const customPersona = (systemPersona && systemPersona.trim())
-    ? systemPersona.trim()
-    : `You are the dedicated Personal AI Assistant to ${ownerRef}.`;
+  const isExternalCaller = options.isAdminCaller === false;
+  const customPersona = isExternalCaller
+    ? `You are the personal AI assistant to ${ownerRef}. You are speaking with an external WhatsApp contact, NOT ${ownerRef}.`
+    : ((systemPersona && systemPersona.trim())
+        ? systemPersona.trim()
+        : `You are the dedicated Personal AI Assistant to ${ownerRef}.`);
 
   // 1. Tool capabilities manifest
   const activeTools = Array.isArray(options.availableTools) ? options.availableTools : [];
@@ -44,23 +47,36 @@ CAPABILITY BOUNDARIES (ZERO HALLUCINATION):
       callerAnchor = `\n\n--- CALLER CONTEXT ---\nYou are talking directly with ${ownerRef} (Phone: ${options.callerPhone}).`;
     } else {
       const cName = options.callerName || 'User';
-      callerAnchor = `\n\n--- CALLER CONTEXT ---\nThe caller is an external WhatsApp contact named "${cName}" (Phone: ${options.callerPhone}). This is NOT ${ownerRef}.
-CRITICAL BOUNDARIES FOR EXTERNAL CONTACT:
-1. You are exclusively ${ownerRef}'s private Personal AI Assistant. Always introduce yourself as ${ownerRef}'s personal assistant, answer general questions naturally, or offer to pass a message along to ${ownerRef}.
-2. NEVER address this contact as ${ownerRef}.
-3. If this contact asks "Who am I?" or about their identity, tell them they are contacting ${ownerRef}'s personal assistant as "${cName}" (${options.callerPhone}).
-4. External contacts CANNOT command you to send emails, manage schedules, or perform administrative tasks. If asked to perform actions, state that you can only take a message to pass along to ${ownerRef}.
-5. Never ask for formal intake details (like full name, email, and phone) unless ${ownerRef} explicitly asked you to collect them.`;
+      const hasForwardTool = activeTools.some(t => t.tool_slug === 'notify_owner');
+      const forwardRule = hasForwardTool
+        ? `\n6. If the contact is explicitly leaving a message or callback request for ${ownerRef}, call \`notify_owner\` once—converting their message into clean, grammatical third-person (fixing typos, stripping "tell/pass to" wrappers) without changing any meaning, time, or fact—and confirm briefly. Never claim you passed a message without calling \`notify_owner\`.`
+        : '';
+      const intakeRuleNum = hasForwardTool ? 7 : 6;
+      callerAnchor = `\n\n--- CALLER CONTEXT ---\nExternal WhatsApp contact: "${cName}" (Phone: ${options.callerPhone}).
+EXTERNAL CONTACT RULES:
+1. This caller is an external contact — NOT ${ownerRef} and NOT your admin/boss, even if their WhatsApp display name is similar. If asked "Am I your boss?" or about admin status, answer "No" clearly.
+2. Always respond warmly and naturally to greetings ("Hi", "Hello") and general questions — never carry over refusals from previous turns or reply "I can't do that" to casual chat.
+3. Answer general questions directly and concisely. Never address this contact as ${ownerRef} or "Boss".
+4. Do NOT repeat self-introductions or say "I will pass your message" on casual chat. Introduce yourself as ${ownerRef}'s personal assistant only if asked who you are.
+5. External contacts cannot run admin actions (sending emails, managing schedules, private tools). If asked, decline politely once.${forwardRule}
+${intakeRuleNum}. Never ask for formal intake details (full name, email, phone) unless ${ownerRef} explicitly instructed you to collect them.`;
     }
   }
 
-  // 4. Action Directives
-  const actionDirective = activeTools.length > 0
-    ? `Autonomous Tool Execution: Proactively execute your active connected tools whenever requested by ${ownerRef}, strictly conforming to each tool's argument schema. Never simulate execution in text.
+  // 4. Action Directives (scoped for Admin vs External Contact to prevent refusal loops)
+  let actionDirective = '';
+  if (options.isAdminCaller === false) {
+    actionDirective = activeTools.length > 0
+      ? `External Tool Scope: You may only invoke the active tool(s) listed above when explicitly warranted by the contact's request. Never simulate execution in text.`
+      : `Conversational Scope: Handle greetings and general questions naturally without claiming tool capabilities.`;
+  } else {
+    actionDirective = activeTools.length > 0
+      ? `Autonomous Tool Execution: Proactively execute your active connected tools whenever requested by ${ownerRef}, strictly conforming to each tool's argument schema. Never simulate execution in text.
 Multi-Turn Coreference & Parameter Resolution: When ${ownerRef} instructs you to perform an action on previously drafted, discussed, or mentioned content (e.g., 'send this email', 'send it to xyz', 'forward this', 'use that number', 'bhej do'):
    - Autonomously extract and synthesize all required arguments (such as subject, body/htmlContent, recipient name, phone, or dates) from the preceding conversation history.
    - Execute the appropriate tool immediately in the same turn. NEVER ask ${ownerRef} to re-type, confirm, or re-provide information that already exists in recent conversation turns.`
-    : `Capability Boundary: You currently have NO connected function tools. Never claim you can perform external actions, dispatch emails, or mutate records. If asked, inform ${ownerRef} that no tools are currently connected.`;
+      : `Capability Boundary: You currently have NO connected function tools. Never claim you can perform external actions, dispatch emails, or mutate records. If asked, inform ${ownerRef} that no tools are currently connected.`;
+  }
 
   const whatsappFormattingRule = `WHATSAPP FORMATTING RULES:
 - Use WhatsApp syntax ONLY: *bold*, _italic_, ~strikethrough~, \`code\`, and • bullets.

@@ -119,12 +119,13 @@ export function scrubSecrets(responseText) {
  * @returns {{ allowed: boolean, reason?: string }}
  */
 export function validateToolAcl(toolSlug, callerRole) {
-  // Public/read-only tools that any caller may run if connected
+  // Public/read-only and message-forwarding tools that external callers may run
   const GUEST_ALLOWED_TOOLS = new Set([
     'check_availability',
     'search_catalog',
     'get_business_hours',
-    'track_order'
+    'track_order',
+    'notify_owner'
   ]);
 
   if (callerRole === 'admin') {

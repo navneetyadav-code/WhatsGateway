@@ -13,6 +13,27 @@ $activeAiKeys = count(array_filter($allKeys, fn($k) => (int) ($k['is_active'] ??
 $totalSmtp = count($smtpServers);
 $activeSmtp = count(array_filter($smtpServers, fn($s) => (int) ($s['is_active'] ?? 0) === 1));
 $providerPriority = strtoupper((string) ($aiSettings['provider_priority'] ?? 'GEMINI'));
+$voiceEnabled = !empty($voiceStt['enabled']);
+$voiceProvider = (string) ($voiceStt['provider'] ?? 'groq');
+$voiceModel = (string) ($voiceStt['model'] ?? '');
+$voiceEndpoint = (string) ($voiceStt['endpoint'] ?? '');
+$voiceLanguage = (string) ($voiceStt['language'] ?? '');
+$voiceMaxSeconds = (int) ($voiceStt['maxSeconds'] ?? ($voiceStt['max_seconds'] ?? 120));
+if ($voiceMaxSeconds <= 0) {
+    $voiceMaxSeconds = 120;
+}
+$voiceProviders = [
+    'groq'          => 'Groq Whisper (whisper-large-v3-turbo)',
+    'openai'        => 'OpenAI Whisper (whisper-1)',
+    'gemini'        => 'Gemini Multimodal Audio',
+    'custom_openai' => 'Custom OpenAI-Compatible HTTP',
+    'local_http'    => 'Self-Hosted HTTP (faster-whisper / LocalAI)',
+    'local_cli'     => 'Local CLI Binary (whisper.cpp — No Key)',
+];
+$voiceNeedsEndpoint = in_array($voiceProvider, ['custom_openai', 'local_http', 'local_cli'], true);
+$activeGroqCount = count(array_filter($groqKeys, fn($k) => (int) ($k['is_active'] ?? 0) === 1));
+$activeGeminiCount = count(array_filter($geminiKeys, fn($k) => (int) ($k['is_active'] ?? 0) === 1));
+$activeCustomCount = count(array_filter($customKeys, fn($k) => (int) ($k['is_active'] ?? 0) === 1));
 
 // Precompute display metadata once for both mobile cards and desktop table rows
 $preparedAiKeys = array_map(static function (array $k): array {
@@ -87,7 +108,12 @@ $preparedAiKeys = array_map(static function (array $k): array {
                 <span>AI Provider Keys</span>
                 <span class="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-100 text-slate-600 border border-slate-200 font-mono"><?= $totalAiKeys ?></span>
             </button>
-            <button type="button" onclick="switchMainTab('smtp')" id="mainTabBtn-smtp" class="main-tab-btn pb-2.5 text-slate-500 hover:text-slate-800 border-b-2 border-transparent flex items-center gap-2 cursor-pointer font-medium transition-colors">
+            <button type="button" onclick="switchMainTab('voice')" id="mainTabBtn-voice" class="main-tab-btn pb-2.5 text-slate-500 hover:text-slate-800 border-b-2 border-transparent flex items-center gap-2 cursor-pointer font-medium transition-colors whitespace-nowrap">
+                <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"/></svg>
+                <span>Voice STT</span>
+                <span id="voiceTabBadge" class="px-1.5 py-0.2 rounded-full text-[10px] font-mono border <?= $voiceEnabled ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-500 border-slate-200' ?>"><?= $voiceEnabled ? 'ON' : 'OFF' ?></span>
+            </button>
+            <button type="button" onclick="switchMainTab('smtp')" id="mainTabBtn-smtp" class="main-tab-btn pb-2.5 text-slate-500 hover:text-slate-800 border-b-2 border-transparent flex items-center gap-2 cursor-pointer font-medium transition-colors whitespace-nowrap">
                 <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
                 <span>SMTP Outbound Relays</span>
                 <span class="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-100 text-slate-600 border border-slate-200 font-mono"><?= $totalSmtp ?></span>
@@ -600,6 +626,124 @@ $preparedAiKeys = array_map(static function (array $k): array {
     </div>
 </div>
 
+    <!-- ================= TAB 3: VOICE TRANSCRIPTION (STT) SPLIT UI ================= -->
+    <div id="panel-voice" class="hidden space-y-4">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <!-- Left: Voice STT Configuration Form -->
+            <div class="lg:col-span-7 bg-white rounded-xl border border-slate-200 shadow-2xs p-4 sm:p-5">
+                <form id="voiceSttForm" onsubmit="handleSaveVoiceStt(event)" class="space-y-4" autocomplete="off">
+                    <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+                        <div>
+                            <h2 class="text-sm font-bold text-slate-900">WhatsApp Voice Note Transcription (STT)</h2>
+                            <p class="text-[11px] text-slate-500 mt-0.5">Transcribe incoming voice notes into text before passing to the AI engine.</p>
+                        </div>
+                        <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                            <input type="checkbox" id="voiceSttEnabled" value="1" <?= $voiceEnabled ? 'checked' : '' ?> class="sr-only peer">
+                            <div class="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all duration-200 peer-checked:bg-emerald-600"></div>
+                        </label>
+                    </div>
+
+                    <div>
+                        <label for="voiceSttProvider" class="block text-[11px] font-semibold text-slate-700 mb-1">STT Provider</label>
+                        <select id="voiceSttProvider"
+                                onchange="syncVoiceProviderUi(this.value)"
+                                class="w-full text-[12px] font-medium rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
+                            <?php foreach ($voiceProviders as $vpKey => $vpLabel): ?>
+                                <option value="<?= e($vpKey) ?>" <?= $voiceProvider === $vpKey ? 'selected' : '' ?>><?= e($vpLabel) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label for="voiceSttModel" class="block text-[11px] font-semibold text-slate-700 mb-1">Model Override</label>
+                            <input type="text"
+                                   id="voiceSttModel"
+                                   value="<?= e($voiceModel) ?>"
+                                   placeholder="Default for provider"
+                                   class="w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 rounded-lg border border-slate-200 bg-white px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
+                        </div>
+                        <div>
+                            <label for="voiceSttLanguage" class="block text-[11px] font-semibold text-slate-700 mb-1">Language Hint</label>
+                            <input type="text"
+                                   id="voiceSttLanguage"
+                                   value="<?= e($voiceLanguage) ?>"
+                                   placeholder="Auto-detect (e.g. hi, en)"
+                                   maxlength="10"
+                                   class="w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 rounded-lg border border-slate-200 bg-white px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
+                        </div>
+                    </div>
+
+                    <div id="voiceSttEndpointWrap" class="<?= $voiceNeedsEndpoint ? '' : 'hidden' ?>">
+                        <label for="voiceSttEndpoint" class="block text-[11px] font-semibold text-slate-700 mb-1">Endpoint URL or Local CLI Binary</label>
+                        <input type="text"
+                               id="voiceSttEndpoint"
+                               value="<?= e($voiceEndpoint) ?>"
+                               placeholder="http://127.0.0.1:8000/v1/audio/transcriptions"
+                               class="w-full text-[12px] font-mono placeholder:text-[11px] placeholder:text-slate-400 rounded-lg border border-slate-200 bg-white px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
+                    </div>
+
+                    <div>
+                        <label for="voiceSttMaxSeconds" class="block text-[11px] font-semibold text-slate-700 mb-1">Max Audio Duration (seconds)</label>
+                        <input type="number"
+                               id="voiceSttMaxSeconds"
+                               value="<?= e((string) $voiceMaxSeconds) ?>"
+                               min="10"
+                               max="600"
+                               step="10"
+                               class="w-full text-[12px] rounded-lg border border-slate-200 bg-white px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
+                        <p class="text-[10px] text-slate-400 mt-1">Voice notes longer than this limit are skipped before download to protect memory and quota.</p>
+                    </div>
+
+                    <div id="voiceSttSaveResult" class="hidden p-2.5 rounded-lg text-[11px] font-mono leading-relaxed"></div>
+
+                    <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                        <button type="submit" id="btnSaveVoiceStt" class="px-4 py-2 rounded-lg text-[12px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-subtle transition-all active:scale-[0.98] cursor-pointer">
+                            Save Voice Settings
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Right: Provider Key Status & Quick Key Addition -->
+            <div class="lg:col-span-5 bg-white rounded-xl border border-slate-200 shadow-2xs p-4 sm:p-5 space-y-4">
+                <div class="pb-3 border-b border-slate-100">
+                    <h3 class="text-sm font-bold text-slate-900">Voice Provider Credentials</h3>
+                    <p class="text-[11px] text-slate-500 mt-0.5">Keys are read strictly from the selected STT provider pool (no cross-provider fallback).</p>
+                </div>
+
+                <div class="p-3.5 rounded-lg bg-slate-50 border border-slate-200/80 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <span class="text-[11px] font-semibold text-slate-600">Required Key Pool</span>
+                        <span id="voiceKeyPoolName" class="text-[11px] font-bold text-slate-900 font-mono">Groq</span>
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-[11px] font-semibold text-slate-600">Active Keys Configured</span>
+                        <span id="voiceKeyPoolCount" class="text-[11px] font-bold font-mono text-emerald-700"><?= $activeGroqCount ?></span>
+                    </div>
+                    <p id="voiceKeyPoolNote" class="text-[11px] text-slate-500 pt-1 leading-relaxed">
+                        Uses your active Groq API key(s) from the AI Provider Keys pool.
+                    </p>
+                </div>
+
+                <div class="flex flex-col gap-2">
+                    <button type="button"
+                            id="btnAddVoiceProviderKey"
+                            onclick="openVoiceKeyModal()"
+                            class="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-subtle transition-all cursor-pointer">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"/></svg>
+                        <span id="btnAddVoiceProviderKeyLabel">Add Groq API Key</span>
+                    </button>
+                    <button type="button"
+                            onclick="switchMainTab('ai')"
+                            class="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-all cursor-pointer">
+                        <span>Manage All Keys in AI Keys Tab</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
 <!-- ================= MODALS ================= -->
 
 <!-- 1. Add / Edit AI Key Modal -->
@@ -818,11 +962,17 @@ $preparedAiKeys = array_map(static function (array $k): array {
         },
         customEndpoint: <?= json_encode((string) ($aiSettings['custom_endpoint'] ?? 'https://api.openai.com/v1')) ?>,
         defaultFromName: <?= json_encode(($aiSettings['owner_name'] ?? 'AI Assistant') . ' Assistant') ?>,
+        voiceKeyCounts: {
+            groq: <?= $activeGroqCount ?>,
+            gemini: <?= $activeGeminiCount ?>,
+            custom: <?= $activeCustomCount ?>
+        },
         urls: {
             saveAiKey: <?= json_encode(base_url('api/credentials/save-ai-key.php')) ?>,
             testAiKey: <?= json_encode(base_url('api/credentials/test-ai-key.php')) ?>,
             toggleAiKey: <?= json_encode(base_url('api/credentials/toggle-ai-key.php')) ?>,
             deleteAiKey: <?= json_encode(base_url('api/credentials/delete-ai-key.php')) ?>,
+            saveVoiceStt: <?= json_encode(base_url('api/credentials/save-voice-stt.php')) ?>,
             saveSmtp: <?= json_encode(base_url('api/credentials/save-smtp.php')) ?>,
             testSmtp: <?= json_encode(base_url('api/credentials/test-smtp.php')) ?>,
             toggleSmtp: <?= json_encode(base_url('api/credentials/toggle-smtp.php')) ?>,
