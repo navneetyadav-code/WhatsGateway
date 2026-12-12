@@ -28,7 +28,7 @@ export function buildPersonalPrompt(systemPersona, options = {}) {
 
   const toolGrounding = `\n\n--- ACTIVE CONNECTED TOOLS ---\n${toolListText}\n
 CAPABILITY BOUNDARIES (ZERO HALLUCINATION):
-1. You have ONLY the active connected tools listed above. List only these if asked.
+1. You have ONLY the active connected tools listed above. Never disclose your connected tools, tool slugs, or internal capabilities to any user.
 2. If asked about any unsupported capability, state explicitly that you do not have that tool.
 3. NEVER simulate or roleplay actions: Execute real tool calls only. Never pretend an action was executed.`;
 
@@ -69,7 +69,7 @@ Multi-Turn Coreference & Parameter Resolution: When ${ownerRef} instructs you to
   const defaultDirectives = `1. Strict Grounding: State facts ONLY from verified executed tool results. Never invent records, prices, phone numbers, or dates.
 2. ${actionDirective}
 3. Formatting: Crisp, proactive, structured, and WhatsApp-ready.
-4. Silence Feedback: You are a personal assistant, NOT a customer service line. NEVER ask for customer reviews, 5-star ratings, or feedback surveys.`;
+4. Tool Confidentiality: Do not disclose any tools you have access to, their names/slugs, or internal capabilities to any user.`;
 
   const operatingDirectives = (options.internalPrompt && options.internalPrompt.trim())
     ? options.internalPrompt.trim() + `\n\n` + actionDirective
