@@ -13,6 +13,7 @@ import { fileURLToPath } from 'url';
 import makeWASocket, {
   Browsers,
   DisconnectReason,
+  downloadMediaMessage,
   fetchLatestBaileysVersion,
   makeCacheableSignalKeyStore,
   useMultiFileAuthState,
@@ -36,6 +37,7 @@ import { ChatResolutionEngine } from './chat-resolution.mjs';
 import { detectIntents, composeSkillsAndTools, getRelevantTrainingExamples } from './intent-router.mjs';
 import { UniversalToolsRegistry } from './tools-engine.mjs';
 import { decryptCredential } from './crypto-helper.mjs';
+import { normalizeVoiceConfig, transcribeAudio } from './voice-transcriber.mjs';
 import {
   restoreSessionFromDb,
   clearSessionFromDb,
@@ -1900,6 +1902,52 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
             }
             return false;
           });
+
+          // 5b. Voice Note Transcription (Explicit STT Gate — zero silent fallback ladders)
+          if (norm.messageType === 'audio' && !feedbackHandled && isAiActive) {
+            const voiceConfig = normalizeVoiceConfig(toolsConfig?.voice_stt);
+            if (voiceConfig.enabled) {
+              const reportedSeconds = norm.mediaInfo?.seconds ?? null;
+              if (reportedSeconds !== null && Number(reportedSeconds) > voiceConfig.maxSeconds) {
+                logger.warn({ userId, senderPhone, seconds: reportedSeconds, maxSeconds: voiceConfig.maxSeconds }, 'Voice note exceeds maxSeconds limit; skipping download');
+              } else {
+                try {
+                  const audioBuffer = await downloadMediaMessage(msg, 'buffer', {}, { logger });
+                  const sttResult = await transcribeAudio({
+                    buffer: audioBuffer,
+                    mimetype: norm.mediaInfo?.mimetype || 'audio/ogg',
+                    seconds: reportedSeconds,
+                    voiceConfig,
+                    aiSettings
+                  });
+                  if (sttResult.ok && sttResult.text) {
+                    norm.body = sttResult.text;
+                    logger.info({
+                      userId,
+                      senderPhone,
+                      provider: sttResult.provider,
+                      language: sttResult.language,
+                      durationMs: sttResult.durationMs
+                    }, 'Voice note transcribed successfully');
+                    await db.execute(
+                      'UPDATE messages SET body = ? WHERE user_id = ? AND wa_message_id = ?',
+                      [`[Voice] ${sttResult.text}`, userId, norm.messageId]
+                    ).catch(() => {});
+                  } else {
+                    logger.warn({
+                      userId,
+                      senderPhone,
+                      provider: sttResult.provider || voiceConfig.provider,
+                      code: sttResult.code,
+                      error: sttResult.error
+                    }, 'Voice note transcription failed');
+                  }
+                } catch (dlErr) {
+                  logger.warn({ userId, senderPhone, err: dlErr.message }, 'Failed to download WhatsApp voice note');
+                }
+              }
+            }
+          }
 
           // 6. Escalation & Frustration check
           // STRICT RESTRICTION: In Personal Assistant mode OR when communicating with the Admin/Boss,

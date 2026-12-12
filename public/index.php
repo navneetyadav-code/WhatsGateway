@@ -708,8 +708,8 @@ if ($page === 'ai-agent-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             ->execute([$userId]);
     }
 
-    // Persist tools_config updates (admin_phones, personal_system_prompt, internal prompts, screening_policy)
-    if (isset($_POST['admin_phones']) || isset($_POST['personal_system_prompt']) || isset($_POST['support_internal_prompt']) || isset($_POST['personal_internal_prompt']) || isset($_POST['screening_policy'])) {
+    // Persist tools_config updates (admin_phones, personal_system_prompt, internal prompts, screening_policy, voice_stt)
+    if (isset($_POST['admin_phones']) || isset($_POST['personal_system_prompt']) || isset($_POST['support_internal_prompt']) || isset($_POST['personal_internal_prompt']) || isset($_POST['screening_policy']) || isset($_POST['voice_stt_submitted'])) {
         $cfgStmt = $pdo->prepare('SELECT tools_config FROM ai_agent_settings WHERE user_id = ? LIMIT 1');
         $cfgStmt->execute([$userId]);
         $existingCfg = json_decode((string) ($cfgStmt->fetchColumn() ?: '{}'), true) ?: [];
@@ -729,6 +729,22 @@ if ($page === 'ai-agent-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         if (isset($_POST['screening_policy'])) {
             $existingCfg['screening_policy'] = trim((string) $_POST['screening_policy']);
+        }
+        if (isset($_POST['voice_stt_submitted'])) {
+            $allowedSttProviders = ['groq', 'openai', 'gemini', 'custom_openai', 'local_http', 'local_cli'];
+            $sttProvider = strtolower(trim((string) ($_POST['voice_stt_provider'] ?? 'groq')));
+            if (!in_array($sttProvider, $allowedSttProviders, true)) {
+                $sttProvider = 'groq';
+            }
+            $sttMaxSec = max(10, min(600, (int) ($_POST['voice_stt_max_seconds'] ?? 120)));
+            $existingCfg['voice_stt'] = [
+                'enabled'    => isset($_POST['voice_stt_enabled']) && $_POST['voice_stt_enabled'] === '1',
+                'provider'   => $sttProvider,
+                'model'      => trim((string) ($_POST['voice_stt_model'] ?? '')),
+                'endpoint'   => trim((string) ($_POST['voice_stt_endpoint'] ?? '')),
+                'language'   => preg_replace('/[^a-zA-Z\-]/', '', trim((string) ($_POST['voice_stt_language'] ?? ''))),
+                'maxSeconds' => $sttMaxSec,
+            ];
         }
 
         $pdo->prepare('UPDATE ai_agent_settings SET tools_config = ? WHERE user_id = ?')

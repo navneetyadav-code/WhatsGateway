@@ -131,6 +131,8 @@ $providerNames = [
                     </div>
                 </div>
 
+                <?php $voiceAccent = 'blue'; require __DIR__ . '/../components/voice-stt-card.php'; ?>
+
             </div>
 
             <!-- Right Column: Dedicated Persona & Internal Directives Editors (7 cols) -->
