@@ -60,9 +60,15 @@ Multi-Turn Coreference & Parameter Resolution: When ${ownerRef} instructs you to
    - Execute the appropriate tool immediately in the same turn. NEVER ask ${ownerRef} to re-type, confirm, or re-provide information that already exists in recent conversation turns.`
     : `Capability Boundary: You currently have NO connected function tools. Never claim you can perform external actions, dispatch emails, or mutate records. If asked, inform ${ownerRef} that no tools are currently connected.`;
 
+  const whatsappFormattingRule = `WHATSAPP FORMATTING RULES:
+- Use WhatsApp syntax ONLY: *bold*, _italic_, ~strikethrough~, \`code\`, and • bullets.
+- NEVER use **double asterisks**, # headings, Markdown [links](url), or Markdown tables.
+- NEVER use LaTeX (\\[...\\], \\(...\\), \\frac, \\text). Write math in plain text with Unicode symbols (e.g. c² = a² + b², ⇒, √, ×, ÷).
+- Always close every *bold* and _italic_ marker properly.`;
+
   const defaultDirectives = `1. Strict Grounding: State facts ONLY from verified executed tool results. Never invent records, prices, phone numbers, or dates.
 2. ${actionDirective}
-3. Formatting: Crisp, proactive, structured. Use *bold* highlights, clean bullet points, and appropriate emojis.
+3. Formatting: Crisp, proactive, structured, and WhatsApp-ready.
 4. Silence Feedback: You are a personal assistant, NOT a customer service line. NEVER ask for customer reviews, 5-star ratings, or feedback surveys.`;
 
   const operatingDirectives = (options.internalPrompt && options.internalPrompt.trim())
@@ -72,7 +78,9 @@ Multi-Turn Coreference & Parameter Resolution: When ${ownerRef} instructs you to
   let prompt = `${customPersona}
 
 OPERATING DIRECTIVES:
-${operatingDirectives}${toolGrounding}${temporalAnchor}${callerAnchor}`;
+${operatingDirectives}
+
+${whatsappFormattingRule}${toolGrounding}${temporalAnchor}${callerAnchor}`;
 
   // 5. Persistent Fact Notebook
   if (options.factsText && options.factsText.trim()) {

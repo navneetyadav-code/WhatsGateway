@@ -1,6 +1,7 @@
 import { buildSupportPrompt, retrieveSupportKnowledge } from './engine-support.mjs';
 import { buildPersonalPrompt } from './engine-personal.mjs';
 import { dispatchLlmCascade } from './llm-dispatcher.mjs';
+import { formatForWhatsApp } from './whatsapp-formatter.mjs';
 import { sanitizeInput, detectJailbreakOrInjection, scrubSecrets, verifyCallerRole, validateToolAcl } from './ai-security.mjs';
 import { tokenize, buildTfVector, cosineSimilarity, denseCosineSimilarity, scoreKnowledgeChunks } from './lib/vector-search.mjs';
 
@@ -9,6 +10,7 @@ export {
   retrieveSupportKnowledge,
   buildPersonalPrompt,
   dispatchLlmCascade,
+  formatForWhatsApp,
   sanitizeInput,
   detectJailbreakOrInjection,
   scrubSecrets,
@@ -169,5 +171,6 @@ export function buildPromptWithRag(systemPersona, retrievedChunks, customerMessa
  * Execute Multi-Provider Generation Cascade via Dedicated LLM Dispatcher
  */
 export async function generateAiReply(settings, systemPrompt, customerMessage, conversationHistory = [], toolsContext = null) {
-  return await dispatchLlmCascade(settings, systemPrompt, customerMessage, conversationHistory, toolsContext);
+  const rawReply = await dispatchLlmCascade(settings, systemPrompt, customerMessage, conversationHistory, toolsContext);
+  return formatForWhatsApp(rawReply);
 }
