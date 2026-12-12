@@ -1773,6 +1773,14 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
             };
           }
 
+          // Legacy ai_agent_settings keys may be stored encrypted (enc:v1:) or
+          // plaintext depending on which form saved them; decryptCredential()
+          // is a no-op for plaintext, so normalising here fixes both cases
+          // (and stops an enc:v1: blob shadowing the valid provider key).
+          for (const _legacyKey of ['gemini_api_key', 'groq_api_key', 'custom_api_key', 'openrouter_api_key']) {
+            if (aiSettings[_legacyKey]) aiSettings[_legacyKey] = decryptCredential(aiSettings[_legacyKey]);
+          }
+
           // Fetch user-isolated keys from ai_provider_keys table
           try {
             const [pKeys] = await db.execute(
@@ -2088,8 +2096,8 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
 
                             // In Personal Assistant mode, business customer support knowledge base retrieval is strictly banned/disabled!
                             const relevantChunks = isPersonalMode ? [] : await retrieveRelevantKnowledge(db, userId, consolidatedText, 3, 0.15);
-                            const userFacts = isPersonalMode ? await ChatFactMemory.loadUserFacts(db, userId, senderPhone, consolidatedText) : { factsText: '' };
-                            const relevantTrainingExamples = await getRelevantTrainingExamples(db, userId, consolidatedText, 2);
+                            const userFacts = (isPersonalMode && isAdminCaller) ? await ChatFactMemory.loadUserFacts(db, userId, senderPhone, consolidatedText) : { factsText: '' };
+                            const relevantTrainingExamples = (!isPersonalMode || isAdminCaller) ? await getRelevantTrainingExamples(db, userId, consolidatedText, 2) : [];
                             const currentDateTime = new Date().toLocaleString('en-US', {
                               timeZone: process.env.APP_TIMEZONE || 'UTC',
                               dateStyle: 'full',

@@ -71,7 +71,7 @@ export async function getRelevantTrainingExamples(db, userId, userMessage, topK 
   if (!cached || Date.now() > cached.expiresAt) {
     try {
       const [rows] = await db.execute(
-        `SELECT id, example_type, user_prompt, assistant_response, category
+        `SELECT id, example_type, user_query AS user_prompt, ideal_response AS assistant_response, negative_constraint, category
          FROM ai_training_examples
          WHERE user_id = ? AND is_active = 1`,
         [userId]

@@ -143,7 +143,6 @@ foreach ($providerOrder as $prov) {
             'temperature' => 0.2,
             'max_tokens' => 1000,
             'timeout' => 20,
-            'ssl_verify' => false,
             'endpoint' => (string) ($kRecord['endpoint'] ?? ''),
         ];
         if ($prov === 'openrouter' && empty($opts['endpoint'])) {

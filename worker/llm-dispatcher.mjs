@@ -7,7 +7,7 @@
 
 import { ChatMemoryEngine } from './chat-memory.mjs';
 import { UniversalToolsRegistry } from './tools-engine.mjs';
-import { scrubSecrets, validateToolAcl } from './ai-security.mjs';
+import { scrubSecrets, detectJailbreakOrInjection } from './ai-security.mjs';
 
 function sanitizeJsonSchemaForOpenAi(schema) {
   if (!schema || typeof schema !== 'object') {
@@ -52,12 +52,48 @@ async function loadToolDeclarations(toolsContext, providerLabel) {
 }
 
 /**
+ * Withhold tool outputs that carry an instruction-override attempt instead of
+ * feeding them back into the model context (indirect prompt injection).
+ */
+function redactInjectedToolResult(result) {
+  try {
+    const text = typeof result === 'string' ? result : JSON.stringify(result || {});
+    if (detectJailbreakOrInjection(text).isJailbreak) {
+      return { error: 'Tool output withheld: it contained an instruction-override attempt.' };
+    }
+  } catch (_) {}
+  return result;
+}
+
+/**
  * Execute a single tool call after checking caller ACL.
  */
 async function executeToolWithAcl(fnName, fnArgs, userTools, toolsContext) {
-  const aclCheck = validateToolAcl(fnName, toolsContext.callerRole || 'guest');
-  if (!aclCheck.allowed) {
-    return { error: aclCheck.reason };
+  const callerRole = toolsContext.callerRole || 'guest';
+  // System tools are not catalog rows, so they carry their own fixed ACL:
+  // confirming/cancelling a staged action is owner-only; inspecting recent
+  // actions is read-only and conversation-scoped, so any caller may use it.
+  const SYSTEM_TOOL_ROLES = {
+    confirm_pending_action: ['admin'],
+    cancel_pending_action: ['admin'],
+    inspect_recent_actions: ['admin', 'customer', 'guest']
+  };
+  if (Object.prototype.hasOwnProperty.call(SYSTEM_TOOL_ROLES, fnName)) {
+    if (!SYSTEM_TOOL_ROLES[fnName].includes(callerRole) && callerRole !== 'admin') {
+      return { error: `Access Denied: Caller with role "${callerRole}" is not permitted to execute tool "${fnName}".` };
+    }
+    return await UniversalToolsRegistry.executeTool(fnName, fnArgs, userTools, toolsContext);
+  }
+  // Catalog tools: enforce the per-tool rbac_roles from ai_custom_tools.
+  // (The old hardcoded guest allowlist in ai-security.mjs named four slugs
+  // that exist nowhere in the repo, so it denied every guest/customer tool.)
+  const tool = (userTools || []).find(t => t.tool_slug === fnName);
+  if (!tool) {
+    return { error: `Tool "${fnName}" is not registered or is disabled.` };
+  }
+  const allowedRoles = Array.isArray(tool.rbac_roles) ? tool.rbac_roles : ['admin'];
+  if (!allowedRoles.includes(callerRole) && callerRole !== 'admin') {
+    return { error: `Access Denied: Caller with role "${callerRole}" is not permitted to execute tool "${fnName}".` };
   }
   return await UniversalToolsRegistry.executeTool(fnName, fnArgs, userTools, toolsContext);
 }
@@ -84,7 +120,7 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
       contents,
       generationConfig: {
         temperature: Number(temperature) || 0.4,
-        maxOutputTokens: Math.max(Number(maxTokens) || 1200, 1000)
+        maxOutputTokens: Math.min(Math.max(Number(maxTokens) || 500, 50), 8000)
       }
     };
 
@@ -145,7 +181,7 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
       for (const call of functionCalls) {
         const fnName = call.functionCall.name;
         const fnArgs = call.functionCall.args || {};
-        const structuredResponse = await executeToolWithAcl(fnName, fnArgs, userTools, toolsContext);
+        const structuredResponse = redactInjectedToolResult(await executeToolWithAcl(fnName, fnArgs, userTools, toolsContext));
 
         const respPart = {
           functionResponse: {
@@ -215,7 +251,7 @@ async function callOpenAiCompatible({
       model: modelName,
       messages,
       temperature: Number(temperature) || 0.4,
-      max_tokens: Math.max(Number(maxTokens) || 1200, 1000)
+      max_tokens: Math.min(Math.max(Number(maxTokens) || 500, 50), 8000)
     };
 
     if (allowTools && turn < maxTurns) {
@@ -275,7 +311,7 @@ async function callOpenAiCompatible({
           fnArgs = JSON.parse(tCall.function.arguments || '{}');
         } catch (_) {}
 
-        const structuredResult = await executeToolWithAcl(fnName, fnArgs, userTools, toolsContext);
+        const structuredResult = redactInjectedToolResult(await executeToolWithAcl(fnName, fnArgs, userTools, toolsContext));
         messages.push({
           role: 'tool',
           tool_call_id: tCall.id,
