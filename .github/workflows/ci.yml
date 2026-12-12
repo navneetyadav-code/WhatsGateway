@@ -103,7 +103,8 @@ jobs:
             tests/tools-dashboard-ui-audit.test.mjs \
             tests/wa-studio-editor.test.mjs \
             tests/database-init.test.mjs \
-            tests/messaging-integrity.test.mjs
+            tests/messaging-integrity.test.mjs \
+            tests/prompt-injection-bounds.test.mjs
 
   docker-ci:
     name: Docker & Compose Build Check
