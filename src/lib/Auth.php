@@ -83,22 +83,31 @@ function attempt_login(string $email, string $password): bool
     return true;
 }
 
-function login_lockout_seconds(string $email): int
+function login_lockout_seconds(string $email, ?PDO $pdo = null): int
 {
     $maxAttempts = max(1, (int) app_config('security.login_max_attempts'));
     $lockoutMinutes = max(1, (int) app_config('security.login_lockout_minutes'));
 
     try {
         $email = mb_strtolower(trim($email));
-        $pdo = Database::pdo();
+        $pdo = $pdo ?? Database::pdo();
+        $isSqlite = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+        $cutoff = $isSqlite ? gmdate('Y-m-d H:i:s', time() - ($lockoutMinutes * 60)) : null;
 
         // 1. Account-level lockout: protects an account against distributed brute force across rotating IPs
         if ($email !== '') {
-            $stmtEmail = $pdo->prepare(
-                'SELECT COUNT(*) FROM login_attempts
-                 WHERE email = ? AND attempted_at >= DATE_SUB(NOW(), INTERVAL ? MINUTE)'
-            );
-            $stmtEmail->execute([$email, $lockoutMinutes]);
+            if ($isSqlite) {
+                $stmtEmail = $pdo->prepare(
+                    'SELECT COUNT(*) FROM login_attempts WHERE email = ? AND attempted_at >= ?'
+                );
+                $stmtEmail->execute([$email, $cutoff]);
+            } else {
+                $stmtEmail = $pdo->prepare(
+                    'SELECT COUNT(*) FROM login_attempts
+                     WHERE email = ? AND attempted_at >= DATE_SUB(NOW(), INTERVAL ? MINUTE)'
+                );
+                $stmtEmail->execute([$email, $lockoutMinutes]);
+            }
             if ((int) $stmtEmail->fetchColumn() >= $maxAttempts) {
                 return $lockoutMinutes * 60;
             }
@@ -107,11 +116,18 @@ function login_lockout_seconds(string $email): int
         // 2. IP-level lockout: protects against credential spraying across many different accounts from one IP
         $ip = client_ip();
         if ($ip !== '') {
-            $stmtIp = $pdo->prepare(
-                'SELECT COUNT(*) FROM login_attempts
-                 WHERE ip_address = ? AND attempted_at >= DATE_SUB(NOW(), INTERVAL ? MINUTE)'
-            );
-            $stmtIp->execute([$ip, $lockoutMinutes]);
+            if ($isSqlite) {
+                $stmtIp = $pdo->prepare(
+                    'SELECT COUNT(*) FROM login_attempts WHERE ip_address = ? AND attempted_at >= ?'
+                );
+                $stmtIp->execute([$ip, $cutoff]);
+            } else {
+                $stmtIp = $pdo->prepare(
+                    'SELECT COUNT(*) FROM login_attempts
+                     WHERE ip_address = ? AND attempted_at >= DATE_SUB(NOW(), INTERVAL ? MINUTE)'
+                );
+                $stmtIp->execute([$ip, $lockoutMinutes]);
+            }
             if ((int) $stmtIp->fetchColumn() >= ($maxAttempts * 3)) {
                 return $lockoutMinutes * 60;
             }
@@ -123,20 +139,22 @@ function login_lockout_seconds(string $email): int
     return 0;
 }
 
-function record_failed_login(string $email): void
+function record_failed_login(string $email, ?PDO $pdo = null): void
 {
     try {
-        $stmt = Database::pdo()->prepare('INSERT INTO login_attempts (email, ip_address) VALUES (?, ?)');
+        $pdo = $pdo ?? Database::pdo();
+        $stmt = $pdo->prepare('INSERT INTO login_attempts (email, ip_address) VALUES (?, ?)');
         $stmt->execute([mb_strtolower(trim($email)), client_ip()]);
     } catch (Throwable) {
         // Login throttling is defense-in-depth; do not break authentication if migration is pending.
     }
 }
 
-function clear_failed_logins(string $email): void
+function clear_failed_logins(string $email, ?PDO $pdo = null): void
 {
     try {
-        $stmt = Database::pdo()->prepare('DELETE FROM login_attempts WHERE email = ?');
+        $pdo = $pdo ?? Database::pdo();
+        $stmt = $pdo->prepare('DELETE FROM login_attempts WHERE email = ?');
         $stmt->execute([mb_strtolower(trim($email))]);
     } catch (Throwable) {
         // See record_failed_login().

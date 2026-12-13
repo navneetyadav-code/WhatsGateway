@@ -314,3 +314,233 @@ function update_user_password(int $userId, string $newPassword, ?PDO $pdo = null
         $pdo->prepare('INSERT INTO user_security (user_id, password_set) VALUES (?, 1)')->execute([$userId]);
     }
 }
+
+function reauth_throttle_key(int $userId, string $userEmail): string
+{
+    $normalized = mb_strtolower(trim($userEmail));
+    return 'reauth:' . ($normalized !== '' ? $normalized : ('user-' . $userId));
+}
+
+function check_reauth_lockout(string $reauthKey, ?PDO $pdo = null): ?string
+{
+    if (!function_exists('login_lockout_seconds')) {
+        return null;
+    }
+    $lockout = login_lockout_seconds($reauthKey, $pdo);
+    if ($lockout > 0) {
+        $mins = (int) ceil($lockout / 60);
+        return "Too many failed security confirmation attempts. Please wait {$mins} minute(s) before trying again.";
+    }
+    return null;
+}
+
+function handle_security_post_action(
+    int $userId,
+    string $userEmail,
+    string $action,
+    array $post,
+    array &$session,
+    string $redirectBase = 'index.php?page=settings&tab=security',
+    ?PDO $pdo = null
+): array {
+    $db = $pdo ?? Database::pdo();
+    $sec = get_user_security($userId, $db);
+    $reauthKey = reauth_throttle_key($userId, $userEmail);
+
+    if ($action === 'change_password') {
+        if ($lockMsg = check_reauth_lockout($reauthKey, $db)) {
+            return ['status' => 'error', 'message' => $lockMsg, 'redirect' => $redirectBase];
+        }
+
+        $currentPassword = (string) ($post['current_password'] ?? '');
+        $newPassword = (string) ($post['new_password'] ?? '');
+        $confirmPassword = (string) ($post['confirm_password'] ?? '');
+
+        $pwCheck = verify_user_current_password($userId, $currentPassword, $db);
+        if (!$pwCheck['has_password'] || !$pwCheck['valid']) {
+            if (function_exists('record_failed_login')) {
+                record_failed_login($reauthKey, $db);
+            }
+            return ['status' => 'error', 'message' => 'Your current password was entered incorrectly.', 'redirect' => $redirectBase];
+        }
+
+        if (function_exists('clear_failed_logins')) {
+            clear_failed_logins($reauthKey, $db);
+        }
+
+        if (strlen($newPassword) < 8) {
+            return ['status' => 'error', 'message' => 'The new password must be at least 8 characters long.', 'redirect' => $redirectBase];
+        }
+        if ($newPassword !== $confirmPassword) {
+            return ['status' => 'error', 'message' => 'The new password confirmation does not match.', 'redirect' => $redirectBase];
+        }
+
+        update_user_password($userId, $newPassword, $db);
+        return ['status' => 'success', 'message' => 'Your account password has been updated.', 'redirect' => $redirectBase];
+    }
+
+    if ($action === 'set_password') {
+        $newPassword = (string) ($post['new_password'] ?? '');
+        $confirmPassword = (string) ($post['confirm_password'] ?? '');
+
+        $pwCheck = verify_user_current_password($userId, '', $db);
+        if ($pwCheck['has_password']) {
+            if (function_exists('record_failed_login')) {
+                record_failed_login($reauthKey, $db);
+            }
+            return [
+                'status' => 'error',
+                'message' => 'A password is already set on this account. Use Change Password with your current password instead.',
+                'redirect' => $redirectBase,
+            ];
+        }
+
+        if (strlen($newPassword) < 8) {
+            return ['status' => 'error', 'message' => 'The password must be at least 8 characters long.', 'redirect' => $redirectBase];
+        }
+        if ($newPassword !== $confirmPassword) {
+            return ['status' => 'error', 'message' => 'The password confirmation does not match.', 'redirect' => $redirectBase];
+        }
+
+        update_user_password($userId, $newPassword, $db);
+        return [
+            'status' => 'success',
+            'message' => 'Password set successfully. You can now use your password or Google to sign in.',
+            'redirect' => $redirectBase,
+        ];
+    }
+
+    if ($action === 'confirm_totp') {
+        $setupRedirect = $redirectBase . (str_contains($redirectBase, '?') ? '&' : '?') . 'setup_2fa=1';
+        if ($lockMsg = check_reauth_lockout($reauthKey, $db)) {
+            return ['status' => 'error', 'message' => $lockMsg, 'redirect' => $setupRedirect];
+        }
+
+        $password = (string) ($post['current_password'] ?? ($post['password'] ?? ''));
+        $code = trim((string) ($post['totp_code'] ?? ''));
+        $secret = trim((string) ($session['pending_totp_secret'] ?? ''));
+
+        $pwCheck = verify_user_current_password($userId, $password, $db);
+        if ($pwCheck['has_password'] && !$pwCheck['valid']) {
+            if (function_exists('record_failed_login')) {
+                record_failed_login($reauthKey, $db);
+            }
+            return [
+                'status' => 'error',
+                'message' => 'Current password confirmation failed. Enter your password to enable 2FA.',
+                'redirect' => $setupRedirect,
+            ];
+        }
+
+        if ($secret === '' || !totp_verify($secret, $code)) {
+            if (function_exists('record_failed_login')) {
+                record_failed_login($reauthKey, $db);
+            }
+            return [
+                'status' => 'error',
+                'message' => 'Invalid 6-digit verification code. Please check your authenticator app and try again.',
+                'redirect' => $setupRedirect,
+            ];
+        }
+
+        if (function_exists('clear_failed_logins')) {
+            clear_failed_logins($reauthKey, $db);
+        }
+
+        $backupCodes = enable_user_totp($userId, $secret, $db);
+        unset($session['pending_totp_secret']);
+        $session['newly_generated_backup_codes'] = $backupCodes;
+        return ['status' => 'success', 'message' => 'Two-factor authentication (TOTP) has been enabled.', 'redirect' => $redirectBase];
+    }
+
+    if ($action === 'disable_totp' || $action === 'regenerate_backup_codes') {
+        if ($action === 'regenerate_backup_codes' && empty($sec['totp_enabled'])) {
+            return [
+                'status' => 'error',
+                'message' => 'Two-factor authentication must be enabled to generate backup codes.',
+                'redirect' => $redirectBase,
+            ];
+        }
+
+        if ($lockMsg = check_reauth_lockout($reauthKey, $db)) {
+            return ['status' => 'error', 'message' => $lockMsg, 'redirect' => $redirectBase];
+        }
+
+        $password = (string) ($post['current_password'] ?? ($post['password'] ?? ''));
+        $code = trim((string) ($post['totp_code'] ?? ''));
+
+        $pwCheck = verify_user_current_password($userId, $password, $db);
+        $authorized = $pwCheck['has_password']
+            ? $pwCheck['valid']
+            : (!empty($sec['totp_secret']) && totp_verify((string) $sec['totp_secret'], $code));
+
+        if (!$authorized) {
+            if (function_exists('record_failed_login')) {
+                record_failed_login($reauthKey, $db);
+            }
+            $errMsg = $action === 'disable_totp'
+                ? 'Confirmation failed. Enter your current password to disable 2FA.'
+                : 'Confirmation failed. Enter your current password to regenerate recovery codes.';
+            return ['status' => 'error', 'message' => $errMsg, 'redirect' => $redirectBase];
+        }
+
+        if (function_exists('clear_failed_logins')) {
+            clear_failed_logins($reauthKey, $db);
+        }
+
+        if ($action === 'disable_totp') {
+            disable_user_totp($userId, $db);
+            return ['status' => 'success', 'message' => 'Two-factor authentication has been disabled.', 'redirect' => $redirectBase];
+        }
+
+        $backup = generate_backup_codes(8);
+        $stmt = $db->prepare('UPDATE user_security SET backup_codes = ? WHERE user_id = ?');
+        $stmt->execute([json_encode($backup['hashed']), $userId]);
+        $session['newly_generated_backup_codes'] = $backup['plain'];
+        return [
+            'status' => 'success',
+            'message' => 'New recovery backup codes generated. Previous codes have been invalidated.',
+            'redirect' => $redirectBase,
+        ];
+    }
+
+    if ($action === 'unlink_google') {
+        if (!can_unlink_google($userId, $db)) {
+            return [
+                'status' => 'error',
+                'message' => 'Cannot disconnect Google account: You must set an account password first so you do not get locked out.',
+                'redirect' => $redirectBase,
+            ];
+        }
+
+        if ($lockMsg = check_reauth_lockout($reauthKey, $db)) {
+            return ['status' => 'error', 'message' => $lockMsg, 'redirect' => $redirectBase];
+        }
+
+        $password = (string) ($post['current_password'] ?? ($post['password'] ?? ''));
+        $pwCheck = verify_user_current_password($userId, $password, $db);
+        if (!$pwCheck['has_password'] || !$pwCheck['valid']) {
+            if (function_exists('record_failed_login')) {
+                record_failed_login($reauthKey, $db);
+            }
+            return [
+                'status' => 'error',
+                'message' => 'Confirmation failed. Enter your current password to disconnect Google sign-in.',
+                'redirect' => $redirectBase,
+            ];
+        }
+
+        if (function_exists('clear_failed_logins')) {
+            clear_failed_logins($reauthKey, $db);
+        }
+
+        unlink_google_account($userId, $db);
+        return [
+            'status' => 'success',
+            'message' => 'Google account disconnected successfully. You can now sign in using your email and password.',
+            'redirect' => $redirectBase,
+        ];
+    }
+
+    return ['status' => '', 'message' => '', 'redirect' => $redirectBase];
+}
