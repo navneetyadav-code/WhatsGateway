@@ -121,7 +121,7 @@ if ($isPersonalMode) {
                     'icon' => 'bot',
                 ],
                 [
-                    'label' => 'AI Providers & SMTP',
+                    'label' => 'AI & Email',
                     'page' => 'ai-credentials',
                     'pages' => ['ai-credentials', 'ai-keys'],
                     'icon' => 'plug',
@@ -192,7 +192,7 @@ if ($isPersonalMode) {
                     'icon' => 'star',
                 ],
                 [
-                    'label' => 'AI Providers & SMTP',
+                    'label' => 'AI & Email',
                     'page' => 'ai-credentials',
                     'pages' => ['ai-credentials', 'ai-keys'],
                     'icon' => 'plug',

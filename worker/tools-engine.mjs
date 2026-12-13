@@ -13,6 +13,7 @@
 import crypto from 'crypto';
 import { assertSafeWebhookUrl } from './ssrf-validator.mjs';
 import { decryptExecutionConfigSecrets } from './crypto-helper.mjs';
+import { buildSendMailToolDefinition, hasActiveEmailConnector, sendViaEmailConnectors } from './email-connector.mjs';
 
 /**
  * Universal Leaf Truncator: Generically compresses and bounds any payload
@@ -51,7 +52,7 @@ export function sanitizePayloadForAudit(payload, maxChars = 300) {
 /**
  * Replaces {variable} or {var1|var2} placeholders in strings or nested objects
  */
-function interpolateVariables(template, variables = {}, isUrl = false) {
+export function interpolateVariables(template, variables = {}, isUrl = false) {
   if (typeof template === 'string') {
     return template.replace(/\{([a-zA-Z0-9_|]+)\}/g, (match, expression) => {
       const keys = expression.split('|');
@@ -733,7 +734,17 @@ export class UniversalToolsRegistry {
         };
       });
 
-      return mode ? loaded.filter(t => isToolAllowedForMode(t, mode)) : loaded;
+      const resultTools = mode ? loaded.filter(t => isToolAllowedForMode(t, mode)) : loaded;
+
+      // Auto-expose unified `send_mail` tool when at least one active, working Email Connector exists
+      if (!resultTools.some(t => t.tool_slug === 'send_mail')) {
+        const hasEmail = await hasActiveEmailConnector(userId, db);
+        if (hasEmail) {
+          resultTools.push(buildSendMailToolDefinition());
+        }
+      }
+
+      return resultTools;
     } catch (err) {
       console.error('[UniversalToolsRegistry] Failed to load tools from database:', err.message);
       return [];
@@ -855,6 +866,14 @@ export class UniversalToolsRegistry {
       const summary = formatActionPreview(tool, args);
       const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 min expiry
       try {
+        if (tool.tool_slug === 'send_mail') {
+          await db.execute(
+            `UPDATE ai_pending_actions
+             SET status = 'cancelled', updated_at = NOW()
+             WHERE user_id = ? AND conversation_id = ? AND tool_slug = 'send_mail' AND status = 'pending'`,
+            [userId, context.conversationId || 0]
+          );
+        }
         await db.execute(
           `INSERT INTO ai_pending_actions 
            (user_id, conversation_id, action_code, tool_slug, tool_arguments, preview_summary, status, expires_at)
@@ -874,6 +893,7 @@ export class UniversalToolsRegistry {
           requires_confirmation: true,
           action_code: actionCode,
           summary,
+          ...(tool.tool_slug === 'send_mail' ? { draft: args } : {}),
           prompt: tool.confirmation_prompt || `⚠️ This action requires your confirmation. Reply *"Confirm"* to execute, or *"Cancel"* to discard.`
         };
         await UniversalToolsRegistry.logInvocation(db, userId, context.callerPhone, callerRole, toolName, args, stageResult, Date.now() - startTime, 'staged');
@@ -897,6 +917,8 @@ export class UniversalToolsRegistry {
         result = await executeSharedEnvApi(tool.execution_config, args);
       } else if (tool.category === 'webhook') {
         result = await executeWebhookTool(tool.execution_config, args);
+      } else if (tool.category === 'email_connector') {
+        result = await sendViaEmailConnectors(userId, db, args, interpolateVariables);
       } else {
         result = { error: `Unsupported tool category: ${tool.category}` };
       }

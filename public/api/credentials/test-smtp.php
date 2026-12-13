@@ -35,7 +35,72 @@ if ($id !== null) {
     $stmt->execute([$id, $userId]);
     $smtpRow = $stmt->fetch();
     if (!$smtpRow) {
-        json_response(['ok' => false, 'error' => 'SMTP credential not found.'], 404);
+        json_response(['ok' => false, 'error' => 'Email connector not found.'], 404);
+        exit;
+    }
+
+    if (($smtpRow['transport'] ?? 'smtp') === 'http_api') {
+        $httpCfg = json_decode((string) ($smtpRow['http_config'] ?? '{}'), true);
+        if (!is_array($httpCfg) || empty($httpCfg['url'])) {
+            json_response(['ok' => false, 'error' => 'Invalid HTTP Email API configuration.'], 422);
+            exit;
+        }
+        $httpCfg = decrypt_execution_config_secrets($httpCfg);
+        $targetUrl = (string) $httpCfg['url'];
+        $fromEmailVal = $fromEmail !== '' ? $fromEmail : (string) $smtpRow['from_email'];
+        $recipientVal = $testRecipient !== '' ? $testRecipient : $fromEmailVal;
+        $vars = [
+            'from' => $fromEmailVal,
+            'to' => $recipientVal,
+            'subject' => 'WhatsGateway Email API Test',
+            'text' => 'Test email from WhatsGateway Email Connector.',
+            'html' => '<p>Test email from WhatsGateway Email Connector.</p>',
+        ];
+        $interpolate = static function ($node) use (&$interpolate, $vars) {
+            if (is_string($node)) {
+                return str_replace(
+                    ['{from}', '{to}', '{subject}', '{text}', '{html}'],
+                    [$vars['from'], $vars['to'], $vars['subject'], $vars['text'], $vars['html']],
+                    $node
+                );
+            }
+            if (is_array($node)) {
+                foreach ($node as $k => $v) {
+                    $node[$k] = $interpolate($v);
+                }
+            }
+            return $node;
+        };
+
+        $bodyPayload = $interpolate($httpCfg['body_template'] ?? $vars);
+        $rawHeaders = [];
+        foreach ((array) ($httpCfg['headers'] ?? []) as $hk => $hv) {
+            $rawHeaders[] = $hk . ': ' . $hv;
+        }
+        $startTime = microtime(true);
+        try {
+            $res = safe_curl_request($targetUrl, [
+                'method' => strtoupper((string) ($httpCfg['method'] ?? 'POST')),
+                'headers' => $rawHeaders,
+                'body' => is_string($bodyPayload) ? $bodyPayload : json_encode($bodyPayload, JSON_UNESCAPED_SLASHES),
+                'timeout' => 15,
+                'allow_http' => false,
+            ]);
+            $latencyMs = round((microtime(true) - $startTime) * 1000);
+            $ok = $res['status'] >= 200 && $res['status'] < 300;
+            $pdo->prepare('UPDATE user_smtp_credentials SET status = ?, last_error = ?, last_used_at = NOW() WHERE id = ? AND user_id = ?')
+                ->execute([$ok ? 'active' : 'error', $ok ? null : ('HTTP ' . $res['status']), $id, $userId]);
+            if (!$ok) {
+                json_response(['ok' => false, 'error' => 'Email API returned HTTP ' . $res['status'] . ': ' . substr((string) $res['body'], 0, 200)], 502);
+            }
+            json_response([
+                'ok' => true,
+                'message' => "Test email dispatched via HTTP API to {$recipientVal} (HTTP {$res['status']}).",
+                'latency_ms' => $latencyMs,
+            ]);
+        } catch (Throwable $e) {
+            json_response(['ok' => false, 'error' => 'Email API test failed: ' . $e->getMessage()], 502);
+        }
         exit;
     }
 

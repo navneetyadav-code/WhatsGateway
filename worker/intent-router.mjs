@@ -217,13 +217,30 @@ export function composeSkillsAndTools(intents = [], allTools = [], isPersonalMod
   if (isOwnerCaller && context?.pendingAction) {
     const pa = context.pendingAction;
     candidateTools = [SYSTEM_CONFIRM_TOOL, SYSTEM_CANCEL_TOOL, ...candidateTools];
-    skillDirectives.push(
-      `PENDING ACTION APPROVAL (${pa.action_code}):\n` +
-      `• A previous action is awaiting approval, preview:\n` +
-      `${fenceUntrustedData('pending_action_preview', pa.preview_summary, 800)}\n` +
-      `• If approved (e.g. user says "yes", "confirm", "proceed", "send", "bhej do"), call confirm_pending_action with action_code="${pa.action_code}".\n` +
-      `• If cancelled (e.g. user says "no", "cancel", "stop", "mat bhejo"), call cancel_pending_action with action_code="${pa.action_code}".`
-    );
+    if (pa.tool_slug === 'send_mail' && pa.tool_arguments) {
+      let draftArgs = {};
+      try {
+        draftArgs = typeof pa.tool_arguments === 'string' ? JSON.parse(pa.tool_arguments) : (pa.tool_arguments || {});
+      } catch {
+        draftArgs = {};
+      }
+      skillDirectives.push(
+        `PENDING EMAIL DRAFT (${pa.action_code}):\n` +
+        `• Full current email draft awaiting owner approval:\n` +
+        `${fenceUntrustedData('pending_email_draft', JSON.stringify(draftArgs, null, 2), 4000)}\n` +
+        `• If approved (e.g. user says "yes", "ok", "confirm", "proceed", "send", "bhej do", "looks good"), call confirm_pending_action with action_code="${pa.action_code}".\n` +
+        `• If the user asks to edit or change any field (e.g. "no, change subject to ...", "change recipient", "edit body"), call send_mail again with ALL unchanged fields preserved verbatim from the draft above and ONLY the requested change(s) applied — NEVER rewrite or cut off unchanged parts of the message.\n` +
+        `• If cancelled (e.g. user says "no", "cancel", "stop", "mat bhejo", "discard"), call cancel_pending_action with action_code="${pa.action_code}".`
+      );
+    } else {
+      skillDirectives.push(
+        `PENDING ACTION APPROVAL (${pa.action_code}):\n` +
+        `• A previous action is awaiting approval, preview:\n` +
+        `${fenceUntrustedData('pending_action_preview', pa.preview_summary, 800)}\n` +
+        `• If approved (e.g. user says "yes", "confirm", "proceed", "send", "bhej do"), call confirm_pending_action with action_code="${pa.action_code}".\n` +
+        `• If cancelled (e.g. user says "no", "cancel", "stop", "mat bhejo"), call cancel_pending_action with action_code="${pa.action_code}".`
+      );
+    }
   }
 
   return {

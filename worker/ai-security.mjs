@@ -133,6 +133,7 @@ export function validateToolAcl(toolSlug, callerRole, toolObj = null) {
     'confirm_action',
     'escalate_to_human',
     'draft_email',
+    'send_mail',
     'update_memory'
   ]);
 

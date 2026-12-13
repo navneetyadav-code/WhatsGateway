@@ -2156,7 +2156,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                             let pendingAction = null;
                             try {
                               const [actionRows] = await db.execute(
-                                `SELECT id, action_code, tool_slug, preview_summary, status
+                                `SELECT id, action_code, tool_slug, tool_arguments, preview_summary, status
                                  FROM ai_pending_actions
                                  WHERE user_id = ? AND conversation_id = ? AND status = 'pending' AND expires_at > NOW()
                                  ORDER BY id DESC LIMIT 1`,

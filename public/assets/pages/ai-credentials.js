@@ -381,7 +381,67 @@
     window.toggleKeyActive = (id, newActive) => toggleRecordActive(urls.toggleAiKey, id, newActive);
     window.deleteAiKey = (id, label) => deleteRecord(urls.deleteAiKey, id, `Delete key "${label}"?`, 'Failed to delete key');
 
-    // 6. SMTP Modal & Actions
+    // 6. Email Connector Modal (SMTP & HTTP API via cURL) & Actions
+    window.switchEmailTransport = function (mode) {
+        const transport = mode === 'http_api' ? 'http_api' : 'smtp';
+        const hidden = document.getElementById('emailTransport');
+        if (hidden) hidden.value = transport;
+
+        const smtpBtn = document.getElementById('btnTransportSmtp');
+        const httpBtn = document.getElementById('btnTransportHttpApi');
+        const smtpBox = document.getElementById('emailSmtpFields');
+        const httpBox = document.getElementById('emailHttpApiFields');
+
+        if (smtpBtn && httpBtn) {
+            smtpBtn.className = transport === 'smtp'
+                ? 'py-1.5 text-xs font-semibold rounded-md bg-white text-slate-900 shadow-2xs transition-all cursor-pointer'
+                : 'py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900 transition-all cursor-pointer';
+            httpBtn.className = transport === 'http_api'
+                ? 'py-1.5 text-xs font-semibold rounded-md bg-white text-slate-900 shadow-2xs transition-all cursor-pointer'
+                : 'py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900 transition-all cursor-pointer';
+        }
+        if (smtpBox) smtpBox.classList.toggle('hidden', transport !== 'smtp');
+        if (httpBox) httpBox.classList.toggle('hidden', transport !== 'http_api');
+
+        const isSmtp = transport === 'smtp';
+        const hostEl = document.getElementById('smtpHost');
+        const portEl = document.getElementById('smtpPort');
+        const userEl = document.getElementById('smtpUsername');
+        const passEl = document.getElementById('smtpPassword');
+        if (hostEl) hostEl.required = isSmtp;
+        if (portEl) portEl.required = isSmtp;
+        if (userEl) userEl.required = isSmtp;
+        if (passEl && !document.getElementById('smtpRecordId')?.value) passEl.required = isSmtp;
+    };
+
+    window.parseEmailCurl = async function () {
+        const raw = (document.getElementById('emailCurlInput')?.value || '').trim();
+        const btn = document.getElementById('btnParseEmailCurl');
+        const resultBox = document.getElementById('modalSmtpTestResult');
+        if (!raw) {
+            if (resultBox) setModalResult(resultBox, 'error', 'Paste a provider cURL command first.');
+            return;
+        }
+        if (btn) { btn.disabled = true; btn.textContent = 'Parsing...'; }
+        try {
+            const { res, data } = await postJson(urls.parseEmailCurl, { curl: raw });
+            if (!res.ok || !data.ok) {
+                throw new Error(data.error || 'Failed to parse cURL.');
+            }
+            document.getElementById('emailHttpUrl').value = data.url || '';
+            document.getElementById('emailHttpAuthName').value = data.auth_header_name || 'Authorization';
+            document.getElementById('emailHttpAuthValue').value = data.auth_header_value || '';
+            document.getElementById('emailHttpBodyTemplate').value = data.body_template
+                ? JSON.stringify(data.body_template, null, 2)
+                : '';
+            if (resultBox) setModalResult(resultBox, 'success', 'cURL parsed! Review fields and click Save.');
+        } catch (err) {
+            if (resultBox) setModalResult(resultBox, 'error', err.message || 'Could not parse cURL.');
+        } finally {
+            if (btn) { btn.disabled = false; btn.textContent = 'Parse cURL'; }
+        }
+    };
+
     window.openAddSmtpModal = function () {
         document.getElementById('smtpRecordId').value = '';
         document.getElementById('smtpLabel').value = '';
@@ -391,9 +451,15 @@
         document.getElementById('smtpUsername').value = '';
         document.getElementById('smtpPassword').value = '';
         document.getElementById('smtpFromEmail').value = '';
-        document.getElementById('smtpFromName').value = cfg.defaultFromName || 'AI Assistant Assistant';
+        document.getElementById('smtpFromName').value = cfg.defaultFromName || 'AI Assistant';
         document.getElementById('smtpPriority').value = '1';
-        document.getElementById('modalSmtpTitle').innerText = 'Configure SMTP Relay';
+        if (document.getElementById('emailCurlInput')) document.getElementById('emailCurlInput').value = '';
+        if (document.getElementById('emailHttpUrl')) document.getElementById('emailHttpUrl').value = '';
+        if (document.getElementById('emailHttpAuthName')) document.getElementById('emailHttpAuthName').value = 'Authorization';
+        if (document.getElementById('emailHttpAuthValue')) document.getElementById('emailHttpAuthValue').value = '';
+        if (document.getElementById('emailHttpBodyTemplate')) document.getElementById('emailHttpBodyTemplate').value = '';
+        window.switchEmailTransport('smtp');
+        document.getElementById('modalSmtpTitle').innerText = 'Add Email Connector';
         document.getElementById('smtpOptionalNotice').classList.add('hidden');
         document.getElementById('smtpPassword').required = true;
         document.getElementById('modalSmtpTestResult').classList.add('hidden');
@@ -401,6 +467,7 @@
     };
 
     window.editSmtp = function (smtpData) {
+        const transport = smtpData.transport || 'smtp';
         document.getElementById('smtpRecordId').value = smtpData.id || '';
         document.getElementById('smtpLabel').value = smtpData.label || '';
         document.getElementById('smtpHost').value = smtpData.host || '';
@@ -411,7 +478,31 @@
         document.getElementById('smtpFromEmail').value = smtpData.from_email || '';
         document.getElementById('smtpFromName').value = smtpData.from_name || 'AI Assistant';
         document.getElementById('smtpPriority').value = smtpData.priority || 1;
-        document.getElementById('modalSmtpTitle').innerText = 'Edit SMTP Relay Configuration';
+
+        const httpCfg = smtpData.http_config || {};
+        if (document.getElementById('emailCurlInput')) document.getElementById('emailCurlInput').value = '';
+        if (document.getElementById('emailHttpUrl')) document.getElementById('emailHttpUrl').value = httpCfg.url || '';
+        let authName = 'Authorization';
+        let authVal = '';
+        if (httpCfg.headers && typeof httpCfg.headers === 'object') {
+            for (const [hk, hv] of Object.entries(httpCfg.headers)) {
+                if (['authorization', 'api-key', 'x-api-key'].includes(hk.toLowerCase())) {
+                    authName = hk;
+                    authVal = hv || '';
+                    break;
+                }
+            }
+        }
+        if (document.getElementById('emailHttpAuthName')) document.getElementById('emailHttpAuthName').value = authName;
+        if (document.getElementById('emailHttpAuthValue')) document.getElementById('emailHttpAuthValue').value = authVal;
+        if (document.getElementById('emailHttpBodyTemplate')) {
+            document.getElementById('emailHttpBodyTemplate').value = httpCfg.body_template
+                ? (typeof httpCfg.body_template === 'string' ? httpCfg.body_template : JSON.stringify(httpCfg.body_template, null, 2))
+                : '';
+        }
+
+        window.switchEmailTransport(transport);
+        document.getElementById('modalSmtpTitle').innerText = 'Edit Email Connector';
         document.getElementById('smtpOptionalNotice').classList.remove('hidden');
         document.getElementById('smtpPassword').required = false;
         document.getElementById('modalSmtpTestResult').classList.add('hidden');
@@ -424,13 +515,15 @@
 
     window.handleSaveSmtp = function (e) {
         e.preventDefault();
+        const transport = document.getElementById('emailTransport')?.value || 'smtp';
         return saveRecord({
             btnId: 'btnSaveSmtp',
-            resetLabel: 'Save SMTP Relay',
+            resetLabel: 'Save',
             url: urls.saveSmtp,
-            fallbackError: 'Failed to save SMTP',
+            fallbackError: 'Failed to save email connector',
             payload: {
                 id: document.getElementById('smtpRecordId').value || null,
+                transport,
                 label: document.getElementById('smtpLabel').value.trim(),
                 host: document.getElementById('smtpHost').value.trim(),
                 port: parseInt(document.getElementById('smtpPort').value, 10) || 587,
@@ -439,7 +532,11 @@
                 password: document.getElementById('smtpPassword').value,
                 from_email: document.getElementById('smtpFromEmail').value.trim(),
                 from_name: document.getElementById('smtpFromName').value.trim(),
-                priority: parseInt(document.getElementById('smtpPriority').value, 10) || 1
+                priority: parseInt(document.getElementById('smtpPriority').value, 10) || 1,
+                http_url: document.getElementById('emailHttpUrl')?.value.trim() || '',
+                http_auth_header_name: document.getElementById('emailHttpAuthName')?.value.trim() || 'Authorization',
+                http_auth_header_value: document.getElementById('emailHttpAuthValue')?.value.trim() || '',
+                http_body_template: document.getElementById('emailHttpBodyTemplate')?.value.trim() || ''
             }
         });
     };
@@ -628,45 +725,37 @@
         window.syncVoiceProviderUi(initialVoiceProvider);
     }
 
-    // 8. Drag-and-Drop Priority Reordering for AI Provider Keys
-    function initAiKeyDragReorder() {
-        const tbody = document.getElementById('aiKeysTableBody');
+    // 8. Reusable Drag-and-Drop Priority Reordering
+    function initDragReorder({ tbodyId, rowSelector, idAttr, priorityCellSelector, reorderUrl, successMessage }) {
+        const tbody = document.getElementById(tbodyId);
         if (!tbody) return;
 
         let draggedRow = null;
 
         function updatePriorityBadges() {
-            const rows = Array.from(tbody.querySelectorAll('.ai-key-row'));
+            const rows = Array.from(tbody.querySelectorAll(rowSelector));
             rows.forEach((row, idx) => {
                 const prio = idx + 1;
-                const cell = row.querySelector('.ai-key-priority-cell');
+                const cell = row.querySelector(priorityCellSelector);
                 if (cell) {
-                    cell.innerHTML = `<span class="font-mono text-[11px] font-bold text-slate-700">#${prio}${prio === 1 ? '<span class="text-[9px] font-semibold text-emerald-600 bg-emerald-50 px-1 py-0.2 rounded border border-emerald-200 ml-1">Primary</span>' : ''}</span>`;
+                    cell.innerHTML = `#${prio}${prio === 1 ? '<span class="text-[9px] font-semibold text-emerald-600 bg-emerald-50 px-1 py-0.2 rounded border border-emerald-200 ml-1">Primary</span>' : ''}`;
                 }
             });
         }
 
         async function persistOrder() {
-            const orderedIds = Array.from(tbody.querySelectorAll('.ai-key-row'))
-                .map(r => parseInt(r.dataset.keyId || '0', 10))
+            const orderedIds = Array.from(tbody.querySelectorAll(rowSelector))
+                .map(r => parseInt(r.dataset[idAttr] || '0', 10))
                 .filter(id => id > 0);
-            if (!orderedIds.length || !cfg.urls?.reorderAiKeys) return;
+            if (!orderedIds.length || !reorderUrl) return;
 
             try {
-                const res = await fetch(cfg.urls.reorderAiKeys, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-CSRF-Token': (window.WGCore ? window.WGCore.csrfToken() : '') || document.querySelector('meta[name="csrf-token"]')?.content || ''
-                    },
-                    body: JSON.stringify({ ordered_ids: orderedIds })
-                });
-                const data = await res.json();
+                const { res, data } = await postJson(reorderUrl, { ordered_ids: orderedIds });
                 if (!res.ok || !data.ok) {
                     throw new Error(data.error || `HTTP ${res.status}`);
                 }
                 if (typeof showToast === 'function') {
-                    showToast('AI key priorities updated.', 'success');
+                    showToast(successMessage, 'success');
                 }
             } catch (err) {
                 if (typeof showToast === 'function') {
@@ -676,20 +765,20 @@
         }
 
         tbody.addEventListener('dragstart', (e) => {
-            const row = e.target.closest('.ai-key-row');
+            const row = e.target.closest(rowSelector);
             if (!row) return;
             draggedRow = row;
             row.classList.add('opacity-50', 'bg-slate-50');
             if (e.dataTransfer) {
                 e.dataTransfer.effectAllowed = 'move';
-                e.dataTransfer.setData('text/plain', row.dataset.keyId || '');
+                e.dataTransfer.setData('text/plain', row.dataset[idAttr] || '');
             }
         });
 
         tbody.addEventListener('dragover', (e) => {
             e.preventDefault();
             if (!draggedRow) return;
-            const targetRow = e.target.closest('.ai-key-row');
+            const targetRow = e.target.closest(rowSelector);
             if (!targetRow || targetRow === draggedRow) return;
             const rect = targetRow.getBoundingClientRect();
             const insertAfter = (e.clientY - rect.top) > (rect.height / 2);
@@ -705,7 +794,23 @@
         });
     }
 
-    initAiKeyDragReorder();
+    initDragReorder({
+        tbodyId: 'aiKeysTableBody',
+        rowSelector: '.ai-key-row',
+        idAttr: 'keyId',
+        priorityCellSelector: '.ai-key-priority-cell',
+        reorderUrl: urls.reorderAiKeys,
+        successMessage: 'AI key priorities updated.'
+    });
+
+    initDragReorder({
+        tbodyId: 'smtpTableBody',
+        rowSelector: '.smtp-row',
+        idAttr: 'smtpId',
+        priorityCellSelector: '.smtp-priority-cell',
+        reorderUrl: urls.reorderSmtp,
+        successMessage: 'Email connector priorities updated.'
+    });
 
     // 9. Escape key closes modals and dropdowns
     window.addEventListener('keydown', function (e) {

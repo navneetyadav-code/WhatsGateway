@@ -242,5 +242,90 @@ final class ApiHelper
 
         json_response(['ok' => true, 'message' => "{$entityLabel} deleted."]);
     }
+
+    /**
+     * Normalizes sequential 1..N priorities for an owned credential table,
+     * placing $pinnedId at $targetPriority.
+     */
+    public static function normalizeOwnedPriorities(PDO $pdo, string $table, int $userId, int $pinnedId, int $targetPriority): int
+    {
+        $allowedTables = ['ai_provider_keys', 'user_smtp_credentials'];
+        if (!in_array($table, $allowedTables, true)) {
+            throw new \InvalidArgumentException('Invalid resource table.');
+        }
+
+        $stmt = $pdo->prepare("SELECT id FROM `{$table}` WHERE user_id = ? ORDER BY priority ASC, id ASC");
+        $stmt->execute([$userId]);
+        $allIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+
+        $otherIds = array_values(array_filter($allIds, static fn(int $id): bool => $id !== $pinnedId));
+        $maxPos = count($otherIds) + 1;
+        $targetPos = max(1, min($targetPriority, $maxPos));
+
+        array_splice($otherIds, $targetPos - 1, 0, [$pinnedId]);
+
+        $upd = $pdo->prepare("UPDATE `{$table}` SET priority = ? WHERE id = ? AND user_id = ?");
+        foreach ($otherIds as $idx => $recordId) {
+            $upd->execute([$idx + 1, $recordId, $userId]);
+        }
+
+        return $targetPos;
+    }
+
+    /**
+     * Persists a drag-and-drop ordered list of IDs as sequential 1..N priorities.
+     */
+    public static function reorderOwnedPriorities(string $table, int $userId, array $orderedIds, string $entityLabel): never
+    {
+        $allowedTables = ['ai_provider_keys', 'user_smtp_credentials'];
+        if (!in_array($table, $allowedTables, true)) {
+            json_response(['ok' => false, 'error' => 'Invalid resource table.'], 400);
+        }
+
+        $cleanIds = array_values(array_unique(array_filter(array_map('intval', $orderedIds), static fn(int $id): bool => $id > 0)));
+        if ($cleanIds === []) {
+            json_response(['ok' => false, 'error' => 'ordered_ids array is required.'], 422);
+        }
+
+        $pdo = Database::pdo();
+        try {
+            $pdo->beginTransaction();
+
+            $existingStmt = $pdo->prepare("SELECT id FROM `{$table}` WHERE user_id = ? ORDER BY priority ASC, id ASC");
+            $existingStmt->execute([$userId]);
+            $existingIds = array_map('intval', $existingStmt->fetchAll(PDO::FETCH_COLUMN));
+
+            $existingSet = array_flip($existingIds);
+            $finalOrder = [];
+            foreach ($cleanIds as $rid) {
+                if (isset($existingSet[$rid])) {
+                    $finalOrder[] = $rid;
+                }
+            }
+            foreach ($existingIds as $rid) {
+                if (!in_array($rid, $finalOrder, true)) {
+                    $finalOrder[] = $rid;
+                }
+            }
+
+            $upd = $pdo->prepare("UPDATE `{$table}` SET priority = ? WHERE id = ? AND user_id = ?");
+            foreach ($finalOrder as $idx => $rid) {
+                $upd->execute([$idx + 1, $rid, $userId]);
+            }
+
+            $pdo->commit();
+
+            json_response([
+                'ok' => true,
+                'message' => "{$entityLabel} priorities updated.",
+                'ordered_ids' => $finalOrder,
+            ]);
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            json_response(['ok' => false, 'error' => 'Failed to reorder priorities: ' . $e->getMessage()], 500);
+        }
+    }
 }
 
