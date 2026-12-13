@@ -4,6 +4,7 @@ import { dispatchLlmCascade } from '../worker/llm-dispatcher.mjs';
 import { MessageDebouncer, resolveDebounceOptions } from '../worker/chat-debouncer.mjs';
 import { loadInboundAiContext, shouldSkipQueuePacing } from '../worker/inbound-context.mjs';
 import { sendWhatsappTool } from '../worker/system-tools/send-whatsapp.mjs';
+import { sendMailTool } from '../worker/system-tools/send-mail.mjs';
 import { contactsTool } from '../worker/system-tools/contacts.mjs';
 
 function makeToolMockDb() {
@@ -135,6 +136,65 @@ test('Non-staged tool result (contacts count) still performs follow-up LLM turn'
 
   assert.equal(llmCalls, 2, 'Expected 2 LLM calls for non-staged read tool');
   assert.equal(reply, 'You have 45 saved contacts.');
+});
+
+test('send_mail staged confirmation still performs follow-up LLM turn (only send_whatsapp skips 2nd call)', async () => {
+  let llmCalls = 0;
+  const mockFetch = async () => {
+    llmCalls += 1;
+    if (llmCalls === 1) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{
+            message: {
+              role: 'assistant',
+              tool_calls: [{
+                id: 'call_mail_1',
+                type: 'function',
+                function: {
+                  name: 'send_mail',
+                  arguments: JSON.stringify({ to: 'user@example.com', subject: 'Hello', body: 'Test email' })
+                }
+              }]
+            }
+          }]
+        })
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{
+          message: {
+            role: 'assistant',
+            content: 'Here is your email draft to user@example.com. Should I send it?'
+          }
+        }]
+      })
+    };
+  };
+
+  const reply = await dispatchLlmCascade(
+    { provider_priority: 'groq', groq_api_key: 'gsk_test_123', groq_model: 'openai/gpt-oss-120b' },
+    'System prompt',
+    'Send an email to user@example.com',
+    [],
+    {
+      userId: 1,
+      db: makeToolMockDb(),
+      callerRole: 'admin',
+      agentMode: 'personal',
+      conversationId: 9,
+      scopedTools: [sendMailTool],
+      fetchImpl: mockFetch
+    }
+  );
+
+  assert.equal(llmCalls, 2, 'Expected 2 LLM calls for send_mail staged confirmation');
+  assert.match(reply, /email draft/i);
 });
 
 test('Owner fast-path debounce flushes faster than guest batching while preserving multi-line guest batching', async () => {

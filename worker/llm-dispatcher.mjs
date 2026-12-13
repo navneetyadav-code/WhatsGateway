@@ -68,7 +68,7 @@ async function executeToolWithAcl(fnName, fnArgs, userTools, toolsContext) {
   }
   const rawResult = await UniversalToolsRegistry.executeTool(fnName, fnArgs, userTools, toolsContext);
   const fenced = truncateToolOutput(rawResult, 8000);
-  const directConfirmationReply = formatStagedConfirmationReply(rawResult);
+  const directConfirmationReply = formatStagedConfirmationReply(rawResult, fnName);
   if (directConfirmationReply && fenced && typeof fenced === 'object') {
     Object.defineProperty(fenced, '__directConfirmationReply', {
       value: directConfirmationReply,
@@ -78,7 +78,10 @@ async function executeToolWithAcl(fnName, fnArgs, userTools, toolsContext) {
   return fenced;
 }
 
-export function formatStagedConfirmationReply(stagedResult) {
+export function formatStagedConfirmationReply(stagedResult, toolSlug = '') {
+  if (toolSlug !== 'send_whatsapp') {
+    return null;
+  }
   if (!stagedResult || !stagedResult.staged || !stagedResult.requires_confirmation || !stagedResult.action_code) {
     return null;
   }
@@ -94,8 +97,6 @@ export function formatStagedConfirmationReply(stagedResult) {
     const phoneLine = draft.phone_masked ? `\n• *Phone:* ${draft.phone_masked}` : '';
     const optOutLine = /opted out/i.test(summary) ? '\n⚠️ _Note: This contact has opted out._' : '';
     bodyBlock = `📱 *WhatsApp Draft*\n• *To:* ${draft.recipient_name}${phoneLine}${optOutLine}\n\n*Message:*\n${draft.message}`;
-  } else if (draft && draft.to !== undefined && draft.subject !== undefined && draft.body !== undefined) {
-    bodyBlock = `📧 *Email Draft*\n• *To:* ${draft.to}\n• *Subject:* ${draft.subject}\n\n*Body:*\n${draft.body}`;
   }
 
   return scrubSecrets(`${bodyBlock}\n\n${prompt}`);
