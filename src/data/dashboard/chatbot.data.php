@@ -59,7 +59,7 @@ try {
     $kStmt->execute([$userId]);
     $knowledgeCount = (int) $kStmt->fetchColumn();
 
-    $tStmt = $pdo->prepare('SELECT COUNT(*) FROM ai_custom_tools WHERE user_id = ? AND is_active = 1');
+    $tStmt = $pdo->prepare("SELECT COUNT(*) FROM ai_custom_tools WHERE user_id = ? AND agent_mode = 'support' AND is_active = 1");
     $tStmt->execute([$userId]);
     $toolsCount = (int) $tStmt->fetchColumn();
 

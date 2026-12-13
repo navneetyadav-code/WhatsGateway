@@ -1408,22 +1408,60 @@ function formatActionPreview(tool, args) {
   return `${name} (${details})`;
 }
 
+export function normalizeToolAgentMode(mode) {
+  return String(mode || '').trim().toLowerCase() === 'personal' ? 'personal' : 'support';
+}
+
+export function isBuiltinHandlerAllowedForMode(handler, agentMode) {
+  const mode = normalizeToolAgentMode(agentMode);
+  const cleanHandler = String(handler || '').trim().toLowerCase();
+  if (cleanHandler === 'escalate_to_human') {
+    return mode === 'support';
+  }
+  if (cleanHandler === 'notify_owner') {
+    return mode === 'personal';
+  }
+  return true;
+}
+
+export function isToolAllowedForMode(tool, agentMode) {
+  if (!tool) return false;
+  if (!agentMode) return true;
+  const mode = normalizeToolAgentMode(agentMode);
+  if (tool.agent_mode && normalizeToolAgentMode(tool.agent_mode) !== mode) {
+    return false;
+  }
+  if (tool.category === 'builtin') {
+    const handler = tool.execution_config?.handler || tool.tool_slug;
+    return isBuiltinHandlerAllowedForMode(handler, mode);
+  }
+  return true;
+}
+
 export class UniversalToolsRegistry {
   /**
-   * Loads all active tools for a given user from ai_custom_tools table
+   * Loads all active tools for a given user from ai_custom_tools table,
+   * strictly isolated by agentMode ('personal' | 'support') when provided.
    */
-  static async loadUserTools(userId, db) {
+  static async loadUserTools(userId, db, agentMode = null) {
     if (!userId || !db) return [];
 
+    const mode = agentMode ? normalizeToolAgentMode(agentMode) : null;
+
     try {
-      const [rows] = await db.execute(
-        `SELECT tool_slug, display_name, category, description, parameters_schema, execution_config, rbac_roles, is_active,
-                requires_confirmation, confirmation_prompt, semantic_keywords, timeout_ms, max_retries
-         FROM ai_custom_tools
-         WHERE user_id = ? AND is_active = 1
-         ORDER BY id ASC`,
-        [userId]
-      );
+      const sql = mode
+        ? `SELECT tool_slug, agent_mode, display_name, category, description, parameters_schema, execution_config, rbac_roles, is_active,
+                  requires_confirmation, confirmation_prompt, semantic_keywords, timeout_ms, max_retries
+           FROM ai_custom_tools
+           WHERE user_id = ? AND agent_mode = ? AND is_active = 1
+           ORDER BY id ASC`
+        : `SELECT tool_slug, agent_mode, display_name, category, description, parameters_schema, execution_config, rbac_roles, is_active,
+                  requires_confirmation, confirmation_prompt, semantic_keywords, timeout_ms, max_retries
+           FROM ai_custom_tools
+           WHERE user_id = ? AND is_active = 1
+           ORDER BY id ASC`;
+      const params = mode ? [userId, mode] : [userId];
+      const [rows] = await db.execute(sql, params);
 
       const loaded = rows.map(r => {
         const execConfig = typeof r.execution_config === 'string'
@@ -1434,6 +1472,7 @@ export class UniversalToolsRegistry {
         }
         return {
           tool_slug: r.tool_slug,
+          agent_mode: r.agent_mode || 'support',
           display_name: r.display_name,
           category: r.category,
           description: r.description,
@@ -1449,7 +1488,7 @@ export class UniversalToolsRegistry {
         };
       });
 
-      return loaded;
+      return mode ? loaded.filter(t => isToolAllowedForMode(t, mode)) : loaded;
     } catch (err) {
       console.error('[UniversalToolsRegistry] Failed to load tools from database:', err.message);
       return [];
@@ -1545,6 +1584,16 @@ export class UniversalToolsRegistry {
 
     if (!tool) {
       return { error: `Tool "${toolName}" is not registered or is disabled.` };
+    }
+
+    // 1b. Enforce strict Personal vs Support Mode isolation
+    if (context.agentMode && !isToolAllowedForMode(tool, context.agentMode)) {
+      const modeDenied = {
+        denied: true,
+        error: `Mode Isolation Denied: Tool "${toolName}" is not available in "${context.agentMode}" mode.`
+      };
+      await UniversalToolsRegistry.logInvocation(db, userId, context.callerPhone, callerRole, toolName, args, modeDenied, 0, 'denied');
+      return modeDenied;
     }
 
     // 2. Enforce Role-Based Access Control

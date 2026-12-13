@@ -2,10 +2,11 @@
 declare(strict_types=1);
 
 $userId = (int) ($user['id'] ?? ($_SESSION['user_id'] ?? 1));
+$agentMode = $agentMode ?? resolve_user_active_agent_mode($userId, $pdo);
 
-// Load installed tool slugs for this user
-$installedStmt = $pdo->prepare('SELECT tool_slug, id, is_active FROM ai_custom_tools WHERE user_id = ?');
-$installedStmt->execute([$userId]);
+// Load installed tool slugs for this user within the active assistant mode ONLY
+$installedStmt = $pdo->prepare('SELECT tool_slug, id, is_active FROM ai_custom_tools WHERE user_id = ? AND agent_mode = ?');
+$installedStmt->execute([$userId, $agentMode]);
 $installedRows = $installedStmt->fetchAll();
 $installedMap = [];
 foreach ($installedRows as $ir) {
@@ -29,7 +30,8 @@ $appStorePresets = [
             ['name' => 'query', 'type' => 'STRING', 'description' => 'Search keywords or query sentence', 'required' => true]
         ],
         'execution_config' => ['handler' => 'web_search', 'max_results' => 3, 'timeout_ms' => 6000],
-        'rbac_roles' => ['guest', 'customer', 'admin']
+        'rbac_roles' => ['guest', 'customer', 'admin'],
+        'agent_modes' => ['personal', 'support']
     ],
     [
         'slug' => 'get_current_time',
@@ -44,7 +46,8 @@ $appStorePresets = [
         'description' => 'Returns current IST/UTC date, day of week, and active business hours status. Observes operating hours in Support mode; 24/7 in Personal mode.',
         'parameters' => [],
         'execution_config' => ['handler' => 'get_current_time', 'timezone' => 'Asia/Kolkata', 'open_time' => '09:30', 'close_time' => '18:30'],
-        'rbac_roles' => ['guest', 'customer', 'admin']
+        'rbac_roles' => ['guest', 'customer', 'admin'],
+        'agent_modes' => ['personal', 'support']
     ],
     [
         'slug' => 'get_weather',
@@ -65,7 +68,8 @@ $appStorePresets = [
             'method' => 'GET',
             'url' => 'https://api.open-meteo.com/v1/forecast?latitude={latitude}&longitude={longitude}&current=temperature_2m,relative_humidity_2m,weather_code'
         ],
-        'rbac_roles' => ['guest', 'customer', 'admin']
+        'rbac_roles' => ['guest', 'customer', 'admin'],
+        'agent_modes' => ['personal', 'support']
     ],
     [
         'slug' => 'draft_email',
@@ -85,7 +89,8 @@ $appStorePresets = [
             ['name' => 'cc', 'type' => 'STRING', 'description' => 'CC email address (optional)', 'required' => false]
         ],
         'execution_config' => ['handler' => 'draft_email'],
-        'rbac_roles' => ['admin']
+        'rbac_roles' => ['admin'],
+        'agent_modes' => ['personal']
     ],
     [
         'slug' => 'confirm_action',
@@ -103,7 +108,8 @@ $appStorePresets = [
             ['name' => 'action', 'type' => 'STRING', 'description' => '"confirm" to dispatch or "cancel" to discard', 'required' => false]
         ],
         'execution_config' => ['handler' => 'confirm_action'],
-        'rbac_roles' => ['admin']
+        'rbac_roles' => ['admin'],
+        'agent_modes' => ['personal']
     ],
     [
         'slug' => 'update_memory',
@@ -121,7 +127,8 @@ $appStorePresets = [
             ['name' => 'value', 'type' => 'STRING', 'description' => 'Fact details to remember permanently', 'required' => true]
         ],
         'execution_config' => ['handler' => 'update_memory'],
-        'rbac_roles' => ['admin']
+        'rbac_roles' => ['admin'],
+        'agent_modes' => ['personal']
     ],
     [
         'slug' => 'delete_memory',
@@ -138,7 +145,8 @@ $appStorePresets = [
             ['name' => 'key', 'type' => 'STRING', 'description' => 'Mnemonic key or topic to forget (e.g. delivery_address, favorite_airline)', 'required' => true]
         ],
         'execution_config' => ['handler' => 'delete_memory'],
-        'rbac_roles' => ['guest', 'customer', 'admin']
+        'rbac_roles' => ['guest', 'customer', 'admin'],
+        'agent_modes' => ['personal', 'support']
     ],
     [
         'slug' => 'escalate_to_human',
@@ -155,8 +163,15 @@ $appStorePresets = [
             ['name' => 'reason', 'type' => 'STRING', 'description' => 'Detailed reason for human escalation', 'required' => true]
         ],
         'execution_config' => ['handler' => 'escalate_to_human'],
-        'rbac_roles' => ['guest', 'customer', 'admin']
+        'rbac_roles' => ['guest', 'customer', 'admin'],
+        'agent_modes' => ['support']
     ]
 ];
+
+// Strictly filter App Store presets to the active assistant mode
+$appStorePresets = array_values(array_filter(
+    $appStorePresets,
+    static fn(array $preset): bool => app_store_preset_allowed_for_mode($preset, $agentMode)
+));
 
 $activeFilter = trim((string) ($_GET['filter'] ?? 'all'));

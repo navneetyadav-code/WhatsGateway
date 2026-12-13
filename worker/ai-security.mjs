@@ -112,32 +112,59 @@ export function scrubSecrets(responseText) {
 }
 
 /**
- * Enforce tool execution ACL permissions
- * External guest callers are forbidden from executing mutating/administrative tools.
- * @param {string} toolSlug 
- * @param {'admin'|'guest'|'customer'} callerRole 
+ * Enforce tool execution ACL permissions.
+ * Tools are owner-only ('admin') by default; external callers ('guest'/'customer')
+ * are denied unless the tool record explicitly grants their role and is non-mutating.
+ * @param {string} toolSlug
+ * @param {'admin'|'guest'|'customer'} callerRole
+ * @param {object|null} [toolObj]
  * @returns {{ allowed: boolean, reason?: string }}
  */
-export function validateToolAcl(toolSlug, callerRole) {
-  // Public/read-only and message-forwarding tools that external callers may run
-  const GUEST_ALLOWED_TOOLS = new Set([
-    'check_availability',
-    'search_catalog',
-    'get_business_hours',
-    'track_order',
-    'notify_owner'
-  ]);
-
+export function validateToolAcl(toolSlug, callerRole, toolObj = null) {
   if (callerRole === 'admin') {
     return { allowed: true };
   }
 
-  if (GUEST_ALLOWED_TOOLS.has(toolSlug)) {
-    return { allowed: true };
+  const SYSTEM_OWNER_ONLY = new Set([
+    'confirm_pending_action',
+    'cancel_pending_action',
+    'inspect_recent_actions',
+    'builtin_audit_inspect',
+    'confirm_action',
+    'escalate_to_human',
+    'draft_email',
+    'update_memory'
+  ]);
+
+  if (SYSTEM_OWNER_ONLY.has(toolSlug)) {
+    return {
+      allowed: false,
+      reason: `Access Denied: Caller with role "${callerRole}" is not permitted to execute tool "${toolSlug}".`
+    };
   }
 
-  return {
-    allowed: false,
-    reason: `Access Denied: Caller with role "${callerRole}" is not permitted to execute tool "${toolSlug}".`
-  };
+  if (!toolObj || !Array.isArray(toolObj.rbac_roles) || !toolObj.rbac_roles.includes(callerRole)) {
+    return {
+      allowed: false,
+      reason: `Access Denied: Caller with role "${callerRole}" is not permitted to execute tool "${toolSlug}".`
+    };
+  }
+
+  // Block mutating REST/webhook tools for non-admin callers even if rbac_roles was misconfigured
+  if (toolObj.category === 'rest_api') {
+    const method = String(toolObj.execution_config?.method || 'GET').trim().toUpperCase();
+    if (!['GET', 'HEAD'].includes(method)) {
+      return {
+        allowed: false,
+        reason: `Access Denied: Mutating HTTP method "${method}" on tool "${toolSlug}" is restricted to admin.`
+      };
+    }
+  } else if (toolObj.category === 'webhook') {
+    return {
+      allowed: false,
+      reason: `Access Denied: Webhook tool "${toolSlug}" is restricted to admin.`
+    };
+  }
+
+  return { allowed: true };
 }
