@@ -2,6 +2,7 @@ import {
   searchContacts,
   getContactById,
   getContactByPhone,
+  normalizePhone,
   normalizeDigits,
   maskPhoneNumber
 } from '../contacts.mjs';
@@ -14,6 +15,8 @@ export const sendWhatsappTool = {
   description: 'Sends a WhatsApp text message to a saved contact by name, phone, or notes (or explicit phone number). draft message if user says to send then send it after approval in one turn.',
   rbac_roles: ['admin'],
   requires_confirmation: true,
+  supersedes_pending_action: true,
+  skip_followup_llm_on_stage: true,
   confirmation_prompt: 'Please review this WhatsApp message draft. Reply "Yes" / "Send" to send it, or "Cancel" to discard.',
   semantic_keywords: 'whatsapp message send contact text chat',
   timeout_ms: 10000,
@@ -48,7 +51,9 @@ export const sendWhatsappTool = {
       return { error: 'Message text is required.' };
     }
 
-    const explicitDigits = normalizeDigits(args.phone || '');
+    const rawExplicitPhone = String(args.phone || '').trim();
+    const normalizedExplicit = rawExplicitPhone ? normalizePhone(rawExplicitPhone) : '';
+    const explicitDigits = normalizeDigits(normalizedExplicit || rawExplicitPhone);
     if (explicitDigits.length >= 7) {
       const savedContact = await getContactByPhone(db, userId, explicitDigits);
       const masked = savedContact ? savedContact.phone_masked : maskPhoneNumber(explicitDigits);
@@ -56,15 +61,21 @@ export const sendWhatsappTool = {
       const optOutWarning = (savedContact && savedContact.opt_in === 0)
         ? '[WARNING: This contact has opted out (opt_in = 0)] '
         : '';
+      const prepared = {
+        ...(savedContact ? { contact_id: savedContact.id, opt_in: savedContact.opt_in } : {}),
+        phone: savedContact ? savedContact.phone_digits : explicitDigits,
+        recipient_name: displayName,
+        masked_phone: masked,
+        message
+      };
       return {
-        preparedArgs: {
-          ...(savedContact ? { contact_id: savedContact.id, opt_in: savedContact.opt_in } : {}),
-          phone: savedContact ? savedContact.phone_digits : explicitDigits,
+        preparedArgs: prepared,
+        previewSummary: `${optOutWarning}Send WhatsApp to ${displayName} (${masked}): "${message}"`,
+        draftPreview: {
           recipient_name: displayName,
-          masked_phone: masked,
+          phone_masked: masked,
           message
-        },
-        previewSummary: `${optOutWarning}Send WhatsApp to ${displayName} (${masked}): "${message}"`
+        }
       };
     }
 
@@ -113,7 +124,12 @@ export const sendWhatsappTool = {
         opt_in: match.opt_in,
         message
       },
-      previewSummary: `${optOutWarning}Send WhatsApp to ${match.name} (${match.phone_masked}): "${message}"`
+      previewSummary: `${optOutWarning}Send WhatsApp to ${match.name} (${match.phone_masked}): "${message}"`,
+      draftPreview: {
+        recipient_name: match.name,
+        phone_masked: match.phone_masked,
+        message
+      }
     };
   },
 
@@ -150,25 +166,34 @@ export const sendWhatsappTool = {
     const jid = `${stagedPhone}@s.whatsapp.net`;
     if (typeof ctx.sendWhatsAppCallback === 'function') {
       await ctx.sendWhatsAppCallback(stagedPhone, message, recipientName);
-    } else {
-      const payload = JSON.stringify({
-        source: 'ai_send_whatsapp_tool',
-        type: 'text',
-        recipient_name: recipientName
-      });
-      await db.execute(
-        `INSERT INTO message_queue (user_id, api_key_id, recipient, normalized_recipient, message_type, body, payload, priority, status)
-         VALUES (?, NULL, ?, ?, 'text', ?, ?, 10, 'queued')`,
-        [userId, jid, stagedPhone, message, payload]
-      );
-      if (typeof ctx.triggerQueue === 'function') {
-        ctx.triggerQueue(String(userId));
-      }
+      return {
+        ok: true,
+        sent: true,
+        recipient_name: recipientName,
+        phone_masked: maskPhoneNumber(stagedPhone),
+        message
+      };
+    }
+
+    const payload = JSON.stringify({
+      source: 'ai_send_whatsapp_tool',
+      type: 'text',
+      recipient_name: recipientName
+    });
+    const [insertRes] = await db.execute(
+      `INSERT INTO message_queue (user_id, api_key_id, recipient, normalized_recipient, message_type, body, payload, priority, status)
+       VALUES (?, NULL, ?, ?, 'text', ?, ?, 10, 'queued')`,
+      [userId, jid, stagedPhone, message, payload]
+    );
+    const queueId = insertRes?.insertId ?? null;
+    if (typeof ctx.triggerQueue === 'function') {
+      ctx.triggerQueue(String(userId));
     }
 
     return {
       ok: true,
-      sent: true,
+      queued: true,
+      queue_id: queueId,
       recipient_name: recipientName,
       phone_masked: maskPhoneNumber(stagedPhone),
       message

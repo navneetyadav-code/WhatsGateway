@@ -259,7 +259,9 @@ test('send_whatsapp resolves contact, rejects ambiguous/missing contacts, binds 
     { userId: 10, db: mockDb, callerRole: 'admin', agentMode: 'personal', conversationId: 1 }
   );
   assert.equal(confirmRes.ok, true);
-  assert.equal(confirmRes.sent, true);
+  assert.equal(confirmRes.queued, true);
+  assert.equal(confirmRes.sent, undefined);
+  assert.ok('queue_id' in confirmRes);
   const queueInsert = queries.find(q => q.sql.includes('INSERT INTO message_queue'));
   assert.ok(queueInsert);
   assert.equal(queueInsert.params[0], 10);
@@ -685,4 +687,37 @@ test('send_whatsapp resolves saved contact name when explicit phone is passed an
   assert.equal(stageRes.draft.phone_masked, '91******6177');
   assert.equal(cancelledQueries.length, 1);
   assert.equal(cancelledQueries[0].params[2], 'send_whatsapp');
+});
+
+test('send_whatsapp normalizes 10-digit explicit phone with default country code and loadUserTools filters support mode uniformly', async () => {
+  const prevCountry = process.env.DEFAULT_COUNTRY_CODE;
+  process.env.DEFAULT_COUNTRY_CODE = 'in';
+  try {
+    const mockDb = {
+      execute: async (sql) => {
+        if (sql.includes('FROM ai_agent_settings')) return [[{ tools_config: null }]];
+        if (sql.includes('FROM contacts')) return [[]];
+        if (sql.includes('INSERT INTO ai_pending_actions')) return [{ insertId: 303 }];
+        if (sql.includes('FROM ai_custom_tools')) return [[]];
+        if (sql.includes('FROM user_smtp_credentials')) return [[{ cnt: 0 }]];
+        return [{ affectedRows: 1 }];
+      }
+    };
+
+    const stageRes = await UniversalToolsRegistry.executeTool(
+      'send_whatsapp',
+      { phone: '9876543210', message: 'Normalized test' },
+      [sendWhatsappTool],
+      { userId: 1, db: mockDb, callerRole: 'admin', agentMode: 'personal', conversationId: 9 }
+    );
+    assert.equal(stageRes.staged, true);
+    assert.equal(stageRes.draft.phone_masked, '91******3210');
+
+    // Support mode loads system tools and filters out personal tools uniformly via isToolAllowedForMode
+    const supportTools = await UniversalToolsRegistry.loadUserTools(1, mockDb, 'support');
+    assert.deepEqual(supportTools, []);
+  } finally {
+    if (prevCountry === undefined) delete process.env.DEFAULT_COUNTRY_CODE;
+    else process.env.DEFAULT_COUNTRY_CODE = prevCountry;
+  }
 });

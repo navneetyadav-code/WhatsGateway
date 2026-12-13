@@ -68,7 +68,7 @@ async function executeToolWithAcl(fnName, fnArgs, userTools, toolsContext) {
   }
   const rawResult = await UniversalToolsRegistry.executeTool(fnName, fnArgs, userTools, toolsContext);
   const fenced = truncateToolOutput(rawResult, 8000);
-  const directConfirmationReply = formatStagedConfirmationReply(rawResult, fnName);
+  const directConfirmationReply = formatStagedConfirmationReply(rawResult);
   if (directConfirmationReply && fenced && typeof fenced === 'object') {
     Object.defineProperty(fenced, '__directConfirmationReply', {
       value: directConfirmationReply,
@@ -78,8 +78,8 @@ async function executeToolWithAcl(fnName, fnArgs, userTools, toolsContext) {
   return fenced;
 }
 
-export function formatStagedConfirmationReply(stagedResult, toolSlug = '') {
-  if (toolSlug !== 'send_whatsapp') {
+export function formatStagedConfirmationReply(stagedResult) {
+  if (!stagedResult || !stagedResult.skip_followup_llm) {
     return null;
   }
   if (!stagedResult || !stagedResult.staged || !stagedResult.requires_confirmation || !stagedResult.action_code) {

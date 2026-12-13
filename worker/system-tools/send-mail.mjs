@@ -8,6 +8,7 @@ export const sendMailTool = {
   description: 'Drafts and sends an email using your configured email connectors (SMTP or Email API) in priority order. after delivering email draft if user says to send then send it after approval in one turn.',
   rbac_roles: ['admin'],
   requires_confirmation: true,
+  supersedes_pending_action: true,
   confirmation_prompt: 'Please review this email draft. Reply "Yes" / "Send" to send it, tell me what to change, or say "Cancel" to discard.',
   semantic_keywords: 'email mail send draft smtp resend brevo',
   timeout_ms: 15000,
@@ -43,5 +44,6 @@ export const sendMailTool = {
     }
   },
   isAvailable: async (ctx) => hasActiveEmailConnector(ctx?.userId, ctx?.db),
+  prepare: async (args = {}) => ({ preparedArgs: args, draftPreview: args }),
   execute: async (args, ctx) => sendViaEmailConnectors(ctx?.userId, ctx?.db, args, ctx?.interpolateVariables)
 };

@@ -710,9 +710,7 @@ export class UniversalToolsRegistry {
       const params = mode ? [userId, mode] : [userId];
       const [[rows], systemTools] = await Promise.all([
         db.execute(sql, params),
-        mode === 'personal'
-          ? loadAvailableSystemTools({ userId, db, agentMode: mode })
-          : Promise.resolve([])
+        loadAvailableSystemTools({ userId, db, agentMode: mode })
       ]);
 
       const loaded = rows.map(r => {
@@ -909,6 +907,7 @@ export class UniversalToolsRegistry {
     if (needsConfirmation && !context.skipConfirmation) {
       let stagedArgs = args || {};
       let summary = formatActionPreview(tool, stagedArgs);
+      let draftPreview = undefined;
       if (typeof tool.prepare === 'function') {
         let prep;
         try {
@@ -930,12 +929,13 @@ export class UniversalToolsRegistry {
         }
         if (prep?.preparedArgs) stagedArgs = prep.preparedArgs;
         if (prep?.previewSummary) summary = prep.previewSummary;
+        if (prep?.draftPreview !== undefined) draftPreview = prep.draftPreview;
       }
 
       const actionCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
       const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 min expiry
       try {
-        if (tool.tool_slug === 'send_mail' || tool.tool_slug === 'send_whatsapp') {
+        if (tool.supersedes_pending_action) {
           await db.execute(
             `UPDATE ai_pending_actions
              SET status = 'cancelled', updated_at = NOW()
@@ -957,19 +957,13 @@ export class UniversalToolsRegistry {
             expiresAt
           ]
         );
-        const draftPreview = tool.tool_slug === 'send_whatsapp'
-          ? {
-              recipient_name: stagedArgs.recipient_name,
-              phone_masked: stagedArgs.masked_phone,
-              message: stagedArgs.message
-            }
-          : (tool.tool_slug === 'send_mail' ? stagedArgs : undefined);
         const stageResult = {
           staged: true,
           requires_confirmation: true,
           action_code: actionCode,
           summary,
-          ...(draftPreview ? { draft: draftPreview } : {}),
+          ...(draftPreview !== undefined ? { draft: draftPreview } : {}),
+          ...(tool.skip_followup_llm_on_stage ? { skip_followup_llm: true } : {}),
           prompt: tool.confirmation_prompt || `⚠️ This action requires your confirmation. Reply *"Confirm"* to execute, or *"Cancel"* to discard.`
         };
         await UniversalToolsRegistry.logInvocation(db, userId, context.callerPhone, callerRole, toolName, args, stageResult, Date.now() - startTime, 'staged');
