@@ -30,7 +30,7 @@
 
                 <div>
                     <label class="block text-[11px] font-semibold text-slate-700 mb-1">Signing Secret (HMAC-SHA256)</label>
-                    <input name="secret" type="text" autocomplete="off" data-lpignore="true" data-1p-ignore="true" placeholder="Signing secret" value="<?= e($webhook['secret'] ?? '') ?>" class="block w-full px-3 py-2 text-[12px] placeholder:text-[11px] placeholder:text-slate-400 border border-slate-200 rounded-lg bg-white shadow-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-mono">
+                    <input name="secret" type="password" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" placeholder="<?= !empty($hasWebhookSecret) ? '•••••••• (secret configured — leave blank to keep)' : 'Enter signing secret or check Rotate below' ?>" value="" class="block w-full px-3 py-2 text-[12px] placeholder:text-[11px] placeholder:text-slate-400 border border-slate-200 rounded-lg bg-white shadow-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-mono">
                 </div>
 
                 <div class="space-y-2.5 pt-2 border-t border-slate-100">

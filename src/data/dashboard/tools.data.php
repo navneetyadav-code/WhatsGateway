@@ -25,7 +25,8 @@ $userTools = $toolsStmt->fetchAll();
 
 foreach ($userTools as &$ut) {
     $ut['parameters_schema'] = !empty($ut['parameters_schema']) ? json_decode((string) $ut['parameters_schema'], true) : [];
-    $ut['execution_config'] = !empty($ut['execution_config']) ? json_decode((string) $ut['execution_config'], true) : [];
+    $rawExecConfig = !empty($ut['execution_config']) ? json_decode((string) $ut['execution_config'], true) : [];
+    $ut['execution_config'] = is_array($rawExecConfig) ? mask_execution_config_secrets($rawExecConfig) : [];
     $ut['rbac_roles'] = !empty($ut['rbac_roles']) ? json_decode((string) $ut['rbac_roles'], true) : ['guest', 'customer', 'admin'];
 }
 unset($ut);

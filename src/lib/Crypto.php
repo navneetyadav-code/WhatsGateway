@@ -184,3 +184,120 @@ function decrypt_credential_strict(string $data): string
 {
     return Crypto::decryptStrict($data);
 }
+
+function is_encrypted_credential(?string $value): bool
+{
+    return is_string($value) && str_starts_with($value, 'enc:v1:');
+}
+
+function encrypt_credential_if_plain(?string $value): ?string
+{
+    if ($value === null || $value === '') {
+        return $value;
+    }
+    return is_encrypted_credential($value) ? $value : encrypt_credential($value);
+}
+
+function is_masked_secret_value(?string $value): bool
+{
+    if ($value === null) {
+        return true;
+    }
+    $trimmed = trim($value);
+    return $trimmed === ''
+        || $trimmed === '__REDACTED__'
+        || (bool) preg_match('/^\*+$/', $trimmed)
+        || str_starts_with($trimmed, '••••');
+}
+
+function is_sensitive_header_name(string $name): bool
+{
+    $lower = strtolower(trim($name));
+    if (in_array($lower, ['authorization', 'proxy-authorization', 'x-api-key', 'api-key', 'x-auth-token', 'cookie', 'set-cookie'], true)) {
+        return true;
+    }
+    return (bool) preg_match('/(token|secret|password|api[-_]?key)/i', $lower);
+}
+
+/**
+ * Encrypt sensitive headers/tokens in tool execution_config, preserving masked values from $existingConfig.
+ */
+function encrypt_execution_config_secrets(array $config, ?array $existingConfig = null): array
+{
+    if (!empty($config['headers']) && is_array($config['headers'])) {
+        $existingHeaders = is_array($existingConfig['headers'] ?? null) ? $existingConfig['headers'] : [];
+        foreach ($config['headers'] as $name => $val) {
+            if (!is_string($name) || !is_scalar($val) || !is_sensitive_header_name($name)) {
+                continue;
+            }
+            $strVal = (string) $val;
+            if (is_masked_secret_value($strVal)) {
+                if (isset($existingHeaders[$name]) && is_scalar($existingHeaders[$name]) && (string) $existingHeaders[$name] !== '') {
+                    $config['headers'][$name] = encrypt_credential_if_plain((string) $existingHeaders[$name]);
+                }
+            } else {
+                $config['headers'][$name] = encrypt_credential_if_plain($strVal);
+            }
+        }
+    }
+
+    foreach (['auth_token', 'api_key', 'bearer_token', 'secret'] as $keyField) {
+        if (!isset($config[$keyField]) || !is_scalar($config[$keyField])) {
+            continue;
+        }
+        $strVal = (string) $config[$keyField];
+        if (is_masked_secret_value($strVal)) {
+            if (isset($existingConfig[$keyField]) && is_scalar($existingConfig[$keyField]) && (string) $existingConfig[$keyField] !== '') {
+                $config[$keyField] = encrypt_credential_if_plain((string) $existingConfig[$keyField]);
+            }
+        } else {
+            $config[$keyField] = encrypt_credential_if_plain($strVal);
+        }
+    }
+
+    return $config;
+}
+
+/**
+ * Decrypt sensitive headers/tokens in tool execution_config for outbound execution.
+ */
+function decrypt_execution_config_secrets(array $config): array
+{
+    if (!empty($config['headers']) && is_array($config['headers'])) {
+        foreach ($config['headers'] as $name => $val) {
+            if (is_string($name) && is_scalar($val) && is_sensitive_header_name($name)) {
+                $config['headers'][$name] = decrypt_credential((string) $val);
+            }
+        }
+    }
+
+    foreach (['auth_token', 'api_key', 'bearer_token', 'secret'] as $keyField) {
+        if (isset($config[$keyField]) && is_scalar($config[$keyField])) {
+            $config[$keyField] = decrypt_credential((string) $config[$keyField]);
+        }
+    }
+
+    return $config;
+}
+
+/**
+ * Mask or redact sensitive headers/tokens in tool execution_config for UI/JSON or ZIP export.
+ */
+function mask_execution_config_secrets(array $config, string $mask = '********'): array
+{
+    if (!empty($config['headers']) && is_array($config['headers'])) {
+        foreach ($config['headers'] as $name => $val) {
+            if (is_string($name) && is_scalar($val) && is_sensitive_header_name($name) && trim((string) $val) !== '') {
+                $config['headers'][$name] = $mask;
+            }
+        }
+    }
+
+    foreach (['auth_token', 'api_key', 'bearer_token', 'secret'] as $keyField) {
+        if (isset($config[$keyField]) && is_scalar($config[$keyField]) && trim((string) $config[$keyField]) !== '') {
+            $config[$keyField] = $mask;
+        }
+    }
+
+    return $config;
+}
