@@ -3,12 +3,14 @@ updates:
   # Automated security updates for GitHub Actions
   - package-ecosystem: "github-actions"
     directory: "/"
+    target-branch: "private-deploy"
     schedule:
       interval: "weekly"
 
   # Automated security updates for Node.js worker service
   - package-ecosystem: "npm"
     directory: "/worker"
+    target-branch: "private-deploy"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5

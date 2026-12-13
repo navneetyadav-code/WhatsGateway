@@ -147,9 +147,35 @@ export function resolveProviderTarget(voiceConfig, aiSettings, env = process.env
   }
 
   if (provider === 'local_http') {
-    const endpoint = voiceConfig.endpoint || String(env?.VOICE_STT_LOCAL_ENDPOINT || '').trim();
-    if (!endpoint) {
+    const operatorEndpoint = String(env?.VOICE_STT_LOCAL_ENDPOINT || '').trim();
+    if (!operatorEndpoint) {
       return { ok: false, code: 'CONFIG_MISSING', error: 'Local HTTP STT endpoint is not configured.' };
+    }
+    const configuredEndpoint = String(voiceConfig.endpoint || '').trim();
+    let endpoint = operatorEndpoint;
+    if (configuredEndpoint) {
+      let parsedOperator;
+      let parsedTarget;
+      try {
+        parsedOperator = new URL(operatorEndpoint);
+        parsedTarget = new URL(configuredEndpoint);
+      } catch {
+        return { ok: false, code: 'SSRF_BLOCKED', error: 'Local HTTP STT endpoint URL is invalid.' };
+      }
+      const effectivePort = (u) => u.port || (u.protocol === 'https:' ? '443' : '80');
+      const normalizeHost = (h) => h.toLowerCase().replace(/^\[|\]$/g, '');
+      if (
+        parsedTarget.protocol !== parsedOperator.protocol ||
+        normalizeHost(parsedTarget.hostname) !== normalizeHost(parsedOperator.hostname) ||
+        effectivePort(parsedTarget) !== effectivePort(parsedOperator)
+      ) {
+        return {
+          ok: false,
+          code: 'SSRF_BLOCKED',
+          error: 'Local HTTP STT endpoint host and port must match operator-configured VOICE_STT_LOCAL_ENDPOINT.'
+        };
+      }
+      endpoint = configuredEndpoint;
     }
     const apiKey = String(aiSettings?.custom_api_key || env?.VOICE_STT_LOCAL_KEY || '').trim();
     return { ok: true, adapter: 'multipart', provider, endpoint, apiKey, model };
