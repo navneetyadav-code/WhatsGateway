@@ -27,7 +27,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.2'
-          extensions: pdo, pdo_mysql, curl, mbstring, json, zip
+          extensions: pdo, pdo_mysql, pdo_sqlite, curl, mbstring, json, zip
 
       - name: Lint all PHP files
         run: |
@@ -51,6 +51,7 @@ jobs:
           php tests/worker-health.test.php
           php tests/api-key-scopes-and-reauth.test.php
           php tests/tenant-isolation-and-secrets.test.php
+          php tests/batch7-reauth-behavioral.test.php
 
   node-ci:
     name: Node.js Worker Lint, Audit & Tests
@@ -104,7 +105,8 @@ jobs:
             tests/wa-studio-editor.test.mjs \
             tests/database-init.test.mjs \
             tests/messaging-integrity.test.mjs \
-            tests/prompt-injection-bounds.test.mjs
+            tests/prompt-injection-bounds.test.mjs \
+            tests/batch7-node-ssrf-behavioral.test.mjs
 
   docker-ci:
     name: Docker & Compose Build Check

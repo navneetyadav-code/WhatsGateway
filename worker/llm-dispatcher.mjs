@@ -9,6 +9,7 @@ import { ChatMemoryEngine } from './chat-memory.mjs';
 import { UniversalToolsRegistry } from './tools-engine.mjs';
 import { scrubSecrets, validateToolAcl } from './ai-security.mjs';
 import { truncateToolOutput, userAiBudget } from './prompt-guard.mjs';
+import { assertSafeWebhookUrl } from './ssrf-validator.mjs';
 
 function sanitizeJsonSchemaForOpenAi(schema) {
   if (!schema || typeof schema !== 'object') {
@@ -198,7 +199,8 @@ async function callOpenAiCompatible({
   maxTokens = 500,
   conversationHistory = [],
   toolsContext = null,
-  fallbackWithoutToolsOnRejection = false
+  fallbackWithoutToolsOnRejection = false,
+  fetchImpl = fetch
 }) {
   const messages = ChatMemoryEngine.buildOpenAiMessages(systemPrompt, conversationHistory, userMessage);
   const { userTools, declarations } = await loadToolDeclarations(toolsContext, providerLabel);
@@ -234,12 +236,17 @@ async function callOpenAiCompatible({
       headers['Authorization'] = `Bearer ${String(apiKey).trim()}`;
     }
 
-    let response = await fetch(url, {
+    let response = await fetchImpl(url, {
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
+      redirect: 'manual',
       signal: AbortSignal.timeout(45000)
     });
+
+    if (response.status >= 300 && response.status < 400) {
+      throw new Error(`${providerLabel} error (${response.status}): redirects are not allowed for AI endpoints`);
+    }
 
     if (fallbackWithoutToolsOnRejection && !response.ok && allowTools && turn === 1) {
       const errPeek = await response.text();
@@ -248,12 +255,16 @@ async function callOpenAiCompatible({
         allowTools = false;
         delete payload.tools;
         delete payload.tool_choice;
-        response = await fetch(url, {
+        response = await fetchImpl(url, {
           method: 'POST',
           headers,
           body: JSON.stringify(payload),
+          redirect: 'manual',
           signal: AbortSignal.timeout(45000)
         });
+        if (response.status >= 300 && response.status < 400) {
+          throw new Error(`${providerLabel} error (${response.status}): redirects are not allowed for AI endpoints`);
+        }
       } else {
         throw new Error(`${providerLabel} error (${response.status}): ${errPeek}`);
       }
@@ -317,10 +328,12 @@ async function callGroq(apiKey, model, systemPrompt, userMessage, temperature = 
   });
 }
 
-async function callCustomApi(apiKey, model, endpoint, systemPrompt, userMessage, temperature = 0.4, maxTokens = 500, conversationHistory = [], toolsContext = null) {
+export async function callCustomApi(apiKey, model, endpoint, systemPrompt, userMessage, temperature = 0.4, maxTokens = 500, conversationHistory = [], toolsContext = null, fetchImpl = fetch) {
   let baseEndpoint = (endpoint && String(endpoint).trim()) || process.env.DEFAULT_CUSTOM_ENDPOINT || 'https://api.openai.com/v1';
   baseEndpoint = baseEndpoint.replace(/\/+$/, '');
   const url = baseEndpoint.endsWith('/chat/completions') ? baseEndpoint : `${baseEndpoint}/chat/completions`;
+
+  await assertSafeWebhookUrl(url, { allowHttp: false, allowLoopback: false });
 
   return await callOpenAiCompatible({
     providerLabel: 'Custom API',
@@ -333,7 +346,8 @@ async function callCustomApi(apiKey, model, endpoint, systemPrompt, userMessage,
     maxTokens,
     conversationHistory,
     toolsContext,
-    fallbackWithoutToolsOnRejection: true
+    fallbackWithoutToolsOnRejection: true,
+    fetchImpl
   });
 }
 

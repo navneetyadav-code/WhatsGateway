@@ -39,20 +39,6 @@ if (!function_exists('index_is_ajax')) {
     }
 }
 
-if (!function_exists('index_verify_reauth')) {
-    function index_verify_reauth(int $userId, array $sec, string $password, string $totpCode): bool
-    {
-        $stmt = Database::pdo()->prepare('SELECT password_hash FROM users WHERE id = ? LIMIT 1');
-        $stmt->execute([$userId]);
-        $currUser = $stmt->fetch();
-
-        if (!empty($currUser['password_hash']) && password_verify($password, (string) $currUser['password_hash'])) {
-            return true;
-        }
-        return !empty($sec['totp_secret']) && totp_verify((string) $sec['totp_secret'], $totpCode);
-    }
-}
-
 // Determine requested route from clean URL path or fallback to query parameter
 $requestUri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '/';
 $basePath = rtrim((string) app_config('app.base_path'), '/');
@@ -1672,123 +1658,17 @@ if ($page === 'onboarding-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 if (($page === 'settings-security' || $page === 'security' || ($page === 'settings' && isset($_POST['action']))) && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
-    $userId = (int) $user['id'];
-    $sec = get_user_security($userId);
-    $action = (string) ($_POST['action'] ?? '');
-
-    if ($action === 'change_password') {
-        $currentPassword = (string) ($_POST['current_password'] ?? '');
-        $newPassword = (string) ($_POST['new_password'] ?? '');
-        $confirmPassword = (string) ($_POST['confirm_password'] ?? '');
-
-        $stmt = Database::pdo()->prepare('SELECT password_hash FROM users WHERE id = ? LIMIT 1');
-        $stmt->execute([$userId]);
-        $currUser = $stmt->fetch();
-
-        if (empty($currUser['password_hash']) || !password_verify($currentPassword, (string) $currUser['password_hash'])) {
-            flash('error', 'Your current password was entered incorrectly.');
-            redirect_to('index.php?page=settings&tab=security');
-        }
-
-        if (strlen($newPassword) < 8) {
-            flash('error', 'The new password must be at least 8 characters long.');
-            redirect_to('index.php?page=settings&tab=security');
-        }
-
-        if ($newPassword !== $confirmPassword) {
-            flash('error', 'The new password confirmation does not match.');
-            redirect_to('index.php?page=settings&tab=security');
-        }
-
-        update_user_password($userId, $newPassword);
-        flash('success', 'Your account password has been updated.');
-        redirect_to('index.php?page=settings&tab=security');
+    $result = handle_security_post_action(
+        (int) $user['id'],
+        (string) ($user['email'] ?? ''),
+        (string) ($_POST['action'] ?? ''),
+        $_POST,
+        $_SESSION
+    );
+    if ($result['message'] !== '') {
+        flash($result['status'], $result['message']);
     }
-
-    if ($action === 'set_password') {
-        $newPassword = (string) ($_POST['new_password'] ?? '');
-        $confirmPassword = (string) ($_POST['confirm_password'] ?? '');
-
-        if (strlen($newPassword) < 8) {
-            flash('error', 'The password must be at least 8 characters long.');
-            redirect_to('index.php?page=settings&tab=security');
-        }
-
-        if ($newPassword !== $confirmPassword) {
-            flash('error', 'The password confirmation does not match.');
-            redirect_to('index.php?page=settings&tab=security');
-        }
-
-        update_user_password($userId, $newPassword);
-        flash('success', 'Password set successfully. You can now use your password or Google to sign in.');
-        redirect_to('index.php?page=settings&tab=security');
-    }
-
-    if ($action === 'confirm_totp') {
-        $code = trim((string) ($_POST['totp_code'] ?? ''));
-        $secret = trim((string) ($_SESSION['pending_totp_secret'] ?? ''));
-
-        if ($secret === '' || !totp_verify($secret, $code)) {
-            flash('error', 'Invalid 6-digit verification code. Please check your authenticator app and try again.');
-            redirect_to('index.php?page=settings&tab=security&setup_2fa=1');
-        }
-
-        $backupCodes = enable_user_totp($userId, $secret);
-        unset($_SESSION['pending_totp_secret']);
-        $_SESSION['newly_generated_backup_codes'] = $backupCodes;
-        flash('success', 'Two-factor authentication (TOTP) has been enabled.');
-        redirect_to('index.php?page=settings&tab=security');
-    }
-
-    if ($action === 'disable_totp') {
-        $password = (string) ($_POST['password'] ?? '');
-        $code = trim((string) ($_POST['totp_code'] ?? ''));
-
-        if (!index_verify_reauth($userId, $sec, $password, $code)) {
-            flash('error', 'Confirmation failed. Enter your current password or an authenticator code to disable 2FA.');
-            redirect_to('index.php?page=settings&tab=security');
-        }
-
-        disable_user_totp($userId);
-        flash('success', 'Two-factor authentication has been disabled.');
-        redirect_to('index.php?page=settings&tab=security');
-    }
-
-    if ($action === 'regenerate_backup_codes') {
-        if (empty($sec['totp_enabled'])) {
-            flash('error', 'Two-factor authentication must be enabled to generate backup codes.');
-            redirect_to('index.php?page=settings&tab=security');
-        }
-
-        $password = (string) ($_POST['password'] ?? '');
-        $code = trim((string) ($_POST['totp_code'] ?? ''));
-
-        if (!index_verify_reauth($userId, $sec, $password, $code)) {
-            flash('error', 'Confirmation failed. Enter your password or 6-digit TOTP code to regenerate recovery codes.');
-            redirect_to('index.php?page=settings&tab=security');
-        }
-
-        $backup = generate_backup_codes(8);
-        $stmt = Database::pdo()->prepare('UPDATE user_security SET backup_codes = ? WHERE user_id = ?');
-        $stmt->execute([json_encode($backup['hashed']), $userId]);
-        $_SESSION['newly_generated_backup_codes'] = $backup['plain'];
-
-        flash('success', 'New recovery backup codes generated. Previous codes have been invalidated.');
-        redirect_to('index.php?page=settings&tab=security');
-    }
-
-    if ($action === 'unlink_google') {
-        if (!can_unlink_google($userId)) {
-            flash('error', 'Cannot disconnect Google account: You must set an account password first so you do not get locked out.');
-            redirect_to('index.php?page=settings&tab=security');
-        }
-
-        unlink_google_account($userId);
-        flash('success', 'Google account disconnected successfully. You can now sign in using your email and password.');
-        redirect_to('index.php?page=settings&tab=security');
-    }
-
-    redirect_to('index.php?page=settings&tab=security');
+    redirect_to($result['redirect']);
 }
 
 if ($page === 'webhook' && $_SERVER['REQUEST_METHOD'] === 'POST') {
