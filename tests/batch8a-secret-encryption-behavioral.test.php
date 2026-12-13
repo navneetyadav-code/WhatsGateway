@@ -1,0 +1,110 @@
+<?php
+
+declare(strict_types=1);
+
+putenv('APP_KEY=base64:' . base64_encode(str_repeat('S', 32)));
+$_ENV['APP_KEY'] = getenv('APP_KEY');
+
+require_once dirname(__DIR__) . '/src/lib/Crypto.php';
+
+function assert_true(bool $condition, string $message): void
+{
+    if (!$condition) {
+        fwrite(STDERR, "FAIL: {$message}\n");
+        exit(1);
+    }
+}
+
+echo "Running Batch 8A secret encryption & masking behavioral tests...\n";
+
+$rawConfig = [
+    'method' => 'POST',
+    'url' => 'https://api.example.com/v1/orders',
+    'headers' => [
+        'Content-Type' => 'application/json',
+        'Authorization' => 'Bearer live_secret_token_999',
+        'X-API-Key' => 'sk-live-abcdef123456',
+    ],
+];
+
+// 1. Encrypt sensitive headers at rest, leave non-sensitive headers readable
+$encrypted = encrypt_execution_config_secrets($rawConfig);
+assert_true($encrypted['headers']['Content-Type'] === 'application/json', 'Non-sensitive header stays readable');
+assert_true(str_starts_with($encrypted['headers']['Authorization'], 'enc:v1:'), 'Authorization header is encrypted');
+assert_true(str_starts_with($encrypted['headers']['X-API-Key'], 'enc:v1:'), 'X-API-Key header is encrypted');
+assert_true(!str_contains($encrypted['headers']['Authorization'], 'live_secret_token_999'), 'Plaintext bearer token absent');
+
+// 2. Masked edit preserves existing encrypted secret
+$editedWithMask = [
+    'method' => 'POST',
+    'url' => 'https://api.example.com/v2/orders',
+    'headers' => [
+        'Content-Type' => 'application/json',
+        'Authorization' => '********',
+        'X-API-Key' => 'sk-new-key-777',
+    ],
+];
+$preserved = encrypt_execution_config_secrets($editedWithMask, $encrypted);
+assert_true($preserved['headers']['Authorization'] === $encrypted['headers']['Authorization'], 'Masked Authorization preserves existing encrypted token');
+assert_true(str_starts_with($preserved['headers']['X-API-Key'], 'enc:v1:'), 'Updated X-API-Key is encrypted');
+
+// 3. Decrypt restores exact plaintext for execution
+$decrypted = decrypt_execution_config_secrets($preserved);
+assert_true($decrypted['headers']['Authorization'] === 'Bearer live_secret_token_999', 'Decrypted Authorization matches original');
+assert_true($decrypted['headers']['X-API-Key'] === 'sk-new-key-777', 'Decrypted X-API-Key matches updated key');
+
+// 4. Mask / redact for UI and ZIP export
+$uiMasked = mask_execution_config_secrets($encrypted);
+assert_true($uiMasked['headers']['Authorization'] === '********', 'UI mask hides Authorization');
+assert_true($uiMasked['headers']['Content-Type'] === 'application/json', 'UI mask keeps Content-Type');
+
+$zipRedacted = mask_execution_config_secrets($encrypted, '__REDACTED__');
+assert_true($zipRedacted['headers']['Authorization'] === '__REDACTED__', 'ZIP export redacts Authorization');
+assert_true($zipRedacted['headers']['X-API-Key'] === '__REDACTED__', 'ZIP export redacts X-API-Key');
+
+// 5. Legacy plaintext passes through decrypt cleanly
+$legacyConfig = ['headers' => ['Authorization' => 'Bearer legacy-plain']];
+$legacyDecrypted = decrypt_execution_config_secrets($legacyConfig);
+assert_true($legacyDecrypted['headers']['Authorization'] === 'Bearer legacy-plain', 'Legacy plaintext passes through decrypt');
+
+// 6. save-ai-key mirror helper encrypts plaintext once and never double-encrypts
+$newKey = 'AIzaSyTestPlainKey123';
+$mirroredNew = encrypt_credential_if_plain($newKey);
+assert_true(str_starts_with((string) $mirroredNew, 'enc:v1:'), 'New mirrored AI key is encrypted');
+assert_true(encrypt_credential_if_plain($mirroredNew) === $mirroredNew, 'Already-encrypted key is not double-encrypted');
+assert_true(decrypt_credential((string) $mirroredNew) === $newKey, 'PHP legacy reader decrypt_credential() recovers original key');
+
+// 7. Idempotent backfill across ai_agent_settings, ai_custom_tools, and webhooks
+$pdo = new PDO('sqlite::memory:');
+$pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+$pdo->exec('CREATE TABLE ai_agent_settings (user_id INTEGER PRIMARY KEY, gemini_api_key TEXT, groq_api_key TEXT, custom_api_key TEXT, openrouter_api_key TEXT)');
+$pdo->exec('CREATE TABLE ai_custom_tools (id INTEGER PRIMARY KEY AUTOINCREMENT, execution_config TEXT)');
+$pdo->exec('CREATE TABLE webhooks (user_id INTEGER PRIMARY KEY, secret TEXT, secret_alt TEXT)');
+
+$pdo->prepare('INSERT INTO ai_agent_settings VALUES (1, ?, ?, ?, ?)')->execute(['plain-gem', 'plain-groq', '', null]);
+$pdo->prepare('INSERT INTO ai_custom_tools (execution_config) VALUES (?)')->execute([json_encode(['headers' => ['Authorization' => 'Bearer plain-tool-tok', 'Content-Type' => 'application/json']])]);
+$pdo->prepare('INSERT INTO webhooks VALUES (1, ?, ?)')->execute(['plain-wh-secret', 'plain-wh-alt']);
+
+$run1 = backfill_encrypt_legacy_secrets($pdo);
+assert_true($run1 === ['ai_agent_settings' => 1, 'ai_custom_tools' => 1, 'webhooks' => 1], 'First backfill run encrypts all 3 classes');
+
+$aiAfter = $pdo->query('SELECT * FROM ai_agent_settings WHERE user_id = 1')->fetch();
+assert_true(str_starts_with($aiAfter['gemini_api_key'], 'enc:v1:') && decrypt_credential($aiAfter['gemini_api_key']) === 'plain-gem', 'Backfilled gemini_api_key decrypts cleanly');
+assert_true(str_starts_with($aiAfter['groq_api_key'], 'enc:v1:') && decrypt_credential($aiAfter['groq_api_key']) === 'plain-groq', 'Backfilled groq_api_key decrypts cleanly');
+assert_true($aiAfter['custom_api_key'] === '', 'Empty AI key stays empty');
+
+$toolAfter = json_decode((string) $pdo->query('SELECT execution_config FROM ai_custom_tools WHERE id = 1')->fetchColumn(), true);
+assert_true(str_starts_with($toolAfter['headers']['Authorization'], 'enc:v1:'), 'Backfilled tool Authorization is encrypted');
+assert_true(decrypt_execution_config_secrets($toolAfter)['headers']['Authorization'] === 'Bearer plain-tool-tok', 'Backfilled tool Authorization decrypts cleanly');
+assert_true($toolAfter['headers']['Content-Type'] === 'application/json', 'Non-sensitive tool header untouched');
+
+$whAfter = $pdo->query('SELECT * FROM webhooks WHERE user_id = 1')->fetch();
+assert_true(str_starts_with($whAfter['secret'], 'enc:v1:') && decrypt_credential($whAfter['secret']) === 'plain-wh-secret', 'Backfilled webhook secret decrypts cleanly');
+assert_true(str_starts_with($whAfter['secret_alt'], 'enc:v1:') && decrypt_credential($whAfter['secret_alt']) === 'plain-wh-alt', 'Backfilled webhook secret_alt decrypts cleanly');
+
+// Second run must be a strict no-op (idempotent)
+$run2 = backfill_encrypt_legacy_secrets($pdo);
+assert_true($run2 === ['ai_agent_settings' => 0, 'ai_custom_tools' => 0, 'webhooks' => 0], 'Second backfill run is idempotent (0 updates)');
+
+echo "All Batch 8A secret encryption & masking behavioral tests passed!\n";

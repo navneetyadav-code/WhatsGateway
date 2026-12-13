@@ -184,3 +184,213 @@ function decrypt_credential_strict(string $data): string
 {
     return Crypto::decryptStrict($data);
 }
+
+function is_encrypted_credential(?string $value): bool
+{
+    return is_string($value) && str_starts_with($value, 'enc:v1:');
+}
+
+function encrypt_credential_if_plain(?string $value): ?string
+{
+    if ($value === null || $value === '') {
+        return $value;
+    }
+    return is_encrypted_credential($value) ? $value : encrypt_credential($value);
+}
+
+function is_masked_secret_value(?string $value): bool
+{
+    if ($value === null) {
+        return true;
+    }
+    $trimmed = trim($value);
+    return $trimmed === ''
+        || $trimmed === '__REDACTED__'
+        || (bool) preg_match('/^\*+$/', $trimmed)
+        || str_starts_with($trimmed, '••••');
+}
+
+function is_sensitive_header_name(string $name): bool
+{
+    $lower = strtolower(trim($name));
+    if (in_array($lower, ['authorization', 'proxy-authorization', 'x-api-key', 'api-key', 'x-auth-token', 'cookie', 'set-cookie'], true)) {
+        return true;
+    }
+    return (bool) preg_match('/(token|secret|password|api[-_]?key)/i', $lower);
+}
+
+/**
+ * Encrypt sensitive headers/tokens in tool execution_config, preserving masked values from $existingConfig.
+ */
+function encrypt_execution_config_secrets(array $config, ?array $existingConfig = null): array
+{
+    if (!empty($config['headers']) && is_array($config['headers'])) {
+        $existingHeaders = is_array($existingConfig['headers'] ?? null) ? $existingConfig['headers'] : [];
+        foreach ($config['headers'] as $name => $val) {
+            if (!is_string($name) || !is_scalar($val) || !is_sensitive_header_name($name)) {
+                continue;
+            }
+            $strVal = (string) $val;
+            if (is_masked_secret_value($strVal)) {
+                if (isset($existingHeaders[$name]) && is_scalar($existingHeaders[$name]) && (string) $existingHeaders[$name] !== '') {
+                    $config['headers'][$name] = encrypt_credential_if_plain((string) $existingHeaders[$name]);
+                }
+            } else {
+                $config['headers'][$name] = encrypt_credential_if_plain($strVal);
+            }
+        }
+    }
+
+    foreach (['auth_token', 'api_key', 'bearer_token', 'secret'] as $keyField) {
+        if (!isset($config[$keyField]) || !is_scalar($config[$keyField])) {
+            continue;
+        }
+        $strVal = (string) $config[$keyField];
+        if (is_masked_secret_value($strVal)) {
+            if (isset($existingConfig[$keyField]) && is_scalar($existingConfig[$keyField]) && (string) $existingConfig[$keyField] !== '') {
+                $config[$keyField] = encrypt_credential_if_plain((string) $existingConfig[$keyField]);
+            }
+        } else {
+            $config[$keyField] = encrypt_credential_if_plain($strVal);
+        }
+    }
+
+    return $config;
+}
+
+/**
+ * Decrypt sensitive headers/tokens in tool execution_config for outbound execution.
+ */
+function decrypt_execution_config_secrets(array $config): array
+{
+    if (!empty($config['headers']) && is_array($config['headers'])) {
+        foreach ($config['headers'] as $name => $val) {
+            if (is_string($name) && is_scalar($val) && is_sensitive_header_name($name)) {
+                $config['headers'][$name] = decrypt_credential((string) $val);
+            }
+        }
+    }
+
+    foreach (['auth_token', 'api_key', 'bearer_token', 'secret'] as $keyField) {
+        if (isset($config[$keyField]) && is_scalar($config[$keyField])) {
+            $config[$keyField] = decrypt_credential((string) $config[$keyField]);
+        }
+    }
+
+    return $config;
+}
+
+/**
+ * Mask or redact sensitive headers/tokens in tool execution_config for UI/JSON or ZIP export.
+ */
+function mask_execution_config_secrets(array $config, string $mask = '********'): array
+{
+    if (!empty($config['headers']) && is_array($config['headers'])) {
+        foreach ($config['headers'] as $name => $val) {
+            if (is_string($name) && is_scalar($val) && is_sensitive_header_name($name) && trim((string) $val) !== '') {
+                $config['headers'][$name] = $mask;
+            }
+        }
+    }
+
+    foreach (['auth_token', 'api_key', 'bearer_token', 'secret'] as $keyField) {
+        if (isset($config[$keyField]) && is_scalar($config[$keyField]) && trim((string) $config[$keyField]) !== '') {
+            $config[$keyField] = $mask;
+        }
+    }
+
+    return $config;
+}
+
+/**
+ * Idempotently encrypts any remaining plaintext secrets across:
+ * 1) ai_agent_settings (gemini_api_key, groq_api_key, custom_api_key, openrouter_api_key)
+ * 2) ai_custom_tools (execution_config sensitive headers/tokens)
+ * 3) webhooks (secret, secret_alt)
+ *
+ * Safe to re-run: values already prefixed with enc:v1: are never double-encrypted.
+ *
+ * @return array{ai_agent_settings: int, ai_custom_tools: int, webhooks: int}
+ */
+function backfill_encrypt_legacy_secrets(PDO $pdo): array
+{
+    $counts = [
+        'ai_agent_settings' => 0,
+        'ai_custom_tools' => 0,
+        'webhooks' => 0,
+    ];
+
+    // 1. ai_agent_settings legacy AI keys
+    $aiRows = $pdo->query('SELECT user_id, gemini_api_key, groq_api_key, custom_api_key, openrouter_api_key FROM ai_agent_settings')->fetchAll(PDO::FETCH_ASSOC);
+    $aiUpdate = $pdo->prepare(
+        'UPDATE ai_agent_settings
+         SET gemini_api_key = ?, groq_api_key = ?, custom_api_key = ?, openrouter_api_key = ?
+         WHERE user_id = ?'
+    );
+    foreach ($aiRows as $row) {
+        $changed = false;
+        $vals = [];
+        foreach (['gemini_api_key', 'groq_api_key', 'custom_api_key', 'openrouter_api_key'] as $col) {
+            $raw = $row[$col] ?? null;
+            if (is_string($raw) && $raw !== '' && !is_encrypted_credential($raw)) {
+                $vals[$col] = encrypt_credential($raw);
+                $changed = true;
+            } else {
+                $vals[$col] = $raw;
+            }
+        }
+        if ($changed) {
+            $aiUpdate->execute([
+                $vals['gemini_api_key'],
+                $vals['groq_api_key'],
+                $vals['custom_api_key'],
+                $vals['openrouter_api_key'],
+                $row['user_id'],
+            ]);
+            $counts['ai_agent_settings']++;
+        }
+    }
+
+    // 2. ai_custom_tools.execution_config sensitive headers/tokens
+    $toolRows = $pdo->query('SELECT id, execution_config FROM ai_custom_tools')->fetchAll(PDO::FETCH_ASSOC);
+    $toolUpdate = $pdo->prepare('UPDATE ai_custom_tools SET execution_config = ? WHERE id = ?');
+    foreach ($toolRows as $row) {
+        $rawJson = (string) ($row['execution_config'] ?? '');
+        if ($rawJson === '') {
+            continue;
+        }
+        $decoded = json_decode($rawJson, true);
+        if (!is_array($decoded)) {
+            continue;
+        }
+        $encrypted = encrypt_execution_config_secrets($decoded);
+        $newJson = json_encode($encrypted, JSON_UNESCAPED_SLASHES);
+        if ($newJson !== false && $encrypted !== $decoded) {
+            $toolUpdate->execute([$newJson, $row['id']]);
+            $counts['ai_custom_tools']++;
+        }
+    }
+
+    // 3. webhooks.secret & webhooks.secret_alt
+    $whRows = $pdo->query('SELECT user_id, secret, secret_alt FROM webhooks')->fetchAll(PDO::FETCH_ASSOC);
+    $whUpdate = $pdo->prepare('UPDATE webhooks SET secret = ?, secret_alt = ? WHERE user_id = ?');
+    foreach ($whRows as $row) {
+        $changed = false;
+        $secret = $row['secret'] ?? null;
+        $secretAlt = $row['secret_alt'] ?? null;
+        if (is_string($secret) && $secret !== '' && !is_encrypted_credential($secret)) {
+            $secret = encrypt_credential($secret);
+            $changed = true;
+        }
+        if (is_string($secretAlt) && $secretAlt !== '' && !is_encrypted_credential($secretAlt)) {
+            $secretAlt = encrypt_credential($secretAlt);
+            $changed = true;
+        }
+        if ($changed) {
+            $whUpdate->execute([$secret, $secretAlt, $row['user_id']]);
+            $counts['webhooks']++;
+        }
+    }
+
+    return $counts;
+}

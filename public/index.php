@@ -716,8 +716,12 @@ if ($page === 'ai-agent-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
            is_always_on = VALUES(is_always_on),
            owner_name = VALUES(owner_name)'
     );
+    $encGeminiKey = $geminiKey !== '' ? encrypt_credential($geminiKey) : '';
+    $encGroqKey = $groqKey !== '' ? encrypt_credential($groqKey) : '';
+    $encCustomKey = $customKey !== '' ? encrypt_credential($customKey) : '';
+
     $stmt->execute([
-        $userId, $enabled, $providerPriority, $geminiKey, $groqKey, $customKey, $customKey,
+        $userId, $enabled, $providerPriority, $encGeminiKey, $encGroqKey, $encCustomKey, $encCustomKey,
         $saveGeminiModel, $saveGroqModel, $saveCustomModel, $saveCustomEndpoint, $saveCustomModel, $systemPrompt, $temperature, $maxTokens, $autoReplyEnabled,
         $agentMode, $feedbackEnabled, $isAlwaysOn, $ownerName
     ]);
@@ -923,18 +927,23 @@ if ($page === 'custom-tool-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect_to('index.php?page=tools');
     }
 
-    // Preserve existing body_template if editing tool and body_template was not resubmitted
-    if ($toolId > 0 && empty($executionConfig['body_template'])) {
-        $existingStmt = $pdo->prepare('SELECT execution_config FROM ai_custom_tools WHERE id = ? AND user_id = ? LIMIT 1');
-        $existingStmt->execute([$toolId, $userId]);
+    $existingConfig = null;
+    if ($toolId > 0) {
+        $existingStmt = $pdo->prepare('SELECT execution_config FROM ai_custom_tools WHERE id = ? AND user_id = ? AND agent_mode = ? LIMIT 1');
+        $existingStmt->execute([$toolId, $userId, $agentMode]);
         $existingRow = $existingStmt->fetch();
         if ($existingRow && !empty($existingRow['execution_config'])) {
-            $existingConfig = json_decode($existingRow['execution_config'], true);
-            if (is_array($existingConfig) && !empty($existingConfig['body_template'])) {
-                $executionConfig['body_template'] = $existingConfig['body_template'];
+            $decodedExisting = json_decode((string) $existingRow['execution_config'], true);
+            if (is_array($decodedExisting)) {
+                $existingConfig = $decodedExisting;
+                if (empty($executionConfig['body_template']) && !empty($decodedExisting['body_template'])) {
+                    $executionConfig['body_template'] = $decodedExisting['body_template'];
+                }
             }
         }
     }
+
+    $executionConfig = encrypt_execution_config_secrets($executionConfig, $existingConfig);
 
     $rbacRoles = isset($_POST['roles']) && is_array($_POST['roles']) ? $_POST['roles'] : ['guest', 'customer', 'admin'];
     $isActive = isset($_POST['is_active']) ? 1 : 0;
@@ -999,7 +1008,8 @@ if ($page === 'custom-tool-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $savedTool = $fetchStmt->fetch(PDO::FETCH_ASSOC);
         if ($savedTool) {
             $savedTool['parameters_schema'] = json_decode($savedTool['parameters_schema'] ?? '{}', true);
-            $savedTool['execution_config'] = json_decode($savedTool['execution_config'] ?? '{}', true);
+            $decodedSavedExec = json_decode($savedTool['execution_config'] ?? '{}', true);
+            $savedTool['execution_config'] = is_array($decodedSavedExec) ? mask_execution_config_secrets($decodedSavedExec) : [];
             $savedTool['rbac_roles'] = json_decode($savedTool['rbac_roles'] ?? '[]', true);
         }
         json_response([
@@ -1021,7 +1031,8 @@ if ($page === 'custom-tools-list' && $_SERVER['REQUEST_METHOD'] === 'GET') {
     $tools = $stmt->fetchAll(PDO::FETCH_ASSOC);
     foreach ($tools as &$t) {
         $t['parameters_schema'] = !empty($t['parameters_schema']) ? json_decode((string) $t['parameters_schema'], true) : [];
-        $t['execution_config'] = !empty($t['execution_config']) ? json_decode((string) $t['execution_config'], true) : [];
+        $rawExec = !empty($t['execution_config']) ? json_decode((string) $t['execution_config'], true) : [];
+        $t['execution_config'] = is_array($rawExec) ? mask_execution_config_secrets($rawExec) : [];
         $t['rbac_roles'] = !empty($t['rbac_roles']) ? json_decode((string) $t['rbac_roles'], true) : ['guest', 'customer', 'admin'];
     }
     unset($t);
@@ -1719,18 +1730,22 @@ if ($page === 'webhook' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $stmtOld->execute([(int) $user['id']]);
     $current = $stmtOld->fetch() ?: [];
 
-    $secret = trim((string) ($_POST['secret'] ?? '')) ?: null;
-    $secretAlt = $current['secret_alt'] ?? null;
+    $rawSecret = trim((string) ($_POST['secret'] ?? ''));
+    $secretAlt = !empty($current['secret_alt']) ? encrypt_credential_if_plain((string) $current['secret_alt']) : null;
     $secretRotatedAt = null;
 
-    if (isset($_POST['rotate_secret']) || (isset($_POST['enabled']) && $targetUrl && !$secret)) {
+    if (isset($_POST['rotate_secret']) || (isset($_POST['enabled']) && $targetUrl && is_masked_secret_value($rawSecret) && empty($current['secret']))) {
         $newSecret = bin2hex(random_bytes(32));
-        if (!empty($current['secret']) && $current['secret'] !== $newSecret) {
-            $secretAlt = $current['secret'];
+        if (!empty($current['secret'])) {
+            $secretAlt = encrypt_credential_if_plain((string) $current['secret']);
             $secretRotatedAt = date('Y-m-d H:i:s');
         }
-        $secret = $newSecret;
-        $_SESSION['new_webhook_secret'] = $secret;
+        $secretToStore = encrypt_credential($newSecret);
+        $_SESSION['new_webhook_secret'] = $newSecret;
+    } elseif (is_masked_secret_value($rawSecret)) {
+        $secretToStore = !empty($current['secret']) ? encrypt_credential_if_plain((string) $current['secret']) : null;
+    } else {
+        $secretToStore = encrypt_credential($rawSecret);
     }
 
     $stmt = Database::pdo()->prepare(
@@ -1740,7 +1755,7 @@ if ($page === 'webhook' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $stmt->execute([
         (int) $user['id'],
         $targetUrl,
-        $secret,
+        $secretToStore,
         $secretAlt,
         $secretRotatedAt,
         isset($_POST['enabled']) && $targetUrl ? 1 : 0,

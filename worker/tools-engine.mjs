@@ -16,6 +16,7 @@ import nodemailer from 'nodemailer';
 import { ChatFactMemory } from './chat-fact-memory.mjs';
 import { assertSafeWebhookUrl } from './ssrf-validator.mjs';
 import { assertSafeHostTarget } from './ssrf-validator.mjs';
+import { decryptExecutionConfigSecrets } from './crypto-helper.mjs';
 
 // ---------------------------------------------------------------------------
 // 1. BUILT-IN CORE UTILITIES
@@ -1043,6 +1044,7 @@ async function fetchWithAntiBotRetry(finalUrl, reqOptions, { allowLoopback = fal
 }
 
 async function executeCustomRestApi(executionConfig, args = {}) {
+  executionConfig = decryptExecutionConfigSecrets(executionConfig || {});
   const rawUrl = executionConfig.url || '';
   if (!rawUrl) {
     return { error: 'Target URL is missing in tool execution configuration.' };
@@ -1281,10 +1283,11 @@ async function executeSharedEnvApi(executionConfig, args = {}) {
     return { error: `SSRF validation failed: ${ssrfErr.message}` };
   }
 
+  const decryptedSharedConfig = decryptExecutionConfigSecrets(executionConfig || {});
   const headers = {
     'Accept': 'application/json',
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
-    ...(executionConfig.headers || {})
+    ...(decryptedSharedConfig.headers || {})
   };
 
   if (token) {

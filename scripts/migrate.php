@@ -119,6 +119,21 @@ function migrationRun(): void
             throw new RuntimeException('Required database tables are missing: ' . implode(', ', $missing));
         }
 
+        if (function_exists('backfill_encrypt_legacy_secrets')) {
+            $backfillCounts = backfill_encrypt_legacy_secrets($pdo);
+            if (array_sum($backfillCounts) > 0) {
+                fwrite(
+                    STDOUT,
+                    sprintf(
+                        "[database-init] Encrypted legacy plaintext secrets — ai_agent_settings: %d, ai_custom_tools: %d, webhooks: %d\n",
+                        $backfillCounts['ai_agent_settings'],
+                        $backfillCounts['ai_custom_tools'],
+                        $backfillCounts['webhooks']
+                    )
+                );
+            }
+        }
+
         fwrite(STDOUT, 'Database schema is ready: ' . count($requiredTables) . ' application tables in ' . $database . '.' . PHP_EOL);
     } finally {
         try {
