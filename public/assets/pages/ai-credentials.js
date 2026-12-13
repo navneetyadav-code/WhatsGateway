@@ -675,28 +675,14 @@
             }
         }
 
-        tbody.addEventListener('mousedown', (e) => {
-            const handle = e.target.closest('.ai-drag-handle');
-            const row = e.target.closest('.ai-key-row');
-            if (row) {
-                row.draggable = !!handle;
-            }
-        });
-
         tbody.addEventListener('dragstart', (e) => {
             const row = e.target.closest('.ai-key-row');
-            if (!row || !row.draggable) {
-                e.preventDefault();
-                return;
-            }
+            if (!row) return;
             draggedRow = row;
             row.classList.add('opacity-50', 'bg-slate-50');
             if (e.dataTransfer) {
                 e.dataTransfer.effectAllowed = 'move';
                 e.dataTransfer.setData('text/plain', row.dataset.keyId || '');
-                if (typeof e.dataTransfer.setDragImage === 'function') {
-                    e.dataTransfer.setDragImage(row, 20, 20);
-                }
             }
         });
 
