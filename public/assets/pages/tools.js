@@ -1149,15 +1149,24 @@
         const count = selectedExportToolIds.size;
         const countBadge = document.getElementById('exportSelectionCountBadge');
         const submitCount = document.getElementById('exportSubmitCount');
-        const submitBtn = document.getElementById('exportSubmitBtn');
+        const submitBtn = document.getElementById('submitExportPackageBtn') || document.getElementById('exportSubmitBtn');
 
         if (countBadge) countBadge.textContent = `${count} selected`;
         if (submitCount) submitCount.textContent = count;
-        if (submitBtn) submitBtn.disabled = (count === 0);
+        if (submitBtn) {
+            submitBtn.disabled = (count === 0);
+            submitBtn.textContent = count > 0 ? `Export (${count})` : 'Export';
+        }
     }
 
     function submitExportPackage() {
         if (selectedExportToolIds.size === 0) return;
+
+        const submitBtn = document.getElementById('submitExportPackageBtn') || document.getElementById('exportSubmitBtn');
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Exporting...';
+        }
 
         const form = document.createElement('form');
         form.method = 'POST';
