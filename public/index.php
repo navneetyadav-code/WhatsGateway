@@ -134,11 +134,7 @@ if ($page === 'api-key-revoke' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
     revoke_api_key((int) $user['id'], (int) ($_POST['id'] ?? 0));
-    if (index_is_ajax()) {
-        json_response(['ok' => true, 'message' => 'API key revoked.']);
-    }
-    flash('success', 'API key revoked.');
-    redirect_to('index.php?page=api-keys');
+    respond_action(true, 'API key revoked.', 'index.php?page=api-keys');
 }
 
 if ($page === 'api-key-status' && $_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -156,32 +152,21 @@ if ($page === 'api-key-limits' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
     update_api_key_limits((int) $user['id'], (int) ($_POST['id'] ?? 0), $_POST);
-    if (index_is_ajax()) {
-        json_response(['ok' => true, 'message' => 'API key limits updated.']);
-    }
-    flash('success', 'API key limits updated.');
-    redirect_to('index.php?page=api-keys');
+    respond_action(true, 'API key limits updated.', 'index.php?page=api-keys');
 }
 
 if ($page === 'api-key-delete' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
     delete_api_key((int) $user['id'], (int) ($_POST['id'] ?? 0));
-    if (index_is_ajax()) {
-        json_response(['ok' => true, 'message' => 'API key deleted.']);
-    }
-    flash('success', 'API key deleted.');
-    redirect_to('index.php?page=api-keys');
+    respond_action(true, 'API key deleted.', 'index.php?page=api-keys');
 }
 
 if ($page === 'message-retry' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
     retry_message((int) $user['id'], (int) ($_POST['id'] ?? 0));
-    if (index_is_ajax()) {
-        json_response(['ok' => true, 'status' => 'queued', 'message' => 'Message re-queued for retry.']);
-    }
-    redirect_to('index.php?page=queue');
+    respond_action(true, 'Message re-queued for retry.', 'index.php?page=queue', ['status' => 'queued']);
 }
 
 if ($page === 'message-send' && $_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -318,10 +303,7 @@ if ($page === 'message-cancel' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
     cancel_message((int) $user['id'], (int) ($_POST['id'] ?? 0));
-    if (index_is_ajax()) {
-        json_response(['ok' => true, 'status' => 'cancelled', 'message' => 'Message cancelled.']);
-    }
-    redirect_to('index.php?page=queue');
+    respond_action(true, 'Message cancelled.', 'index.php?page=queue', ['status' => 'cancelled']);
 }
 
 if ($page === 'contact-create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -835,8 +817,7 @@ if ($page === 'custom-tool-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $description = trim((string) ($_POST['description'] ?? ''));
 
     if ($toolSlug === '' || $displayName === '' || $description === '') {
-        flash('error', 'Tool identifier, display title, and AI prompt description are required.');
-        redirect_to('index.php?page=tools');
+        respond_action(false, 'Tool identifier, display title, and AI prompt description are required.', 'index.php?page=tools', [], 422);
     }
 
     // Compile parameters schema from builder inputs or JSON
@@ -1349,9 +1330,8 @@ if ($page === 'app-store-install' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         json_encode($chosenPreset['rbac_roles'])
     ]);
 
-    flash('success', 'Tool "' . $chosenPreset['title'] . '" installed and activated successfully!');
     $returnTo = !empty($_POST['return_to']) ? (string) $_POST['return_to'] : 'index.php?page=app-store';
-    redirect_to($returnTo);
+    respond_action(true, 'Tool "' . $chosenPreset['title'] . '" installed and activated successfully!', $returnTo);
 }
 
 if ($page === 'app-store-uninstall' && $_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -1364,9 +1344,8 @@ if ($page === 'app-store-uninstall' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $stmt = $pdo->prepare('DELETE FROM ai_custom_tools WHERE user_id = ? AND tool_slug = ?');
     $stmt->execute([$userId, $toolSlug]);
 
-    flash('success', 'Tool uninstalled from your dashboard.');
     $returnTo = !empty($_POST['return_to']) ? (string) $_POST['return_to'] : 'index.php?page=app-store';
-    redirect_to($returnTo);
+    respond_action(true, 'Tool uninstalled from your dashboard.', $returnTo);
 }
 
 if ($page === 'ai-tools-config-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
