@@ -1,7 +1,12 @@
 <?php
 declare(strict_types=1);
 
-$installedCount = count($installedMap);
+$installedCount = 0;
+foreach ($appStorePresets as $presetItem) {
+    if (isset($installedMap[$presetItem['slug']])) {
+        $installedCount++;
+    }
+}
 $totalPresets = count($appStorePresets);
 
 // Curated SVG Icons and badge styling for each tool preset
@@ -110,8 +115,8 @@ $presetsJson = json_encode(array_map(function($preset) use ($installedMap, $tool
         <div>
             <div class="flex items-center gap-2">
                 <h1 class="text-xl font-bold text-slate-900 tracking-tight">Tools Store</h1>
-                <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200/80">
-                    Function Calling Catalog
+                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold <?= ($agentMode ?? 'support') === 'personal' ? 'bg-violet-50 text-violet-700 border border-violet-200/80' : 'bg-emerald-50 text-emerald-700 border border-emerald-200/80' ?>">
+                    <?= ($agentMode ?? 'support') === 'personal' ? 'Personal Mode' : 'Support Mode' ?>
                 </span>
             </div>
             <p class="text-xs text-slate-500 mt-1">Autonomous presets and capability modules for your WhatsApp AI agent.</p>

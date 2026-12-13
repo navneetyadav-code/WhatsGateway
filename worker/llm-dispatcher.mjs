@@ -43,7 +43,7 @@ async function loadToolDeclarations(toolsContext, providerLabel) {
     return { userTools: [], declarations: [] };
   }
   try {
-    const userTools = toolsContext.scopedTools || await UniversalToolsRegistry.loadUserTools(toolsContext.userId, toolsContext.db);
+    const userTools = toolsContext.scopedTools || await UniversalToolsRegistry.loadUserTools(toolsContext.userId, toolsContext.db, toolsContext.agentMode || null);
     const callerRole = toolsContext.callerRole || 'guest';
     const declarations = UniversalToolsRegistry.compileDeclarationsForRole(userTools, callerRole);
     return { userTools, declarations };
@@ -57,7 +57,8 @@ async function loadToolDeclarations(toolsContext, providerLabel) {
  * Execute a single tool call after checking caller ACL.
  */
 async function executeToolWithAcl(fnName, fnArgs, userTools, toolsContext) {
-  const aclCheck = validateToolAcl(fnName, toolsContext.callerRole || 'guest');
+  const toolObj = Array.isArray(userTools) ? userTools.find(t => t.tool_slug === fnName) || null : null;
+  const aclCheck = validateToolAcl(fnName, toolsContext.callerRole || 'guest', toolObj);
   if (!aclCheck.allowed) {
     return { error: aclCheck.reason };
   }

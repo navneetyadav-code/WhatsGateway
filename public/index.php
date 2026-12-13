@@ -86,6 +86,14 @@ if ($page === 'logout' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 if ($page === 'credentials' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
+    $reauth = verify_action_reauth((int) $user['id'], (string) ($user['email'] ?? ''), $_POST, $_SESSION);
+    if (!$reauth['ok']) {
+        if (index_is_ajax()) {
+            json_response(['ok' => false, 'requires_reauth' => true, 'error' => $reauth['error']], 403);
+        }
+        flash('error', $reauth['error']);
+        redirect_to('index.php?page=api-keys');
+    }
     $name = trim((string) ($_POST['name'] ?? 'API key'));
     $scopes = $_POST['scopes'] ?? [];
     $expiresAt = isset($_POST['expires_at']) ? trim((string) $_POST['expires_at']) : null;
@@ -105,6 +113,11 @@ if ($page === 'credentials' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 if ($page === 'api-key-regenerate' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
+    $reauth = verify_action_reauth((int) $user['id'], (string) ($user['email'] ?? ''), $_POST, $_SESSION);
+    if (!$reauth['ok']) {
+        flash('error', $reauth['error']);
+        redirect_to('index.php?page=api-keys');
+    }
     $scopes = $_POST['scopes'] ?? [];
     $expiresAt = isset($_POST['expires_at']) ? trim((string) $_POST['expires_at']) : null;
     try {
@@ -778,6 +791,7 @@ if ($page === 'custom-tool-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
     $userId = (int) $user['id'];
     $pdo = Database::pdo();
+    $agentMode = resolve_user_active_agent_mode($userId, $pdo);
 
     $toolId = (int) ($_POST['tool_id'] ?? 0);
     $rawSlug = strtolower(trim((string) ($_POST['tool_slug'] ?? '')));
@@ -925,11 +939,20 @@ if ($page === 'custom-tool-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $rbacRoles = isset($_POST['roles']) && is_array($_POST['roles']) ? $_POST['roles'] : ['guest', 'customer', 'admin'];
     $isActive = isset($_POST['is_active']) ? 1 : 0;
 
+    if (!is_tool_definition_allowed_for_mode($category, $executionConfig, $toolSlug, $agentMode)) {
+        $errMsg = "Built-in tool '{$toolSlug}' is not permitted in {$agentMode} mode.";
+        if (index_is_ajax()) {
+            json_response(['ok' => false, 'error' => $errMsg], 403);
+        }
+        flash('error', $errMsg);
+        redirect_to('index.php?page=tools');
+    }
+
     if ($toolId > 0) {
         $stmt = $pdo->prepare(
             'UPDATE ai_custom_tools 
              SET tool_slug = ?, display_name = ?, category = ?, description = ?, parameters_schema = ?, execution_config = ?, rbac_roles = ?, is_active = ?
-             WHERE id = ? AND user_id = ?'
+             WHERE id = ? AND user_id = ? AND agent_mode = ?'
         );
         $stmt->execute([
             $toolSlug, $displayName, $category, $description,
@@ -938,15 +961,16 @@ if ($page === 'custom-tool-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             json_encode(array_values($rbacRoles)),
             $isActive,
             $toolId,
-            $userId
+            $userId,
+            $agentMode
         ]);
         $flashMsg = 'Custom Tool "' . $displayName . '" updated successfully.';
         flash('success', $flashMsg);
     } else {
         $stmt = $pdo->prepare(
             'INSERT INTO ai_custom_tools 
-             (user_id, tool_slug, display_name, category, description, parameters_schema, execution_config, rbac_roles, is_active)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+             (user_id, agent_mode, tool_slug, display_name, category, description, parameters_schema, execution_config, rbac_roles, is_active)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE
              display_name = VALUES(display_name),
              category = VALUES(category),
@@ -957,7 +981,7 @@ if ($page === 'custom-tool-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
              is_active = VALUES(is_active)'
         );
         $stmt->execute([
-            $userId, $toolSlug, $displayName, $category, $description,
+            $userId, $agentMode, $toolSlug, $displayName, $category, $description,
             json_encode($parametersSchema, JSON_UNESCAPED_SLASHES),
             json_encode($executionConfig, JSON_UNESCAPED_SLASHES),
             json_encode(array_values($rbacRoles)),
@@ -970,8 +994,8 @@ if ($page === 'custom-tool-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $isAjax = index_is_ajax();
 
     if ($isAjax) {
-        $fetchStmt = $pdo->prepare('SELECT * FROM ai_custom_tools WHERE tool_slug = ? AND user_id = ? LIMIT 1');
-        $fetchStmt->execute([$toolSlug, $userId]);
+        $fetchStmt = $pdo->prepare('SELECT * FROM ai_custom_tools WHERE tool_slug = ? AND user_id = ? AND agent_mode = ? LIMIT 1');
+        $fetchStmt->execute([$toolSlug, $userId, $agentMode]);
         $savedTool = $fetchStmt->fetch(PDO::FETCH_ASSOC);
         if ($savedTool) {
             $savedTool['parameters_schema'] = json_decode($savedTool['parameters_schema'] ?? '{}', true);
@@ -991,8 +1015,9 @@ if ($page === 'custom-tool-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 if ($page === 'custom-tools-list' && $_SERVER['REQUEST_METHOD'] === 'GET') {
     $user = require_auth();
     $userId = (int) $user['id'];
-    $stmt = Database::pdo()->prepare('SELECT * FROM ai_custom_tools WHERE user_id = ? ORDER BY id ASC');
-    $stmt->execute([$userId]);
+    $agentMode = resolve_user_active_agent_mode($userId);
+    $stmt = Database::pdo()->prepare('SELECT * FROM ai_custom_tools WHERE user_id = ? AND agent_mode = ? ORDER BY id ASC');
+    $stmt->execute([$userId, $agentMode]);
     $tools = $stmt->fetchAll(PDO::FETCH_ASSOC);
     foreach ($tools as &$t) {
         $t['parameters_schema'] = !empty($t['parameters_schema']) ? json_decode((string) $t['parameters_schema'], true) : [];
@@ -1007,14 +1032,15 @@ if ($page === 'custom-tool-toggle' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
     $userId = (int) $user['id'];
+    $agentMode = resolve_user_active_agent_mode($userId);
     $input = request_json();
     $toolId = (int) ($input['id'] ?? $_POST['id'] ?? 0);
 
-    $stmt = Database::pdo()->prepare('UPDATE ai_custom_tools SET is_active = 1 - is_active WHERE id = ? AND user_id = ?');
-    $stmt->execute([$toolId, $userId]);
+    $stmt = Database::pdo()->prepare('UPDATE ai_custom_tools SET is_active = 1 - is_active WHERE id = ? AND user_id = ? AND agent_mode = ?');
+    $stmt->execute([$toolId, $userId, $agentMode]);
 
-    $stmtStatus = Database::pdo()->prepare('SELECT is_active, display_name FROM ai_custom_tools WHERE id = ? AND user_id = ?');
-    $stmtStatus->execute([$toolId, $userId]);
+    $stmtStatus = Database::pdo()->prepare('SELECT is_active, display_name FROM ai_custom_tools WHERE id = ? AND user_id = ? AND agent_mode = ?');
+    $stmtStatus->execute([$toolId, $userId, $agentMode]);
     $row = $stmtStatus->fetch(PDO::FETCH_ASSOC);
     $isActive = (int) ($row['is_active'] ?? 0);
     $displayName = $row['display_name'] ?? 'Tool';
@@ -1054,9 +1080,10 @@ if ($page === 'custom-tool-delete' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if (!empty($ids)) {
+        $agentMode = resolve_user_active_agent_mode($userId, $pdo);
         $inClause = implode(',', array_fill(0, count($ids), '?'));
-        $stmt = $pdo->prepare("DELETE FROM ai_custom_tools WHERE id IN ($inClause) AND user_id = ?");
-        $params = array_merge($ids, [$userId]);
+        $stmt = $pdo->prepare("DELETE FROM ai_custom_tools WHERE id IN ($inClause) AND user_id = ? AND agent_mode = ?");
+        $params = array_merge($ids, [$userId, $agentMode]);
         $stmt->execute($params);
     }
 
@@ -1224,6 +1251,7 @@ if ($page === 'app-store-install' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
     $userId = (int) $user['id'];
     $pdo = Database::pdo();
+    $agentMode = resolve_user_active_agent_mode($userId, $pdo);
     $presetSlug = trim((string) ($_POST['preset_slug'] ?? ''));
 
     require_once dirname(__DIR__) . '/src/data/dashboard/app-store.data.php';
@@ -1236,8 +1264,8 @@ if ($page === 'app-store-install' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    if (!$chosenPreset) {
-        flash('error', 'Preset not found in App Store catalog.');
+    if (!$chosenPreset || !app_store_preset_allowed_for_mode($chosenPreset, $agentMode)) {
+        flash('error', 'Preset is not available for the active assistant mode.');
         redirect_to('index.php?page=app-store');
     }
 
@@ -1261,8 +1289,8 @@ if ($page === 'app-store-install' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $stmt = $pdo->prepare(
         'INSERT INTO ai_custom_tools 
-         (user_id, tool_slug, display_name, category, description, parameters_schema, execution_config, rbac_roles, is_active)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
+         (user_id, agent_mode, tool_slug, display_name, category, description, parameters_schema, execution_config, rbac_roles, is_active)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
          ON DUPLICATE KEY UPDATE
          display_name = VALUES(display_name),
          category = VALUES(category),
@@ -1274,6 +1302,7 @@ if ($page === 'app-store-install' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     );
     $stmt->execute([
         $userId,
+        $agentMode,
         $chosenPreset['slug'],
         $chosenPreset['title'],
         $chosenPreset['category'],
@@ -1674,6 +1703,11 @@ if (($page === 'settings-security' || $page === 'security' || ($page === 'settin
 if ($page === 'webhook' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
+    $reauth = verify_action_reauth((int) $user['id'], (string) ($user['email'] ?? ''), $_POST, $_SESSION);
+    if (!$reauth['ok']) {
+        flash('error', $reauth['error']);
+        redirect_to('index.php?page=webhooks');
+    }
     try {
         $targetUrl = validate_webhook_url($_POST['target_url'] ?? null);
     } catch (InvalidArgumentException $exception) {

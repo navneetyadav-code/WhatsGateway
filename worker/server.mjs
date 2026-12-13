@@ -2179,10 +2179,13 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                             }
 
                             // Dynamic Intent Routing & Adaptive Tool Composition
+                            const activeAgentMode = isPersonalMode ? 'personal' : 'support';
                             const detectedIntents = await detectIntents(consolidatedText, { pendingAction });
-                            const allUserTools = await UniversalToolsRegistry.loadUserTools(userId, db);
+                            const allUserTools = await UniversalToolsRegistry.loadUserTools(userId, db, activeAgentMode);
                             const { activeIntents, filteredTools, skillDirectives } = composeSkillsAndTools(detectedIntents, allUserTools, isPersonalMode, {
                               pendingAction,
+                              agentMode: activeAgentMode,
+                              callerRole: isAdminCaller ? 'admin' : 'guest',
                               userMessage: consolidatedText,
                               ownerName: aiSettings.owner_name || '',
                               ownerEmail: aiSettings.owner_email || ''

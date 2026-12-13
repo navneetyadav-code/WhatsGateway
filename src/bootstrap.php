@@ -4,23 +4,37 @@ declare(strict_types=1);
 
 $config = require dirname(__DIR__) . '/config/app.php';
 
+require_once __DIR__ . '/lib/Database.php';
+require_once __DIR__ . '/lib/Support.php';
+require_once __DIR__ . '/lib/Crypto.php';
+require_once __DIR__ . '/lib/DatabaseSessionHandler.php';
+
+Database::configure($config['db']);
+
+$sessionTtl = max(300, (int) (config_env('SESSION_LIFETIME') ?: 604800));
 session_name($config['app']['session_name']);
 if (PHP_SAPI !== 'cli' && session_status() !== PHP_SESSION_ACTIVE) {
     ini_set('session.use_strict_mode', '1');
     ini_set('session.use_only_cookies', '1');
+    ini_set('session.gc_maxlifetime', (string) $sessionTtl);
     session_set_cookie_params([
-        'lifetime' => 0,
+        'lifetime' => $sessionTtl,
         'path' => '/',
         'domain' => '',
         'secure' => (bool) $config['app']['secure_cookies'],
         'httponly' => true,
         'samesite' => 'Lax',
     ]);
+    $sessionHandler = new DatabaseSessionHandler(
+        static fn(): PDO => Database::pdo(),
+        $sessionTtl,
+        172800,
+        300
+    );
+    session_set_save_handler($sessionHandler, true);
     session_start();
 }
 
-require_once __DIR__ . '/lib/Database.php';
-require_once __DIR__ . '/lib/Support.php';
 require_once __DIR__ . '/lib/Auth.php';
 require_once __DIR__ . '/lib/ApiCredentials.php';
 require_once __DIR__ . '/lib/MessageQueue.php';
@@ -30,10 +44,8 @@ require_once __DIR__ . '/lib/ContactService.php';
 require_once __DIR__ . '/lib/CurlImporter.php';
 require_once __DIR__ . '/lib/AntiBotBypass.php';
 require_once __DIR__ . '/lib/ToolsPackageService.php';
+require_once __DIR__ . '/lib/ToolIsolation.php';
 require_once __DIR__ . '/lib/DatabaseMaintenance.php';
-require_once __DIR__ . '/lib/Crypto.php';
 require_once __DIR__ . '/lib/ApiHelper.php';
 require_once __DIR__ . '/lib/AiProviderClient.php';
 require_once __DIR__ . '/lib/DashboardContext.php';
-
-Database::configure($config['db']);

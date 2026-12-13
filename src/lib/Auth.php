@@ -80,6 +80,9 @@ function attempt_login(string $email, string $password): bool
     }
 
     $_SESSION['user_id'] = (int) $user['id'];
+    if (function_exists('mark_reauth_verified')) {
+        mark_reauth_verified($_SESSION);
+    }
     return true;
 }
 
@@ -289,6 +292,9 @@ function complete_2fa_login(int $userId): void
 {
     if (session_status() === PHP_SESSION_ACTIVE) {
         session_regenerate_id(true);
+    }
+    if (function_exists('mark_reauth_verified')) {
+        mark_reauth_verified($_SESSION);
     }
     $_SESSION['user_id'] = $userId;
     clear_pending_2fa();

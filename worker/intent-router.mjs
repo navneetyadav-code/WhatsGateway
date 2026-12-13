@@ -147,7 +147,7 @@ export const SYSTEM_CONFIRM_TOOL = {
       }
     }
   },
-  rbac_roles: ['admin', 'customer', 'guest'],
+  rbac_roles: ['admin'],
   is_active: true
 };
 
@@ -172,7 +172,7 @@ export const SYSTEM_INSPECT_TOOL = {
       }
     }
   },
-  rbac_roles: ['admin', 'customer', 'guest'],
+  rbac_roles: ['admin'],
   is_active: true
 };
 
@@ -191,7 +191,7 @@ export const SYSTEM_CANCEL_TOOL = {
       }
     }
   },
-  rbac_roles: ['admin', 'customer', 'guest'],
+  rbac_roles: ['admin'],
   is_active: true
 };
 
@@ -203,8 +203,21 @@ export const SYSTEM_CANCEL_TOOL = {
  */
 export function composeSkillsAndTools(intents = [], allTools = [], isPersonalMode = true, context = {}) {
   const skillDirectives = [];
+  const targetMode = context?.agentMode
+    ? (String(context.agentMode).toLowerCase() === 'personal' ? 'personal' : 'support')
+    : (isPersonalMode ? 'personal' : 'support');
+
   const activeTools = Array.isArray(allTools)
-    ? allTools.filter(t => t && t.is_active !== 0 && t.is_active !== false)
+    ? allTools.filter(t => {
+        if (!t || t.is_active === 0 || t.is_active === false) return false;
+        if (t.agent_mode && String(t.agent_mode).toLowerCase() !== targetMode) return false;
+        if (t.category === 'builtin') {
+          const handler = String(t.execution_config?.handler || t.tool_slug || '').toLowerCase();
+          if (handler === 'escalate_to_human' && targetMode !== 'support') return false;
+          if (handler === 'notify_owner' && targetMode !== 'personal') return false;
+        }
+        return true;
+      })
     : [];
 
   let candidateTools = activeTools;
@@ -227,8 +240,10 @@ export function composeSkillsAndTools(intents = [], allTools = [], isPersonalMod
       .map(s => s.tool);
   }
 
-  // Universal Two-Phase State Injection: If there is an active pending action awaiting approval
-  if (context?.pendingAction) {
+  const isOwnerCaller = !context?.callerRole || context.callerRole === 'admin';
+
+  // Universal Two-Phase State Injection: Only for owner/admin callers
+  if (isOwnerCaller && context?.pendingAction) {
     const pa = context.pendingAction;
     candidateTools = [SYSTEM_CONFIRM_TOOL, SYSTEM_CANCEL_TOOL, ...candidateTools];
     skillDirectives.push(
@@ -240,9 +255,8 @@ export function composeSkillsAndTools(intents = [], allTools = [], isPersonalMod
     );
   }
 
-  
-  // Action Audit Inspection Tool: Always expose so model can recall recently executed actions
-  if (!candidateTools.some(t => t.tool_slug === 'inspect_recent_actions')) {
+  // Action Audit Inspection Tool: Only expose to owner/admin callers
+  if (isOwnerCaller && !candidateTools.some(t => t.tool_slug === 'inspect_recent_actions')) {
     candidateTools.push(SYSTEM_INSPECT_TOOL);
   }
 

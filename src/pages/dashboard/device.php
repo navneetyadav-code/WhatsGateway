@@ -147,6 +147,11 @@
                 </div>
             </div>
             
+            <?php $needsDeviceReauth = !has_recent_reauth($_SESSION) && !empty($user['password_hash']); ?>
+            <div id="deviceReauthBox" class="<?= $needsDeviceReauth ? '' : 'hidden' ?> px-5 py-3 bg-amber-50/70 border-t border-amber-200/80 flex flex-col sm:flex-row sm:items-center gap-2">
+                <label for="deviceReauthPassword" class="text-[11px] font-semibold text-amber-900 shrink-0">Confirm Password to Pair:</label>
+                <input id="deviceReauthPassword" type="password" autocomplete="current-password" placeholder="Enter account password" class="px-2.5 py-1.5 text-[12px] border border-amber-300 rounded-lg bg-white text-slate-900 w-full sm:w-56">
+            </div>
             <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center gap-2 mt-auto" id="deviceActions">
                 <?php if ($isOwner || $allowNewDevices): ?>
                 <button id="connectBtn" type="button" data-session-action="start" class="<?= $deviceConnected ? 'hidden' : '' ?> px-3.5 py-2 text-[12px] font-semibold text-white bg-slate-900 rounded-lg shadow-subtle hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-slate-900 transition-all flex items-center gap-2 btn-tactile active:scale-[0.98]">
