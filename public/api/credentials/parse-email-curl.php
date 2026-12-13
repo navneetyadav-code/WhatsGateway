@@ -44,7 +44,8 @@ $authHeaderName = 'Authorization';
 $authHeaderValue = '';
 foreach ($headers as $hk => $hv) {
     $lower = strtolower((string) $hk);
-    if (in_array($lower, ['authorization', 'api-key', 'x-api-key'], true)) {
+    if (in_array($lower, ['authorization', 'api-key', 'x-api-key', 'x-postmark-server-token'], true)
+        || (preg_match('/(key|token|auth|secret)/i', $lower) && !in_array($lower, ['content-type', 'accept', 'user-agent'], true))) {
         $authHeaderName = (string) $hk;
         $authHeaderValue = (string) $hv;
         break;
@@ -53,21 +54,28 @@ foreach ($headers as $hk => $hv) {
 
 $bodyTemplate = $exec['body_template'] ?? null;
 if (is_array($bodyTemplate)) {
-    // Normalize common email payload keys into {from}, {to}, {subject}, {text}, {html}
+    // Normalize common email payload keys into {from}, {from_email}, {from_name}, {to}, {subject}, {text}, {html}
     $normalizeEmailFields = static function (array $node, string $parentKey = '') use (&$normalizeEmailFields): array {
-        $isSenderContext = in_array(strtolower($parentKey), ['sender', 'from'], true);
+        $lp = strtolower($parentKey);
+        $isSenderContext = in_array($lp, ['sender', 'from'], true);
+        $isToContext = in_array($lp, ['to', 'recipients'], true);
+        $isContentContext = ($lp === 'content');
+        $contentType = strtolower((string) ($node['type'] ?? ''));
+
         foreach ($node as $k => $v) {
             $lk = strtolower((string) $k);
             if (is_string($v)) {
                 if (in_array($lk, ['subject', 'title'], true)) {
                     $node[$k] = '{subject}';
-                } elseif (in_array($lk, ['text', 'textcontent', 'plain_text', 'body'], true)) {
+                } elseif (in_array($lk, ['text', 'textcontent', 'textbody', 'plain_text', 'body'], true)) {
                     $node[$k] = '{text}';
-                } elseif (in_array($lk, ['html', 'htmlcontent'], true)) {
+                } elseif (in_array($lk, ['html', 'htmlcontent', 'htmlbody'], true)) {
                     $node[$k] = '{html}';
+                } elseif ($isContentContext && $lk === 'value') {
+                    $node[$k] = str_contains($contentType, 'html') ? '{html}' : '{text}';
                 } elseif ($lk === 'from' && str_contains($v, '@')) {
                     $node[$k] = '{from}';
-                } elseif ($lk === 'to' && str_contains($v, '@')) {
+                } elseif (($lk === 'to' || ($isToContext && is_int($k))) && str_contains($v, '@')) {
                     $node[$k] = '{to}';
                 } elseif ($isSenderContext && $lk === 'email' && str_contains($v, '@')) {
                     $node[$k] = '{from_email}';
