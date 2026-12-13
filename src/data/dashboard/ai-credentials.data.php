@@ -16,7 +16,7 @@ $keysStmt = $pdo->prepare(
     'SELECT id, provider, label, api_key, model, endpoint, priority, is_active, status, fail_count, last_used_at, last_error, updated_at
      FROM ai_provider_keys
      WHERE user_id = ?
-     ORDER BY provider ASC, priority ASC, id ASC'
+     ORDER BY priority ASC, id ASC'
 );
 $keysStmt->execute([$userId]);
 $allKeys = $keysStmt->fetchAll(PDO::FETCH_ASSOC);

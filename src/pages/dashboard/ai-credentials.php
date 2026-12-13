@@ -278,7 +278,7 @@ $preparedAiKeys = array_map(static function (array $k): array {
                                 $badgeClass = $item['badgeClass'];
                                 $provLabel = $item['provLabel'];
                                 ?>
-                                <tr draggable="true" data-key-id="<?= (int) $k['id'] ?>" class="ai-key-row hover:bg-slate-50/60 transition-colors">
+                                <tr data-key-id="<?= (int) $k['id'] ?>" class="ai-key-row bg-white hover:bg-slate-50/60 transition-colors">
                                     <!-- S.No (Draggable Priority Order) -->
                                     <td class="px-4 py-3.5 align-middle whitespace-nowrap">
                                         <div class="flex items-center gap-1.5">
