@@ -44,6 +44,13 @@
                     </label>
                 </div>
 
+                <?php if (!has_recent_reauth($_SESSION) && !empty($user['password_hash'])): ?>
+                <div>
+                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">Current Password (Required to update webhook)</label>
+                    <input name="current_password" type="password" required autocomplete="current-password" placeholder="Confirm account password" class="block w-full sm:w-72 px-3 py-1.5 text-[12px] border border-slate-200 rounded-lg bg-white">
+                </div>
+                <?php endif; ?>
+
                 <div class="pt-2">
                     <button type="submit" class="w-full sm:w-auto px-4 py-2 text-[12px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-subtle transition-all btn-tactile active:scale-[0.98] cursor-pointer touch-manipulation">
                         Save Settings

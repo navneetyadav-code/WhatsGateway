@@ -241,8 +241,22 @@ async function runDeviceAction(action, button, message) {
     button.disabled = true;
     setDeviceActionMessage(message);
     try {
-        renderStatus(await callSession(action, { method: 'POST' }));
+        const reauthInput = document.getElementById('deviceReauthPassword');
+        const reauthBox = document.getElementById('deviceReauthBox');
+        const body = {};
+        if (reauthInput && reauthInput.value) {
+            body.current_password = reauthInput.value;
+        }
+        const res = await callSession(action, { method: 'POST', body });
+        if (reauthInput) reauthInput.value = '';
+        if (reauthBox) reauthBox.classList.add('hidden');
+        renderStatus(res);
     } catch (error) {
+        const reauthBox = document.getElementById('deviceReauthBox');
+        if (reauthBox && /password|re-auth|confirm/i.test(error.message || '')) {
+            reauthBox.classList.remove('hidden');
+            document.getElementById('deviceReauthPassword')?.focus();
+        }
         setDeviceActionMessage(error.message || 'Could not update WhatsApp session.', 'error');
     } finally {
         button.disabled = false;

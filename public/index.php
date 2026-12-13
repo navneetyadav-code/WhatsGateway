@@ -86,6 +86,14 @@ if ($page === 'logout' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 if ($page === 'credentials' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
+    $reauth = verify_action_reauth((int) $user['id'], (string) ($user['email'] ?? ''), $_POST, $_SESSION);
+    if (!$reauth['ok']) {
+        if (index_is_ajax()) {
+            json_response(['ok' => false, 'requires_reauth' => true, 'error' => $reauth['error']], 403);
+        }
+        flash('error', $reauth['error']);
+        redirect_to('index.php?page=api-keys');
+    }
     $name = trim((string) ($_POST['name'] ?? 'API key'));
     $scopes = $_POST['scopes'] ?? [];
     $expiresAt = isset($_POST['expires_at']) ? trim((string) $_POST['expires_at']) : null;
@@ -105,6 +113,11 @@ if ($page === 'credentials' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 if ($page === 'api-key-regenerate' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
+    $reauth = verify_action_reauth((int) $user['id'], (string) ($user['email'] ?? ''), $_POST, $_SESSION);
+    if (!$reauth['ok']) {
+        flash('error', $reauth['error']);
+        redirect_to('index.php?page=api-keys');
+    }
     $scopes = $_POST['scopes'] ?? [];
     $expiresAt = isset($_POST['expires_at']) ? trim((string) $_POST['expires_at']) : null;
     try {
@@ -1690,6 +1703,11 @@ if (($page === 'settings-security' || $page === 'security' || ($page === 'settin
 if ($page === 'webhook' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
+    $reauth = verify_action_reauth((int) $user['id'], (string) ($user['email'] ?? ''), $_POST, $_SESSION);
+    if (!$reauth['ok']) {
+        flash('error', $reauth['error']);
+        redirect_to('index.php?page=webhooks');
+    }
     try {
         $targetUrl = validate_webhook_url($_POST['target_url'] ?? null);
     } catch (InvalidArgumentException $exception) {

@@ -29,6 +29,13 @@ if ($action === 'start') {
             'error' => (string) (app_config('app.restricted_notice') ?: 'New device linking is disabled on this instance.'),
         ], 403);
     }
+
+    $input = request_json();
+    $reauthInput = !empty($input) ? $input : $_POST;
+    $reauth = verify_action_reauth($userId, (string) ($user['email'] ?? ''), $reauthInput, $_SESSION);
+    if (!$reauth['ok']) {
+        json_response(['ok' => false, 'requires_reauth' => true, 'error' => $reauth['error']], 403);
+    }
     sync_session_status($userId, [
         'state' => 'connecting',
         'sleeping' => false,
@@ -53,6 +60,11 @@ if ($action === 'pair-code') {
     }
 
     $input = request_json();
+    $reauthInput = !empty($input) ? $input : $_POST;
+    $reauth = verify_action_reauth($userId, (string) ($user['email'] ?? ''), $reauthInput, $_SESSION);
+    if (!$reauth['ok']) {
+        json_response(['ok' => false, 'requires_reauth' => true, 'error' => $reauth['error']], 403);
+    }
     $phone = trim((string) ($input['phone'] ?? $input['phoneNumber'] ?? $_POST['phone'] ?? ''));
     $cleanPhone = preg_replace('/\D+/', '', $phone);
 

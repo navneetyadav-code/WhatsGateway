@@ -53,6 +53,7 @@ jobs:
           php tests/tenant-isolation-and-secrets.test.php
           php tests/batch7-reauth-behavioral.test.php
           php tests/tool-mode-isolation-behavioral.test.php
+          php tests/db-sessions-and-batch8b-behavioral.test.php
 
   node-ci:
     name: Node.js Worker Lint, Audit & Tests
