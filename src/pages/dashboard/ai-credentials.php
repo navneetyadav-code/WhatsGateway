@@ -101,7 +101,7 @@ $preparedAiKeys = array_map(static function (array $k): array {
             <button type="button" onclick="switchMainTab('ai')" id="mainTabBtn-ai" class="main-tab-btn active pb-2.5 text-slate-900 border-b-2 border-slate-900 flex items-center gap-2 cursor-pointer font-bold">
                 <svg class="w-4 h-4 text-slate-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"/></svg>
                 <span>AI Provider Keys</span>
-                <span class="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-100 text-slate-600 border border-slate-200 font-mono"><?= $totalAiKeys ?></span>
+                <span id="aiTabCount" class="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-100 text-slate-600 border border-slate-200 font-mono"><?= $totalAiKeys ?></span>
             </button>
             <button type="button" onclick="switchMainTab('voice')" id="mainTabBtn-voice" class="main-tab-btn pb-2.5 text-slate-500 hover:text-slate-800 border-b-2 border-transparent flex items-center gap-2 cursor-pointer font-medium transition-colors whitespace-nowrap">
                 <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"/></svg>
@@ -111,7 +111,7 @@ $preparedAiKeys = array_map(static function (array $k): array {
             <button type="button" onclick="switchMainTab('smtp')" id="mainTabBtn-smtp" class="main-tab-btn pb-2.5 text-slate-500 hover:text-slate-800 border-b-2 border-transparent flex items-center gap-2 cursor-pointer font-medium transition-colors whitespace-nowrap">
                 <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
                 <span>Email Connectors</span>
-                <span class="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-100 text-slate-600 border border-slate-200 font-mono"><?= $totalSmtp ?></span>
+                <span id="smtpTabCount" class="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-100 text-slate-600 border border-slate-200 font-mono"><?= $totalSmtp ?></span>
             </button>
         </nav>
 
@@ -954,7 +954,7 @@ $preparedAiKeys = array_map(static function (array $k): array {
 
             <div class="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-3 border-t border-slate-100">
                 <button type="button" onclick="closeSmtpModal()" class="px-3.5 py-2 rounded-lg text-[12px] font-semibold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer text-center">Cancel</button>
-                <button type="submit" id="btnSaveSmtp" class="px-4 py-2 rounded-lg text-[12px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-subtle transition-all active:scale-[0.98] cursor-pointer">Save SMTP</button>
+                <button type="submit" id="btnSaveSmtp" class="px-4 py-2 rounded-lg text-[12px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-subtle transition-all active:scale-[0.98] cursor-pointer">Save Email</button>
             </div>
         </form>
     </div>
@@ -983,6 +983,40 @@ $preparedAiKeys = array_map(static function (array $k): array {
         </form>
     </div>
 </div>
+
+<!-- 4. In-Page Delete Confirmation Modal -->
+<div id="credConfirmModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+    <div class="cred-modal-card bg-white rounded-xl sm:rounded-2xl border border-slate-200 shadow-2xl max-w-sm w-full overflow-hidden">
+        <div class="p-4 sm:p-5 space-y-3">
+            <div class="flex items-start gap-3">
+                <div class="w-9 h-9 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-center shrink-0 text-rose-600">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                </div>
+                <div class="min-w-0">
+                    <h3 class="text-[13px] font-bold text-slate-900">Confirm Removal</h3>
+                    <p id="credConfirmMessage" class="text-[12px] text-slate-600 mt-1 leading-relaxed"></p>
+                </div>
+            </div>
+            <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button type="button" id="credConfirmCancel" class="px-3.5 py-1.5 rounded-lg text-[12px] font-semibold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer">Cancel</button>
+                <button type="button" id="credConfirmOk" class="px-3.5 py-1.5 rounded-lg text-[12px] font-bold bg-rose-600 hover:bg-rose-700 text-white shadow-subtle transition-all active:scale-[0.98] cursor-pointer">Delete</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+@keyframes wgCredFadeSlide {
+    from { opacity: 0; transform: translateY(4px) scale(0.995); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.wg-panel-enter {
+    animation: wgCredFadeSlide 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.cred-modal-card {
+    animation: wgCredFadeSlide 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+</style>
 
 <!-- ================= JAVASCRIPT CONTROLLERS ================= -->
 <script>
