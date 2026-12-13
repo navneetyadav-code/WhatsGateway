@@ -2730,7 +2730,7 @@ async function sendQueuedMessage(message) {
     return;
   }
 
-  const skipPacing = await shouldSkipQueuePacing(db, message, payload, recipient.normalizedTo, isAdminPhoneMatch);
+  const skipPacing = await shouldSkipQueuePacing(db, message, payload, recipient.normalizedTo);
   if (!skipPacing) {
     await new Promise((resolve) => setTimeout(resolve, SEND_DELAY_MS));
   }

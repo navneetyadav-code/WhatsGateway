@@ -88,12 +88,19 @@ export async function loadInboundAiContext({
   };
 }
 
+export function strictAdminPhoneMatch(configured, incoming) {
+  if (!configured || typeof configured !== 'string') return false;
+  const adminDigits = configured.replace(/[^\d]/g, '');
+  const targetDigits = String(incoming || '').replace(/[^\d]/g, '');
+  return adminDigits.length >= 8 && targetDigits === adminDigits;
+}
+
 /**
  * Server-side guard for skipping SEND_DELAY_MS pacing.
  * Only priority-10 AI assistant replies to the verified owner in Personal mode may skip pacing.
  * Never trusts caller-supplied priority or payload claims alone.
  */
-export async function shouldSkipQueuePacing(db, message, payload, normalizedRecipient, isAdminPhoneMatchFn) {
+export async function shouldSkipQueuePacing(db, message, payload, normalizedRecipient, isAdminPhoneMatchFn = strictAdminPhoneMatch) {
   if (!db || !message) return false;
   if (Number(message.priority) !== 10) return false;
   if (message.api_key_id !== null && message.api_key_id !== undefined) return false;
