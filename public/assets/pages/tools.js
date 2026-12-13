@@ -198,6 +198,10 @@
             hiddenEl.value = '';
             return;
         }
+        if (/^\*{4,}$/.test(raw)) {
+            hiddenEl.value = raw;
+            return;
+        }
         if (typeEl.value === 'bearer') {
             hiddenEl.value = /^bearer\s+/i.test(raw) ? raw : `Bearer ${raw}`;
         } else {
@@ -205,7 +209,7 @@
         }
     }
 
-    function populateAuthUiFromHeader(rawHeader) {
+    function populateAuthUiFromHeader(rawHeader, headersObj = null) {
         const typeEl = document.getElementById('modalRestAuthType');
         const tokenEl = document.getElementById('modalRestAuthToken');
         const wrapEl = document.getElementById('modalRestAuthTokenWrap');
@@ -217,6 +221,11 @@
             typeEl.value = 'none';
             tokenEl.value = '';
             wrapEl.classList.add('hidden');
+        } else if (/^\*{4,}$/.test(val)) {
+            const hasApiKeyHeader = !!(headersObj && (headersObj['X-API-Key'] || headersObj['x-api-key']));
+            typeEl.value = hasApiKeyHeader ? 'x_api_key' : 'bearer';
+            tokenEl.value = val;
+            wrapEl.classList.remove('hidden');
         } else if (/^bearer\s+/i.test(val)) {
             typeEl.value = 'bearer';
             tokenEl.value = val.replace(/^bearer\s+/i, '');
@@ -423,7 +432,7 @@
             document.getElementById('modalRestMethod').value = exec.method || 'GET';
             document.getElementById('modalRestUrl').value = exec.url || '';
             const rawAuth = exec.headers?.Authorization || exec.headers?.['X-API-Key'] || exec.headers?.['x-api-key'] || '';
-            populateAuthUiFromHeader(rawAuth);
+            populateAuthUiFromHeader(rawAuth, exec.headers || null);
             document.getElementById('modalRestPath').value = exec.response_path || '';
             document.getElementById('modalRestBodyTemplate').value = exec.body_template ? (typeof exec.body_template === 'string' ? exec.body_template : JSON.stringify(exec.body_template, null, 2)) : '';
             document.getElementById('modalHeadersJson').value = exec.headers ? JSON.stringify(exec.headers, null, 2) : '';
@@ -1116,7 +1125,7 @@
         if (cat === 'rest_api') {
             document.getElementById('modalRestMethod').value = exec.method || 'GET';
             document.getElementById('modalRestUrl').value = exec.url || '';
-            populateAuthUiFromHeader(exec.headers?.Authorization || exec.headers?.['X-API-Key'] || exec.headers?.['x-api-key'] || '');
+            populateAuthUiFromHeader(exec.headers?.Authorization || exec.headers?.['X-API-Key'] || exec.headers?.['x-api-key'] || '', exec.headers || null);
             document.getElementById('modalRestPath').value = exec.response_path || '';
             document.getElementById('modalHeadersJson').value = exec.headers ? JSON.stringify(exec.headers, null, 2) : '';
             if (exec.body_template) {
