@@ -965,6 +965,7 @@
             testTool: '<?= e(base_url('api/tools/test-tool.php')) ?>',
             aiCredentials: '<?= e(base_url('ai-credentials')) ?>',
             aiGenerateTool: '<?= e(base_url('api/tools/ai-generate-tool.php')) ?>',
+            aiAssist: '<?= e(base_url('api/tools/ai-assist.php')) ?>',
             customToolSave: '<?= e(base_url('index.php?page=custom-tool-save')) ?>',
             customToolsExport: '<?= e(base_url('index.php?page=custom-tools-export')) ?>',
             customToolsImportInspect: '<?= e(base_url('index.php?page=custom-tools-import-inspect')) ?>',

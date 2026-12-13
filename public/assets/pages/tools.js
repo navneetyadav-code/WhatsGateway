@@ -255,9 +255,12 @@
         }
         if (btn) { btn.disabled = true; btn.querySelector('span').textContent = 'Writing...'; }
         try {
-            const res = await fetch(baseUrl + 'api/tools/ai-assist.php', {
+            const res = await fetch(cfg.urls?.aiAssist || '/api/tools/ai-assist.php', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': toolsCsrfToken || (window.WGCore ? window.WGCore.csrfToken() : '')
+                },
                 body: JSON.stringify({ mode: 'description', tool_name: toolName, method, url })
             });
             const data = await res.json();
@@ -283,9 +286,12 @@
         }
         if (btn) { btn.disabled = true; btn.querySelector('span').textContent = 'Generating...'; }
         try {
-            const res = await fetch(baseUrl + 'api/tools/ai-assist.php', {
+            const res = await fetch(cfg.urls?.aiAssist || '/api/tools/ai-assist.php', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': toolsCsrfToken || (window.WGCore ? window.WGCore.csrfToken() : '')
+                },
                 body: JSON.stringify({ mode: 'params', tool_name: toolName, description, method, url })
             });
             const data = await res.json();
