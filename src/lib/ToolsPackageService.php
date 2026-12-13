@@ -27,18 +27,19 @@ class ToolsPackageService
      * @return array{path: string, filename: string, count: int}
      * @throws RuntimeException On archive creation failure or no tools found
      */
-    public static function exportToolsZip(int $userId, array $toolIds = []): array
+    public static function exportToolsZip(int $userId, array $toolIds = [], ?string $agentMode = null): array
     {
         $pdo = Database::pdo();
+        $mode = $agentMode !== null ? assert_valid_tool_agent_mode($agentMode) : resolve_user_active_agent_mode($userId, $pdo);
 
         if (!empty($toolIds)) {
             $inClause = implode(',', array_fill(0, count($toolIds), '?'));
-            $params = array_merge([$userId], array_map('intval', $toolIds));
-            $stmt = $pdo->prepare("SELECT * FROM ai_custom_tools WHERE user_id = ? AND id IN ($inClause) ORDER BY id ASC");
+            $params = array_merge([$userId, $mode], array_map('intval', $toolIds));
+            $stmt = $pdo->prepare("SELECT * FROM ai_custom_tools WHERE user_id = ? AND agent_mode = ? AND id IN ($inClause) ORDER BY id ASC");
             $stmt->execute($params);
         } else {
-            $stmt = $pdo->prepare('SELECT * FROM ai_custom_tools WHERE user_id = ? ORDER BY id ASC');
-            $stmt->execute([$userId]);
+            $stmt = $pdo->prepare('SELECT * FROM ai_custom_tools WHERE user_id = ? AND agent_mode = ? ORDER BY id ASC');
+            $stmt->execute([$userId, $mode]);
         }
 
         $tools = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -67,6 +68,7 @@ class ToolsPackageService
 
             $toolPayload = [
                 'schema_version' => '1.0',
+                'agent_mode' => $mode,
                 'tool_slug' => $slug,
                 'display_name' => $cleanName,
                 'category' => $category,
@@ -118,7 +120,7 @@ class ToolsPackageService
      * @return array{ok: bool, tools: array<int, array<string, mixed>>, summary: array<string, int>}
      * @throws RuntimeException On any security violation or invalid structure
      */
-    public static function inspectToolsZip(string $uploadedFilePath, int $userId): array
+    public static function inspectToolsZip(string $uploadedFilePath, int $userId, ?string $agentMode = null): array
     {
         if (!file_exists($uploadedFilePath)) {
             throw new RuntimeException('Uploaded package file could not be found.');
@@ -153,10 +155,11 @@ class ToolsPackageService
         $totalUncompressedBytes = 0;
         $discoveredTools = [];
 
-        // Fetch existing tools for this user to detect collisions
+        // Fetch existing tools for this user within the active mode to detect collisions
         $pdo = Database::pdo();
-        $existingStmt = $pdo->prepare('SELECT id, tool_slug, display_name FROM ai_custom_tools WHERE user_id = ?');
-        $existingStmt->execute([$userId]);
+        $mode = $agentMode !== null ? assert_valid_tool_agent_mode($agentMode) : resolve_user_active_agent_mode($userId, $pdo);
+        $existingStmt = $pdo->prepare('SELECT id, tool_slug, display_name FROM ai_custom_tools WHERE user_id = ? AND agent_mode = ?');
+        $existingStmt->execute([$userId, $mode]);
         $existingRows = $existingStmt->fetchAll(PDO::FETCH_ASSOC);
         $existingMap = [];
         foreach ($existingRows as $er) {
@@ -214,9 +217,16 @@ class ToolsPackageService
 
             foreach ($toolsInFile as $rawTool) {
                 if (!is_array($rawTool)) continue;
+                if (!empty($rawTool['agent_mode']) && normalize_tool_agent_mode((string) $rawTool['agent_mode']) !== $mode) {
+                    continue;
+                }
                 $sanitized = self::sanitizeToolPayload($rawTool);
                 if ($sanitized !== null) {
+                    if (!is_tool_definition_allowed_for_mode($sanitized['category'], $sanitized['execution_config'], $sanitized['tool_slug'], $mode)) {
+                        continue;
+                    }
                     $slug = $sanitized['tool_slug'];
+                    $sanitized['agent_mode'] = $mode;
                     $sanitized['exists'] = isset($existingMap[$slug]);
                     $sanitized['existing_name'] = $existingMap[$slug]['display_name'] ?? null;
                     $sanitized['existing_id'] = $existingMap[$slug]['id'] ?? null;
@@ -254,33 +264,40 @@ class ToolsPackageService
      * @param bool $overwriteExisting Whether to overwrite existing tools with matching slug
      * @return array{ok: bool, imported_count: int, new_count: int, updated_count: int}
      */
-    public static function commitImportedTools(int $userId, array $tools, bool $overwriteExisting = true): array
+    public static function commitImportedTools(int $userId, array $tools, bool $overwriteExisting = true, ?string $agentMode = null): array
     {
         $pdo = Database::pdo();
+        $mode = $agentMode !== null ? assert_valid_tool_agent_mode($agentMode) : resolve_user_active_agent_mode($userId, $pdo);
         $importedCount = 0;
         $newCount = 0;
         $updatedCount = 0;
 
         $pdo->beginTransaction();
         try {
-            $checkStmt = $pdo->prepare('SELECT id FROM ai_custom_tools WHERE user_id = ? AND tool_slug = ? LIMIT 1');
+            $checkStmt = $pdo->prepare('SELECT id FROM ai_custom_tools WHERE user_id = ? AND agent_mode = ? AND tool_slug = ? LIMIT 1');
             $insertStmt = $pdo->prepare(
                 'INSERT INTO ai_custom_tools 
-                 (user_id, tool_slug, display_name, category, description, parameters_schema, execution_config, rbac_roles, is_active)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                 (user_id, agent_mode, tool_slug, display_name, category, description, parameters_schema, execution_config, rbac_roles, is_active)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             );
             $updateStmt = $pdo->prepare(
                 'UPDATE ai_custom_tools 
                  SET display_name = ?, category = ?, description = ?, parameters_schema = ?, execution_config = ?, rbac_roles = ?, is_active = ?
-                 WHERE id = ? AND user_id = ?'
+                 WHERE id = ? AND user_id = ? AND agent_mode = ?'
             );
 
             foreach ($tools as $tool) {
+                if (!empty($tool['agent_mode']) && normalize_tool_agent_mode((string) $tool['agent_mode']) !== $mode) {
+                    continue;
+                }
                 $sanitized = self::sanitizeToolPayload($tool);
                 if ($sanitized === null) continue;
+                if (!is_tool_definition_allowed_for_mode($sanitized['category'], $sanitized['execution_config'], $sanitized['tool_slug'], $mode)) {
+                    continue;
+                }
 
                 $slug = $sanitized['tool_slug'];
-                $checkStmt->execute([$userId, $slug]);
+                $checkStmt->execute([$userId, $mode, $slug]);
                 $existingRow = $checkStmt->fetch(PDO::FETCH_ASSOC);
 
                 $paramJson = json_encode($sanitized['parameters_schema'], JSON_UNESCAPED_SLASHES);
@@ -301,13 +318,15 @@ class ToolsPackageService
                         $rolesJson,
                         $isActive,
                         $existingRow['id'],
-                        $userId
+                        $userId,
+                        $mode
                     ]);
                     $updatedCount++;
                     $importedCount++;
                 } else {
                     $insertStmt->execute([
                         $userId,
+                        $mode,
                         $slug,
                         $sanitized['display_name'],
                         $sanitized['category'],

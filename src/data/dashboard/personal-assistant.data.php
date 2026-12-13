@@ -45,7 +45,7 @@ if (isset($toolsConfig['screening_policy'])) {
 }
 
 try {
-    $activeToolsStmt = $pdo->prepare('SELECT tool_slug, display_name, description FROM ai_custom_tools WHERE user_id = ? AND is_active = 1 ORDER BY id ASC');
+    $activeToolsStmt = $pdo->prepare("SELECT tool_slug, display_name, description FROM ai_custom_tools WHERE user_id = ? AND agent_mode = 'personal' AND is_active = 1 ORDER BY id ASC");
     $activeToolsStmt->execute([$userId]);
     $activeToolsList = $activeToolsStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 } catch (\Throwable $e) {

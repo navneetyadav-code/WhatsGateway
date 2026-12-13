@@ -4,6 +4,9 @@
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200/80">
         <div class="flex items-center gap-3">
             <h1 class="text-xl font-bold text-slate-900 tracking-tight">Tools & Integrations</h1>
+            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold <?= ($agentMode ?? 'support') === 'personal' ? 'bg-violet-50 text-violet-700 border border-violet-200/80' : 'bg-emerald-50 text-emerald-700 border border-emerald-200/80' ?>">
+                <?= ($agentMode ?? 'support') === 'personal' ? 'Personal Mode' : 'Support Mode' ?>
+            </span>
             <div class="flex items-center gap-1.5">
                 <span id="invocationsBadge" class="text-xs text-slate-500 font-mono"><?= count($recentInvocations) ?> logged calls</span>
             </div>

@@ -22,15 +22,21 @@ $toolSlug = trim((string) ($input['tool_slug'] ?? ''));
 $category = trim((string) ($input['category'] ?? 'rest_api'));
 $executionConfig = is_array($input['execution_config'] ?? null) ? $input['execution_config'] : [];
 $args = is_array($input['args'] ?? null) ? $input['args'] : [];
+$agentMode = resolve_user_active_agent_mode((int) $user['id']);
 
 if (empty($executionConfig) && $toolSlug !== '') {
-    $stmt = Database::pdo()->prepare('SELECT * FROM ai_custom_tools WHERE user_id = ? AND tool_slug = ? LIMIT 1');
-    $stmt->execute([(int) $user['id'], $toolSlug]);
+    $stmt = Database::pdo()->prepare('SELECT * FROM ai_custom_tools WHERE user_id = ? AND agent_mode = ? AND tool_slug = ? LIMIT 1');
+    $stmt->execute([(int) $user['id'], $agentMode, $toolSlug]);
     $toolRow = $stmt->fetch();
-    if ($toolRow) {
-        $category = (string) $toolRow['category'];
-        $executionConfig = json_decode((string) $toolRow['execution_config'], true) ?: [];
+    if (!$toolRow) {
+        json_response(['ok' => false, 'error' => "Tool '{$toolSlug}' was not found in {$agentMode} mode."], 404);
     }
+    $category = (string) $toolRow['category'];
+    $executionConfig = json_decode((string) $toolRow['execution_config'], true) ?: [];
+}
+
+if (!is_tool_definition_allowed_for_mode($category, $executionConfig, $toolSlug, $agentMode)) {
+    json_response(['ok' => false, 'error' => "Tool '{$toolSlug}' is not permitted in {$agentMode} mode."], 403);
 }
 
 $startTime = microtime(true);

@@ -203,8 +203,21 @@ export const SYSTEM_CANCEL_TOOL = {
  */
 export function composeSkillsAndTools(intents = [], allTools = [], isPersonalMode = true, context = {}) {
   const skillDirectives = [];
+  const targetMode = context?.agentMode
+    ? (String(context.agentMode).toLowerCase() === 'personal' ? 'personal' : 'support')
+    : (isPersonalMode ? 'personal' : 'support');
+
   const activeTools = Array.isArray(allTools)
-    ? allTools.filter(t => t && t.is_active !== 0 && t.is_active !== false)
+    ? allTools.filter(t => {
+        if (!t || t.is_active === 0 || t.is_active === false) return false;
+        if (t.agent_mode && String(t.agent_mode).toLowerCase() !== targetMode) return false;
+        if (t.category === 'builtin') {
+          const handler = String(t.execution_config?.handler || t.tool_slug || '').toLowerCase();
+          if (handler === 'escalate_to_human' && targetMode !== 'support') return false;
+          if (handler === 'notify_owner' && targetMode !== 'personal') return false;
+        }
+        return true;
+      })
     : [];
 
   let candidateTools = activeTools;

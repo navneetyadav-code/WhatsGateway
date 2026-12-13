@@ -30,6 +30,7 @@ require_once __DIR__ . '/lib/ContactService.php';
 require_once __DIR__ . '/lib/CurlImporter.php';
 require_once __DIR__ . '/lib/AntiBotBypass.php';
 require_once __DIR__ . '/lib/ToolsPackageService.php';
+require_once __DIR__ . '/lib/ToolIsolation.php';
 require_once __DIR__ . '/lib/DatabaseMaintenance.php';
 require_once __DIR__ . '/lib/Crypto.php';
 require_once __DIR__ . '/lib/ApiHelper.php';
