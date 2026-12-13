@@ -99,9 +99,6 @@
                 <button type="button" onclick="filterTools('webhook', this)" class="tool-cat-btn px-2.5 py-1 rounded-md text-xs font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-all shrink-0 cursor-pointer">
                     Webhook
                 </button>
-                <button type="button" onclick="filterTools('builtin', this)" class="tool-cat-btn px-2.5 py-1 rounded-md text-xs font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-all shrink-0 cursor-pointer">
-                    Built-in
-                </button>
             </div>
 
             <div class="relative w-full sm:w-56">

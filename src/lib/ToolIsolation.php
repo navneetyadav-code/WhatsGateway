@@ -61,34 +61,13 @@ function resolve_user_active_agent_mode(int $userId, ?PDO $pdo = null): string
 }
 
 /**
- * Determine whether a built-in handler is permitted in the given assistant mode.
- */
-function is_builtin_handler_allowed_for_mode(string $handler, string $agentMode): bool
-{
-    $mode = normalize_tool_agent_mode($agentMode);
-    $cleanHandler = strtolower(trim($handler));
-
-    // Support-only built-ins
-    if ($cleanHandler === 'escalate_to_human') {
-        return $mode === 'support';
-    }
-
-    // Personal-only built-ins
-    if ($cleanHandler === 'notify_owner') {
-        return $mode === 'personal';
-    }
-
-    return true;
-}
-
-/**
  * Validate whether a tool definition (create/update/import) is allowed in the target mode.
+ * Built-in tools have been removed; only external tool categories are permitted.
  */
 function is_tool_definition_allowed_for_mode(string $category, array $executionConfig, string $toolSlug, string $agentMode): bool
 {
     if ($category === 'builtin') {
-        $handler = (string) ($executionConfig['handler'] ?? $toolSlug);
-        return is_builtin_handler_allowed_for_mode($handler, $agentMode);
+        return false;
     }
     return true;
 }

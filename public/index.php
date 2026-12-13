@@ -802,7 +802,15 @@ if ($page === 'custom-tool-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $toolSlug = preg_replace('/[^a-z0-9_]/', '_', $rawSlug);
     $displayName = trim((string) ($_POST['display_name'] ?? ''));
     $category = trim((string) ($_POST['category'] ?? 'rest_api'));
-    if (!in_array($category, ['rest_api', 'shared_env_api', 'webhook', 'builtin'], true)) {
+    if (!in_array($category, ['rest_api', 'shared_env_api', 'webhook'], true)) {
+        if ($category === 'builtin') {
+            $errMsg = 'Built-in tools have been removed; use rest_api, shared_env_api, or webhook.';
+            if (index_is_ajax()) {
+                json_response(['ok' => false, 'error' => $errMsg], 400);
+            }
+            flash('error', $errMsg);
+            redirect_to('index.php?page=tools');
+        }
         $category = 'rest_api';
     }
     $description = trim((string) ($_POST['description'] ?? ''));
@@ -899,11 +907,6 @@ if ($page === 'custom-tool-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             'target_url' => trim((string) ($_POST['webhook_url'] ?? '')),
             'timeout_ms' => max(1000, min(30000, (int) ($_POST['webhook_timeout_ms'] ?? 5000)))
         ];
-    } else {
-        // Builtin
-        $executionConfig = [
-            'handler' => $toolSlug
-        ];
     }
 
     // SEC-01: Validate target URLs against SSRF before persisting to database
@@ -949,7 +952,7 @@ if ($page === 'custom-tool-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $isActive = isset($_POST['is_active']) ? 1 : 0;
 
     if (!is_tool_definition_allowed_for_mode($category, $executionConfig, $toolSlug, $agentMode)) {
-        $errMsg = "Built-in tool '{$toolSlug}' is not permitted in {$agentMode} mode.";
+        $errMsg = "Tool '{$toolSlug}' is not permitted in {$agentMode} mode.";
         if (index_is_ajax()) {
             json_response(['ok' => false, 'error' => $errMsg], 403);
         }

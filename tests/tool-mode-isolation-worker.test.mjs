@@ -2,16 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   UniversalToolsRegistry,
-  isBuiltinHandlerAllowedForMode,
   isToolAllowedForMode
 } from '../worker/tools-engine.mjs';
 import { composeSkillsAndTools } from '../worker/intent-router.mjs';
 
-test('isBuiltinHandlerAllowedForMode and isToolAllowedForMode isolate support and personal tools', () => {
-  assert.equal(isBuiltinHandlerAllowedForMode('escalate_to_human', 'personal'), false);
-  assert.equal(isBuiltinHandlerAllowedForMode('escalate_to_human', 'support'), true);
-  assert.equal(isBuiltinHandlerAllowedForMode('notify_owner', 'support'), false);
-  assert.equal(isBuiltinHandlerAllowedForMode('notify_owner', 'personal'), true);
+test('isToolAllowedForMode isolates support/personal tools and rejects built-in tools', () => {
+  const builtinTool = { tool_slug: 'web_search', agent_mode: 'personal', category: 'builtin' };
+  assert.equal(isToolAllowedForMode(builtinTool, 'personal'), false);
+  assert.equal(isToolAllowedForMode(builtinTool, 'support'), false);
 
   const supportTool = { tool_slug: 'order_lookup', agent_mode: 'support', category: 'rest_api' };
   const personalTool = { tool_slug: 'my_calendar', agent_mode: 'personal', category: 'rest_api' };
@@ -98,7 +96,7 @@ test('UniversalToolsRegistry.executeTool blocks cross-mode execution', async () 
   assert.match(personalInSupport.error, /Mode Isolation Denied/i);
 });
 
-test('composeSkillsAndTools isolates personal and support tools', () => {
+test('composeSkillsAndTools isolates personal and support tools and strips built-in tools', () => {
   const allTools = [
     { tool_slug: 'my_calendar', agent_mode: 'personal', category: 'rest_api', is_active: 1 },
     { tool_slug: 'order_lookup', agent_mode: 'support', category: 'rest_api', is_active: 1 },
@@ -109,14 +107,14 @@ test('composeSkillsAndTools isolates personal and support tools', () => {
   const personalRes = composeSkillsAndTools([], allTools, true, { agentMode: 'personal', callerRole: 'admin' });
   const personalSlugs = personalRes.filteredTools.map(t => t.tool_slug);
   assert.equal(personalSlugs.includes('my_calendar'), true);
-  assert.equal(personalSlugs.includes('notify_owner'), true);
+  assert.equal(personalSlugs.includes('notify_owner'), false);
   assert.equal(personalSlugs.includes('order_lookup'), false);
   assert.equal(personalSlugs.includes('escalate_to_human'), false);
 
   const supportRes = composeSkillsAndTools([], allTools, false, { agentMode: 'support', callerRole: 'admin' });
   const supportSlugs = supportRes.filteredTools.map(t => t.tool_slug);
   assert.equal(supportSlugs.includes('order_lookup'), true);
-  assert.equal(supportSlugs.includes('escalate_to_human'), true);
+  assert.equal(supportSlugs.includes('escalate_to_human'), false);
   assert.equal(supportSlugs.includes('my_calendar'), false);
   assert.equal(supportSlugs.includes('notify_owner'), false);
 });

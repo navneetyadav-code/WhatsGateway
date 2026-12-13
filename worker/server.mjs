@@ -35,7 +35,7 @@ import { ChatFactMemory } from './chat-fact-memory.mjs';
 import { ChatPresenceManager } from './chat-presence.mjs';
 import { ChatResolutionEngine } from './chat-resolution.mjs';
 import { detectIntents, composeSkillsAndTools, getRelevantTrainingExamples } from './intent-router.mjs';
-import { UniversalToolsRegistry, NOTIFY_OWNER_TOOL_DEF } from './tools-engine.mjs';
+import { UniversalToolsRegistry } from './tools-engine.mjs';
 import { decryptCredential, signWebhookPayload } from './crypto-helper.mjs';
 import { normalizeVoiceConfig, transcribeAudio } from './voice-transcriber.mjs';
 import {
@@ -2197,9 +2197,6 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                               ownerName: aiSettings.owner_name || '',
                               ownerEmail: aiSettings.owner_email || ''
                             });
-                            if (isPersonalMode && !isAdminCaller && !filteredTools.some(t => t.tool_slug === 'notify_owner')) {
-                              filteredTools.push(NOTIFY_OWNER_TOOL_DEF);
-                            }
 
                             // In Personal Assistant mode, business customer support knowledge base retrieval is strictly banned/disabled!
                             const relevantChunks = isPersonalMode ? [] : await retrieveRelevantKnowledge(db, userId, consolidatedText, 3, 0.15);

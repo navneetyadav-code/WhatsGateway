@@ -151,31 +151,6 @@ export const SYSTEM_CONFIRM_TOOL = {
   is_active: true
 };
 
-/**
- * System tool declaration for cancel_pending_action
- */
-
-/**
- * System tool declaration for inspect_recent_actions
- */
-export const SYSTEM_INSPECT_TOOL = {
-  tool_slug: 'inspect_recent_actions',
-  display_name: '🔍 Inspect Recent Actions',
-  category: 'system_action',
-  description: 'Inspect verified recent executed actions and their exact parameters from this conversation history (e.g. to recall what email was drafted or sent, review recently executed tool arguments, or verify action parameters).',
-  parameters_schema: {
-    type: 'OBJECT',
-    properties: {
-      limit: {
-        type: 'INTEGER',
-        description: 'Number of recent executed actions to retrieve (1 to 5, default 2).'
-      }
-    }
-  },
-  rbac_roles: ['admin'],
-  is_active: true
-};
-
 export const SYSTEM_CANCEL_TOOL = {
   tool_slug: 'cancel_pending_action',
   display_name: '❌ Cancel Pending Action',
@@ -210,12 +185,8 @@ export function composeSkillsAndTools(intents = [], allTools = [], isPersonalMod
   const activeTools = Array.isArray(allTools)
     ? allTools.filter(t => {
         if (!t || t.is_active === 0 || t.is_active === false) return false;
+        if (t.category === 'builtin') return false;
         if (t.agent_mode && String(t.agent_mode).toLowerCase() !== targetMode) return false;
-        if (t.category === 'builtin') {
-          const handler = String(t.execution_config?.handler || t.tool_slug || '').toLowerCase();
-          if (handler === 'escalate_to_human' && targetMode !== 'support') return false;
-          if (handler === 'notify_owner' && targetMode !== 'personal') return false;
-        }
         return true;
       })
     : [];
@@ -253,11 +224,6 @@ export function composeSkillsAndTools(intents = [], allTools = [], isPersonalMod
       `• If approved (e.g. user says "yes", "confirm", "proceed", "send", "bhej do"), call confirm_pending_action with action_code="${pa.action_code}".\n` +
       `• If cancelled (e.g. user says "no", "cancel", "stop", "mat bhejo"), call cancel_pending_action with action_code="${pa.action_code}".`
     );
-  }
-
-  // Action Audit Inspection Tool: Only expose to owner/admin callers
-  if (isOwnerCaller && !candidateTools.some(t => t.tool_slug === 'inspect_recent_actions')) {
-    candidateTools.push(SYSTEM_INSPECT_TOOL);
   }
 
   return {
