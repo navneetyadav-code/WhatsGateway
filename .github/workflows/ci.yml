@@ -54,6 +54,7 @@ jobs:
           php tests/batch7-reauth-behavioral.test.php
           php tests/tool-mode-isolation-behavioral.test.php
           php tests/db-sessions-and-batch8b-behavioral.test.php
+          php tests/batch8a-secret-encryption-behavioral.test.php
 
   node-ci:
     name: Node.js Worker Lint, Audit & Tests
@@ -110,7 +111,8 @@ jobs:
             tests/prompt-injection-bounds.test.mjs \
             tests/batch7-node-ssrf-behavioral.test.mjs \
             tests/tool-acl-and-intent-hardening.test.mjs \
-            tests/tool-mode-isolation-worker.test.mjs
+            tests/tool-mode-isolation-worker.test.mjs \
+            tests/batch8a-node-secret-decryption.test.mjs
 
   docker-ci:
     name: Docker & Compose Build Check

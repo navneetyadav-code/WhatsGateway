@@ -60,7 +60,7 @@ final class AiProviderClient
             $keysByProvider['gemini'][] = [
                 'id' => null,
                 'provider' => 'gemini',
-                'api_key' => $settings['gemini_api_key'],
+                'api_key' => decrypt_credential((string) $settings['gemini_api_key']),
                 'model' => $settings['gemini_model'] ?? 'gemini-3.5-flash',
                 'label' => 'Legacy Gemini Key',
             ];
@@ -69,7 +69,7 @@ final class AiProviderClient
             $keysByProvider['groq'][] = [
                 'id' => null,
                 'provider' => 'groq',
-                'api_key' => $settings['groq_api_key'],
+                'api_key' => decrypt_credential((string) $settings['groq_api_key']),
                 'model' => $settings['groq_model'] ?? 'openai/gpt-oss-120b',
                 'label' => 'Legacy Groq Key',
             ];
@@ -79,7 +79,7 @@ final class AiProviderClient
             $entry = [
                 'id' => null,
                 'provider' => 'openrouter',
-                'api_key' => $legacyCustomKey,
+                'api_key' => decrypt_credential((string) $legacyCustomKey),
                 'model' => $settings['custom_model'] ?? ($settings['openrouter_model'] ?? 'meta-llama/llama-3.3-70b-instruct:free'),
                 'endpoint' => $settings['custom_endpoint'] ?? '',
                 'label' => 'Legacy OpenRouter/Custom Key',

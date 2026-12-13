@@ -144,3 +144,36 @@ export function signWebhookPayload(secret, timestamp, bodyString) {
     .update(`${String(timestamp)}.${String(bodyString)}`)
     .digest('hex');
 }
+
+export function isSensitiveHeaderName(name) {
+  const lower = String(name || '').trim().toLowerCase();
+  if (['authorization', 'proxy-authorization', 'x-api-key', 'api-key', 'x-auth-token', 'cookie', 'set-cookie'].includes(lower)) {
+    return true;
+  }
+  return /(token|secret|password|api[-_]?key)/i.test(lower);
+}
+
+/**
+ * Returns a shallow-cloned execution_config with sensitive headers/tokens decrypted.
+ */
+export function decryptExecutionConfigSecrets(config) {
+  if (!config || typeof config !== 'object') {
+    return config;
+  }
+  const copy = { ...config };
+  if (copy.headers && typeof copy.headers === 'object' && !Array.isArray(copy.headers)) {
+    const decHeaders = { ...copy.headers };
+    for (const [name, val] of Object.entries(decHeaders)) {
+      if (typeof val === 'string' && isSensitiveHeaderName(name)) {
+        decHeaders[name] = decryptCredential(val);
+      }
+    }
+    copy.headers = decHeaders;
+  }
+  for (const field of ['auth_token', 'api_key', 'bearer_token', 'secret']) {
+    if (typeof copy[field] === 'string' && copy[field] !== '') {
+      copy[field] = decryptCredential(copy[field]);
+    }
+  }
+  return copy;
+}

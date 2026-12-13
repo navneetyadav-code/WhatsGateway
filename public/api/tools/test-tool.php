@@ -24,20 +24,27 @@ $executionConfig = is_array($input['execution_config'] ?? null) ? $input['execut
 $args = is_array($input['args'] ?? null) ? $input['args'] : [];
 $agentMode = resolve_user_active_agent_mode((int) $user['id']);
 
-if (empty($executionConfig) && $toolSlug !== '') {
+if ($toolSlug !== '') {
     $stmt = Database::pdo()->prepare('SELECT * FROM ai_custom_tools WHERE user_id = ? AND agent_mode = ? AND tool_slug = ? LIMIT 1');
     $stmt->execute([(int) $user['id'], $agentMode, $toolSlug]);
     $toolRow = $stmt->fetch();
-    if (!$toolRow) {
-        json_response(['ok' => false, 'error' => "Tool '{$toolSlug}' was not found in {$agentMode} mode."], 404);
+    if (empty($executionConfig)) {
+        if (!$toolRow) {
+            json_response(['ok' => false, 'error' => "Tool '{$toolSlug}' was not found in {$agentMode} mode."], 404);
+        }
+        $category = (string) $toolRow['category'];
+        $executionConfig = json_decode((string) $toolRow['execution_config'], true) ?: [];
+    } elseif ($toolRow) {
+        $dbExecConfig = json_decode((string) $toolRow['execution_config'], true) ?: [];
+        $executionConfig = encrypt_execution_config_secrets($executionConfig, $dbExecConfig);
     }
-    $category = (string) $toolRow['category'];
-    $executionConfig = json_decode((string) $toolRow['execution_config'], true) ?: [];
 }
 
 if (!is_tool_definition_allowed_for_mode($category, $executionConfig, $toolSlug, $agentMode)) {
     json_response(['ok' => false, 'error' => "Tool '{$toolSlug}' is not permitted in {$agentMode} mode."], 403);
 }
+
+$executionConfig = decrypt_execution_config_secrets($executionConfig);
 
 $startTime = microtime(true);
 

@@ -63,7 +63,8 @@ class ToolsPackageService
             $category = (string) ($tool['category'] ?? 'rest_api');
 
             $paramSchema = !empty($tool['parameters_schema']) ? json_decode((string) $tool['parameters_schema'], true) : [];
-            $execConfig = !empty($tool['execution_config']) ? json_decode((string) $tool['execution_config'], true) : [];
+            $rawExecConfig = !empty($tool['execution_config']) ? json_decode((string) $tool['execution_config'], true) : [];
+            $execConfig = is_array($rawExecConfig) ? mask_execution_config_secrets($rawExecConfig, '__REDACTED__') : [];
             $roles = !empty($tool['rbac_roles']) ? json_decode((string) $tool['rbac_roles'], true) : ['guest', 'customer', 'admin'];
 
             $toolPayload = [
@@ -274,7 +275,7 @@ class ToolsPackageService
 
         $pdo->beginTransaction();
         try {
-            $checkStmt = $pdo->prepare('SELECT id FROM ai_custom_tools WHERE user_id = ? AND agent_mode = ? AND tool_slug = ? LIMIT 1');
+            $checkStmt = $pdo->prepare('SELECT id, execution_config FROM ai_custom_tools WHERE user_id = ? AND agent_mode = ? AND tool_slug = ? LIMIT 1');
             $insertStmt = $pdo->prepare(
                 'INSERT INTO ai_custom_tools 
                  (user_id, agent_mode, tool_slug, display_name, category, description, parameters_schema, execution_config, rbac_roles, is_active)
@@ -300,8 +301,12 @@ class ToolsPackageService
                 $checkStmt->execute([$userId, $mode, $slug]);
                 $existingRow = $checkStmt->fetch(PDO::FETCH_ASSOC);
 
+                $existingExecConfig = (!empty($existingRow['execution_config']))
+                    ? (json_decode((string) $existingRow['execution_config'], true) ?: null)
+                    : null;
+                $encryptedExec = encrypt_execution_config_secrets($sanitized['execution_config'], $existingExecConfig);
                 $paramJson = json_encode($sanitized['parameters_schema'], JSON_UNESCAPED_SLASHES);
-                $execJson = json_encode($sanitized['execution_config'], JSON_UNESCAPED_SLASHES);
+                $execJson = json_encode($encryptedExec, JSON_UNESCAPED_SLASHES);
                 $rolesJson = json_encode($sanitized['rbac_roles']);
                 $isActive = (int) ($sanitized['is_active'] ?? 1);
 

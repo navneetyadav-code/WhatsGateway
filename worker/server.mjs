@@ -1828,6 +1828,13 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
             continue;
           }
 
+          // Decrypt legacy AI keys stored in ai_agent_settings (passes through plaintext for transition)
+          for (const keyCol of ['gemini_api_key', 'groq_api_key', 'custom_api_key', 'openrouter_api_key']) {
+            if (aiSettings[keyCol]) {
+              aiSettings[keyCol] = decryptCredential(aiSettings[keyCol]);
+            }
+          }
+
           const isPersonalMode = aiSettings.agent_mode === 'personal';
           const isAiActive = isPersonalMode
             ? Number(aiSettings.enabled ?? 1) === 1
@@ -2915,14 +2922,16 @@ async function deliverWebhookJob(job) {
   };
 
   if (webhook.secret) {
-    const sig = signWebhookPayload(webhook.secret, timestamp, bodyString);
+    const plainSecret = decryptCredential(webhook.secret);
+    const sig = signWebhookPayload(plainSecret, timestamp, bodyString);
     headers['X-WA-Hub-Signature'] = sig;
     headers['X-Hub-Signature-256'] = `sha256=${sig}`;
   }
 
   // Secret rotation support: if secondary secret exists, sign with that too
   if (webhook.secret_alt) {
-    const oldSig = signWebhookPayload(webhook.secret_alt, timestamp, bodyString);
+    const plainAltSecret = decryptCredential(webhook.secret_alt);
+    const oldSig = signWebhookPayload(plainAltSecret, timestamp, bodyString);
     headers['X-WA-Hub-Signature-Old'] = oldSig;
   }
 
