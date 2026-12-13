@@ -1550,8 +1550,11 @@ curl -X POST "<?= e(public_url('api/meta-messages.php')) ?>" \
             var simDynamicBubble = document.getElementById('sim-dynamic-bubble');
             var simTypingIndicator = document.getElementById('sim-typing-indicator');
             var simBackBtn = document.getElementById('sim-back-btn');
+            var simTimers = [];
 
             function resetPhoneSimulation() {
+                simTimers.forEach(function (timerId) { clearTimeout(timerId); });
+                simTimers = [];
                 if (simBtn) {
                     simBtn.disabled = false;
                     simBtn.setAttribute('aria-busy', 'false');
@@ -1584,12 +1587,12 @@ curl -X POST "<?= e(public_url('api/meta-messages.php')) ?>" \
                         simDynamicBubble.classList.add('opacity-0', 'translate-y-3');
                     }
 
-                    setTimeout(function () {
+                    simTimers.push(setTimeout(function () {
                         simBadge.textContent = 'Composing...';
                         simBadge.className = 'text-[9px] font-mono font-bold text-sky-700 bg-sky-50 px-1.5 py-0.5 rounded';
-                    }, 600);
+                    }, 600));
 
-                    setTimeout(function () {
+                    simTimers.push(setTimeout(function () {
                         if (simTypingIndicator) {
                             simTypingIndicator.classList.add('hidden');
                         }
@@ -1600,13 +1603,13 @@ curl -X POST "<?= e(public_url('api/meta-messages.php')) ?>" \
                         simBadge.textContent = 'Delivered ✓✓';
                         simBadge.className = 'text-[9px] font-mono font-bold text-wa-teal bg-emerald-50 px-1.5 py-0.5 rounded';
                         
-                        setTimeout(function () {
+                        simTimers.push(setTimeout(function () {
                             simBtn.disabled = false;
                             simBtn.setAttribute('aria-busy', 'false');
                             simBadge.textContent = '200 OK';
                             simBadge.className = 'text-[9px] font-mono font-bold text-wa-teal bg-emerald-50 px-1.5 py-0.5 rounded';
-                        }, 3000);
-                    }, 1400);
+                        }, 3000));
+                    }, 1400));
                 });
             }
 
@@ -1895,7 +1898,7 @@ curl -X POST "<?= e(public_url('api/meta-messages.php')) ?>" \
                         setTimeout(function () {
                             if (terminalLogs) {
                                 var logLine = document.createElement('div');
-                                logLine.className = 'flex items-center gap-1.5 animate-event-slide text-[11px] font-mono';
+                                logLine.className = 'flex items-center gap-1.5 animate-event-in text-[11px] font-mono';
                                 logLine.innerHTML = '<span class="text-wa-green font-bold">&rsaquo;</span> <span>' + logText + '</span>';
                                 terminalLogs.appendChild(logLine);
                             }
@@ -1945,11 +1948,20 @@ curl -X POST "<?= e(public_url('api/meta-messages.php')) ?>" \
                     }
 
                     function showSuccess() {
+                        if (btn.dataset.copyFeedback === '1') return;
+                        btn.dataset.copyFeedback = '1';
                         var originalHtml = btn.innerHTML;
+                        var label = btn.querySelector('#copy-btn-text');
+                        if (label) {
+                            label.textContent = 'Copied!';
+                        } else {
+                            btn.innerHTML = '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>';
+                        }
                         btn.classList.add('text-wa-green');
                         setTimeout(function () {
                             btn.innerHTML = originalHtml;
                             btn.classList.remove('text-wa-green');
+                            delete btn.dataset.copyFeedback;
                         }, 2000);
                     }
                 });
@@ -2041,7 +2053,8 @@ curl -X POST "<?= e(public_url('api/meta-messages.php')) ?>" \
                     if (simBubbleText) {
                         simBubbleText.innerHTML = msg;
                     }
-                    if (simBtn && !simBtn.disabled) {
+                    if (simBtn) {
+                        if (simBtn.disabled) resetPhoneSimulation();
                         simBtn.click();
                     }
                 });
@@ -2062,7 +2075,7 @@ curl -X POST "<?= e(public_url('api/meta-messages.php')) ?>" \
                 if (!isWebhookStreaming || !webhookStreamContainer) return;
                 var evt = webhookEventsPool[Math.floor(Math.random() * webhookEventsPool.length)];
                 var card = document.createElement('div');
-                card.className = 'p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-start justify-between gap-3 animate-event-slide';
+                card.className = 'p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-start justify-between gap-3 animate-event-in';
                 card.innerHTML = '<div>' +
                     '<div class="flex items-center gap-2 mb-1">' +
                     '<span class="px-2 py-0.5 rounded text-[10px] font-bold ' + evt.badgeClass + '">' + evt.type + '</span>' +
