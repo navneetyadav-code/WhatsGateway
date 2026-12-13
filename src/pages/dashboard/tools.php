@@ -318,7 +318,7 @@
         </div>
 
         <!-- Drawer Body -->
-        <form id="customToolForm" onsubmit="handleCustomToolSubmit(event)" class="flex-1 overflow-y-auto custom-scrollbar p-6 space-y-5">
+        <form id="customToolForm" autocomplete="off" onsubmit="handleCustomToolSubmit(event)" class="flex-1 overflow-y-auto custom-scrollbar p-6 space-y-5">
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
             <input type="hidden" name="tool_id" id="modalToolId" value="0">
 
@@ -395,7 +395,7 @@
                                 <option value="raw">Raw Header</option>
                             </select>
                             <div id="modalRestAuthTokenWrap" class="hidden flex-1 relative">
-                                <input type="password" id="modalRestAuthToken" oninput="syncRestAuthHidden()" placeholder="Paste token or API key..." class="w-full text-xs font-mono pl-3 pr-8 py-2 border border-slate-300 rounded-md bg-white focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900">
+                                <input type="text" id="modalRestAuthToken" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" oninput="syncRestAuthHidden()" placeholder="Paste token or API key..." class="secret-mask w-full text-xs font-mono pl-3 pr-8 py-2 border border-slate-300 rounded-md bg-white focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900">
                                 <button type="button" onclick="toggleAuthTokenVisibility()" class="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-slate-700 cursor-pointer" aria-label="Show/hide token">
                                     <i id="modalAuthEyeIcon" data-lucide="eye" class="w-3.5 h-3.5"></i>
                                 </button>
@@ -420,7 +420,7 @@
                         </div>
                         <div>
                             <label class="block text-xs font-medium text-slate-800 mb-1">Bearer Token</label>
-                            <input type="password" name="shared_live_token" id="modalSharedLiveToken" placeholder="Secret Token..." class="w-full text-xs font-mono px-3 py-2 border border-slate-300 rounded-md bg-white">
+                            <input type="text" name="shared_live_token" id="modalSharedLiveToken" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Secret Token..." class="secret-mask w-full text-xs font-mono px-3 py-2 border border-slate-300 rounded-md bg-white">
                         </div>
                     </div>
                 </div>

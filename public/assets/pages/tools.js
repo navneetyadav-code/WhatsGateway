@@ -245,10 +245,10 @@
         const tokenEl = document.getElementById('modalRestAuthToken');
         const eyeEl = document.getElementById('modalAuthEyeIcon');
         if (!tokenEl) return;
-        const show = tokenEl.type === 'password';
-        tokenEl.type = show ? 'text' : 'password';
+        const isMasked = tokenEl.classList.contains('secret-mask');
+        tokenEl.classList.toggle('secret-mask', !isMasked);
         if (eyeEl) {
-            eyeEl.setAttribute('data-lucide', show ? 'eye-off' : 'eye');
+            eyeEl.setAttribute('data-lucide', isMasked ? 'eye-off' : 'eye');
             if (window.refreshLucideIcons) window.refreshLucideIcons(eyeEl.parentElement);
         }
     }

@@ -787,7 +787,7 @@ $preparedAiKeys = array_map(static function (array $k): array {
                     <span id="keyOptionalNotice" class="text-[10px] text-slate-400 hidden">(Unchanged if blank)</span>
                 </div>
                 <div class="relative">
-                    <input type="password" id="keyString" name="api_key" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" placeholder="AIzaSy... or gsk_..." class="w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 rounded-lg border border-slate-200 px-3 py-2 pr-9 bg-white font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
+                    <input type="text" id="keyString" name="api_key" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="AIzaSy... or gsk_..." class="secret-mask w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 rounded-lg border border-slate-200 px-3 py-2 pr-9 bg-white font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
                     <button type="button" onclick="togglePasswordVisibility('keyString')" class="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-700 cursor-pointer" aria-label="Toggle visibility">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                     </button>
@@ -885,7 +885,7 @@ $preparedAiKeys = array_map(static function (array $k): array {
                         <span id="smtpOptionalNotice" class="text-[10px] text-slate-400 hidden">(Unchanged)</span>
                     </div>
                     <div class="relative">
-                        <input type="password" id="smtpPassword" name="password" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" placeholder="App password" class="w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 rounded-lg border border-slate-200 px-3 py-2 pr-9 bg-white font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
+                        <input type="text" id="smtpPassword" name="password" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="App password" class="secret-mask w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 rounded-lg border border-slate-200 px-3 py-2 pr-9 bg-white font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
                         <button type="button" onclick="togglePasswordVisibility('smtpPassword')" class="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-700 cursor-pointer" aria-label="Toggle visibility">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                         </button>

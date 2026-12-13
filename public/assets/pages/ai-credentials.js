@@ -215,10 +215,15 @@
         }
     });
 
-    // 3. Password Visibility Toggle
+    // 3. Password / Secret Mask Visibility Toggle
     window.togglePasswordVisibility = function (fieldId) {
         const field = document.getElementById(fieldId);
-        if (field) field.type = field.type === 'password' ? 'text' : 'password';
+        if (!field) return;
+        if (field.type === 'text') {
+            field.classList.toggle('secret-mask');
+        } else {
+            field.type = field.type === 'password' ? 'text' : 'password';
+        }
     };
 
     // 4. Provider switcher inside AI Key modal

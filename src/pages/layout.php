@@ -120,6 +120,7 @@ $isSupportMode = $ctx['isSupportMode'];
     <script src="<?= e(base_url('assets/core.js')) ?>?v=<?= @filemtime(dirname(__DIR__, 2) . '/public/assets/core.js') ?: 1 ?>"></script>
     <style>
         .iti { width: 100%; }
+        .secret-mask { -webkit-text-security: disc; text-security: disc; }
         body {
             background-color: #FBFBFC;
             color: #0F172A;
