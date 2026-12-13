@@ -57,7 +57,8 @@ async function loadToolDeclarations(toolsContext, providerLabel) {
  * Execute a single tool call after checking caller ACL.
  */
 async function executeToolWithAcl(fnName, fnArgs, userTools, toolsContext) {
-  const aclCheck = validateToolAcl(fnName, toolsContext.callerRole || 'guest');
+  const toolObj = Array.isArray(userTools) ? userTools.find(t => t.tool_slug === fnName) || null : null;
+  const aclCheck = validateToolAcl(fnName, toolsContext.callerRole || 'guest', toolObj);
   if (!aclCheck.allowed) {
     return { error: aclCheck.reason };
   }

@@ -147,7 +147,7 @@ export const SYSTEM_CONFIRM_TOOL = {
       }
     }
   },
-  rbac_roles: ['admin', 'customer', 'guest'],
+  rbac_roles: ['admin'],
   is_active: true
 };
 
@@ -172,7 +172,7 @@ export const SYSTEM_INSPECT_TOOL = {
       }
     }
   },
-  rbac_roles: ['admin', 'customer', 'guest'],
+  rbac_roles: ['admin'],
   is_active: true
 };
 
@@ -191,7 +191,7 @@ export const SYSTEM_CANCEL_TOOL = {
       }
     }
   },
-  rbac_roles: ['admin', 'customer', 'guest'],
+  rbac_roles: ['admin'],
   is_active: true
 };
 
@@ -227,8 +227,10 @@ export function composeSkillsAndTools(intents = [], allTools = [], isPersonalMod
       .map(s => s.tool);
   }
 
-  // Universal Two-Phase State Injection: If there is an active pending action awaiting approval
-  if (context?.pendingAction) {
+  const isOwnerCaller = !context?.callerRole || context.callerRole === 'admin';
+
+  // Universal Two-Phase State Injection: Only for owner/admin callers
+  if (isOwnerCaller && context?.pendingAction) {
     const pa = context.pendingAction;
     candidateTools = [SYSTEM_CONFIRM_TOOL, SYSTEM_CANCEL_TOOL, ...candidateTools];
     skillDirectives.push(
@@ -240,9 +242,8 @@ export function composeSkillsAndTools(intents = [], allTools = [], isPersonalMod
     );
   }
 
-  
-  // Action Audit Inspection Tool: Always expose so model can recall recently executed actions
-  if (!candidateTools.some(t => t.tool_slug === 'inspect_recent_actions')) {
+  // Action Audit Inspection Tool: Only expose to owner/admin callers
+  if (isOwnerCaller && !candidateTools.some(t => t.tool_slug === 'inspect_recent_actions')) {
     candidateTools.push(SYSTEM_INSPECT_TOOL);
   }
 

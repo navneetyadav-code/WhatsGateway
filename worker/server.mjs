@@ -2183,6 +2183,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                             const allUserTools = await UniversalToolsRegistry.loadUserTools(userId, db);
                             const { activeIntents, filteredTools, skillDirectives } = composeSkillsAndTools(detectedIntents, allUserTools, isPersonalMode, {
                               pendingAction,
+                              callerRole: isAdminCaller ? 'admin' : 'guest',
                               userMessage: consolidatedText,
                               ownerName: aiSettings.owner_name || '',
                               ownerEmail: aiSettings.owner_email || ''

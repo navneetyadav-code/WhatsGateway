@@ -106,7 +106,8 @@ jobs:
             tests/database-init.test.mjs \
             tests/messaging-integrity.test.mjs \
             tests/prompt-injection-bounds.test.mjs \
-            tests/batch7-node-ssrf-behavioral.test.mjs
+            tests/batch7-node-ssrf-behavioral.test.mjs \
+            tests/tool-acl-and-intent-hardening.test.mjs
 
   docker-ci:
     name: Docker & Compose Build Check
