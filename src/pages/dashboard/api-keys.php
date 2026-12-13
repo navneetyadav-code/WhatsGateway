@@ -385,6 +385,13 @@
                         <span class="text-[11px] sm:text-[12px] font-medium text-slate-700">Humanized delivery</span>
                     </label>
 
+                    <?php if (!has_recent_reauth($_SESSION) && !empty($user['password_hash'])): ?>
+                    <div class="pt-1">
+                        <label class="block text-[11px] font-semibold text-slate-700 mb-1">Current Password (Required to mint key)</label>
+                        <input name="current_password" type="password" required autocomplete="current-password" placeholder="Confirm account password" class="block w-full px-3 py-1.5 text-[12px] border border-slate-200 rounded-lg bg-white">
+                    </div>
+                    <?php endif; ?>
+
                     <div class="pt-3 border-t border-slate-100 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2">
                         <button type="button" onclick="closeCreateModal()" class="px-3.5 py-2 text-[12px] font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer text-center">
                             Cancel

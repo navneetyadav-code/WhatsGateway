@@ -313,6 +313,78 @@ function update_user_password(int $userId, string $newPassword, ?PDO $pdo = null
     } else {
         $pdo->prepare('INSERT INTO user_security (user_id, password_set) VALUES (?, 1)')->execute([$userId]);
     }
+
+    if (function_exists('invalidate_user_sessions')) {
+        $currentSid = (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_ACTIVE) ? (session_id() ?: null) : null;
+        invalidate_user_sessions($userId, $currentSid, $pdo);
+    }
+}
+
+function mark_reauth_verified(array &$session): void
+{
+    $session['reauth_verified_at'] = time();
+}
+
+function has_recent_reauth(array $session, int $ttlSeconds = 900): bool
+{
+    $ts = (int) ($session['reauth_verified_at'] ?? 0);
+    return $ts > 0 && (time() - $ts) <= $ttlSeconds;
+}
+
+/**
+ * Verify recent re-authentication or validate current password / TOTP for high-authority actions
+ * (API key minting, webhook target/secret changes, WhatsApp device pairing).
+ *
+ * @return array{ok: bool, error?: string}
+ */
+function verify_action_reauth(int $userId, string $userEmail, array $input, array &$session, ?PDO $pdo = null, int $ttlSeconds = 900): array
+{
+    if (has_recent_reauth($session, $ttlSeconds)) {
+        return ['ok' => true];
+    }
+
+    $db = $pdo ?? Database::pdo();
+    $reauthKey = reauth_throttle_key($userId, $userEmail);
+    if ($lockMsg = check_reauth_lockout($reauthKey, $db)) {
+        return ['ok' => false, 'error' => $lockMsg];
+    }
+
+    $password = (string) ($input['current_password'] ?? ($input['password'] ?? ''));
+    $pwCheck = verify_user_current_password($userId, $password, $db);
+
+    if ($pwCheck['has_password']) {
+        if ($pwCheck['valid']) {
+            if (function_exists('clear_failed_logins')) {
+                clear_failed_logins($reauthKey, $db);
+            }
+            mark_reauth_verified($session);
+            return ['ok' => true];
+        }
+        if (function_exists('record_failed_login')) {
+            record_failed_login($reauthKey, $db);
+        }
+        return ['ok' => false, 'error' => 'Please enter your current password to confirm this action.'];
+    }
+
+    // Passwordless (Google-only) user: if TOTP is enabled, verify TOTP code; otherwise session is the sole factor
+    $sec = get_user_security($userId, $db);
+    if (!empty($sec['totp_enabled']) && !empty($sec['totp_secret'])) {
+        $code = trim((string) ($input['totp_code'] ?? ''));
+        if ($code !== '' && totp_verify((string) $sec['totp_secret'], $code)) {
+            if (function_exists('clear_failed_logins')) {
+                clear_failed_logins($reauthKey, $db);
+            }
+            mark_reauth_verified($session);
+            return ['ok' => true];
+        }
+        if (function_exists('record_failed_login')) {
+            record_failed_login($reauthKey, $db);
+        }
+        return ['ok' => false, 'error' => 'Please enter your 6-digit authenticator code to confirm this action.'];
+    }
+
+    mark_reauth_verified($session);
+    return ['ok' => true];
 }
 
 function reauth_throttle_key(int $userId, string $userEmail): string
@@ -332,6 +404,17 @@ function check_reauth_lockout(string $reauthKey, ?PDO $pdo = null): ?string
         return "Too many failed security confirmation attempts. Please wait {$mins} minute(s) before trying again.";
     }
     return null;
+}
+
+function rotate_privileged_session(int $userId, PDO $db, array &$session): void
+{
+    if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_ACTIVE) {
+        session_regenerate_id(true);
+        if (function_exists('invalidate_user_sessions')) {
+            invalidate_user_sessions($userId, session_id() ?: null, $db);
+        }
+    }
+    mark_reauth_verified($session);
 }
 
 function handle_security_post_action(
@@ -376,6 +459,7 @@ function handle_security_post_action(
         }
 
         update_user_password($userId, $newPassword, $db);
+        rotate_privileged_session($userId, $db, $session);
         return ['status' => 'success', 'message' => 'Your account password has been updated.', 'redirect' => $redirectBase];
     }
 
@@ -403,6 +487,7 @@ function handle_security_post_action(
         }
 
         update_user_password($userId, $newPassword, $db);
+        rotate_privileged_session($userId, $db, $session);
         return [
             'status' => 'success',
             'message' => 'Password set successfully. You can now use your password or Google to sign in.',
@@ -450,6 +535,7 @@ function handle_security_post_action(
         $backupCodes = enable_user_totp($userId, $secret, $db);
         unset($session['pending_totp_secret']);
         $session['newly_generated_backup_codes'] = $backupCodes;
+        rotate_privileged_session($userId, $db, $session);
         return ['status' => 'success', 'message' => 'Two-factor authentication (TOTP) has been enabled.', 'redirect' => $redirectBase];
     }
 
@@ -490,6 +576,7 @@ function handle_security_post_action(
 
         if ($action === 'disable_totp') {
             disable_user_totp($userId, $db);
+            rotate_privileged_session($userId, $db, $session);
             return ['status' => 'success', 'message' => 'Two-factor authentication has been disabled.', 'redirect' => $redirectBase];
         }
 
@@ -535,6 +622,7 @@ function handle_security_post_action(
         }
 
         unlink_google_account($userId, $db);
+        rotate_privileged_session($userId, $db, $session);
         return [
             'status' => 'success',
             'message' => 'Google account disconnected successfully. You can now sign in using your email and password.',
