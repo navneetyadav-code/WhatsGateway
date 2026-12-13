@@ -54,7 +54,8 @@ foreach ($headers as $hk => $hv) {
 $bodyTemplate = $exec['body_template'] ?? null;
 if (is_array($bodyTemplate)) {
     // Normalize common email payload keys into {from}, {to}, {subject}, {text}, {html}
-    $normalizeEmailFields = static function (array $node) use (&$normalizeEmailFields): array {
+    $normalizeEmailFields = static function (array $node, string $parentKey = '') use (&$normalizeEmailFields): array {
+        $isSenderContext = in_array(strtolower($parentKey), ['sender', 'from'], true);
         foreach ($node as $k => $v) {
             $lk = strtolower((string) $k);
             if (is_string($v)) {
@@ -68,11 +69,16 @@ if (is_array($bodyTemplate)) {
                     $node[$k] = '{from}';
                 } elseif ($lk === 'to' && str_contains($v, '@')) {
                     $node[$k] = '{to}';
+                } elseif ($isSenderContext && $lk === 'email' && str_contains($v, '@')) {
+                    $node[$k] = '{from_email}';
+                } elseif ($isSenderContext && $lk === 'name') {
+                    $node[$k] = '{from_name}';
                 } elseif ($lk === 'email' && str_contains($v, '@')) {
                     $node[$k] = '{to}';
                 }
             } elseif (is_array($v)) {
-                $node[$k] = $normalizeEmailFields($v);
+                $nextParent = is_string($k) ? $k : $parentKey;
+                $node[$k] = $normalizeEmailFields($v, $nextParent);
             }
         }
         return $node;

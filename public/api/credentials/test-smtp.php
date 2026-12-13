@@ -48,9 +48,12 @@ if ($id !== null) {
         $httpCfg = decrypt_execution_config_secrets($httpCfg);
         $targetUrl = (string) $httpCfg['url'];
         $fromEmailVal = $fromEmail !== '' ? $fromEmail : (string) $smtpRow['from_email'];
+        $fromNameVal = $fromName !== '' ? $fromName : ((string) ($smtpRow['from_name'] ?? 'AI Assistant'));
         $recipientVal = $testRecipient !== '' ? $testRecipient : $fromEmailVal;
         $vars = [
             'from' => $fromEmailVal,
+            'from_email' => $fromEmailVal,
+            'from_name' => $fromNameVal,
             'to' => $recipientVal,
             'subject' => 'WhatsGateway Email API Test',
             'text' => 'Test email from WhatsGateway Email Connector.',
@@ -59,8 +62,8 @@ if ($id !== null) {
         $interpolate = static function ($node) use (&$interpolate, $vars) {
             if (is_string($node)) {
                 return str_replace(
-                    ['{from}', '{to}', '{subject}', '{text}', '{html}'],
-                    [$vars['from'], $vars['to'], $vars['subject'], $vars['text'], $vars['html']],
+                    ['{from}', '{from_email}', '{from_name}', '{to}', '{subject}', '{text}', '{html}'],
+                    [$vars['from'], $vars['from_email'], $vars['from_name'], $vars['to'], $vars['subject'], $vars['text'], $vars['html']],
                     $node
                 );
             }
