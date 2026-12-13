@@ -45,6 +45,21 @@ export function scoreToolRelevance(messageTokens, tool) {
   for (const token of messageTokens) {
     if (toolTokens.has(token)) {
       matches += 1.5;
+    } else if (pa.tool_slug === 'send_whatsapp' && pa.tool_arguments) {
+      let draftArgs = {};
+      try {
+        draftArgs = typeof pa.tool_arguments === 'string' ? JSON.parse(pa.tool_arguments) : (pa.tool_arguments || {});
+      } catch {
+        draftArgs = {};
+      }
+      skillDirectives.push(
+        `PENDING WHATSAPP DRAFT (${pa.action_code}):\n` +
+        `• Full current WhatsApp draft awaiting owner approval:\n` +
+        `${fenceUntrustedData('pending_whatsapp_draft', JSON.stringify({ recipient_name: draftArgs.recipient_name, phone_masked: draftArgs.masked_phone, message: draftArgs.message }, null, 2), 2000)}\n` +
+        `• If approved (e.g. user says "yes", "ok", "confirm", "send", "yes send", "yes send him", "bhej do"), call confirm_pending_action with action_code="${pa.action_code}". Do NOT call send_whatsapp again for approval.\n` +
+        `• Only call send_whatsapp again if the user asks to edit the recipient or message text.\n` +
+        `• If cancelled (e.g. user says "no", "cancel", "stop", "mat bhejo", "discard"), call cancel_pending_action with action_code="${pa.action_code}".`
+      );
     } else {
       // Substring match for partial terms
       for (const tToken of toolTokens) {
@@ -98,7 +113,22 @@ export async function getRelevantTrainingExamples(db, userId, userMessage, topK 
     for (const t of tokens) {
       if (exTokens.has(t)) {
         score += 1.5;
-      } else {
+      } else if (pa.tool_slug === 'send_whatsapp' && pa.tool_arguments) {
+      let draftArgs = {};
+      try {
+        draftArgs = typeof pa.tool_arguments === 'string' ? JSON.parse(pa.tool_arguments) : (pa.tool_arguments || {});
+      } catch {
+        draftArgs = {};
+      }
+      skillDirectives.push(
+        `PENDING WHATSAPP DRAFT (${pa.action_code}):\n` +
+        `• Full current WhatsApp draft awaiting owner approval:\n` +
+        `${fenceUntrustedData('pending_whatsapp_draft', JSON.stringify({ recipient_name: draftArgs.recipient_name, phone_masked: draftArgs.masked_phone, message: draftArgs.message }, null, 2), 2000)}\n` +
+        `• If approved (e.g. user says "yes", "ok", "confirm", "send", "yes send", "yes send him", "bhej do"), call confirm_pending_action with action_code="${pa.action_code}". Do NOT call send_whatsapp again for approval.\n` +
+        `• Only call send_whatsapp again if the user asks to edit the recipient or message text.\n` +
+        `• If cancelled (e.g. user says "no", "cancel", "stop", "mat bhejo", "discard"), call cancel_pending_action with action_code="${pa.action_code}".`
+      );
+    } else {
         for (const et of exTokens) {
           if (et.includes(t) || t.includes(et)) {
             score += 0.8;
@@ -232,6 +262,21 @@ export function composeSkillsAndTools(intents = [], allTools = [], isPersonalMod
         `${fenceUntrustedData('pending_email_draft', JSON.stringify(draftArgs, null, 2), 4000)}\n` +
         `• If approved (e.g. user says "yes", "ok", "confirm", "proceed", "send", "bhej do", "looks good"), call confirm_pending_action with action_code="${pa.action_code}".\n` +
         `• If the user asks to edit or change any field (e.g. "no, change subject to ...", "change recipient", "edit body"), call send_mail again with ALL unchanged fields preserved verbatim from the draft above and ONLY the requested change(s) applied — NEVER rewrite or cut off unchanged parts of the message.\n` +
+        `• If cancelled (e.g. user says "no", "cancel", "stop", "mat bhejo", "discard"), call cancel_pending_action with action_code="${pa.action_code}".`
+      );
+    } else if (pa.tool_slug === 'send_whatsapp' && pa.tool_arguments) {
+      let draftArgs = {};
+      try {
+        draftArgs = typeof pa.tool_arguments === 'string' ? JSON.parse(pa.tool_arguments) : (pa.tool_arguments || {});
+      } catch {
+        draftArgs = {};
+      }
+      skillDirectives.push(
+        `PENDING WHATSAPP DRAFT (${pa.action_code}):\n` +
+        `• Full current WhatsApp draft awaiting owner approval:\n` +
+        `${fenceUntrustedData('pending_whatsapp_draft', JSON.stringify({ recipient_name: draftArgs.recipient_name, phone_masked: draftArgs.masked_phone, message: draftArgs.message }, null, 2), 2000)}\n` +
+        `• If approved (e.g. user says "yes", "ok", "confirm", "send", "yes send", "yes send him", "bhej do"), call confirm_pending_action with action_code="${pa.action_code}". Do NOT call send_whatsapp again for approval.\n` +
+        `• Only call send_whatsapp again if the user asks to edit the recipient or message text.\n` +
         `• If cancelled (e.g. user says "no", "cancel", "stop", "mat bhejo", "discard"), call cancel_pending_action with action_code="${pa.action_code}".`
       );
     } else {

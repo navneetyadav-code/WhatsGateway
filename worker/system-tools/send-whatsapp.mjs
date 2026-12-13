@@ -1,6 +1,7 @@
 import {
   searchContacts,
   getContactById,
+  getContactByPhone,
   normalizeDigits,
   maskPhoneNumber
 } from '../contacts.mjs';
@@ -49,16 +50,21 @@ export const sendWhatsappTool = {
 
     const explicitDigits = normalizeDigits(args.phone || '');
     if (explicitDigits.length >= 7) {
-      const masked = maskPhoneNumber(explicitDigits);
-      const displayName = String(args.recipient_name || masked).trim();
+      const savedContact = await getContactByPhone(db, userId, explicitDigits);
+      const masked = savedContact ? savedContact.phone_masked : maskPhoneNumber(explicitDigits);
+      const displayName = String(args.recipient_name || (savedContact ? savedContact.name : masked)).trim();
+      const optOutWarning = (savedContact && savedContact.opt_in === 0)
+        ? '[WARNING: This contact has opted out (opt_in = 0)] '
+        : '';
       return {
         preparedArgs: {
-          phone: explicitDigits,
+          ...(savedContact ? { contact_id: savedContact.id, opt_in: savedContact.opt_in } : {}),
+          phone: savedContact ? savedContact.phone_digits : explicitDigits,
           recipient_name: displayName,
           masked_phone: masked,
           message
         },
-        previewSummary: `Send WhatsApp to ${displayName} (${masked}): "${message}"`
+        previewSummary: `${optOutWarning}Send WhatsApp to ${displayName} (${masked}): "${message}"`
       };
     }
 

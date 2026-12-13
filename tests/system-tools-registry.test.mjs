@@ -643,3 +643,46 @@ test('contacts tool: search/list mask phones, get returns full phone, ACL/mode/t
   assert.equal(execWhenOff.denied, true);
   assert.equal(execWhenOff.disabled, true);
 });
+
+test('send_whatsapp resolves saved contact name when explicit phone is passed and cancels prior pending draft', async () => {
+  const cancelledQueries = [];
+  const mockDb = {
+    execute: async (sql, params) => {
+      if (sql.includes('FROM ai_agent_settings')) {
+        return [[{ tools_config: null }]];
+      }
+      if (sql.includes('FROM contacts')) {
+        return [[{
+          id: 37,
+          user_id: 1,
+          name: 'Anshu 01',
+          phone: '+918252426177',
+          normalized_phone: '+918252426177',
+          opt_in: 1,
+          notes: ''
+        }]];
+      }
+      if (sql.includes("SET status = 'cancelled'")) {
+        cancelledQueries.push({ sql, params });
+        return [{ affectedRows: 1 }];
+      }
+      if (sql.includes('INSERT INTO ai_pending_actions')) {
+        return [{ insertId: 202 }];
+      }
+      return [{ affectedRows: 1 }];
+    }
+  };
+
+  const stageRes = await UniversalToolsRegistry.executeTool(
+    'send_whatsapp',
+    { phone: '918252426177', message: 'See you tomorrow' },
+    [sendWhatsappTool],
+    { userId: 1, db: mockDb, callerRole: 'admin', agentMode: 'personal', conversationId: 9 }
+  );
+
+  assert.equal(stageRes.staged, true);
+  assert.equal(stageRes.draft.recipient_name, 'Anshu 01');
+  assert.equal(stageRes.draft.phone_masked, '91******6177');
+  assert.equal(cancelledQueries.length, 1);
+  assert.equal(cancelledQueries[0].params[2], 'send_whatsapp');
+});

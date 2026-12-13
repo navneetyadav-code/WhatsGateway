@@ -935,12 +935,12 @@ export class UniversalToolsRegistry {
       const actionCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
       const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 min expiry
       try {
-        if (tool.tool_slug === 'send_mail') {
+        if (tool.tool_slug === 'send_mail' || tool.tool_slug === 'send_whatsapp') {
           await db.execute(
             `UPDATE ai_pending_actions
              SET status = 'cancelled', updated_at = NOW()
-             WHERE user_id = ? AND conversation_id = ? AND tool_slug = 'send_mail' AND status = 'pending'`,
-            [userId, context.conversationId || 0]
+             WHERE user_id = ? AND conversation_id = ? AND tool_slug = ? AND status = 'pending'`,
+            [userId, context.conversationId || 0, tool.tool_slug]
           );
         }
         await db.execute(
