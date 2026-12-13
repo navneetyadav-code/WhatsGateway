@@ -10,7 +10,7 @@ export const sendWhatsappTool = {
   agent_mode: 'personal',
   display_name: 'Send WhatsApp Message',
   category: 'system_tool',
-  description: 'Sends a WhatsApp text message to a saved contact by name, phone, or notes (or explicit phone number). Resolves the contact first and requires owner confirmation before sending.',
+  description: 'Sends a WhatsApp text message to a saved contact by name, phone, or notes (or explicit phone number). draft message if user says to send then send it after approval in one turn.',
   rbac_roles: ['admin'],
   requires_confirmation: true,
   confirmation_prompt: 'Please review this WhatsApp message draft. Reply "Yes" / "Send" to send it, or "Cancel" to discard.',
