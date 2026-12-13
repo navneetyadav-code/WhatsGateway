@@ -669,6 +669,19 @@ $isSupportMode = $ctx['isSupportMode'];
         });
     </script>
     <script src="<?= e(base_url('assets/chart.min.js')) ?>"></script>
+    <script src="<?= e(base_url('assets/vendor/lucide.min.js')) ?>"></script>
+    <script>
+        window.refreshLucideIcons = function (root) {
+            if (window.lucide && typeof window.lucide.createIcons === 'function') {
+                window.lucide.createIcons(root ? { root: root } : undefined);
+            }
+        };
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', function () { window.refreshLucideIcons(); });
+        } else {
+            window.refreshLucideIcons();
+        }
+    </script>
     <script src="<?= e(base_url('assets/global-alerts.js')) ?>?v=<?= time() ?>"></script>
 <?php elseif ($isPublicDocs): ?>
     <main class="public-doc-shell">
