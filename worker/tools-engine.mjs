@@ -735,15 +735,20 @@ export class UniversalToolsRegistry {
         };
       });
 
-      // Merge custom DB tools with registered system tools before mode filtering
-      const systemTools = await loadAvailableSystemTools({ userId, db, agentMode: mode });
+      // Merge custom DB tools with registered system tools before mode filtering.
+      // When agentMode is null, never expose personal-mode tools.
+      const systemTools = mode === 'personal'
+        ? await loadAvailableSystemTools({ userId, db, agentMode: mode })
+        : [];
       const dbSlugs = new Set(loaded.map(t => t.tool_slug));
       const mergedTools = [
         ...loaded,
         ...systemTools.filter(t => !dbSlugs.has(t.tool_slug))
       ];
 
-      return mode ? mergedTools.filter(t => isToolAllowedForMode(t, mode)) : mergedTools;
+      return mode
+        ? mergedTools.filter(t => isToolAllowedForMode(t, mode))
+        : mergedTools.filter(t => normalizeToolAgentMode(t.agent_mode) !== 'personal');
     } catch (err) {
       console.error('[UniversalToolsRegistry] Failed to load tools from database:', err.message);
       return [];
@@ -795,7 +800,18 @@ export class UniversalToolsRegistry {
     }
     const db = context.db;
 
-    // 0. Handle System Generic Action Confirmation Tools
+    // 0. Handle System Generic Action Confirmation Tools (admin-only)
+    if (toolName === 'confirm_pending_action' || toolName === 'cancel_pending_action') {
+      if (callerRole !== 'admin') {
+        const denied = {
+          denied: true,
+          error: `Access Denied: Caller role "${callerRole}" is not permitted to execute "${toolName}".`
+        };
+        await UniversalToolsRegistry.logInvocation(db, userId, context.callerPhone, callerRole, toolName, args, denied, 0, 'denied');
+        return denied;
+      }
+    }
+
     if (toolName === 'confirm_pending_action') {
       const actionCode = String(args?.action_code || '').trim();
       if (!actionCode) return { error: 'Missing action_code to confirm.' };
@@ -864,8 +880,25 @@ export class UniversalToolsRegistry {
       ? Boolean(tool.requires_confirmation(args))
       : Boolean(tool.requires_confirmation);
     if (needsConfirmation && !context.skipConfirmation) {
+      let stagedArgs = args || {};
+      let summary = formatActionPreview(tool, stagedArgs);
+      if (typeof tool.prepare === 'function') {
+        const prep = await tool.prepare(stagedArgs, {
+          userId,
+          db,
+          callerRole,
+          agentMode: context.agentMode || null,
+          conversationId: context.conversationId || 0
+        });
+        if (prep?.error) {
+          await UniversalToolsRegistry.logInvocation(db, userId, context.callerPhone, callerRole, toolName, args, prep, Date.now() - startTime, 'error');
+          return prep;
+        }
+        if (prep?.preparedArgs) stagedArgs = prep.preparedArgs;
+        if (prep?.previewSummary) summary = prep.previewSummary;
+      }
+
       const actionCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-      const summary = formatActionPreview(tool, args);
       const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 min expiry
       try {
         if (tool.tool_slug === 'send_mail') {
@@ -885,17 +918,24 @@ export class UniversalToolsRegistry {
             context.conversationId || 0,
             actionCode,
             tool.tool_slug,
-            JSON.stringify(args || {}),
+            JSON.stringify(stagedArgs),
             summary,
             expiresAt
           ]
         );
+        const draftPreview = tool.tool_slug === 'send_whatsapp'
+          ? {
+              recipient_name: stagedArgs.recipient_name,
+              phone_masked: stagedArgs.masked_phone,
+              message: stagedArgs.message
+            }
+          : (tool.tool_slug === 'send_mail' ? stagedArgs : undefined);
         const stageResult = {
           staged: true,
           requires_confirmation: true,
           action_code: actionCode,
           summary,
-          ...(tool.tool_slug === 'send_mail' ? { draft: args } : {}),
+          ...(draftPreview ? { draft: draftPreview } : {}),
           prompt: tool.confirmation_prompt || `⚠️ This action requires your confirmation. Reply *"Confirm"* to execute, or *"Cancel"* to discard.`
         };
         await UniversalToolsRegistry.logInvocation(db, userId, context.callerPhone, callerRole, toolName, args, stageResult, Date.now() - startTime, 'staged');
@@ -921,7 +961,9 @@ export class UniversalToolsRegistry {
           callerPhone: context.callerPhone,
           agentMode: context.agentMode || null,
           conversationId: context.conversationId || 0,
-          interpolateVariables
+          interpolateVariables,
+          triggerQueue: context.triggerQueue,
+          sendWhatsAppCallback: context.sendWhatsAppCallback
         });
       } else if (tool.category === 'rest_api') {
         result = await executeCustomRestApi(tool.execution_config, args);

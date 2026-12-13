@@ -951,6 +951,15 @@ if ($page === 'custom-tool-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $rbacRoles = isset($_POST['roles']) && is_array($_POST['roles']) ? $_POST['roles'] : ['guest', 'customer', 'admin'];
     $isActive = isset($_POST['is_active']) ? 1 : 0;
 
+    if (is_reserved_system_tool_slug($toolSlug)) {
+        $errMsg = "Tool slug '{$toolSlug}' is reserved for a system tool.";
+        if (index_is_ajax()) {
+            json_response(['ok' => false, 'error' => $errMsg], 422);
+        }
+        flash('error', $errMsg);
+        redirect_to('index.php?page=tools');
+    }
+
     if (!is_tool_definition_allowed_for_mode($category, $executionConfig, $toolSlug, $agentMode)) {
         $errMsg = "Tool '{$toolSlug}' is not permitted in {$agentMode} mode.";
         if (index_is_ajax()) {

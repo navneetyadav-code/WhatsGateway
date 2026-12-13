@@ -64,9 +64,22 @@ function resolve_user_active_agent_mode(int $userId, ?PDO $pdo = null): string
  * Validate whether a tool definition (create/update/import) is allowed in the target mode.
  * Built-in tools have been removed; only external tool categories are permitted.
  */
+function reserved_system_tool_slugs(): array
+{
+    return ['send_mail', 'memory', 'send_whatsapp', 'confirm_pending_action', 'cancel_pending_action'];
+}
+
+function is_reserved_system_tool_slug(string $toolSlug): bool
+{
+    return in_array(strtolower(trim($toolSlug)), reserved_system_tool_slugs(), true);
+}
+
 function is_tool_definition_allowed_for_mode(string $category, array $executionConfig, string $toolSlug, string $agentMode): bool
 {
     if ($category === 'builtin') {
+        return false;
+    }
+    if (is_reserved_system_tool_slug($toolSlug)) {
         return false;
     }
     return true;

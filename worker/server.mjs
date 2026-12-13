@@ -2282,6 +2282,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                                 const jid = String(targetPhone).includes('@') ? String(targetPhone) : `${String(targetPhone).replace(/[^\d]/g, '')}@s.whatsapp.net`;
                                 await sock.sendMessage(jid, { text });
                               },
+                              triggerQueue: triggerUserQueue,
                               sessionUuid: activeSessionUuid,
                               toolsConfig,
                               scopedTools: filteredTools
