@@ -162,6 +162,166 @@
         }
     }
 
+    function setCategoryUiValue(cat) {
+        const sel = document.getElementById('modalCategorySelect');
+        if (sel) sel.value = cat || 'rest_api';
+        handleCategorySelection(cat || 'rest_api');
+    }
+
+    function toggleAdvancedToolSettings(forceOpen = null) {
+        const box = document.getElementById('advancedToolSettings');
+        const chev = document.getElementById('advancedSettingsChevron');
+        if (!box) return;
+        const shouldOpen = forceOpen === null ? box.classList.contains('hidden') : !!forceOpen;
+        box.classList.toggle('hidden', !shouldOpen);
+        if (chev) chev.classList.toggle('rotate-180', shouldOpen);
+    }
+
+    function handleAuthTypeChange() {
+        const typeEl = document.getElementById('modalRestAuthType');
+        const wrapEl = document.getElementById('modalRestAuthTokenWrap');
+        const tokenEl = document.getElementById('modalRestAuthToken');
+        if (!typeEl || !wrapEl) return;
+        const val = typeEl.value;
+        wrapEl.classList.toggle('hidden', val === 'none');
+        if (val === 'none' && tokenEl) tokenEl.value = '';
+        syncRestAuthHidden();
+    }
+
+    function syncRestAuthHidden() {
+        const typeEl = document.getElementById('modalRestAuthType');
+        const tokenEl = document.getElementById('modalRestAuthToken');
+        const hiddenEl = document.getElementById('modalRestAuth');
+        if (!typeEl || !tokenEl || !hiddenEl) return;
+        const raw = (tokenEl.value || '').trim();
+        if (typeEl.value === 'none' || !raw) {
+            hiddenEl.value = '';
+            return;
+        }
+        if (typeEl.value === 'bearer') {
+            hiddenEl.value = /^bearer\s+/i.test(raw) ? raw : `Bearer ${raw}`;
+        } else {
+            hiddenEl.value = raw;
+        }
+    }
+
+    function populateAuthUiFromHeader(rawHeader) {
+        const typeEl = document.getElementById('modalRestAuthType');
+        const tokenEl = document.getElementById('modalRestAuthToken');
+        const wrapEl = document.getElementById('modalRestAuthTokenWrap');
+        const hiddenEl = document.getElementById('modalRestAuth');
+        if (!typeEl || !tokenEl || !wrapEl || !hiddenEl) return;
+        const val = String(rawHeader || '').trim();
+        hiddenEl.value = val;
+        if (!val) {
+            typeEl.value = 'none';
+            tokenEl.value = '';
+            wrapEl.classList.add('hidden');
+        } else if (/^bearer\s+/i.test(val)) {
+            typeEl.value = 'bearer';
+            tokenEl.value = val.replace(/^bearer\s+/i, '');
+            wrapEl.classList.remove('hidden');
+        } else if (/^(wa_live_|wa_test_)/i.test(val)) {
+            typeEl.value = 'x_api_key';
+            tokenEl.value = val;
+            wrapEl.classList.remove('hidden');
+        } else {
+            typeEl.value = 'raw';
+            tokenEl.value = val;
+            wrapEl.classList.remove('hidden');
+        }
+    }
+
+    function toggleAuthTokenVisibility() {
+        const tokenEl = document.getElementById('modalRestAuthToken');
+        const eyeEl = document.getElementById('modalAuthEyeIcon');
+        if (!tokenEl) return;
+        const show = tokenEl.type === 'password';
+        tokenEl.type = show ? 'text' : 'password';
+        if (eyeEl) {
+            eyeEl.setAttribute('data-lucide', show ? 'eye-off' : 'eye');
+            if (window.refreshLucideIcons) window.refreshLucideIcons(eyeEl.parentElement);
+        }
+    }
+
+    async function aiWriteToolDescription() {
+        const btn = document.getElementById('btnAiWriteDesc');
+        const toolName = (document.getElementById('modalDisplayName')?.value || '').trim();
+        const url = (document.getElementById('modalRestUrl')?.value || '').trim();
+        const method = document.getElementById('modalRestMethod')?.value || 'GET';
+        if (!toolName && !url) {
+            showToast('Enter a Tool Name or Endpoint URL first.', 'error');
+            return;
+        }
+        if (btn) { btn.disabled = true; btn.querySelector('span').textContent = 'Writing...'; }
+        try {
+            const res = await fetch(baseUrl + 'api/tools/ai-assist.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
+                body: JSON.stringify({ mode: 'description', tool_name: toolName, method, url })
+            });
+            const data = await res.json();
+            if (!res.ok || !data.ok) throw new Error(data.error || 'Failed to generate description');
+            document.getElementById('modalDescription').value = data.description || '';
+            showToast('Description generated!', 'success');
+        } catch (err) {
+            showToast(err.message, 'error');
+        } finally {
+            if (btn) { btn.disabled = false; btn.querySelector('span').textContent = 'AI Write'; }
+        }
+    }
+
+    async function aiGenerateToolParams() {
+        const btn = document.getElementById('btnAiGenParams');
+        const toolName = (document.getElementById('modalDisplayName')?.value || '').trim();
+        const description = (document.getElementById('modalDescription')?.value || '').trim();
+        const url = (document.getElementById('modalRestUrl')?.value || '').trim();
+        const method = document.getElementById('modalRestMethod')?.value || 'GET';
+        if (!url && !toolName) {
+            showToast('Paste an Endpoint URL or enter a Tool Name first.', 'error');
+            return;
+        }
+        if (btn) { btn.disabled = true; btn.querySelector('span').textContent = 'Generating...'; }
+        try {
+            const res = await fetch(baseUrl + 'api/tools/ai-assist.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
+                body: JSON.stringify({ mode: 'params', tool_name: toolName, description, method, url })
+            });
+            const data = await res.json();
+            if (!res.ok || !data.ok) throw new Error(data.error || 'Failed to generate parameters');
+
+            if (data.rewritten_url) {
+                document.getElementById('modalRestUrl').value = data.rewritten_url;
+            }
+            if (!description && data.description) {
+                document.getElementById('modalDescription').value = data.description;
+            }
+            if (data.body_template) {
+                document.getElementById('modalRestBodyTemplate').value = typeof data.body_template === 'string'
+                    ? data.body_template
+                    : JSON.stringify(data.body_template, null, 2);
+                toggleAdvancedToolSettings(true);
+            }
+            const container = document.getElementById('parameterCardsContainer');
+            if (container && Array.isArray(data.parameters)) {
+                container.innerHTML = '';
+                if (data.parameters.length === 0) {
+                    addParameterCard();
+                } else {
+                    data.parameters.forEach(p => {
+                        addParameterCard(p.name || '', (p.type || 'STRING').toUpperCase(), p.description || '', p.required !== false);
+                    });
+                }
+            }
+            showToast(`Generated ${data.parameters?.length || 0} parameter(s).`, 'success');
+        } catch (err) {
+            showToast(err.message, 'error');
+        } finally {
+            if (btn) { btn.disabled = false; btn.querySelector('span').textContent = 'Generate Params (AI)'; }
+        }
+    }
+
     function openCustomToolDrawer() {
         document.getElementById('toolDrawerTitle').innerText = 'Add Tool';
         document.getElementById('modalToolId').value = '0';
@@ -169,8 +329,9 @@
         document.getElementById('modalToolSlug').value = '';
         delete document.getElementById('modalToolSlug').dataset.manualEdited;
         document.getElementById('modalDescription').value = '';
+        document.getElementById('modalRestMethod').value = 'GET';
         document.getElementById('modalRestUrl').value = '';
-        document.getElementById('modalRestAuth').value = '';
+        populateAuthUiFromHeader('');
         document.getElementById('modalHeadersJson').value = '';
         document.getElementById('modalRestPath').value = '';
         document.getElementById('modalRestBodyTemplate').value = '';
@@ -178,15 +339,17 @@
         document.getElementById('modalSharedLiveUrl').value = '';
         document.getElementById('modalSharedLiveToken').value = '';
 
-        document.querySelector('input[name="category"][value="rest_api"]').checked = true;
-        handleCategorySelection('rest_api');
+        setCategoryUiValue('rest_api');
+        toggleAdvancedToolSettings(false);
 
         const container = document.getElementById('parameterCardsContainer');
         container.innerHTML = '';
         addParameterCard();
 
         if (document.getElementById('modalIsActive')) document.getElementById('modalIsActive').checked = true;
-        document.getElementById('customToolDrawer').classList.remove('hidden');
+        const drawer = document.getElementById('customToolDrawer');
+        drawer.classList.remove('hidden');
+        if (window.refreshLucideIcons) window.refreshLucideIcons(drawer);
     }
 
     function closeCustomToolDrawer() {
@@ -247,24 +410,23 @@
         document.getElementById('modalDescription').value = toolData.description;
 
         const cat = toolData.category || 'rest_api';
-        const radio = document.querySelector(`input[name="category"][value="${cat}"]`);
-        if (radio) {
-            radio.checked = true;
-            handleCategorySelection(cat);
-        }
+        setCategoryUiValue(cat);
 
         const exec = toolData.execution_config || {};
         if (cat === 'rest_api') {
             document.getElementById('modalRestMethod').value = exec.method || 'GET';
             document.getElementById('modalRestUrl').value = exec.url || '';
-            document.getElementById('modalRestAuth').value = exec.headers?.Authorization || exec.headers?.['X-API-Key'] || exec.headers?.['x-api-key'] || '';
+            const rawAuth = exec.headers?.Authorization || exec.headers?.['X-API-Key'] || exec.headers?.['x-api-key'] || '';
+            populateAuthUiFromHeader(rawAuth);
             document.getElementById('modalRestPath').value = exec.response_path || '';
             document.getElementById('modalRestBodyTemplate').value = exec.body_template ? (typeof exec.body_template === 'string' ? exec.body_template : JSON.stringify(exec.body_template, null, 2)) : '';
             document.getElementById('modalHeadersJson').value = exec.headers ? JSON.stringify(exec.headers, null, 2) : '';
         } else if (cat === 'webhook') {
             document.getElementById('modalWebhookUrl').value = exec.target_url || '';
+            toggleAdvancedToolSettings(true);
         } else if (cat === 'shared_env_api') {
             document.getElementById('modalSharedLiveUrl').value = exec.base_url || '';
+            toggleAdvancedToolSettings(true);
         }
 
         const container = document.getElementById('parameterCardsContainer');
@@ -489,9 +651,7 @@
         document.getElementById('modalDescription').value = preset.description || '';
 
         const cat = preset.category || 'rest_api';
-        const radio = document.querySelector(`input[name="category"][value="${cat}"]`);
-        if (radio) radio.checked = true;
-        handleCategorySelection(cat);
+        setCategoryUiValue(cat);
 
         const exec = preset.execution_config || {};
         if (cat === 'rest_api') {
@@ -944,15 +1104,13 @@
         document.getElementById('modalDescription').value = currentGeneratedTool.description || '';
 
         const cat = currentGeneratedTool.category || 'rest_api';
-        const radio = document.querySelector(`input[name="category"][value="${cat}"]`);
-        if (radio) radio.checked = true;
-        handleCategorySelection(cat);
+        setCategoryUiValue(cat);
 
         const exec = currentGeneratedTool.execution_config || {};
         if (cat === 'rest_api') {
             document.getElementById('modalRestMethod').value = exec.method || 'GET';
             document.getElementById('modalRestUrl').value = exec.url || '';
-            document.getElementById('modalRestAuth').value = exec.headers?.Authorization || exec.headers?.['X-API-Key'] || exec.headers?.['x-api-key'] || '';
+            populateAuthUiFromHeader(exec.headers?.Authorization || exec.headers?.['X-API-Key'] || exec.headers?.['x-api-key'] || '');
             document.getElementById('modalRestPath').value = exec.response_path || '';
             document.getElementById('modalHeadersJson').value = exec.headers ? JSON.stringify(exec.headers, null, 2) : '';
             if (exec.body_template) {
@@ -2186,6 +2344,14 @@
         applyToolFilters,
         autoGenerateSlug,
         handleCategorySelection,
+        setCategoryUiValue,
+        toggleAdvancedToolSettings,
+        handleAuthTypeChange,
+        syncRestAuthHidden,
+        populateAuthUiFromHeader,
+        toggleAuthTokenVisibility,
+        aiWriteToolDescription,
+        aiGenerateToolParams,
         openCustomToolDrawer,
         closeCustomToolDrawer,
         addParameterCard,

@@ -318,91 +318,60 @@
         </div>
 
         <!-- Drawer Body -->
-        <form id="customToolForm" onsubmit="handleCustomToolSubmit(event)" class="flex-1 overflow-y-auto custom-scrollbar p-6 space-y-6">
+        <form id="customToolForm" onsubmit="handleCustomToolSubmit(event)" class="flex-1 overflow-y-auto custom-scrollbar p-6 space-y-5">
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
             <input type="hidden" name="tool_id" id="modalToolId" value="0">
 
-            <!-- SECTION 1: TOOL IDENTITY & CATEGORY -->
-            <div class="space-y-4">
-                <div class="flex items-center justify-between border-b border-slate-100 pb-2">
-                    <span class="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-                        <span class="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
-                        1. Tool Details & Type
-                    </span>
+            <!-- 1. TOOL NAME, SLUG & DESCRIPTION -->
+            <div class="space-y-3.5">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold text-slate-900">Tool Identity</span>
                     <label class="inline-flex items-center gap-2 cursor-pointer select-none">
                         <input type="checkbox" name="is_active" id="modalIsActive" value="1" checked class="sr-only peer">
                         <div class="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500 relative"></div>
-                        <span class="text-xs font-semibold text-slate-700">Tool Active</span>
+                        <span class="text-xs font-medium text-slate-700">Active</span>
                     </label>
                 </div>
 
-                <!-- Category Visual Cards -->
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-2">Integration Type</label>
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                        <label class="tool-cat-radio-card flex flex-col p-3 rounded-xl border border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/50 cursor-pointer transition-all shadow-2xs" data-category="rest_api">
-                            <div class="flex items-center justify-between mb-1.5">
-                                <span class="font-bold text-xs text-slate-900">REST API</span>
-                                <input type="radio" name="category" value="rest_api" checked onchange="handleCategorySelection(this.value)" class="w-4 h-4 text-slate-900 border-slate-300 focus:ring-slate-900">
-                            </div>
-                            <p class="text-[11px] text-slate-500 leading-snug">HTTP GET, POST, PUT, DELETE with query/path params and JSON body.</p>
-                        </label>
-
-                        <label class="tool-cat-radio-card flex flex-col p-3 rounded-xl border border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/50 cursor-pointer transition-all shadow-2xs" data-category="webhook">
-                            <div class="flex items-center justify-between mb-1.5">
-                                <span class="font-bold text-xs text-slate-900">Webhook</span>
-                                <input type="radio" name="category" value="webhook" onchange="handleCategorySelection(this.value)" class="w-4 h-4 text-slate-900 border-slate-300 focus:ring-slate-900">
-                            </div>
-                            <p class="text-[11px] text-slate-500 leading-snug">Fire-and-forget payload POST to Zapier, Make, n8n, or internal webhook.</p>
-                        </label>
-
-                        <label class="tool-cat-radio-card flex flex-col p-3 rounded-xl border border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/50 cursor-pointer transition-all shadow-2xs" data-category="shared_env_api">
-                            <div class="flex items-center justify-between mb-1.5">
-                                <span class="font-bold text-xs text-slate-900">Production</span>
-                                <input type="radio" name="category" value="shared_env_api" onchange="handleCategorySelection(this.value)" class="w-4 h-4 text-slate-900 border-slate-300 focus:ring-slate-900">
-                            </div>
-                            <p class="text-[11px] text-slate-500 leading-snug">Secure backend endpoint using pre-configured base URL and Bearer token.</p>
-                        </label>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-700 mb-1">Tool Name *</label>
+                        <input type="text" name="display_name" id="modalDisplayName" required oninput="autoGenerateSlug(this.value)" placeholder="e.g. Check Order Status" class="w-full text-xs px-3 py-2 border border-slate-300 rounded-md bg-white focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900 transition-all">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-700 mb-1">Tool Slug (Function ID) *</label>
+                        <input type="text" name="tool_slug" id="modalToolSlug" required placeholder="check_order_status" class="w-full text-xs font-mono px-3 py-2 border border-slate-300 rounded-md bg-slate-50/70 focus:bg-white focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900 transition-all">
                     </div>
                 </div>
 
-                <!-- Display Name & Tool Slug -->
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-700 mb-1">Tool Name *</label>
-                        <input type="text" name="display_name" id="modalDisplayName" required oninput="autoGenerateSlug(this.value)" placeholder="e.g. Check Order Status" class="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg bg-white focus:ring-2 focus:ring-slate-900/10 focus:border-slate-800 transition-all">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-700 mb-1">Tool Slug (Function Identifier) *</label>
-                        <input type="text" name="tool_slug" id="modalToolSlug" required placeholder="check_order_status" class="w-full text-xs font-mono px-3 py-2 border border-slate-200 rounded-lg bg-slate-50/50 focus:bg-white focus:ring-2 focus:ring-slate-900/10 focus:border-slate-800 transition-all">
-                    </div>
-                </div>
-
-                <!-- Description for AI Model -->
                 <div>
                     <div class="flex items-center justify-between mb-1">
-                        <label class="block text-xs font-semibold text-slate-700">Description for AI Model *</label>
-                        <span class="text-[10px] text-slate-400">Tells the AI when to invoke this tool</span>
+                        <label class="block text-xs font-medium text-slate-700">Description for AI *</label>
+                        <button type="button" id="btnAiWriteDesc" onclick="aiWriteToolDescription()" class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition-colors cursor-pointer">
+                            <i data-lucide="sparkles" class="w-3 h-3"></i>
+                            <span>AI Write</span>
+                        </button>
                     </div>
-                    <textarea name="description" id="modalDescription" rows="2" required placeholder="e.g. Call this function when the customer inquires about their package tracking or order delivery status." class="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg resize-none bg-white focus:ring-2 focus:ring-slate-900/10 focus:border-slate-800 transition-all"></textarea>
+                    <textarea name="description" id="modalDescription" rows="2" required placeholder="Tell the AI when to call this tool..." class="w-full text-xs px-3 py-2 border border-slate-300 rounded-md resize-none bg-white focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900 transition-all"></textarea>
                 </div>
             </div>
 
-            <!-- SECTION 2: ENDPOINT & EXECUTION -->
-            <div class="space-y-4 pt-2">
-                <div class="border-b border-slate-100 pb-2">
-                    <span class="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-                        <span class="w-1.5 h-1.5 rounded-full bg-sky-500"></span>
-                        2. Execution Endpoint
-                    </span>
+            <!-- 2. EXECUTION ENDPOINT & AUTH -->
+            <div class="space-y-3 pt-2 border-t border-slate-100">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold text-slate-900">Execution Endpoint</span>
+                    <button type="button" id="btnAiGenParams" onclick="aiGenerateToolParams()" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium text-white bg-slate-900 hover:bg-slate-800 transition-colors cursor-pointer">
+                        <i data-lucide="sparkles" class="w-3 h-3"></i>
+                        <span>Generate Params (AI)</span>
+                    </button>
                 </div>
 
                 <!-- REST API Fields -->
-                <div id="fieldsRestApi" class="space-y-3.5 bg-slate-50/70 p-4 rounded-xl border border-slate-200/80">
-                    <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div id="fieldsRestApi" class="space-y-3 bg-slate-50/70 p-3.5 rounded-lg border border-slate-200">
+                    <div class="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
                         <div class="sm:col-span-1">
-                            <label class="block text-xs font-semibold text-slate-700 mb-1">HTTP Method</label>
-                            <select name="rest_method" id="modalRestMethod" class="w-full text-xs px-2.5 py-2 border border-slate-200 rounded-lg bg-white font-mono font-bold text-slate-900">
+                            <label class="block text-[11px] font-medium text-slate-600 mb-1">Method</label>
+                            <select name="rest_method" id="modalRestMethod" class="w-full text-xs px-2.5 py-2 border border-slate-300 rounded-md bg-white font-mono font-semibold text-slate-900">
                                 <option value="GET">GET</option>
                                 <option value="POST">POST</option>
                                 <option value="PUT">PUT</option>
@@ -410,74 +379,99 @@
                             </select>
                         </div>
                         <div class="sm:col-span-3">
-                            <label class="block text-xs font-semibold text-slate-700 mb-1">Endpoint URL (use {param} placeholders) *</label>
-                            <input type="text" name="rest_url" id="modalRestUrl" placeholder="https://api.example.com/v1/orders/{order_id}" class="w-full text-xs font-mono px-3 py-2 border border-slate-200 rounded-lg bg-white focus:ring-2 focus:ring-slate-900/10 focus:border-slate-800 transition-all">
+                            <label class="block text-[11px] font-medium text-slate-600 mb-1">Endpoint URL *</label>
+                            <input type="text" name="rest_url" id="modalRestUrl" placeholder="https://api.example.com/v1/orders?id=123" class="w-full text-xs font-mono px-3 py-2 border border-slate-300 rounded-md bg-white focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900 transition-all">
                         </div>
                     </div>
 
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                            <label class="block text-xs font-semibold text-slate-700 mb-1">Authorization Header (optional)</label>
-                            <input type="text" name="rest_auth_header" id="modalRestAuth" placeholder="Bearer your_api_token..." class="w-full text-xs font-mono px-3 py-2 border border-slate-200 rounded-lg bg-white focus:ring-2 focus:ring-slate-900/10 focus:border-slate-800 transition-all">
-                        </div>
-                        <div>
-                            <label class="block text-xs font-semibold text-slate-700 mb-1">Response Path Filter (optional)</label>
-                            <input type="text" name="rest_response_path" id="modalRestPath" placeholder="e.g. data or result.status" class="w-full text-xs font-mono px-3 py-2 border border-slate-200 rounded-lg bg-white focus:ring-2 focus:ring-slate-900/10 focus:border-slate-800 transition-all">
-                        </div>
-                    </div>
-
+                    <!-- Compact 1-Row Auth -->
                     <div>
-                        <div class="flex items-center justify-between mb-1">
-                            <label class="block text-xs font-semibold text-slate-700">Custom Headers (JSON)</label>
-                            <span class="text-[10px] text-slate-400">Optional</span>
+                        <label class="block text-[11px] font-medium text-slate-600 mb-1">Authentication</label>
+                        <div class="flex items-center gap-2">
+                            <select id="modalRestAuthType" onchange="handleAuthTypeChange()" class="w-36 shrink-0 text-xs px-2.5 py-2 border border-slate-300 rounded-md bg-white text-slate-800 font-medium">
+                                <option value="none">No Auth</option>
+                                <option value="bearer">Bearer Token</option>
+                                <option value="x_api_key">X-API-Key</option>
+                                <option value="raw">Raw Header</option>
+                            </select>
+                            <div id="modalRestAuthTokenWrap" class="hidden flex-1 relative">
+                                <input type="password" id="modalRestAuthToken" oninput="syncRestAuthHidden()" placeholder="Paste token or API key..." class="w-full text-xs font-mono pl-3 pr-8 py-2 border border-slate-300 rounded-md bg-white focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900">
+                                <button type="button" onclick="toggleAuthTokenVisibility()" class="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-slate-700 cursor-pointer" aria-label="Show/hide token">
+                                    <i id="modalAuthEyeIcon" data-lucide="eye" class="w-3.5 h-3.5"></i>
+                                </button>
+                            </div>
                         </div>
-                        <textarea name="headers_json" id="modalHeadersJson" rows="2" placeholder='{"X-Custom-Header": "value"}' class="w-full text-xs font-mono px-3 py-2 border border-slate-200 rounded-lg resize-y bg-white focus:ring-2 focus:ring-slate-900/10 focus:border-slate-800 transition-all"></textarea>
-                    </div>
-
-                    <div>
-                        <div class="flex items-center justify-between mb-1">
-                            <label class="block text-xs font-semibold text-slate-700">Body Template (for POST / PUT)</label>
-                            <span class="text-[10px] text-slate-400">Use {param} placeholders</span>
-                        </div>
-                        <textarea name="rest_body_template" id="modalRestBodyTemplate" rows="2" placeholder='{ "order_id": "{order_id}", "status": "{status}" }' class="w-full text-xs font-mono px-3 py-2 border border-slate-200 rounded-lg resize-y bg-white focus:ring-2 focus:ring-slate-900/10 focus:border-slate-800 transition-all"></textarea>
+                        <input type="hidden" name="rest_auth_header" id="modalRestAuth" value="">
                     </div>
                 </div>
 
                 <!-- Webhook Fields -->
-                <div id="fieldsWebhook" class="bg-amber-50/40 p-4 rounded-xl border border-amber-200/80 hidden">
-                    <label class="block text-xs font-semibold text-slate-800 mb-1">Webhook Target URL (POST) *</label>
-                    <input type="text" name="webhook_url" id="modalWebhookUrl" placeholder="https://hooks.zapier.com/hooks/catch/..." class="w-full text-xs font-mono px-3 py-2 border border-slate-200 rounded-lg bg-white focus:ring-2 focus:ring-slate-900/10 focus:border-slate-800 transition-all">
+                <div id="fieldsWebhook" class="bg-amber-50/40 p-3.5 rounded-lg border border-amber-200 hidden">
+                    <label class="block text-xs font-medium text-slate-800 mb-1">Webhook Target URL (POST) *</label>
+                    <input type="text" name="webhook_url" id="modalWebhookUrl" placeholder="https://hooks.zapier.com/hooks/catch/..." class="w-full text-xs font-mono px-3 py-2 border border-slate-300 rounded-md bg-white">
                 </div>
 
                 <!-- Production Fields -->
-                <div id="fieldsSharedEnv" class="bg-purple-50/40 p-4 rounded-xl border border-purple-200/80 hidden space-y-3">
+                <div id="fieldsSharedEnv" class="bg-purple-50/40 p-3.5 rounded-lg border border-purple-200 hidden space-y-3">
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                            <label class="block text-xs font-semibold text-slate-800 mb-1">Base URL</label>
-                            <input type="text" name="shared_live_url" id="modalSharedLiveUrl" placeholder="https://api.yourdomain.com/v1" class="w-full text-xs font-mono px-3 py-2 border border-slate-200 rounded-lg bg-white focus:ring-2 focus:ring-slate-900/10 focus:border-slate-800 transition-all">
+                            <label class="block text-xs font-medium text-slate-800 mb-1">Base URL</label>
+                            <input type="text" name="shared_live_url" id="modalSharedLiveUrl" placeholder="https://api.yourdomain.com/v1" class="w-full text-xs font-mono px-3 py-2 border border-slate-300 rounded-md bg-white">
                         </div>
                         <div>
-                            <label class="block text-xs font-semibold text-slate-800 mb-1">Bearer Token</label>
-                            <input type="password" name="shared_live_token" id="modalSharedLiveToken" placeholder="Secret Token..." class="w-full text-xs font-mono px-3 py-2 border border-slate-200 rounded-lg bg-white focus:ring-2 focus:ring-slate-900/10 focus:border-slate-800 transition-all">
+                            <label class="block text-xs font-medium text-slate-800 mb-1">Bearer Token</label>
+                            <input type="password" name="shared_live_token" id="modalSharedLiveToken" placeholder="Secret Token..." class="w-full text-xs font-mono px-3 py-2 border border-slate-300 rounded-md bg-white">
                         </div>
                     </div>
                 </div>
             </div>
 
-            <!-- SECTION 3: PARAMETERS SCHEMA -->
-            <div class="space-y-3 pt-2">
-                <div class="flex items-center justify-between border-b border-slate-100 pb-2">
-                    <span class="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                        3. Input Parameters
-                    </span>
-                    <button type="button" onclick="addParameterCard()" class="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-800 cursor-pointer">
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+            <!-- 3. INPUT PARAMETERS -->
+            <div class="space-y-3 pt-2 border-t border-slate-100">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold text-slate-900">Input Parameters</span>
+                    <button type="button" onclick="addParameterCard()" class="inline-flex items-center gap-1 text-xs font-medium text-slate-700 hover:text-slate-900 cursor-pointer">
+                        <i data-lucide="plus" class="w-3.5 h-3.5"></i>
                         <span>Add Parameter</span>
                     </button>
                 </div>
 
                 <div id="parameterCardsContainer" class="space-y-2.5"></div>
+            </div>
+
+            <!-- 4. COLLAPSED ADVANCED SETTINGS -->
+            <div class="pt-2 border-t border-slate-100">
+                <button type="button" onclick="toggleAdvancedToolSettings()" class="w-full flex items-center justify-between text-xs font-medium text-slate-600 hover:text-slate-900 py-1 cursor-pointer">
+                    <span>Advanced Options (Type, Body Template, Headers, Response Path)</span>
+                    <i id="advancedSettingsChevron" data-lucide="chevron-down" class="w-4 h-4 transition-transform"></i>
+                </button>
+
+                <div id="advancedToolSettings" class="hidden mt-3 space-y-3 bg-slate-50/70 p-3.5 rounded-lg border border-slate-200">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-[11px] font-medium text-slate-600 mb-1">Integration Type</label>
+                            <select name="category" id="modalCategorySelect" onchange="handleCategorySelection(this.value)" class="w-full text-xs px-2.5 py-2 border border-slate-300 rounded-md bg-white text-slate-800 font-medium">
+                                <option value="rest_api" selected>REST API (Standard HTTP)</option>
+                                <option value="webhook">Webhook (POST Only)</option>
+                                <option value="shared_env_api">Production (Multi-Action)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-medium text-slate-600 mb-1">Response Path Filter</label>
+                            <input type="text" name="rest_response_path" id="modalRestPath" placeholder="e.g. data or result.status" class="w-full text-xs font-mono px-3 py-2 border border-slate-300 rounded-md bg-white">
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-[11px] font-medium text-slate-600 mb-1">Body Template (for POST / PUT)</label>
+                        <textarea name="rest_body_template" id="modalRestBodyTemplate" rows="2" placeholder='{ "order_id": "{order_id}" }' class="w-full text-xs font-mono px-3 py-2 border border-slate-300 rounded-md resize-y bg-white"></textarea>
+                    </div>
+
+                    <div>
+                        <label class="block text-[11px] font-medium text-slate-600 mb-1">Custom Headers (JSON)</label>
+                        <textarea name="headers_json" id="modalHeadersJson" rows="2" placeholder='{"X-Custom-Header": "value"}' class="w-full text-xs font-mono px-3 py-2 border border-slate-300 rounded-md resize-y bg-white"></textarea>
+                    </div>
+                </div>
             </div>
 
             <!-- Hidden roles for backend persistence -->
@@ -487,10 +481,10 @@
 
             <!-- Drawer Footer Actions -->
             <div class="pt-4 border-t border-slate-100 flex items-center justify-end gap-2.5">
-                <button type="button" onclick="closeCustomToolDrawer()" class="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer">
+                <button type="button" onclick="closeCustomToolDrawer()" class="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors cursor-pointer">
                     Cancel
                 </button>
-                <button type="submit" class="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg shadow-sm transition-all active:scale-[0.98] cursor-pointer inline-flex items-center gap-1.5">
+                <button type="submit" class="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium rounded-md transition-colors cursor-pointer inline-flex items-center gap-1.5">
                     <span>Save Tool</span>
                 </button>
             </div>
