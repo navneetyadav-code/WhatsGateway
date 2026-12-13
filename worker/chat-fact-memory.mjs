@@ -203,4 +203,85 @@ export class ChatFactMemory {
       return { success: false, error: err.message };
     }
   }
+
+  /**
+   * Search saved facts for a user (strictly scoped by user_id)
+   */
+  static async searchUserFacts(db, userId, queryText = '', limit = 10) {
+    if (!db || !userId) {
+      return { success: false, facts: [], error: 'Database or user context missing.' };
+    }
+
+    const q = String(queryText || '').trim().toLowerCase();
+    try {
+      const [rows] = await db.execute(
+        `SELECT id, memory_type, memory_key, memory_value, updated_at
+         FROM ai_user_memory
+         WHERE user_id = ? AND (contact_phone = '' OR contact_phone IS NULL)
+         ORDER BY updated_at DESC, id DESC`,
+        [userId]
+      );
+
+      if (!rows || rows.length === 0) {
+        return { success: true, facts: [], count: 0 };
+      }
+
+      if (!q) {
+        const sliced = rows.slice(0, limit);
+        return { success: true, facts: sliced, count: sliced.length };
+      }
+
+      const queryTokens = tokenize(q);
+      const queryTf = buildTfVector(queryTokens);
+      const scored = rows.map(r => {
+        const keyWords = String(r.memory_key || '').replace(/_/g, ' ');
+        const text = `${keyWords} ${r.memory_value || ''}`;
+        const factTf = buildTfVector(tokenize(text));
+        let score = cosineSimilarity(queryTf, factTf);
+        if (text.toLowerCase().includes(q)) score += 0.5;
+        return { ...r, score };
+      }).filter(r => r.score > 0);
+
+      scored.sort((a, b) => b.score - a.score);
+      const top = scored.slice(0, limit).map(({ score, ...rest }) => rest);
+      return { success: true, facts: top, count: top.length };
+    } catch (err) {
+      console.error('[ChatFactMemory] Failed to search facts:', err.message);
+      return { success: false, facts: [], error: err.message };
+    }
+  }
+
+  /**
+   * Delete a saved fact by memory_key (strictly scoped by user_id)
+   */
+  static async deleteUserFact(db, userId, key) {
+    if (!db || !userId) {
+      return { success: false, error: 'Database or user context missing.' };
+    }
+
+    const cleanKey = String(key || '')
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9_]/g, '_')
+      .slice(0, 64);
+
+    if (!cleanKey) {
+      return { success: false, error: 'Memory key is required to delete.' };
+    }
+
+    try {
+      const [res] = await db.execute(
+        `DELETE FROM ai_user_memory
+         WHERE user_id = ? AND memory_key = ? AND (contact_phone = '' OR contact_phone IS NULL)`,
+        [userId, cleanKey]
+      );
+      const affected = Number(res?.affectedRows || 0);
+      return affected > 0
+        ? { success: true, deleted: true, key: cleanKey }
+        : { success: false, deleted: false, key: cleanKey, error: `No saved memory found for key "${cleanKey}".` };
+    } catch (err) {
+      console.error('[ChatFactMemory] Failed to delete fact:', err.message);
+      return { success: false, error: err.message };
+    }
+  }
 }

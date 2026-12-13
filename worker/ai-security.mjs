@@ -121,34 +121,37 @@ export function scrubSecrets(responseText) {
  * @returns {{ allowed: boolean, reason?: string }}
  */
 export function validateToolAcl(toolSlug, callerRole, toolObj = null) {
+  if (!toolObj || typeof toolObj !== 'object') {
+    return {
+      allowed: false,
+      reason: `Access Denied: Missing tool definition for "${toolSlug}".`
+    };
+  }
+
+  const mode = String(toolObj.agent_mode || '').trim().toLowerCase();
+  if (mode !== 'personal' && mode !== 'support') {
+    return {
+      allowed: false,
+      reason: `Access Denied: Tool "${toolSlug}" is missing a valid agent_mode scope.`
+    };
+  }
+
+  if (!Array.isArray(toolObj.rbac_roles) || toolObj.rbac_roles.length === 0) {
+    return {
+      allowed: false,
+      reason: `Access Denied: Tool "${toolSlug}" is missing rbac_roles.`
+    };
+  }
+
+  if (!toolObj.rbac_roles.includes(callerRole)) {
+    return {
+      allowed: false,
+      reason: `Access Denied: Caller with role "${callerRole}" is not permitted to execute tool "${toolSlug}".`
+    };
+  }
+
   if (callerRole === 'admin') {
     return { allowed: true };
-  }
-
-  const SYSTEM_OWNER_ONLY = new Set([
-    'confirm_pending_action',
-    'cancel_pending_action',
-    'inspect_recent_actions',
-    'builtin_audit_inspect',
-    'confirm_action',
-    'escalate_to_human',
-    'draft_email',
-    'send_mail',
-    'update_memory'
-  ]);
-
-  if (SYSTEM_OWNER_ONLY.has(toolSlug)) {
-    return {
-      allowed: false,
-      reason: `Access Denied: Caller with role "${callerRole}" is not permitted to execute tool "${toolSlug}".`
-    };
-  }
-
-  if (!toolObj || !Array.isArray(toolObj.rbac_roles) || !toolObj.rbac_roles.includes(callerRole)) {
-    return {
-      allowed: false,
-      reason: `Access Denied: Caller with role "${callerRole}" is not permitted to execute tool "${toolSlug}".`
-    };
   }
 
   // Block mutating REST/webhook tools for non-admin callers even if rbac_roles was misconfigured

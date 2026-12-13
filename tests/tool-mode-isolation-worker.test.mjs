@@ -55,7 +55,7 @@ test('UniversalToolsRegistry.loadUserTools queries by agent_mode and filters mis
   const loaded = await UniversalToolsRegistry.loadUserTools(42, mockDb, 'personal');
   assert.match(captured[0].sql, /agent_mode = \?/);
   assert.deepEqual(captured[0].params, [42, 'personal']);
-  assert.deepEqual(loaded.map(t => t.tool_slug), ['my_calendar']);
+  assert.deepEqual(loaded.map(t => t.tool_slug), ['my_calendar', 'memory']);
 });
 
 test('UniversalToolsRegistry.executeTool blocks cross-mode execution', async () => {

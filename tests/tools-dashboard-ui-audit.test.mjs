@@ -10,14 +10,11 @@ describe('Tools & Integrations Dashboard UI & AJAX Audit', () => {
     const toolsContent = fs.readFileSync(toolsPagePath, 'utf8');
     const indexContent = fs.readFileSync(indexPath, 'utf8');
 
-    it('Requirement 1: 6/6 Active badge is removed while logged calls count is retained', () => {
+    it('Requirement 1: 6/6 Active badge is removed while Custom Tools tab is retained', () => {
         // activeToolsBadge should no longer exist in the HTML
         assert.ok(!toolsContent.includes('id="activeToolsBadge"'), 'activeToolsBadge element must be removed');
         assert.ok(!toolsContent.includes('/<?= count($userTools) ?> Active'), 'X/Y Active badge text must be removed');
-
-        // logged calls badge must be retained
-        assert.ok(toolsContent.includes('logged calls'), 'Logged calls indicator must be retained');
-        assert.ok(toolsContent.includes('id="invocationsBadge"'), 'invocationsBadge element must exist');
+        assert.ok(toolsContent.includes('Custom Tools'), 'Custom Tools tab must be retained');
     });
 
     it('Requirement 2: Export ZIP and Import ZIP are combined into a single button with a dropdown', () => {

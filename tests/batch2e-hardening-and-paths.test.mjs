@@ -33,10 +33,10 @@ test('Fix #24: public/api/chat/send.php stores signed media_secure_url instead o
 
 test('Fix #25: SMTP fails closed when STARTTLS is rejected and worker sets requireTLS on non-465', () => {
   const testSmtpSrc = readFileSync(resolve(ROOT, 'public/api/credentials/test-smtp.php'), 'utf8');
-  const toolsEngineSrc = readFileSync(resolve(ROOT, 'worker/tools-engine.mjs'), 'utf8');
+  const emailConnectorSrc = readFileSync(resolve(ROOT, 'worker/email-connector.mjs'), 'utf8');
 
   assert.match(testSmtpSrc, /STARTTLS rejected by .*Refusing to authenticate without TLS/);
-  assert.match(toolsEngineSrc, /requireTLS:\s*port\s*!==\s*465/);
+  assert.match(emailConnectorSrc, /requireTLS:\s*port\s*!==\s*465/);
 });
 
 test('Fix #27: generate_media_signature refuses placeholder WORKER_TOKEN and verify returns false', () => {

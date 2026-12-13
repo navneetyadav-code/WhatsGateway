@@ -13,7 +13,8 @@
 import crypto from 'crypto';
 import { assertSafeWebhookUrl } from './ssrf-validator.mjs';
 import { decryptExecutionConfigSecrets } from './crypto-helper.mjs';
-import { buildSendMailToolDefinition, hasActiveEmailConnector, sendViaEmailConnectors } from './email-connector.mjs';
+import { validateToolAcl } from './ai-security.mjs';
+import { loadAvailableSystemTools } from './system-tools/index.mjs';
 
 /**
  * Universal Leaf Truncator: Generically compresses and bounds any payload
@@ -734,20 +735,15 @@ export class UniversalToolsRegistry {
         };
       });
 
-      const resultTools = mode ? loaded.filter(t => isToolAllowedForMode(t, mode)) : loaded;
+      // Merge custom DB tools with registered system tools before mode filtering
+      const systemTools = await loadAvailableSystemTools({ userId, db, agentMode: mode });
+      const dbSlugs = new Set(loaded.map(t => t.tool_slug));
+      const mergedTools = [
+        ...loaded,
+        ...systemTools.filter(t => !dbSlugs.has(t.tool_slug))
+      ];
 
-      // Auto-expose unified `send_mail` tool strictly in Personal mode when at least one active connector exists
-      if ((!mode || mode === 'personal') && !resultTools.some(t => t.tool_slug === 'send_mail')) {
-        const hasEmail = await hasActiveEmailConnector(userId, db);
-        if (hasEmail) {
-          const sendMailTool = buildSendMailToolDefinition();
-          if (!mode || isToolAllowedForMode(sendMailTool, mode)) {
-            resultTools.push(sendMailTool);
-          }
-        }
-      }
-
-      return resultTools;
+      return mode ? mergedTools.filter(t => isToolAllowedForMode(t, mode)) : mergedTools;
     } catch (err) {
       console.error('[UniversalToolsRegistry] Failed to load tools from database:', err.message);
       return [];
@@ -851,12 +847,12 @@ export class UniversalToolsRegistry {
       return modeDenied;
     }
 
-    // 2. Enforce Role-Based Access Control
-    const allowedRoles = Array.isArray(tool.rbac_roles) ? tool.rbac_roles : ['admin'];
-    if (!allowedRoles.includes(callerRole) && callerRole !== 'admin') {
+    // 2. Enforce Role-Based Access Control (fail closed via validateToolAcl)
+    const acl = validateToolAcl(toolName, callerRole, tool);
+    if (!acl.allowed) {
       const deniedResponse = {
         denied: true,
-        error: `Permission Denied: Caller role "${callerRole}" is not permitted to execute tool "${toolName}".`
+        error: acl.reason || `Permission Denied: Caller role "${callerRole}" is not permitted to execute tool "${toolName}".`
       };
       await UniversalToolsRegistry.logInvocation(db, userId, context.callerPhone, callerRole, toolName, args, deniedResponse, 0, 'denied');
       return deniedResponse;
@@ -864,7 +860,10 @@ export class UniversalToolsRegistry {
 
     // 3. Two-Phase Action Confirmation Interceptor:
     // If the tool is configured to require user approval, stage into ai_pending_actions
-    if (tool.requires_confirmation && !context.skipConfirmation) {
+    const needsConfirmation = typeof tool.requires_confirmation === 'function'
+      ? Boolean(tool.requires_confirmation(args))
+      : Boolean(tool.requires_confirmation);
+    if (needsConfirmation && !context.skipConfirmation) {
       const actionCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
       const summary = formatActionPreview(tool, args);
       const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 min expiry
@@ -911,17 +910,25 @@ export class UniversalToolsRegistry {
       }
     }
 
-    // 3. Execute according to category
+    // 3. Execute via unified handler or custom DB tool category dispatch
     let result;
     try {
-      if (tool.category === 'rest_api') {
+      if (typeof tool.execute === 'function') {
+        result = await tool.execute(args, {
+          userId,
+          db,
+          callerRole,
+          callerPhone: context.callerPhone,
+          agentMode: context.agentMode || null,
+          conversationId: context.conversationId || 0,
+          interpolateVariables
+        });
+      } else if (tool.category === 'rest_api') {
         result = await executeCustomRestApi(tool.execution_config, args);
       } else if (tool.category === 'shared_env_api') {
         result = await executeSharedEnvApi(tool.execution_config, args);
       } else if (tool.category === 'webhook') {
         result = await executeWebhookTool(tool.execution_config, args);
-      } else if (tool.category === 'email_connector') {
-        result = await sendViaEmailConnectors(userId, db, args, interpolateVariables);
       } else {
         result = { error: `Unsupported tool category: ${tool.category}` };
       }

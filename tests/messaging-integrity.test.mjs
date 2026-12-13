@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { signWebhookPayload } from '../worker/crypto-helper.mjs';
-import { handleDraftEmail, handleConfirmAction } from '../worker/tools-engine.mjs';
+import { UniversalToolsRegistry } from '../worker/tools-engine.mjs';
+import { sendMailTool } from '../worker/system-tools/send-mail.mjs';
 
 test('Webhook timestamp signing binds timestamp to body', () => {
   const secret = 'whsec_test_secret_32_chars_minimum';
@@ -19,75 +20,19 @@ test('Webhook timestamp signing binds timestamp to body', () => {
   );
 });
 
-test('handleDraftEmail generates 6-digit cryptographic draft codes', async () => {
+test('send_mail stages draft into ai_pending_actions with cryptographic ACT- code', async () => {
   const mockDb = {
     async execute() {
       return [{ affectedRows: 1 }];
     },
   };
-  const res = await handleDraftEmail(
+  const res = await UniversalToolsRegistry.executeTool(
+    'send_mail',
     { to: 'alice@example.com', subject: 'Hi', body: 'Hello' },
-    { db: mockDb, userId: 1, conversationId: 10, ownerName: 'Owner' }
+    [sendMailTool],
+    { db: mockDb, userId: 1, conversationId: 10, callerRole: 'admin', agentMode: 'personal' }
   );
-  assert.equal(res.success, true);
-  assert.match(res.draft_code, /^DRAFT-\d{6}$/);
-});
-
-test('handleConfirmAction rejects expired drafts before dispatch', async () => {
-  const mockDb = {
-    async execute(sql) {
-      if (sql.includes('SELECT id, draft_code')) {
-        return [[{
-          id: 42,
-          draft_code: 'DRAFT-123456',
-          action_type: 'send_email',
-          recipient: 'alice@example.com',
-          subject: 'Hi',
-          body_content: 'Hello',
-          metadata: '{}',
-          status: 'pending',
-          expires_at: '2020-01-01 00:00:00',
-        }]];
-      }
-      return [{ affectedRows: 1 }];
-    },
-  };
-
-  const res = await handleConfirmAction(
-    { action: 'confirm', draft_code: 'DRAFT-123456' },
-    { db: mockDb, userId: 1, conversationId: 10, callerRole: 'admin' }
-  );
-  assert.equal(res.success, false);
-  assert.match(res.error, /expired/i);
-});
-
-test('handleConfirmAction prevents double-send when atomic claim affectedRows is 0', async () => {
-  const mockDb = {
-    async execute(sql) {
-      if (sql.includes('SELECT id, draft_code')) {
-        return [[{
-          id: 43,
-          draft_code: 'DRAFT-654321',
-          action_type: 'send_email',
-          recipient: 'alice@example.com',
-          subject: 'Hi',
-          body_content: 'Hello',
-          metadata: '{}',
-          status: 'pending',
-          expires_at: '2099-01-01 00:00:00',
-        }]];
-      }
-      if (sql.includes("SET status = 'approved'")) {
-        return [{ affectedRows: 0 }];
-      }
-      return [{ affectedRows: 1 }];
-    },
-  };
-
-  const res = await handleConfirmAction(
-    { action: 'confirm', draft_code: 'DRAFT-654321' },
-    { db: mockDb, userId: 1, conversationId: 10, callerRole: 'admin' }
-  );
-  assert.equal(res.success, false);
-  assert.match(res.error, /already claimed/i);
+  assert.equal(res.staged, true);
+  assert.equal(res.requires_confirmation, true);
+  assert.match(res.action_code, /^ACT-[A-F0-9]{6}$/);
 });

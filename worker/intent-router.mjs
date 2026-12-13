@@ -134,6 +134,7 @@ export async function detectIntents(text, context = {}) {
  */
 export const SYSTEM_CONFIRM_TOOL = {
   tool_slug: 'confirm_pending_action',
+  agent_mode: 'personal',
   display_name: '✅ Confirm Pending Action',
   category: 'system_action',
   description: 'Confirms and executes a pending action that was staged and is awaiting user approval.',
@@ -153,6 +154,7 @@ export const SYSTEM_CONFIRM_TOOL = {
 
 export const SYSTEM_CANCEL_TOOL = {
   tool_slug: 'cancel_pending_action',
+  agent_mode: 'personal',
   display_name: '❌ Cancel Pending Action',
   category: 'system_action',
   description: 'Cancels and discards a pending action that was staged and is awaiting user approval.',

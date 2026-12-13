@@ -15,6 +15,7 @@ test('validateToolAcl denies guests by default, including legacy name-based trac
   // Mutating DELETE tool named track_order -> denied even if rbac_roles includes guest
   const mutatingTrackOrder = {
     tool_slug: 'track_order',
+    agent_mode: 'support',
     category: 'rest_api',
     execution_config: { method: 'DELETE' },
     rbac_roles: ['admin', 'guest']
@@ -24,6 +25,7 @@ test('validateToolAcl denies guests by default, including legacy name-based trac
   // Read-only GET tool explicitly granting guest -> allowed
   const safeGetTool = {
     tool_slug: 'get_business_hours',
+    agent_mode: 'support',
     category: 'rest_api',
     execution_config: { method: 'GET' },
     rbac_roles: ['admin', 'guest']
