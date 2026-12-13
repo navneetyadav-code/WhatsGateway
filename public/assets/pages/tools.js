@@ -1149,7 +1149,7 @@
         const count = selectedExportToolIds.size;
         const countBadge = document.getElementById('exportSelectionCountBadge');
         const submitCount = document.getElementById('exportSubmitCount');
-        const submitBtn = document.getElementById('exportSubmitBtn');
+        const submitBtn = document.getElementById('submitExportPackageBtn') || document.getElementById('exportSubmitBtn');
 
         if (countBadge) countBadge.textContent = `${count} selected`;
         if (submitCount) submitCount.textContent = count;
