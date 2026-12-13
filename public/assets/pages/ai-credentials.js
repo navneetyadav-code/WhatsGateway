@@ -657,7 +657,7 @@
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
-                        'X-CSRF-Token': getCsrfToken()
+                        'X-CSRF-Token': (window.WGCore ? window.WGCore.csrfToken() : '') || document.querySelector('meta[name="csrf-token"]')?.content || ''
                     },
                     body: JSON.stringify({ ordered_ids: orderedIds })
                 });
