@@ -1,11 +1,13 @@
 import { sendMailTool } from './send-mail.mjs';
 import { memoryTool } from './memory.mjs';
 import { sendWhatsappTool } from './send-whatsapp.mjs';
+import { contactsTool } from './contacts.mjs';
 
 export const SYSTEM_TOOLS = [
   sendMailTool,
   memoryTool,
-  sendWhatsappTool
+  sendWhatsappTool,
+  contactsTool
 ];
 
 export const SYSTEM_TOOL_SLUGS = new Set(SYSTEM_TOOLS.map(t => t.tool_slug));

@@ -66,7 +66,7 @@ function resolve_user_active_agent_mode(int $userId, ?PDO $pdo = null): string
  */
 function reserved_system_tool_slugs(): array
 {
-    return ['send_mail', 'memory', 'send_whatsapp', 'confirm_pending_action', 'cancel_pending_action'];
+    return ['send_mail', 'memory', 'send_whatsapp', 'contacts', 'confirm_pending_action', 'cancel_pending_action'];
 }
 
 function is_reserved_system_tool_slug(string $toolSlug): bool
@@ -107,6 +107,15 @@ function system_tools_catalog(): array
             'rbac_roles' => ['admin'],
             'confirmation_mode' => 'always',
             'requires_connector' => true,
+        ],
+        'contacts' => [
+            'tool_slug' => 'contacts',
+            'display_name' => 'Contacts Directory',
+            'description' => 'Read-only search, list, lookup, and count over your saved contacts.',
+            'agent_mode' => 'personal',
+            'rbac_roles' => ['admin'],
+            'confirmation_mode' => 'none',
+            'requires_connector' => false,
         ],
     ];
 }

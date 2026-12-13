@@ -99,7 +99,11 @@
                 <?php foreach ($systemToolsList as $sysTool):
                     $slug = (string) $sysTool['tool_slug'];
                     $isEnabled = !empty($sysTool['enabled']);
-                    $confLabel = ($sysTool['confirmation_mode'] ?? 'always') === 'delete_only' ? 'Confirm on Delete' : 'Confirm Required';
+                    $confMode = (string) ($sysTool['confirmation_mode'] ?? 'always');
+                    $confLabel = $confMode === 'delete_only' ? 'Confirm on Delete' : ($confMode === 'none' ? 'Read-Only' : 'Confirm Required');
+                    $confBadgeClass = $confMode === 'none'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-amber-50 text-amber-700 border-amber-200';
                 ?>
                 <div class="border border-slate-200 rounded-lg p-3 bg-slate-50/40 flex flex-col justify-between gap-2.5" data-system-tool-card="<?= e($slug) ?>">
                     <div>
@@ -127,7 +131,7 @@
                         <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
                             Admin Only
                         </span>
-                        <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                        <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border <?= e($confBadgeClass) ?>">
                             <?= e($confLabel) ?>
                         </span>
                         <?php if (!empty($sysTool['requires_connector']) && empty($sysTool['connector_ready'])): ?>

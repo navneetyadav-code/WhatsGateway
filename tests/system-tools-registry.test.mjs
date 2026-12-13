@@ -6,6 +6,8 @@ import { spawnSync } from 'node:child_process';
 import { SYSTEM_TOOLS, loadAvailableSystemTools, isSystemToolEnabled } from '../worker/system-tools/index.mjs';
 import { memoryTool } from '../worker/system-tools/memory.mjs';
 import { sendWhatsappTool } from '../worker/system-tools/send-whatsapp.mjs';
+import { contactsTool } from '../worker/system-tools/contacts.mjs';
+import { searchContacts } from '../worker/contacts.mjs';
 import { validateToolAcl } from '../worker/ai-security.mjs';
 import { UniversalToolsRegistry } from '../worker/tools-engine.mjs';
 
@@ -350,7 +352,7 @@ test('loadAvailableSystemTools excludes disabled tools and requires both toggle 
     db: makeDb(JSON.stringify({ system_tools: { send_whatsapp: false, send_mail: true } }), false),
     agentMode: 'personal'
   });
-  assert.deepEqual(loaded1.map(t => t.tool_slug), ['memory']);
+  assert.deepEqual(loaded1.map(t => t.tool_slug), ['memory', 'contacts']);
 
   // send_mail with connector ON AND toggle ON is loaded
   const loaded2 = await loadAvailableSystemTools({
@@ -358,7 +360,7 @@ test('loadAvailableSystemTools excludes disabled tools and requires both toggle 
     db: makeDb(JSON.stringify({ system_tools: { send_whatsapp: false, send_mail: true } }), true),
     agentMode: 'personal'
   });
-  assert.deepEqual(loaded2.map(t => t.tool_slug), ['send_mail', 'memory']);
+  assert.deepEqual(loaded2.map(t => t.tool_slug), ['send_mail', 'memory', 'contacts']);
 
   // send_mail with connector ON but toggle OFF is NOT loaded
   const loaded3 = await loadAvailableSystemTools({
@@ -366,7 +368,7 @@ test('loadAvailableSystemTools excludes disabled tools and requires both toggle 
     db: makeDb(JSON.stringify({ system_tools: { send_mail: false } }), true),
     agentMode: 'personal'
   });
-  assert.deepEqual(loaded3.map(t => t.tool_slug), ['memory', 'send_whatsapp']);
+  assert.deepEqual(loaded3.map(t => t.tool_slug), ['memory', 'send_whatsapp', 'contacts']);
 });
 
 test('UniversalToolsRegistry.executeTool rejects disabled system tool even for staged pending action', async () => {
@@ -437,4 +439,207 @@ test('PHP merge_system_tool_toggle_into_config preserves other keys and fails cl
   const proc = spawnSync('php', ['-r', phpCode], { cwd: process.cwd(), encoding: 'utf8' });
   assert.equal(proc.status, 0, proc.stderr || proc.stdout);
   assert.equal(proc.stdout.trim(), 'MERGE_OK');
+});
+
+test('searchContacts ranks exact > prefix > substring > phone > notes and escapes LIKE wildcards', async () => {
+  const capturedParams = [];
+  const dataset = [
+    { id: 1, user_id: 10, name: 'Bob', phone: '919800000001', normalized_phone: '+919800000001', opt_in: 1, notes: 'friend of rahul' },
+    { id: 2, user_id: 10, name: 'Mr Rahul Sharma', phone: '919800000002', normalized_phone: '+919800000002', opt_in: 1, notes: '' },
+    { id: 3, user_id: 10, name: 'Rahul Verma', phone: '919800000003', normalized_phone: '+919800000003', opt_in: 1, notes: '' },
+    { id: 4, user_id: 10, name: 'Rahul', phone: '919800000004', normalized_phone: '+919800000004', opt_in: 1, notes: '' },
+    { id: 5, user_id: 10, name: 'Zed', phone: '919876543210', normalized_phone: '+919876543210', opt_in: 1, notes: '' },
+    { id: 6, user_id: 10, name: '100% Real', phone: '919800000006', normalized_phone: '+919800000006', opt_in: 1, notes: 'vip_tag' }
+  ];
+  const mockDb = {
+    execute: async (sql, params) => {
+      capturedParams.push({ sql, params });
+      return [dataset];
+    }
+  };
+
+  const ranked = await searchContacts(mockDb, 10, 'Rahul', 10);
+  assert.deepEqual(ranked.map(c => c.id), [4, 3, 2, 1]);
+
+  const phoneRanked = await searchContacts(mockDb, 10, '9876543210', 10);
+  assert.deepEqual(phoneRanked.map(c => c.id), [5]);
+
+  // LIKE wildcard escaping: % and _ must not match everything
+  const pctRes = await searchContacts(mockDb, 10, '%', 10);
+  assert.deepEqual(pctRes.map(c => c.id), [6]);
+  assert.equal(capturedParams[2].params[1], '%\\%%');
+
+  const underscoreRes = await searchContacts(mockDb, 10, '_', 10);
+  assert.deepEqual(underscoreRes.map(c => c.id), [6]);
+  assert.equal(capturedParams[3].params[1], '%\\_%');
+});
+
+test('send_whatsapp dedupes duplicate normalized_phone rows, warns on opt_in=0, and rejects deleted/changed contact at execute', async () => {
+  let contactsStore = [
+    { id: 11, user_id: 7, name: 'Priya', phone: '+919811112222', normalized_phone: '+919811112222', opt_in: 0, notes: '' },
+    { id: 12, user_id: 7, name: 'Priya Work', phone: '919811112222', normalized_phone: '+919811112222', opt_in: 0, notes: '' }
+  ];
+  let stagedAction = null;
+  let queued = 0;
+
+  const mockDb = {
+    execute: async (sql, params) => {
+      if (sql.includes('FROM ai_agent_settings')) {
+        return [[{ tools_config: null }]];
+      }
+      if (sql.includes('FROM contacts') && sql.includes('AND id = ?')) {
+        const uid = params[0];
+        const cid = params[1];
+        return [contactsStore.filter(c => c.user_id === uid && c.id === cid)];
+      }
+      if (sql.includes('FROM contacts')) {
+        const uid = params[0];
+        return [contactsStore.filter(c => c.user_id === uid)];
+      }
+      if (sql.includes('INSERT INTO ai_pending_actions')) {
+        stagedAction = {
+          id: 501,
+          action_code: params[2],
+          tool_slug: params[3],
+          tool_arguments: params[4],
+          preview_summary: params[5],
+          status: 'pending'
+        };
+        return [{ insertId: 501 }];
+      }
+      if (sql.includes('FROM ai_pending_actions')) {
+        return [stagedAction ? [stagedAction] : []];
+      }
+      if (sql.includes('UPDATE ai_pending_actions')) {
+        return [{ affectedRows: 1 }];
+      }
+      if (sql.includes('INSERT INTO message_queue')) {
+        queued += 1;
+        return [{ insertId: 1 }];
+      }
+      return [{ affectedRows: 1 }];
+    }
+  };
+
+  // Dedupe: two rows with same normalized_phone resolve as ONE candidate, with opt_in=0 warning
+  const stageRes = await UniversalToolsRegistry.executeTool(
+    'send_whatsapp',
+    { recipient_name: 'Priya', message: 'Hi Priya' },
+    [sendWhatsappTool],
+    { userId: 7, db: mockDb, callerRole: 'admin', agentMode: 'personal' }
+  );
+  assert.equal(stageRes.requires_confirmation, true);
+  assert.match(stageRes.summary, /opted out/i);
+
+  // Mutate phone after staging -> execute must reject
+  contactsStore = [
+    { id: 11, user_id: 7, name: 'Priya', phone: '+919999999999', normalized_phone: '+919999999999', opt_in: 0, notes: '' },
+    { id: 12, user_id: 7, name: 'Priya Work', phone: '+919999999999', normalized_phone: '+919999999999', opt_in: 0, notes: '' }
+  ];
+  const changedRes = await UniversalToolsRegistry.executeTool(
+    'confirm_pending_action',
+    { action_code: stageRes.action_code },
+    [sendWhatsappTool],
+    { userId: 7, db: mockDb, callerRole: 'admin', agentMode: 'personal' }
+  );
+  assert.match(changedRes.error, /changed after staging/i);
+  assert.equal(queued, 0);
+
+  // Delete contact after staging -> execute must reject
+  contactsStore = [];
+  const deletedRes = await UniversalToolsRegistry.executeTool(
+    'confirm_pending_action',
+    { action_code: stageRes.action_code },
+    [sendWhatsappTool],
+    { userId: 7, db: mockDb, callerRole: 'admin', agentMode: 'personal' }
+  );
+  assert.match(deletedRes.error, /deleted|no longer exists/i);
+  assert.equal(queued, 0);
+});
+
+test('contacts tool: search/list mask phones, get returns full phone, ACL/mode/toggle & cross-user isolation enforced', async () => {
+  const allContacts = [
+    { id: 1, user_id: 7, name: 'Alice', phone: '+919811111111', normalized_phone: '+919811111111', opt_in: 1, notes: 'vip' },
+    { id: 2, user_id: 8, name: 'Bob UserB', phone: '+919822222222', normalized_phone: '+919822222222', opt_in: 1, notes: 'other tenant' }
+  ];
+  let contactsEnabled = true;
+
+  const mockDb = {
+    execute: async (sql, params) => {
+      if (sql.includes('FROM ai_agent_settings')) {
+        return [[{ tools_config: JSON.stringify({ system_tools: { contacts: contactsEnabled } }) }]];
+      }
+      if (sql.includes('COUNT(*) AS total')) {
+        const uid = params[0];
+        const mine = allContacts.filter(c => c.user_id === uid);
+        return [[{ total: mine.length, opted_in: mine.filter(c => c.opt_in === 1).length }]];
+      }
+      if (sql.includes('FROM contacts') && sql.includes('AND id = ?')) {
+        const uid = params[0];
+        const cid = params[1];
+        return [allContacts.filter(c => c.user_id === uid && c.id === cid)];
+      }
+      if (sql.includes('FROM contacts')) {
+        const uid = params[0];
+        return [allContacts.filter(c => c.user_id === uid)];
+      }
+      return [[]];
+    }
+  };
+
+  // List masks phone
+  const listRes = await UniversalToolsRegistry.executeTool('contacts', { action: 'list', limit: 10 }, [contactsTool], {
+    userId: 7, db: mockDb, callerRole: 'admin', agentMode: 'personal'
+  });
+  assert.equal(listRes.ok, true);
+  assert.equal(listRes.contacts.length, 1);
+  assert.equal(listRes.contacts[0].phone, undefined);
+  assert.match(listRes.contacts[0].phone_masked, /\*/);
+
+  // Search masks phone & isolates user 7 from user 8
+  const searchRes = await UniversalToolsRegistry.executeTool('contacts', { action: 'search', query: 'Bob' }, [contactsTool], {
+    userId: 7, db: mockDb, callerRole: 'admin', agentMode: 'personal'
+  });
+  assert.equal(searchRes.ok, true);
+  assert.equal(searchRes.count, 0);
+
+  // Get returns full phone for own contact, denies/misses other user's contact
+  const getOwn = await UniversalToolsRegistry.executeTool('contacts', { action: 'get', contact_id: 1 }, [contactsTool], {
+    userId: 7, db: mockDb, callerRole: 'admin', agentMode: 'personal'
+  });
+  assert.equal(getOwn.ok, true);
+  assert.equal(getOwn.contact.phone, '+919811111111');
+
+  const getOther = await UniversalToolsRegistry.executeTool('contacts', { action: 'get', contact_id: 2 }, [contactsTool], {
+    userId: 7, db: mockDb, callerRole: 'admin', agentMode: 'personal'
+  });
+  assert.equal(getOther.ok, false);
+
+  // Count
+  const countRes = await UniversalToolsRegistry.executeTool('contacts', { action: 'count' }, [contactsTool], {
+    userId: 7, db: mockDb, callerRole: 'admin', agentMode: 'personal'
+  });
+  assert.equal(countRes.total, 1);
+
+  // Guest & support-mode callers denied
+  const guestRes = await UniversalToolsRegistry.executeTool('contacts', { action: 'count' }, [contactsTool], {
+    userId: 7, db: mockDb, callerRole: 'guest', agentMode: 'personal'
+  });
+  assert.equal(guestRes.denied, true);
+
+  const supportRes = await UniversalToolsRegistry.executeTool('contacts', { action: 'count' }, [contactsTool], {
+    userId: 7, db: mockDb, callerRole: 'admin', agentMode: 'support'
+  });
+  assert.equal(supportRes.denied, true);
+
+  // Toggle OFF blocks load and execute
+  contactsEnabled = false;
+  const loadedWhenOff = await loadAvailableSystemTools({ userId: 7, db: mockDb, agentMode: 'personal' });
+  assert.equal(loadedWhenOff.some(t => t.tool_slug === 'contacts'), false);
+
+  const execWhenOff = await UniversalToolsRegistry.executeTool('contacts', { action: 'count' }, [contactsTool], {
+    userId: 7, db: mockDb, callerRole: 'admin', agentMode: 'personal'
+  });
+  assert.equal(execWhenOff.denied, true);
+  assert.equal(execWhenOff.disabled, true);
 });

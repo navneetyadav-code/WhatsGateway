@@ -1,20 +1,16 @@
-function maskPhoneNumber(phone) {
-  const digits = String(phone || '').replace(/[^\d]/g, '');
-  if (digits.length <= 4) return '****';
-  if (digits.length <= 6) return `${digits.slice(0, 1)}***${digits.slice(-2)}`;
-  return `${digits.slice(0, 2)}${'*'.repeat(digits.length - 6)}${digits.slice(-4)}`;
-}
-
-function normalizeDigits(phone) {
-  return String(phone || '').replace(/[^\d]/g, '');
-}
+import {
+  searchContacts,
+  getContactById,
+  normalizeDigits,
+  maskPhoneNumber
+} from '../contacts.mjs';
 
 export const sendWhatsappTool = {
   tool_slug: 'send_whatsapp',
   agent_mode: 'personal',
   display_name: 'Send WhatsApp Message',
   category: 'system_tool',
-  description: 'Sends a WhatsApp text message to a saved contact by name (or explicit phone number). Resolves the contact first and requires owner confirmation before sending.',
+  description: 'Sends a WhatsApp text message to a saved contact by name, phone, or notes (or explicit phone number). Resolves the contact first and requires owner confirmation before sending.',
   rbac_roles: ['admin'],
   requires_confirmation: true,
   confirmation_prompt: 'Please review this WhatsApp message draft. Reply "Yes" / "Send" to send it, or "Cancel" to discard.',
@@ -27,7 +23,7 @@ export const sendWhatsappTool = {
     properties: {
       recipient_name: {
         type: 'STRING',
-        description: 'Saved contact name to search for (e.g., "Rahul").'
+        description: 'Saved contact name, phone digits, or note keyword to search for (e.g., "Rahul").'
       },
       phone: {
         type: 'STRING',
@@ -71,69 +67,83 @@ export const sendWhatsappTool = {
       return { error: 'Please provide a contact name or phone number.' };
     }
 
-    const [rows] = await db.execute(
-      `SELECT id, name, phone, normalized_phone
-       FROM contacts
-       WHERE user_id = ? AND LOWER(name) LIKE ?
-       ORDER BY name ASC
-       LIMIT 10`,
-      [userId, `%${rawName.toLowerCase()}%`]
-    );
+    const matches = await searchContacts(db, userId, rawName, 10);
 
-    if (!rows || rows.length === 0) {
+    if (!matches || matches.length === 0) {
       return {
         error: `No saved contact found matching "${rawName}". Please provide their phone number.`
       };
     }
 
-    if (rows.length > 1) {
+    if (matches.length > 1) {
       return {
         ambiguous: true,
         error: `Multiple contacts match "${rawName}". Please specify which contact you want to message.`,
-        candidates: rows.map(r => ({
-          name: r.name,
-          phone_masked: maskPhoneNumber(r.normalized_phone || r.phone)
+        candidates: matches.map(c => ({
+          name: c.name,
+          phone_masked: c.phone_masked
         }))
       };
     }
 
-    const match = rows[0];
-    const resolvedPhone = normalizeDigits(match.normalized_phone || match.phone);
+    const match = matches[0];
+    const resolvedPhone = match.phone_digits;
     if (resolvedPhone.length < 7) {
       return {
         error: `Saved contact "${match.name}" does not have a valid phone number. Please provide their phone number.`
       };
     }
 
-    const masked = maskPhoneNumber(resolvedPhone);
+    const optOutWarning = match.opt_in === 0
+      ? '[WARNING: This contact has opted out (opt_in = 0)] '
+      : '';
+
     return {
       preparedArgs: {
+        contact_id: match.id,
         phone: resolvedPhone,
         recipient_name: match.name,
-        masked_phone: masked,
+        masked_phone: match.phone_masked,
+        opt_in: match.opt_in,
         message
       },
-      previewSummary: `Send WhatsApp to ${match.name} (${masked}): "${message}"`
+      previewSummary: `${optOutWarning}Send WhatsApp to ${match.name} (${match.phone_masked}): "${message}"`
     };
   },
 
   execute: async (args = {}, ctx = {}) => {
     const userId = ctx?.userId;
     const db = ctx?.db;
-    const phone = normalizeDigits(args.phone || '');
+    const stagedPhone = normalizeDigits(args.phone || '');
     const message = String(args.message || '').trim();
-    const recipientName = String(args.recipient_name || maskPhoneNumber(phone)).trim();
+    let recipientName = String(args.recipient_name || maskPhoneNumber(stagedPhone)).trim();
 
     if (!userId || !db) {
       return { error: 'User and database context are required.' };
     }
-    if (phone.length < 7 || !message) {
+    if (stagedPhone.length < 7 || !message) {
       return { error: 'Bound recipient phone number and message text are required.' };
     }
 
-    const jid = `${phone}@s.whatsapp.net`;
+    // Re-resolve contact_id at execution time so deleted or changed contacts fail closed
+    if (args.contact_id !== undefined && args.contact_id !== null) {
+      const freshContact = await getContactById(db, userId, args.contact_id);
+      if (!freshContact) {
+        return {
+          error: 'Contact no longer exists or was deleted after staging. Aborting send.'
+        };
+      }
+      if (freshContact.phone_digits !== stagedPhone) {
+        return {
+          error: `Contact phone number for "${freshContact.name}" changed after staging. Please re-stage the message.`
+        };
+      }
+      recipientName = freshContact.name || recipientName;
+    }
+
+    const jid = `${stagedPhone}@s.whatsapp.net`;
     if (typeof ctx.sendWhatsAppCallback === 'function') {
-      await ctx.sendWhatsAppCallback(phone, message, recipientName);
+      await ctx.sendWhatsAppCallback(stagedPhone, message, recipientName);
     } else {
       const payload = JSON.stringify({
         source: 'ai_send_whatsapp_tool',
@@ -143,7 +153,7 @@ export const sendWhatsappTool = {
       await db.execute(
         `INSERT INTO message_queue (user_id, api_key_id, recipient, normalized_recipient, message_type, body, payload, priority, status)
          VALUES (?, NULL, ?, ?, 'text', ?, ?, 10, 'queued')`,
-        [userId, jid, phone, message, payload]
+        [userId, jid, stagedPhone, message, payload]
       );
       if (typeof ctx.triggerQueue === 'function') {
         ctx.triggerQueue(String(userId));
@@ -154,7 +164,7 @@ export const sendWhatsappTool = {
       ok: true,
       sent: true,
       recipient_name: recipientName,
-      phone_masked: maskPhoneNumber(phone),
+      phone_masked: maskPhoneNumber(stagedPhone),
       message
     };
   }
