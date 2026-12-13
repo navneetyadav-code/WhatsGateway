@@ -561,8 +561,10 @@ if (copyPairCodeBtn) {
     });
 }
 
-refreshStatus();
-setInterval(refreshStatus, 3000);
+if (statusBadge || document.getElementById('deviceActions') || document.getElementById('qrImage')) {
+    refreshStatus();
+    setInterval(refreshStatus, 3000);
+}
 
 
 // Immediate execution for UI Toggles (since script is at end of body)

@@ -979,6 +979,8 @@ if ($page === 'custom-tool-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect_to('index.php?page=tools');
     }
 
+    $isAjax = index_is_ajax();
+
     if ($toolId > 0) {
         $stmt = $pdo->prepare(
             'UPDATE ai_custom_tools 
@@ -996,7 +998,9 @@ if ($page === 'custom-tool-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $agentMode
         ]);
         $flashMsg = 'Custom Tool "' . $displayName . '" updated successfully.';
-        flash('success', $flashMsg);
+        if (!$isAjax) {
+            flash('success', $flashMsg);
+        }
     } else {
         $stmt = $pdo->prepare(
             'INSERT INTO ai_custom_tools 
@@ -1019,10 +1023,10 @@ if ($page === 'custom-tool-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $isActive
         ]);
         $flashMsg = 'Custom Tool "' . $displayName . '" registered and active.';
-        flash('success', $flashMsg);
+        if (!$isAjax) {
+            flash('success', $flashMsg);
+        }
     }
-
-    $isAjax = index_is_ajax();
 
     if ($isAjax) {
         $fetchStmt = $pdo->prepare('SELECT * FROM ai_custom_tools WHERE tool_slug = ? AND user_id = ? AND agent_mode = ? LIMIT 1');
