@@ -222,69 +222,43 @@
         </div>
     </div>
 
-    <!-- Floating Export Selection Action Bar (Docked at bottom of viewport) -->
-    <div id="exportSelectionBar" class="fixed bottom-6 inset-x-0 mx-auto max-w-2xl px-4 z-40 hidden animate-in fade-in slide-in-from-bottom-4 duration-200">
-        <div class="bg-slate-900/95 backdrop-blur-md text-white border border-slate-700/80 rounded-2xl shadow-2xl p-3 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div class="flex items-center gap-2.5">
-                <div class="w-8 h-8 rounded-lg bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-indigo-400 shrink-0">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4"/></svg>
-                </div>
-                <div>
-                    <div class="text-xs font-bold leading-tight flex items-center gap-1.5">
-                        <span>Export Mode</span>
-                        <span class="px-2 py-0.5 rounded-full text-[10px] bg-indigo-500/30 text-indigo-300 font-mono font-bold" id="exportSelectionCountBadge">0 selected</span>
-                    </div>
-                    <p class="text-[11px] text-slate-400">Click tool cards to select which ones to bundle into the ZIP package.</p>
-                </div>
-            </div>
-            
-            <div class="flex items-center gap-2 shrink-0 self-end sm:self-auto">
-                <button type="button" onclick="selectAllExportTools()" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer">
-                    Select All
-                </button>
-                <button type="button" onclick="deselectAllExportTools()" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer">
-                    Clear
-                </button>
-                <button type="button" id="submitExportPackageBtn" onclick="submitExportPackage()" disabled class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white shadow-2xs transition-all active:scale-[0.98] cursor-pointer">
-                    Export Selected
-                </button>
-                <button type="button" onclick="exitExportMode()" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition-colors cursor-pointer">
-                    Cancel
-                </button>
-            </div>
+    <!-- Floating Export Selection Action Bar (Compact) -->
+    <div id="exportSelectionBar" class="fixed bottom-5 left-1/2 -translate-x-1/2 w-max max-w-[calc(100vw-1.5rem)] z-40 hidden animate-in fade-in slide-in-from-bottom-4 duration-200">
+        <div class="bg-slate-900/95 backdrop-blur-md text-white border border-slate-700/80 rounded-xl shadow-2xl px-3 py-2 flex flex-wrap items-center justify-center gap-2">
+            <span class="px-2 py-0.5 rounded-full text-[11px] bg-indigo-500/25 text-indigo-200 font-mono font-semibold whitespace-nowrap" id="exportSelectionCountBadge">0 selected</span>
+            <div class="h-3.5 w-px bg-slate-700 hidden sm:block"></div>
+            <button type="button" onclick="selectAllExportTools()" class="px-2 py-1 rounded-lg text-[11px] font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap">
+                Select All
+            </button>
+            <button type="button" onclick="deselectAllExportTools()" class="px-2 py-1 rounded-lg text-[11px] font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap">
+                Clear
+            </button>
+            <button type="button" id="submitExportPackageBtn" onclick="submitExportPackage()" disabled class="px-3 py-1 rounded-lg text-[11px] font-semibold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white shadow-2xs transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap">
+                Export
+            </button>
+            <button type="button" onclick="exitExportMode()" class="px-2 py-1 rounded-lg text-[11px] font-medium text-slate-400 hover:text-slate-200 transition-colors cursor-pointer whitespace-nowrap">
+                Cancel
+            </button>
         </div>
     </div>
 
-    <!-- Floating Bulk Delete Action Bar (Docked at bottom of viewport) -->
-    <div id="deleteSelectionBar" class="fixed bottom-6 inset-x-0 mx-auto max-w-2xl px-4 z-40 hidden animate-in fade-in slide-in-from-bottom-4 duration-200">
-        <div class="bg-slate-900/95 backdrop-blur-md text-white border border-rose-500/30 rounded-2xl shadow-2xl p-3 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div class="flex items-center gap-2.5">
-                <div class="w-8 h-8 rounded-lg bg-rose-500/20 border border-rose-400/30 flex items-center justify-center text-rose-400 shrink-0">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-                </div>
-                <div>
-                    <div class="text-xs font-bold leading-tight flex items-center gap-1.5">
-                        <span>Delete Selection Mode</span>
-                        <span class="px-2 py-0.5 rounded-full text-[10px] bg-rose-500/30 text-rose-300 font-mono font-bold" id="deleteSelectionCountBadge">0 selected</span>
-                    </div>
-                    <p class="text-[11px] text-slate-400">Click tool cards to select multiple tools for bulk removal.</p>
-                </div>
-            </div>
-            
-            <div class="flex items-center gap-2 shrink-0 self-end sm:self-auto">
-                <button type="button" onclick="selectAllDeleteTools()" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer">
-                    Select All
-                </button>
-                <button type="button" onclick="deselectAllDeleteTools()" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer">
-                    Clear
-                </button>
-                <button type="button" id="submitBulkDeleteBtn" onclick="submitBulkDelete()" disabled class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 disabled:opacity-40 disabled:cursor-not-allowed text-white shadow-2xs transition-all active:scale-[0.98] cursor-pointer">
-                    Delete Selected
-                </button>
-                <button type="button" onclick="exitDeleteMode()" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition-colors cursor-pointer">
-                    Cancel
-                </button>
-            </div>
+    <!-- Floating Bulk Delete Action Bar (Compact) -->
+    <div id="deleteSelectionBar" class="fixed bottom-5 left-1/2 -translate-x-1/2 w-max max-w-[calc(100vw-1.5rem)] z-40 hidden animate-in fade-in slide-in-from-bottom-4 duration-200">
+        <div class="bg-slate-900/95 backdrop-blur-md text-white border border-rose-500/30 rounded-xl shadow-2xl px-3 py-2 flex flex-wrap items-center justify-center gap-2">
+            <span class="px-2 py-0.5 rounded-full text-[11px] bg-rose-500/25 text-rose-200 font-mono font-semibold whitespace-nowrap" id="deleteSelectionCountBadge">0 selected</span>
+            <div class="h-3.5 w-px bg-slate-700 hidden sm:block"></div>
+            <button type="button" onclick="selectAllDeleteTools()" class="px-2 py-1 rounded-lg text-[11px] font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap">
+                Select All
+            </button>
+            <button type="button" onclick="deselectAllDeleteTools()" class="px-2 py-1 rounded-lg text-[11px] font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap">
+                Clear
+            </button>
+            <button type="button" id="submitBulkDeleteBtn" onclick="submitBulkDelete()" disabled class="px-3 py-1 rounded-lg text-[11px] font-semibold bg-rose-600 hover:bg-rose-500 disabled:opacity-40 disabled:cursor-not-allowed text-white shadow-2xs transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap">
+                Delete
+            </button>
+            <button type="button" onclick="exitDeleteMode()" class="px-2 py-1 rounded-lg text-[11px] font-medium text-slate-400 hover:text-slate-200 transition-colors cursor-pointer whitespace-nowrap">
+                Cancel
+            </button>
         </div>
     </div>
 
