@@ -301,3 +301,96 @@ function mask_execution_config_secrets(array $config, string $mask = '********')
 
     return $config;
 }
+
+/**
+ * Idempotently encrypts any remaining plaintext secrets across:
+ * 1) ai_agent_settings (gemini_api_key, groq_api_key, custom_api_key, openrouter_api_key)
+ * 2) ai_custom_tools (execution_config sensitive headers/tokens)
+ * 3) webhooks (secret, secret_alt)
+ *
+ * Safe to re-run: values already prefixed with enc:v1: are never double-encrypted.
+ *
+ * @return array{ai_agent_settings: int, ai_custom_tools: int, webhooks: int}
+ */
+function backfill_encrypt_legacy_secrets(PDO $pdo): array
+{
+    $counts = [
+        'ai_agent_settings' => 0,
+        'ai_custom_tools' => 0,
+        'webhooks' => 0,
+    ];
+
+    // 1. ai_agent_settings legacy AI keys
+    $aiRows = $pdo->query('SELECT user_id, gemini_api_key, groq_api_key, custom_api_key, openrouter_api_key FROM ai_agent_settings')->fetchAll(PDO::FETCH_ASSOC);
+    $aiUpdate = $pdo->prepare(
+        'UPDATE ai_agent_settings
+         SET gemini_api_key = ?, groq_api_key = ?, custom_api_key = ?, openrouter_api_key = ?
+         WHERE user_id = ?'
+    );
+    foreach ($aiRows as $row) {
+        $changed = false;
+        $vals = [];
+        foreach (['gemini_api_key', 'groq_api_key', 'custom_api_key', 'openrouter_api_key'] as $col) {
+            $raw = $row[$col] ?? null;
+            if (is_string($raw) && $raw !== '' && !is_encrypted_credential($raw)) {
+                $vals[$col] = encrypt_credential($raw);
+                $changed = true;
+            } else {
+                $vals[$col] = $raw;
+            }
+        }
+        if ($changed) {
+            $aiUpdate->execute([
+                $vals['gemini_api_key'],
+                $vals['groq_api_key'],
+                $vals['custom_api_key'],
+                $vals['openrouter_api_key'],
+                $row['user_id'],
+            ]);
+            $counts['ai_agent_settings']++;
+        }
+    }
+
+    // 2. ai_custom_tools.execution_config sensitive headers/tokens
+    $toolRows = $pdo->query('SELECT id, execution_config FROM ai_custom_tools')->fetchAll(PDO::FETCH_ASSOC);
+    $toolUpdate = $pdo->prepare('UPDATE ai_custom_tools SET execution_config = ? WHERE id = ?');
+    foreach ($toolRows as $row) {
+        $rawJson = (string) ($row['execution_config'] ?? '');
+        if ($rawJson === '') {
+            continue;
+        }
+        $decoded = json_decode($rawJson, true);
+        if (!is_array($decoded)) {
+            continue;
+        }
+        $encrypted = encrypt_execution_config_secrets($decoded);
+        $newJson = json_encode($encrypted, JSON_UNESCAPED_SLASHES);
+        if ($newJson !== false && $encrypted !== $decoded) {
+            $toolUpdate->execute([$newJson, $row['id']]);
+            $counts['ai_custom_tools']++;
+        }
+    }
+
+    // 3. webhooks.secret & webhooks.secret_alt
+    $whRows = $pdo->query('SELECT user_id, secret, secret_alt FROM webhooks')->fetchAll(PDO::FETCH_ASSOC);
+    $whUpdate = $pdo->prepare('UPDATE webhooks SET secret = ?, secret_alt = ? WHERE user_id = ?');
+    foreach ($whRows as $row) {
+        $changed = false;
+        $secret = $row['secret'] ?? null;
+        $secretAlt = $row['secret_alt'] ?? null;
+        if (is_string($secret) && $secret !== '' && !is_encrypted_credential($secret)) {
+            $secret = encrypt_credential($secret);
+            $changed = true;
+        }
+        if (is_string($secretAlt) && $secretAlt !== '' && !is_encrypted_credential($secretAlt)) {
+            $secretAlt = encrypt_credential($secretAlt);
+            $changed = true;
+        }
+        if ($changed) {
+            $whUpdate->execute([$secret, $secretAlt, $row['user_id']]);
+            $counts['webhooks']++;
+        }
+    }
+
+    return $counts;
+}

@@ -67,4 +67,44 @@ $legacyConfig = ['headers' => ['Authorization' => 'Bearer legacy-plain']];
 $legacyDecrypted = decrypt_execution_config_secrets($legacyConfig);
 assert_true($legacyDecrypted['headers']['Authorization'] === 'Bearer legacy-plain', 'Legacy plaintext passes through decrypt');
 
+// 6. save-ai-key mirror helper encrypts plaintext once and never double-encrypts
+$newKey = 'AIzaSyTestPlainKey123';
+$mirroredNew = encrypt_credential_if_plain($newKey);
+assert_true(str_starts_with((string) $mirroredNew, 'enc:v1:'), 'New mirrored AI key is encrypted');
+assert_true(encrypt_credential_if_plain($mirroredNew) === $mirroredNew, 'Already-encrypted key is not double-encrypted');
+assert_true(decrypt_credential((string) $mirroredNew) === $newKey, 'PHP legacy reader decrypt_credential() recovers original key');
+
+// 7. Idempotent backfill across ai_agent_settings, ai_custom_tools, and webhooks
+$pdo = new PDO('sqlite::memory:');
+$pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+$pdo->exec('CREATE TABLE ai_agent_settings (user_id INTEGER PRIMARY KEY, gemini_api_key TEXT, groq_api_key TEXT, custom_api_key TEXT, openrouter_api_key TEXT)');
+$pdo->exec('CREATE TABLE ai_custom_tools (id INTEGER PRIMARY KEY AUTOINCREMENT, execution_config TEXT)');
+$pdo->exec('CREATE TABLE webhooks (user_id INTEGER PRIMARY KEY, secret TEXT, secret_alt TEXT)');
+
+$pdo->prepare('INSERT INTO ai_agent_settings VALUES (1, ?, ?, ?, ?)')->execute(['plain-gem', 'plain-groq', '', null]);
+$pdo->prepare('INSERT INTO ai_custom_tools (execution_config) VALUES (?)')->execute([json_encode(['headers' => ['Authorization' => 'Bearer plain-tool-tok', 'Content-Type' => 'application/json']])]);
+$pdo->prepare('INSERT INTO webhooks VALUES (1, ?, ?)')->execute(['plain-wh-secret', 'plain-wh-alt']);
+
+$run1 = backfill_encrypt_legacy_secrets($pdo);
+assert_true($run1 === ['ai_agent_settings' => 1, 'ai_custom_tools' => 1, 'webhooks' => 1], 'First backfill run encrypts all 3 classes');
+
+$aiAfter = $pdo->query('SELECT * FROM ai_agent_settings WHERE user_id = 1')->fetch();
+assert_true(str_starts_with($aiAfter['gemini_api_key'], 'enc:v1:') && decrypt_credential($aiAfter['gemini_api_key']) === 'plain-gem', 'Backfilled gemini_api_key decrypts cleanly');
+assert_true(str_starts_with($aiAfter['groq_api_key'], 'enc:v1:') && decrypt_credential($aiAfter['groq_api_key']) === 'plain-groq', 'Backfilled groq_api_key decrypts cleanly');
+assert_true($aiAfter['custom_api_key'] === '', 'Empty AI key stays empty');
+
+$toolAfter = json_decode((string) $pdo->query('SELECT execution_config FROM ai_custom_tools WHERE id = 1')->fetchColumn(), true);
+assert_true(str_starts_with($toolAfter['headers']['Authorization'], 'enc:v1:'), 'Backfilled tool Authorization is encrypted');
+assert_true(decrypt_execution_config_secrets($toolAfter)['headers']['Authorization'] === 'Bearer plain-tool-tok', 'Backfilled tool Authorization decrypts cleanly');
+assert_true($toolAfter['headers']['Content-Type'] === 'application/json', 'Non-sensitive tool header untouched');
+
+$whAfter = $pdo->query('SELECT * FROM webhooks WHERE user_id = 1')->fetch();
+assert_true(str_starts_with($whAfter['secret'], 'enc:v1:') && decrypt_credential($whAfter['secret']) === 'plain-wh-secret', 'Backfilled webhook secret decrypts cleanly');
+assert_true(str_starts_with($whAfter['secret_alt'], 'enc:v1:') && decrypt_credential($whAfter['secret_alt']) === 'plain-wh-alt', 'Backfilled webhook secret_alt decrypts cleanly');
+
+// Second run must be a strict no-op (idempotent)
+$run2 = backfill_encrypt_legacy_secrets($pdo);
+assert_true($run2 === ['ai_agent_settings' => 0, 'ai_custom_tools' => 0, 'webhooks' => 0], 'Second backfill run is idempotent (0 updates)');
+
 echo "All Batch 8A secret encryption & masking behavioral tests passed!\n";

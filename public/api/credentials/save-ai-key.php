@@ -94,7 +94,7 @@ try {
     $ownerName = trim((string) ($user['name'] ?? 'Boss')) ?: 'Boss';
     $pdo->prepare('INSERT INTO ai_agent_settings (user_id, enabled, auto_reply_enabled, provider_priority, agent_mode, owner_name) VALUES (?, 1, 1, "gemini", "support", ?) ON DUPLICATE KEY UPDATE enabled = 1, auto_reply_enabled = 1')->execute([$userId, $ownerName]);
 
-    $activeKey = $finalKey ?? $apiKey;
+    $activeKey = encrypt_credential_if_plain($finalKey ?? $apiKey);
     $activeModel = $finalModel ?? ($model ?: null);
     $activeEndpoint = $finalEndpoint ?? ($endpoint ?: 'https://api.openai.com/v1');
     if ($provider === 'gemini') {
