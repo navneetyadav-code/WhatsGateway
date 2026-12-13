@@ -4,8 +4,13 @@ declare(strict_types=1);
 $userId = (int) ($user['id'] ?? ($_SESSION['user_id'] ?? 1));
 $agentMode = $agentMode ?? resolve_user_active_agent_mode($userId, $pdo);
 
-// Load installed tool slugs for this user within the active assistant mode ONLY
-$installedStmt = $pdo->prepare('SELECT tool_slug, id, is_active FROM ai_custom_tools WHERE user_id = ? AND agent_mode = ?');
+// Load all installed tools for this user within the active assistant mode ONLY
+$installedStmt = $pdo->prepare(
+    'SELECT id, tool_slug, display_name, category, description, parameters_schema, execution_config, rbac_roles, is_active
+     FROM ai_custom_tools
+     WHERE user_id = ? AND agent_mode = ?
+     ORDER BY id DESC'
+);
 $installedStmt->execute([$userId, $agentMode]);
 $installedRows = $installedStmt->fetchAll();
 $installedMap = [];

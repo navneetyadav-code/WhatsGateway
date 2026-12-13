@@ -236,26 +236,123 @@ async function refreshStatus() {
     }
 }
 
-async function runDeviceAction(action, button, message) {
+let pendingReauthRetry = null;
+
+function openDeviceReauthModal(retryCallback, initialError = '') {
+    const modal = document.getElementById('deviceReauthModal');
+    const panel = document.getElementById('deviceReauthPanel');
+    const input = document.getElementById('deviceReauthPassword');
+    const errEl = document.getElementById('deviceReauthError');
+    if (!modal || !panel) return;
+
+    pendingReauthRetry = retryCallback;
+    if (errEl) {
+        if (initialError) {
+            errEl.textContent = initialError;
+            errEl.classList.remove('hidden');
+        } else {
+            errEl.textContent = '';
+            errEl.classList.add('hidden');
+        }
+    }
+
+    modal.classList.remove('hidden');
+    requestAnimationFrame(() => {
+        modal.classList.remove('opacity-0');
+        panel.classList.remove('scale-95', 'opacity-0');
+        panel.classList.add('scale-100', 'opacity-100');
+        input?.focus();
+    });
+    if (window.refreshLucideIcons) window.refreshLucideIcons(modal);
+}
+
+function closeDeviceReauthModal() {
+    const modal = document.getElementById('deviceReauthModal');
+    const panel = document.getElementById('deviceReauthPanel');
+    const input = document.getElementById('deviceReauthPassword');
+    const errEl = document.getElementById('deviceReauthError');
+    if (!modal || !panel) return;
+
+    modal.classList.add('opacity-0');
+    panel.classList.remove('scale-100', 'opacity-100');
+    panel.classList.add('scale-95', 'opacity-0');
+    setTimeout(() => {
+        modal.classList.add('hidden');
+        if (input) input.value = '';
+        if (errEl) {
+            errEl.textContent = '';
+            errEl.classList.add('hidden');
+        }
+        pendingReauthRetry = null;
+    }, 150);
+}
+
+document.addEventListener('click', (event) => {
+    if (event.target.closest('[data-reauth-close]')) {
+        closeDeviceReauthModal();
+    }
+});
+
+document.addEventListener('keydown', (event) => {
+    const modal = document.getElementById('deviceReauthModal');
+    if (event.key === 'Escape' && modal && !modal.classList.contains('hidden')) {
+        closeDeviceReauthModal();
+    }
+});
+
+const deviceReauthForm = document.getElementById('deviceReauthForm');
+if (deviceReauthForm) {
+    deviceReauthForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const input = document.getElementById('deviceReauthPassword');
+        const submitBtn = document.getElementById('deviceReauthSubmitBtn');
+        const errEl = document.getElementById('deviceReauthError');
+        const password = input?.value || '';
+        if (!password || typeof pendingReauthRetry !== 'function') return;
+
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Verifying...';
+        }
+        if (errEl) errEl.classList.add('hidden');
+
+        try {
+            await pendingReauthRetry(password);
+            closeDeviceReauthModal();
+        } catch (err) {
+            if (errEl) {
+                errEl.textContent = err.message || 'Verification failed.';
+                errEl.classList.remove('hidden');
+            }
+            input?.focus();
+            input?.select();
+        } finally {
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Confirm & Pair';
+            }
+        }
+    });
+}
+
+async function runDeviceAction(action, button, message, overridePassword = '') {
     if (!button) return;
     button.disabled = true;
     setDeviceActionMessage(message);
     try {
-        const reauthInput = document.getElementById('deviceReauthPassword');
-        const reauthBox = document.getElementById('deviceReauthBox');
         const body = {};
-        if (reauthInput && reauthInput.value) {
-            body.current_password = reauthInput.value;
+        if (overridePassword) {
+            body.current_password = overridePassword;
         }
         const res = await callSession(action, { method: 'POST', body });
-        if (reauthInput) reauthInput.value = '';
-        if (reauthBox) reauthBox.classList.add('hidden');
         renderStatus(res);
     } catch (error) {
-        const reauthBox = document.getElementById('deviceReauthBox');
-        if (reauthBox && /password|re-auth|confirm/i.test(error.message || '')) {
-            reauthBox.classList.remove('hidden');
-            document.getElementById('deviceReauthPassword')?.focus();
+        if (!overridePassword && /password|re-auth|confirm/i.test(error.message || '')) {
+            setDeviceActionMessage('');
+            openDeviceReauthModal(async (pw) => {
+                await callSession(action, { method: 'POST', body: { current_password: pw } }).then(renderStatus);
+            });
+            return;
         }
         setDeviceActionMessage(error.message || 'Could not update WhatsApp session.', 'error');
     } finally {
@@ -395,6 +492,27 @@ if (pairCodeForm) {
             }
         } catch (error) {
             const msg = error.message || 'Failed to request pairing code.';
+            if (/password|re-auth|confirm/i.test(msg)) {
+                openDeviceReauthModal(async (pw) => {
+                    const res = await callSession('pair-code', {
+                        method: 'POST',
+                        body: { phone: cleanPhone, current_password: pw }
+                    });
+                    const code = res.code || res.formattedCode || res.session?.pairingCode;
+                    const pairCodeValue = document.getElementById('pairCodeValue');
+                    const pairCodeDisplay = document.getElementById('pairCodeDisplay');
+                    if (code && pairCodeValue && pairCodeDisplay) {
+                        pairCodeValue.textContent = code;
+                        pairCodeDisplay.classList.remove('hidden');
+                        pairCodeDisplay.dataset.sticky = 'true';
+                    }
+                    if (res.session) renderStatus(res);
+                    if (typeof window.showToast === 'function') {
+                        window.showToast('Pairing code generated! Enter it on WhatsApp on your phone.', 'success');
+                    }
+                });
+                return;
+            }
             if (typeof window.showToast === 'function') window.showToast(msg, 'error');
             else alert(msg);
         } finally {

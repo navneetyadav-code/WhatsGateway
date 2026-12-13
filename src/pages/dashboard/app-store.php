@@ -1,12 +1,7 @@
 <?php
 declare(strict_types=1);
 
-$installedCount = 0;
-foreach ($appStorePresets as $presetItem) {
-    if (isset($installedMap[$presetItem['slug']])) {
-        $installedCount++;
-    }
-}
+$installedCount = count($installedMap);
 $totalPresets = count($appStorePresets);
 
 // Lucide icon mapping for presets
@@ -21,6 +16,51 @@ $defaultToolMeta = [
     'lucide' => 'blocks',
     'icon_bg' => 'bg-slate-50 text-slate-700 border-slate-200',
 ];
+
+// Build combined catalog list: Store presets + any custom installed tools for the Installed tab
+$presetSlugsMap = [];
+$catalogItems = [];
+foreach ($appStorePresets as $p) {
+    $presetSlugsMap[$p['slug']] = true;
+    $p['is_preset'] = true;
+    $catalogItems[] = $p;
+}
+foreach (($installedRows ?? []) as $ir) {
+    $slug = (string) ($ir['tool_slug'] ?? '');
+    if ($slug === '' || isset($presetSlugsMap[$slug])) {
+        continue;
+    }
+    $cat = (string) ($ir['category'] ?? 'rest_api');
+    $catLabel = $cat === 'webhook' ? 'Webhook' : ($cat === 'shared_env_api' ? 'Production API' : 'REST API');
+    $decodedSchema = json_decode((string) ($ir['parameters_schema'] ?? '{}'), true) ?: [];
+    $props = (array) ($decodedSchema['properties'] ?? []);
+    $reqList = (array) ($decodedSchema['required'] ?? []);
+    $paramsList = [];
+    foreach ($props as $pName => $pDef) {
+        $paramsList[] = [
+            'name' => (string) $pName,
+            'type' => strtoupper((string) ($pDef['type'] ?? 'STRING')),
+            'description' => (string) ($pDef['description'] ?? ''),
+            'required' => in_array((string) $pName, $reqList, true),
+        ];
+    }
+    $execCfg = json_decode((string) ($ir['execution_config'] ?? '{}'), true) ?: [];
+    $rbac = json_decode((string) ($ir['rbac_roles'] ?? '["admin"]'), true) ?: ['admin'];
+
+    $catalogItems[] = [
+        'slug' => $slug,
+        'title' => (string) ($ir['display_name'] ?? $slug),
+        'category' => $cat,
+        'category_label' => $catLabel,
+        'short_description' => (string) ($ir['description'] ?? ''),
+        'description' => (string) ($ir['description'] ?? ''),
+        'recommended_mode' => ucfirst((string) ($agentMode ?? 'personal')) . ' Mode',
+        'parameters' => $paramsList,
+        'execution_config' => $execCfg,
+        'rbac_roles' => $rbac,
+        'is_preset' => false,
+    ];
+}
 
 // Category metadata (Cal.diy Featured Categories)
 $catCounts = [
@@ -68,39 +108,35 @@ $presetsJson = json_encode(array_map(function ($preset) use ($installedMap, $too
         'execution_config' => $preset['execution_config'] ?? [],
         'rbac_roles' => $preset['rbac_roles'] ?? ['admin'],
         'is_installed' => $isInst,
+        'is_preset' => !empty($preset['is_preset']),
     ];
-}, $appStorePresets), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES);
+}, $catalogItems), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES);
 ?>
 
-<div class="space-y-8 mb-10">
-    <!-- Cal.diy AppsLayout Header -->
-    <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-5 border-b border-slate-200">
-        <div>
-            <h1 class="text-xl font-bold text-slate-900 tracking-tight">App Store</h1>
-            <p class="text-sm text-slate-500 mt-0.5">Connect REST APIs and webhooks to extend your assistant.</p>
+<div class="space-y-6 mb-10">
+    <!-- Compact Toolbar (single header comes from navbar) -->
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3.5 border-b border-slate-200">
+        <!-- App Store / Installed Tabs -->
+        <div class="inline-flex self-start rounded-md border border-slate-200 bg-white p-0.5 text-xs font-medium">
+            <button type="button" id="tabAll" onclick="setViewTab('all')" class="px-3 py-1 rounded bg-slate-900 text-white transition-colors cursor-pointer">
+                App Store
+            </button>
+            <button type="button" id="tabInstalled" onclick="setViewTab('installed')" class="px-3 py-1 rounded text-slate-600 hover:text-slate-900 transition-colors cursor-pointer">
+                Installed (<span id="installedTabCount"><?= $installedCount ?></span>)
+            </button>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2.5">
-            <!-- App Store / Installed Tabs -->
-            <div class="inline-flex rounded-md border border-slate-200 bg-white p-0.5 text-xs font-medium">
-                <button type="button" id="tabAll" onclick="setViewTab('all')" class="px-3 py-1.5 rounded bg-slate-900 text-white transition-colors cursor-pointer">
-                    App Store
-                </button>
-                <button type="button" id="tabInstalled" onclick="setViewTab('installed')" class="px-3 py-1.5 rounded text-slate-600 hover:text-slate-900 transition-colors cursor-pointer">
-                    Installed (<span id="installedTabCount"><?= $installedCount ?></span>)
-                </button>
-            </div>
-
+        <div class="flex items-center gap-2">
             <!-- Search -->
-            <div class="relative w-full sm:w-60">
-                <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                    <i data-lucide="search" class="w-4 h-4"></i>
+            <div class="relative flex-1 sm:w-56">
+                <span class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
+                    <i data-lucide="search" class="w-3.5 h-3.5"></i>
                 </span>
-                <input type="search" id="appSearchInput" placeholder="Search" autocomplete="off"
-                    class="w-full pl-9 pr-3 py-1.5 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900 transition-all">
+                <input type="search" id="appSearchInput" placeholder="Search apps..." autocomplete="off"
+                    class="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900 transition-all">
             </div>
 
-            <a href="<?= e(base_url('index.php?page=tools')) ?>" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition-colors">
+            <a href="<?= e(base_url('index.php?page=tools')) ?>" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition-colors shrink-0">
                 <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-slate-500"></i>
                 <span>Custom Tools</span>
             </a>
@@ -150,17 +186,19 @@ $presetsJson = json_encode(array_map(function ($preset) use ($installedMap, $too
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4" id="presetsCardsGrid">
-            <?php foreach ($appStorePresets as $preset):
+            <?php foreach ($catalogItems as $preset):
                 $isInstalled = isset($installedMap[$preset['slug']]);
+                $isPreset = !empty($preset['is_preset']);
                 $meta = $toolMeta[$preset['slug']] ?? $defaultToolMeta;
                 $filterGroup = ($preset['category'] === 'webhook') ? 'webhook' : 'api';
                 $shortDesc = $preset['short_description'] ?? $preset['description'];
             ?>
-                <div class="app-card border border-slate-200 bg-white relative flex h-64 flex-col rounded-md p-5 hover:border-slate-300 transition"
+                <div class="app-card border border-slate-200 bg-white relative flex h-64 flex-col rounded-md p-5 hover:border-slate-300 transition <?= $isPreset ? '' : 'hidden' ?>"
                      data-slug="<?= e($preset['slug']) ?>"
                      data-category="<?= e($filterGroup) ?>"
                      data-title="<?= e(strtolower($preset['title'])) ?>"
                      data-desc="<?= e(strtolower($preset['description'])) ?>"
+                     data-preset="<?= $isPreset ? '1' : '0' ?>"
                      data-installed="<?= $isInstalled ? '1' : '0' ?>">
 
                     <!-- Top Row: App Icon + Installed Badge -->
@@ -384,8 +422,10 @@ $presetsJson = json_encode(array_map(function ($preset) use ($installedMap, $too
             const slug = card.getAttribute('data-slug') || '';
             const desc = card.getAttribute('data-desc') || '';
             const installed = card.getAttribute('data-installed') === '1';
+            const isPreset = card.getAttribute('data-preset') === '1';
 
             if (activeTab === 'installed' && !installed) return false;
+            if (activeTab === 'all' && !isPreset) return false;
             if (currentCategory !== 'all' && cat !== currentCategory) return false;
             if (query && !title.includes(query) && !slug.includes(query) && !desc.includes(query)) return false;
             return true;

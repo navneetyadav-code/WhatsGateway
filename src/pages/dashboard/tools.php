@@ -1,28 +1,27 @@
-﻿<!-- Tools & Integrations View (Minimal, High-Density, Non-Bloated) -->
-<div class="space-y-4 mb-8">
-    <!-- Header: Title, Stats, and Essential Actions -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200/80">
-        <div class="flex items-center gap-3">
-            <h1 class="text-xl font-bold text-slate-900 tracking-tight">Tools & Integrations</h1>
-            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold <?= ($agentMode ?? 'support') === 'personal' ? 'bg-violet-50 text-violet-700 border border-violet-200/80' : 'bg-emerald-50 text-emerald-700 border border-emerald-200/80' ?>">
-                <?= ($agentMode ?? 'support') === 'personal' ? 'Personal Mode' : 'Support Mode' ?>
-            </span>
-            <div class="flex items-center gap-1.5">
-                <span id="invocationsBadge" class="text-xs text-slate-500 font-mono"><?= count($recentInvocations) ?> logged calls</span>
-            </div>
+﻿<!-- Tools & Integrations View (Compact Toolbar, Cal.diy + Lucide Style) -->
+<div class="space-y-5 mb-8">
+    <!-- Compact Single-Row Toolbar (title comes from top navbar) -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-slate-200">
+        <div class="inline-flex p-0.5 bg-white rounded-md border border-slate-200 self-start">
+            <button type="button" onclick="switchMainTab('tools')" id="mainTabToolsBtn" class="main-view-tab px-3 py-1 text-xs font-medium rounded bg-slate-900 text-white transition-all cursor-pointer">
+                Custom Tools (<?= count($userTools) ?>)
+            </button>
+            <button type="button" onclick="switchMainTab('invocations')" id="mainTabInvocationsBtn" class="main-view-tab px-3 py-1 text-xs font-medium rounded text-slate-600 hover:text-slate-900 transition-all cursor-pointer">
+                Execution Log (<?= count($recentInvocations) ?>)
+            </button>
         </div>
 
         <div class="flex items-center gap-2 flex-wrap">
             <!-- Unified ZIP Package Dropdown (Export & Import) -->
             <div class="relative inline-block text-left" id="zipDropdownContainer">
-                <button type="button" id="zipDropdownTrigger" onclick="toggleZipDropdown(event)" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 shadow-2xs transition-all active:scale-[0.98] cursor-pointer" aria-haspopup="true" aria-expanded="false" title="ZIP Package Tools (Import / Export)">
-                    <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>
+                <button type="button" id="zipDropdownTrigger" onclick="toggleZipDropdown(event)" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 transition-all cursor-pointer" aria-haspopup="true" aria-expanded="false" title="ZIP Package Tools (Import / Export)">
+                    <i data-lucide="package" class="w-3.5 h-3.5 text-slate-500"></i>
                     <span id="zipDropdownTriggerText">ZIP Package</span>
-                    <svg class="w-3.5 h-3.5 text-slate-400 ml-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                    <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400"></i>
                 </button>
-                <div id="zipDropdownMenu" class="hidden absolute right-0 mt-1.5 w-52 rounded-xl bg-white border border-slate-200 shadow-xl py-1.5 z-50 animate-in fade-in zoom-in-95 duration-100">
+                <div id="zipDropdownMenu" class="hidden absolute right-0 mt-1.5 w-52 rounded-lg bg-white border border-slate-200 shadow-xl py-1 z-50">
                     <button type="button" onclick="closeZipDropdown(); toggleExportMode();" class="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors text-left cursor-pointer">
-                        <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                        <i data-lucide="download" class="w-4 h-4 text-slate-500"></i>
                         <div>
                             <div class="font-semibold text-slate-800">Export ZIP</div>
                             <div class="text-[10px] text-slate-400">Bundle selected tools into package</div>
@@ -30,62 +29,34 @@
                     </button>
                     <div class="border-t border-slate-100 my-1"></div>
                     <button type="button" onclick="closeZipDropdown(); openToolsImportModal();" class="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors text-left cursor-pointer">
-                        <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+                        <i data-lucide="upload" class="w-4 h-4 text-slate-500"></i>
                         <div>
                             <div class="font-semibold text-slate-800">Import ZIP</div>
-                            <div class="text-[10px] text-slate-400">Upload & inspect a tools archive</div>
+                            <div class="text-[10px] text-slate-400">Upload &amp; inspect a tools archive</div>
                         </div>
                     </button>
                 </div>
             </div>
 
             <!-- Delete Multiple Tools Button -->
-            <button type="button" id="bulkDeleteToggleBtn" onclick="toggleDeleteMode()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-200 hover:border-rose-200 shadow-2xs transition-all active:scale-[0.98] cursor-pointer" title="Select and delete multiple tools">
-                <svg class="w-3.5 h-3.5 text-rose-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+            <button type="button" id="bulkDeleteToggleBtn" onclick="toggleDeleteMode()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-white hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-300 hover:border-rose-200 transition-all cursor-pointer" title="Select and delete multiple tools">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5 text-rose-500"></i>
                 <span id="bulkDeleteToggleBtnText">Delete</span>
             </button>
 
-            <button type="button" onclick="openAiImporterModal()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/90 shadow-2xs transition-all active:scale-[0.98] cursor-pointer">
-                <svg class="w-3.5 h-3.5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"/></svg>
+            <button type="button" onclick="openAiImporterModal()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 transition-all cursor-pointer">
+                <i data-lucide="code-2" class="w-3.5 h-3.5 text-indigo-600"></i>
                 <span>Import cURL / AI</span>
             </button>
-            <button type="button" onclick="openCustomToolDrawer()" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white shadow-2xs transition-all active:scale-[0.98] cursor-pointer">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+            <button type="button" onclick="openCustomToolDrawer()" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-medium bg-slate-900 hover:bg-slate-800 text-white transition-all cursor-pointer">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
                 <span>New Tool</span>
             </button>
         </div>
     </div>
 
-    <!-- Compact Whitelisted Admin Phones Bar (Single-Row) -->
-    <div class="bg-white rounded-xl border border-slate-200/90 px-3.5 py-2.5 shadow-2xs">
-        <form method="post" action="<?= e(base_url('index.php?page=ai-tools-config-save')) ?>" onsubmit="handleAdminPhonesSubmit(event)" class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-            <div class="flex items-center gap-2 shrink-0">
-                <svg class="w-4 h-4 text-slate-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
-                <label for="adminPhonesInput" class="text-xs font-bold text-slate-800 whitespace-nowrap">Admin Phone Numbers</label>
-            </div>
-            <div class="flex items-center gap-2 flex-1 sm:max-w-xl sm:ml-auto">
-                <input type="text" id="adminPhonesInput" name="admin_phones" value="<?= e(implode(', ', $toolsConfig['admin_phones'] ?? [])) ?>" class="w-full text-xs font-mono px-3 py-1.5 border border-slate-200 rounded-lg bg-slate-50/60 focus:bg-white focus:ring-2 focus:ring-slate-900/10 focus:border-slate-800 transition-colors" placeholder="+14155552671, +919876543210">
-                <button type="submit" class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg transition-colors shadow-2xs active:scale-[0.98] shrink-0 cursor-pointer">
-                    Save
-                </button>
-            </div>
-        </form>
-    </div>
-
-    <!-- Segmented Main View Switcher (Reduces Page Scrolling) -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-        <div class="inline-flex p-1 bg-slate-100 rounded-lg border border-slate-200/80 self-start">
-            <button type="button" onclick="switchMainTab('tools')" id="mainTabToolsBtn" class="main-view-tab px-3 py-1 text-xs font-bold rounded-md bg-white text-slate-900 shadow-2xs transition-all cursor-pointer">
-                Installed Tools (<?= count($userTools) ?>)
-            </button>
-            <button type="button" onclick="switchMainTab('invocations')" id="mainTabInvocationsBtn" class="main-view-tab px-3 py-1 text-xs font-bold rounded-md text-slate-600 hover:text-slate-900 transition-all cursor-pointer">
-                Execution Log (<?= count($recentInvocations) ?>)
-            </button>
-        </div>
-
-        <!-- Filter & Search (For Tools View) -->
-        <div id="toolsFilterBar" class="flex flex-col sm:flex-row sm:items-center gap-2">
+    <!-- Filter & Search (For Custom Tools View) -->
+    <div id="toolsFilterBar" class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div class="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0" id="toolCategoryTabs">
                 <button type="button" onclick="filterTools('all', this)" class="tool-cat-btn px-2.5 py-1 rounded-md text-xs font-semibold bg-slate-900 text-white shadow-2xs transition-all shrink-0 cursor-pointer">
                     All
@@ -263,67 +234,63 @@
     <div id="toastContainer" class="fixed bottom-5 right-5 z-[9999] flex flex-col gap-2.5 pointer-events-none max-w-sm w-full"></div>
 
     <!-- VIEW 2: EXECUTION LOG TABLE -->
-    <div id="viewInvocationsSection" class="hidden">
-        <div class="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden">
-            <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
-                <div class="flex items-center gap-2">
-                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                    <h3 class="text-xs font-bold text-slate-900">Recent Executions</h3>
-                </div>
-                <span class="text-[11px] font-mono text-slate-500">
-                    <?= count($recentInvocations) ?> event<?= count($recentInvocations) === 1 ? '' : 's' ?>
-                </span>
-            </div>
-
+    <div id="viewInvocationsSection" class="hidden space-y-3">
+        <div class="bg-white rounded-lg border border-slate-200 overflow-hidden">
             <div class="overflow-x-auto">
                 <table class="w-full text-left text-xs border-collapse">
-                    <thead class="bg-slate-50/80 border-b border-slate-200/70 text-slate-500 font-semibold uppercase text-[10px] tracking-wider">
+                    <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase text-[10px] tracking-wider">
                         <tr>
-                            <th class="px-3.5 py-2.5 whitespace-nowrap">Timestamp</th>
-                            <th class="px-3.5 py-2.5 whitespace-nowrap">Caller</th>
-                            <th class="px-3.5 py-2.5 whitespace-nowrap">Role</th>
-                            <th class="px-3.5 py-2.5 whitespace-nowrap">Tool</th>
-                            <th class="px-3.5 py-2.5 whitespace-nowrap">Latency</th>
-                            <th class="px-3.5 py-2.5 whitespace-nowrap">Status</th>
-                            <th class="px-3.5 py-2.5 text-right whitespace-nowrap">Action</th>
+                            <th class="px-4 py-2.5 whitespace-nowrap w-16">S.No</th>
+                            <th class="px-4 py-2.5 whitespace-nowrap">Caller</th>
+                            <th class="px-4 py-2.5 whitespace-nowrap">Tool</th>
+                            <th class="px-4 py-2.5 whitespace-nowrap">Status</th>
+                            <th class="px-4 py-2.5 text-right whitespace-nowrap">Action</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-slate-100 font-mono text-[11px]">
-                        <?php foreach ($recentInvocations as $inv): ?>
-                            <tr class="hover:bg-slate-50/70 transition-colors cursor-pointer group" onclick="openInvocationDetails(<?= e(json_encode($inv, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP)) ?>)">
-                                <td class="px-3.5 py-2 text-slate-500 whitespace-nowrap"><?= e($inv['created_at']) ?></td>
-                                <td class="px-3.5 py-2 text-slate-900 whitespace-nowrap"><?= e($inv['caller_phone']) ?></td>
-                                <td class="px-3.5 py-2 whitespace-nowrap">
-                                    <span class="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase <?= $inv['caller_role'] === 'admin' ? 'bg-purple-50 text-purple-700 border border-purple-200/80' : ($inv['caller_role'] === 'customer' ? 'bg-blue-50 text-blue-700 border border-blue-200/80' : 'bg-slate-100 text-slate-700 border border-slate-200') ?>">
-                                        <?= strtoupper($inv['caller_role']) ?>
+                    <tbody id="invocationsTableBody" class="divide-y divide-slate-100 text-xs">
+                        <?php foreach ($recentInvocations as $idx => $inv): ?>
+                            <tr class="invocation-row hover:bg-slate-50/70 transition-colors">
+                                <td class="px-4 py-2.5 text-slate-500 font-mono whitespace-nowrap"><?= $idx + 1 ?></td>
+                                <td class="px-4 py-2.5 text-slate-900 font-mono whitespace-nowrap"><?= e($inv['caller_phone'] ?: 'unknown') ?></td>
+                                <td class="px-4 py-2.5 text-slate-900 font-medium font-mono whitespace-nowrap"><?= e($inv['tool_name']) ?></td>
+                                <td class="px-4 py-2.5 whitespace-nowrap">
+                                    <span class="px-2 py-0.5 rounded text-[10px] font-semibold uppercase <?= $inv['status'] === 'success' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : ($inv['status'] === 'denied' ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-rose-50 text-rose-700 border border-rose-200') ?>">
+                                        <?= e(strtoupper($inv['status'])) ?>
                                     </span>
                                 </td>
-                                <td class="px-3.5 py-2 text-slate-900 font-semibold whitespace-nowrap"><?= e($inv['tool_name']) ?></td>
-                                <td class="px-3.5 py-2 whitespace-nowrap">
-                                    <span class="<?= (int)$inv['execution_time_ms'] < 500 ? 'text-emerald-700 font-semibold' : ((int)$inv['execution_time_ms'] < 1500 ? 'text-amber-700 font-semibold' : 'text-slate-600') ?>">
-                                        <?= (int) $inv['execution_time_ms'] ?>ms
-                                    </span>
-                                </td>
-                                <td class="px-3.5 py-2 whitespace-nowrap">
-                                    <span class="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase <?= $inv['status'] === 'success' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : ($inv['status'] === 'denied' ? 'bg-amber-100 text-amber-800 border border-amber-300' : 'bg-rose-100 text-rose-800 border border-rose-200') ?>">
-                                        <?= strtoupper($inv['status']) ?>
-                                    </span>
-                                </td>
-                                <td class="px-3.5 py-2 text-right whitespace-nowrap">
-                                    <span class="text-xs text-indigo-600 group-hover:text-indigo-800 font-medium">Inspect →</span>
+                                <td class="px-4 py-2.5 text-right whitespace-nowrap">
+                                    <button type="button" onclick="openInvocationDetails(<?= e(json_encode($inv, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP)) ?>)"
+                                        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-medium text-slate-700 transition-colors cursor-pointer">
+                                        <i data-lucide="eye" class="w-3 h-3 text-slate-500"></i>
+                                        <span>Details</span>
+                                    </button>
                                 </td>
                             </tr>
                         <?php endforeach; ?>
 
                         <?php if (!$recentInvocations): ?>
                             <tr>
-                                <td colspan="7" class="px-4 py-8 text-center text-slate-400 text-xs font-sans">
+                                <td colspan="5" class="px-4 py-10 text-center text-slate-400 text-xs">
                                     No executions recorded yet.
                                 </td>
                             </tr>
                         <?php endif; ?>
                     </tbody>
                 </table>
+            </div>
+        </div>
+
+        <!-- Execution Log Pagination -->
+        <div id="invocationsPaginationBar" class="hidden flex items-center justify-between gap-3 bg-white rounded-lg border border-slate-200 px-4 py-2.5">
+            <span id="invocationsPageRange" class="text-xs text-slate-500"></span>
+            <div class="flex items-center gap-1.5">
+                <button type="button" id="invocationsPrevBtn" onclick="changeInvocationsPage(-1)" class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">
+                    Prev
+                </button>
+                <div id="invocationsPagePills" class="flex items-center gap-1"></div>
+                <button type="button" id="invocationsNextBtn" onclick="changeInvocationsPage(1)" class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">
+                    Next
+                </button>
             </div>
         </div>
     </div>
@@ -792,41 +759,41 @@
 <!-- ========================================================= -->
 <!-- AI KEY & MODEL SELECTOR MODAL (from /ai-credentials)      -->
 <!-- ========================================================= -->
-<div id="importerKeySelectorModal" class="fixed inset-0 z-[60] bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 hidden" onclick="if(event.target===this) closeImporterKeySelectorModal()" role="dialog" aria-modal="true" aria-labelledby="importerKeySelectorTitle">
-    <div class="bg-white rounded-2xl max-w-2xl w-full shadow-2xl max-h-[min(760px,calc(100vh-2rem))] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150 border border-slate-200/90">
+<div id="importerKeySelectorModal" class="fixed inset-0 z-[60] bg-slate-950/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 hidden" onclick="if(event.target===this) closeImporterKeySelectorModal()" role="dialog" aria-modal="true" aria-labelledby="importerKeySelectorTitle">
+    <div class="bg-white rounded-xl max-w-md w-full shadow-2xl max-h-[min(640px,calc(100vh-2rem))] flex flex-col overflow-hidden border border-slate-200">
         <!-- Header -->
-        <div class="flex items-start justify-between gap-4 px-5 py-4 sm:px-6 sm:py-5 border-b border-slate-200/80 shrink-0">
+        <div class="flex items-start justify-between gap-3 px-4 py-3.5 border-b border-slate-200 shrink-0">
             <div>
-                <h3 id="importerKeySelectorTitle" class="text-base font-bold tracking-tight text-slate-950 flex items-center gap-2">
-                    <svg class="w-4 h-4 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"/></svg>
+                <h3 id="importerKeySelectorTitle" class="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                    <i data-lucide="key-round" class="w-4 h-4 text-slate-700"></i>
                     <span>Choose an AI connection</span>
                 </h3>
-                <p class="text-xs text-slate-500 mt-1 leading-relaxed">
-                    Choose which provider key &amp; model to synthesize this tool. Loaded dynamically from <a href="<?= e(base_url('ai-credentials')) ?>" target="_blank" class="text-indigo-600 underline font-medium">AI Credentials ↗</a>.
+                <p class="text-[11px] text-slate-500 mt-0.5">
+                    Select how to parse or synthesize this tool.
                 </p>
             </div>
             <button type="button" onclick="closeImporterKeySelectorModal()" class="w-6 h-6 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer" aria-label="Close">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                <i data-lucide="x" class="w-3.5 h-3.5"></i>
             </button>
         </div>
 
-        <!-- Scrollable Key List -->
-        <div class="px-5 py-4 sm:px-6 space-y-3 overflow-y-auto flex-1 custom-scrollbar bg-slate-50/50" id="importerKeyListContainer">
+        <!-- Scrollable Linear Connection List -->
+        <div class="p-3 overflow-y-auto flex-1 custom-scrollbar bg-slate-50/70" id="importerKeyListContainer">
             <!-- Rendered dynamically by JavaScript -->
         </div>
 
         <!-- Footer Actions -->
-        <div class="px-5 py-3.5 sm:px-6 border-t border-slate-200/80 flex items-center justify-end shrink-0 gap-2 bg-white">
-            <a href="<?= e(base_url('ai-credentials')) ?>" target="_blank" rel="noopener" class="hidden sm:inline-flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-800 font-semibold mr-auto">
-                <span>Manage Keys in AI Credentials</span>
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
+        <div class="px-4 py-3 border-t border-slate-200 flex items-center justify-between shrink-0 gap-2 bg-white">
+            <a href="<?= e(base_url('ai-credentials')) ?>" target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-[11px] text-slate-600 hover:text-slate-900 font-medium">
+                <span>AI Credentials</span>
+                <i data-lucide="external-link" class="w-3 h-3"></i>
             </a>
             <div class="flex items-center gap-2">
-                <button type="button" onclick="closeImporterKeySelectorModal()" class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 cursor-pointer">
+                <button type="button" onclick="closeImporterKeySelectorModal()" class="px-3 py-1.5 rounded-md text-xs font-medium bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 cursor-pointer">
                     Cancel
                 </button>
-                <button type="button" onclick="applyImporterKeySelection()" class="px-4 py-2 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 active:scale-[0.98] cursor-pointer">
-                    Use this connection
+                <button type="button" onclick="applyImporterKeySelection()" class="px-3.5 py-1.5 rounded-md text-xs font-medium bg-slate-900 hover:bg-slate-800 text-white cursor-pointer">
+                    Use connection
                 </button>
             </div>
         </div>

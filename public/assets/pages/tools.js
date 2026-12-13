@@ -34,15 +34,16 @@
             invocationsSection.classList.add('hidden');
             filterBar.classList.remove('hidden');
 
-            tabToolsBtn.className = 'main-view-tab px-3 py-1 text-xs font-bold rounded-md bg-white text-slate-900 shadow-2xs transition-all cursor-pointer';
-            tabInvocationsBtn.className = 'main-view-tab px-3 py-1 text-xs font-bold rounded-md text-slate-600 hover:text-slate-900 transition-all cursor-pointer';
+            tabToolsBtn.className = 'main-view-tab px-3 py-1 text-xs font-medium rounded bg-slate-900 text-white transition-all cursor-pointer';
+            tabInvocationsBtn.className = 'main-view-tab px-3 py-1 text-xs font-medium rounded text-slate-600 hover:text-slate-900 transition-all cursor-pointer';
         } else {
             toolsSection.classList.add('hidden');
             invocationsSection.classList.remove('hidden');
             filterBar.classList.add('hidden');
 
-            tabInvocationsBtn.className = 'main-view-tab px-3 py-1 text-xs font-bold rounded-md bg-white text-slate-900 shadow-2xs transition-all cursor-pointer';
-            tabToolsBtn.className = 'main-view-tab px-3 py-1 text-xs font-bold rounded-md text-slate-600 hover:text-slate-900 transition-all cursor-pointer';
+            tabInvocationsBtn.className = 'main-view-tab px-3 py-1 text-xs font-medium rounded bg-slate-900 text-white transition-all cursor-pointer';
+            tabToolsBtn.className = 'main-view-tab px-3 py-1 text-xs font-medium rounded text-slate-600 hover:text-slate-900 transition-all cursor-pointer';
+            renderInvocationsPage();
         }
 
         try {
@@ -343,6 +344,66 @@
         }
     }
 
+    // Execution Log Pagination (10 per page)
+    let invocationsPage = 1;
+    const invocationsPageSize = 10;
+
+    function renderInvocationsPage() {
+        const rows = Array.from(document.querySelectorAll('#invocationsTableBody .invocation-row'));
+        const bar = document.getElementById('invocationsPaginationBar');
+        const rangeEl = document.getElementById('invocationsPageRange');
+        const prevBtn = document.getElementById('invocationsPrevBtn');
+        const nextBtn = document.getElementById('invocationsNextBtn');
+        const pillsEl = document.getElementById('invocationsPagePills');
+        if (!bar) return;
+
+        const total = rows.length;
+        if (total === 0) {
+            bar.classList.add('hidden');
+            return;
+        }
+
+        const totalPages = Math.ceil(total / invocationsPageSize) || 1;
+        if (invocationsPage > totalPages) invocationsPage = totalPages;
+        if (invocationsPage < 1) invocationsPage = 1;
+
+        const startIdx = (invocationsPage - 1) * invocationsPageSize;
+        const endIdx = startIdx + invocationsPageSize;
+
+        rows.forEach((row, idx) => {
+            row.classList.toggle('hidden', idx < startIdx || idx >= endIdx);
+        });
+
+        bar.classList.toggle('hidden', totalPages <= 1);
+        if (rangeEl) {
+            rangeEl.textContent = `Showing ${startIdx + 1}–${Math.min(endIdx, total)} of ${total}`;
+        }
+        if (prevBtn) prevBtn.disabled = invocationsPage <= 1;
+        if (nextBtn) nextBtn.disabled = invocationsPage >= totalPages;
+
+        if (pillsEl) {
+            pillsEl.innerHTML = '';
+            for (let i = 1; i <= totalPages; i++) {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.textContent = String(i);
+                btn.className = `w-7 h-7 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                    i === invocationsPage ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100 border border-slate-200'
+                }`;
+                btn.onclick = () => {
+                    invocationsPage = i;
+                    renderInvocationsPage();
+                };
+                pillsEl.appendChild(btn);
+            }
+        }
+    }
+
+    function changeInvocationsPage(delta) {
+        invocationsPage += delta;
+        renderInvocationsPage();
+    }
+
     function openInvocationDetails(inv) {
         if (!inv) return;
         document.getElementById('invModalToolSlug').innerText = inv.tool_name || 'unknown_tool';
@@ -512,116 +573,97 @@
         const container = document.getElementById('importerKeyListContainer');
         if (!container) return;
 
-        let html = '';
-
-        // 1. Production Offline cURL Importer Option
         const isOfflineChecked = (tempSelectedAiKeyId === 'offline');
-        html += `
-            <div class="p-3.5 rounded-xl border transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${isOfflineChecked ? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-500/20' : 'border-slate-200 bg-white hover:border-emerald-300 hover:shadow-sm'}" onclick="onTempKeySelect('offline')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();onTempKeySelect('offline')}" role="radio" aria-checked="${isOfflineChecked}" tabindex="0">
-                <div class="flex items-start gap-3.5">
-                    <input type="radio" name="importer_key_radio" value="offline" ${isOfflineChecked ? 'checked' : ''} onchange="onTempKeySelect('offline')" class="mt-1 w-4 h-4 text-emerald-600 focus:ring-emerald-500 cursor-pointer">
-                    <div class="flex-1 min-w-0">
-                        <div class="flex items-center justify-between gap-2">
-                            <span class="text-sm font-bold text-slate-950 flex items-center gap-1.5">
-                                <svg class="w-3.5 h-3.5 text-amber-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                                <span>Production Offline cURL Importer</span>
-                            </span>
-                            <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 uppercase tracking-wider">Fast &amp; Offline</span>
-                        </div>
-                        <p class="text-xs text-slate-600 mt-1 leading-relaxed">
-                            Deterministic PHP engine (CurlImporter). Parses verbs, headers, auth tokens, parameters, and JSON payloads instantly with zero AI token usage.
-                        </p>
-                    </div>
-                </div>
-            </div>
-        `;
-
-        // 2. Auto Cascade Option
         const isAutoChecked = (tempSelectedAiKeyId === 'auto' || !tempSelectedAiKeyId);
-        html += `
-            <div class="p-3.5 rounded-xl border transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${isAutoChecked ? 'border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-500/20' : 'border-slate-200 bg-white hover:border-indigo-300 hover:shadow-sm'}" onclick="onTempKeySelect('auto')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();onTempKeySelect('auto')}" role="radio" aria-checked="${isAutoChecked}" tabindex="0">
-                <div class="flex items-start gap-3.5">
-                    <input type="radio" name="importer_key_radio" value="auto" ${isAutoChecked ? 'checked' : ''} onchange="onTempKeySelect('auto')" class="mt-1 w-4 h-4 text-indigo-600 focus:ring-indigo-500 cursor-pointer">
-                    <div class="flex-1 min-w-0">
-                        <div class="flex items-center justify-between gap-2">
-                            <span class="text-sm font-bold text-slate-950 flex items-center gap-1.5">
-                                <span>🤖 Auto Cascade (AI Copilot)</span>
-                            </span>
-                            <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-100 text-indigo-700 uppercase tracking-wider">Recommended</span>
+
+        const renderLinearRow = (id, iconName, iconColor, title, badgeText, badgeCls, subtitle, isSelected) => `
+            <button type="button" onclick="onTempKeySelect('${escapeHtml(String(id))}')" role="radio" aria-checked="${isSelected}"
+                class="w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors cursor-pointer ${isSelected ? 'bg-slate-100/90' : 'bg-white hover:bg-slate-50'}">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="w-7 h-7 rounded-md border border-slate-200 bg-white flex items-center justify-center shrink-0 ${iconColor}">
+                        <i data-lucide="${iconName}" class="w-3.5 h-3.5"></i>
+                    </span>
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                            <span class="text-xs font-semibold text-slate-900 truncate">${title}</span>
+                            ${badgeText ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase tracking-wide border ${badgeCls}">${badgeText}</span>` : ''}
                         </div>
-                        <p class="text-xs text-slate-600 mt-1 leading-relaxed">
-                            Automatically routes prompts and docs through your highest-priority keys from AI Credentials (Gemini → Groq → Custom API) with failover.
-                        </p>
+                        ${subtitle ? `<p class="text-[11px] text-slate-500 truncate mt-0.5">${subtitle}</p>` : ''}
                     </div>
                 </div>
-            </div>
+                <span class="w-4 h-4 flex items-center justify-center shrink-0 ${isSelected ? 'text-slate-900' : 'text-transparent'}">
+                    <i data-lucide="check" class="w-4 h-4"></i>
+                </span>
+            </button>
         `;
 
-        // 3. Render each configured key (using key label & saved model from AI Credentials)
-        if (availableAiKeysCatalog && availableAiKeysCatalog.length > 0) {
-            html += `<div class="flex items-center justify-between pt-3 pb-1"><span class="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500">API Keys from AI Credentials</span><span class="text-[10px] text-slate-400">${availableAiKeysCatalog.length} configured</span></div>`;
+        let html = '<div class="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white overflow-hidden">';
+        html += renderLinearRow(
+            'offline',
+            'zap',
+            'text-amber-600',
+            'Offline cURL Parser',
+            'No AI',
+            'bg-emerald-50 text-emerald-700 border-emerald-200',
+            'Deterministic PHP parser — zero AI tokens.',
+            isOfflineChecked
+        );
+        html += renderLinearRow(
+            'auto',
+            'sparkles',
+            'text-indigo-600',
+            'Auto Cascade',
+            'Recommended',
+            'bg-indigo-50 text-indigo-700 border-indigo-200',
+            'Routes through your active AI Credentials keys.',
+            isAutoChecked
+        );
+        html += '</div>';
 
+        if (availableAiKeysCatalog && availableAiKeysCatalog.length > 0) {
+            html += `<div class="flex items-center justify-between pt-3 pb-1.5 px-0.5"><span class="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Configured API Keys</span><span class="text-[10px] text-slate-400">${availableAiKeysCatalog.length}</span></div>`;
+            html += '<div class="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white overflow-hidden">';
             availableAiKeysCatalog.forEach(k => {
                 const isChecked = (String(tempSelectedAiKeyId) === String(k.id));
                 const prov = (k.provider || 'gemini').toLowerCase();
+                let provTitle = 'Custom';
                 let provBadge = 'bg-slate-100 text-slate-700 border-slate-200';
-                let provTitle = 'AI Provider';
-
                 if (prov === 'gemini') {
+                    provTitle = 'Gemini';
                     provBadge = 'bg-indigo-50 text-indigo-700 border-indigo-200';
-                    provTitle = 'Google Gemini';
                 } else if (prov === 'groq') {
-                    provBadge = 'bg-amber-50 text-amber-800 border-amber-200';
                     provTitle = 'Groq';
-                } else if (prov === 'custom' || prov === 'openrouter') {
-                    provBadge = 'bg-emerald-50 text-emerald-800 border-emerald-200';
-                    provTitle = 'Custom API';
+                    provBadge = 'bg-amber-50 text-amber-800 border-amber-200';
+                } else if (prov === 'openrouter' || prov === 'custom') {
+                    provTitle = 'Custom';
+                    provBadge = 'bg-emerald-50 text-emerald-700 border-emerald-200';
                 }
-
-                const statusHtml = (Number(k.is_active) === 0)
-                    ? `<span class="text-slate-400 text-[10px] font-medium">Paused</span>`
-                    : (k.status === 'error'
-                        ? `<span class="text-rose-600 text-[10px] font-medium">● Error</span>`
-                        : `<span class="text-emerald-600 text-[10px] font-medium">● Active</span>`);
-
-                html += `
-                    <div class="p-3.5 rounded-xl border transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${isChecked ? 'border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-500/20' : 'border-slate-200 bg-white hover:border-indigo-300 hover:shadow-sm'}" onclick="onTempKeySelect('${escapeHtml(String(k.id))}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();onTempKeySelect('${escapeHtml(String(k.id))}')}" role="radio" aria-checked="${isChecked}" tabindex="0">
-                        <div class="flex items-start gap-3.5">
-                            <input type="radio" name="importer_key_radio" value="${escapeHtml(String(k.id))}" ${isChecked ? 'checked' : ''} onchange="onTempKeySelect('${escapeHtml(String(k.id))}')" class="mt-0.5 w-4 h-4 text-indigo-600 focus:ring-indigo-500 cursor-pointer">
-                            <div class="flex-1 min-w-0">
-                                <div class="flex items-center justify-between gap-1 flex-wrap">
-                                    <div class="flex items-center gap-1.5 flex-wrap">
-                                        <span class="px-1.5 py-0.5 rounded text-[10px] font-bold border ${provBadge}">
-                                            ${escapeHtml(provTitle)}
-                                        </span>
-                                        <span class="text-sm font-bold text-slate-950 truncate" title="${escapeHtml(k.label || '')}">
-                                            ${escapeHtml(k.label || 'API Key')}
-                                        </span>
-                                    </div>
-                                    <div class="flex items-center gap-2 text-[10px]">
-                                        <span class="text-slate-400 font-mono">#${escapeHtml(String(k.priority || 1))}</span>
-                                        ${statusHtml}
-                                    </div>
-                                </div>
-                                ${k.model ? `<div class="mt-1 text-[11px] font-mono text-slate-500"><span class="text-slate-400">Model:</span> <span class="font-semibold text-slate-700 bg-slate-100 px-1.5 py-0.2 rounded border border-slate-200/80">${escapeHtml(k.model)}</span></div>` : ''}
-                            </div>
-                        </div>
-                    </div>
-                `;
+                const subtitle = [k.model ? `Model: ${escapeHtml(k.model)}` : '', Number(k.is_active) === 0 ? 'Paused' : 'Active'].filter(Boolean).join(' · ');
+                html += renderLinearRow(
+                    k.id,
+                    'key-round',
+                    'text-slate-600',
+                    escapeHtml(k.label || 'API Key'),
+                    escapeHtml(provTitle),
+                    provBadge,
+                    subtitle,
+                    isChecked
+                );
             });
+            html += '</div>';
         } else {
             html += `
-                <div class="p-4 rounded-xl border border-dashed border-slate-200 bg-slate-50 text-center space-y-2">
-                    <p class="text-xs text-slate-600 font-medium">No custom AI keys configured in your account.</p>
-                    <p class="text-[11px] text-slate-500">Add Gemini, Groq, or Custom API keys in AI Credentials to use custom models.</p>
-                    <a href="${escapeHtml(cfg.urls.aiCredentials)}" target="_blank" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-500 transition-colors">
-                        <span>+ Configure Keys at /ai-credentials</span>
+                <div class="mt-3 p-3 rounded-lg border border-dashed border-slate-300 bg-white text-center space-y-1.5">
+                    <p class="text-xs text-slate-600 font-medium">No custom AI keys configured.</p>
+                    <a href="${escapeHtml(cfg.urls.aiCredentials)}" target="_blank" class="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:text-indigo-800">
+                        <span>+ Add key in AI Credentials</span>
                     </a>
                 </div>
             `;
         }
 
         container.innerHTML = html;
+        if (window.refreshLucideIcons) window.refreshLucideIcons(container);
     }
 
     function onTempKeySelect(id) {
@@ -2125,7 +2167,7 @@
         const count = customCount !== null ? customCount : cards.length;
         const tabBtn = document.getElementById('mainTabToolsBtn');
         if (tabBtn) {
-            tabBtn.textContent = `Installed Tools (${count})`;
+            tabBtn.textContent = `Custom Tools (${count})`;
         }
         const emptyState = document.getElementById('toolsEmptyState');
         const grid = document.getElementById('toolsCardsGrid');
@@ -2154,6 +2196,7 @@
         executeMockToolTest,
         openInvocationDetails,
         closeInvocationDetails,
+        changeInvocationsPage,
         copyPreContent,
         loadPresetToDrawer,
         openPresetsModal,
