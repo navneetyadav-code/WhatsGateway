@@ -7,14 +7,13 @@ require_once dirname(__DIR__, 3) . '/src/bootstrap.php';
 ApiHelper::sendSecurityHeaders();
 $method = ApiHelper::requireMethod('POST', 'System tool toggle requires POST.');
 
-$user = ApiHelper::authenticateSessionOrApiKey([
-    'order' => 'session_first',
-    'method' => $method,
-    'enforce_session_csrf' => 'strict',
-    'fetch_full_user' => true,
-    'required_scope' => 'tools',
-    'unauthorized_error' => 'Unauthorized. Please log in to manage system tools.',
-]);
+$user = current_user();
+if (!$user) {
+    json_response(['ok' => false, 'error' => 'Unauthorized. Please log in to manage system tools.'], 401);
+    exit;
+}
+
+verify_api_csrf();
 
 $input = ApiHelper::jsonInput();
 $toolSlug = strtolower(trim((string) ($input['tool_slug'] ?? '')));
