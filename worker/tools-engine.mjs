@@ -908,13 +908,20 @@ export class UniversalToolsRegistry {
       let stagedArgs = args || {};
       let summary = formatActionPreview(tool, stagedArgs);
       if (typeof tool.prepare === 'function') {
-        const prep = await tool.prepare(stagedArgs, {
-          userId,
-          db,
-          callerRole,
-          agentMode: context.agentMode || null,
-          conversationId: context.conversationId || 0
-        });
+        let prep;
+        try {
+          prep = await tool.prepare(stagedArgs, {
+            userId,
+            db,
+            callerRole,
+            agentMode: context.agentMode || null,
+            conversationId: context.conversationId || 0
+          });
+        } catch (prepErr) {
+          const errPayload = { error: `Tool "${toolName}" preparation failed: ${prepErr.message}` };
+          await UniversalToolsRegistry.logInvocation(db, userId, context.callerPhone, callerRole, toolName, args, errPayload, Date.now() - startTime, 'error', prepErr.message);
+          return errPayload;
+        }
         if (prep?.error) {
           await UniversalToolsRegistry.logInvocation(db, userId, context.callerPhone, callerRole, toolName, args, prep, Date.now() - startTime, 'error');
           return prep;

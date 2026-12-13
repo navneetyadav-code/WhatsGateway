@@ -106,7 +106,7 @@ export async function searchContacts(db, userId, query, limit = 10) {
   const cleanQuery = String(query || '').trim().slice(0, 100);
   if (!cleanQuery) return [];
 
-  const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), 50);
+  const safeLimit = Math.min(Math.max(Math.trunc(Number(limit)) || 10, 1), 50);
   const fetchLimit = Math.min(safeLimit * 5, 100);
 
   const escaped = escapeLikeWildcards(cleanQuery);
@@ -121,8 +121,8 @@ export async function searchContacts(db, userId, query, limit = 10) {
      WHERE user_id = ?
        AND (LOWER(name) LIKE ? OR phone LIKE ? OR normalized_phone LIKE ? OR LOWER(notes) LIKE ?)
      ORDER BY id DESC
-     LIMIT ?`,
-    [userId, lowerTerm, term, digitTerm, lowerTerm, fetchLimit]
+     LIMIT ${fetchLimit}`,
+    [userId, lowerTerm, term, digitTerm, lowerTerm]
   );
 
   if (!Array.isArray(rows) || rows.length === 0) return [];
@@ -200,16 +200,16 @@ export async function getContactByPhone(db, userId, phone) {
 
 export async function listContacts(db, userId, limit = 20, offset = 0) {
   if (!db || !userId) return [];
-  const safeLimit = Math.min(Math.max(Number(limit) || 20, 1), 50);
-  const safeOffset = Math.max(Number(offset) || 0, 0);
+  const safeLimit = Math.min(Math.max(Math.trunc(Number(limit)) || 20, 1), 50);
+  const safeOffset = Math.max(Math.trunc(Number(offset)) || 0, 0);
 
   const [rows] = await db.execute(
     `SELECT id, user_id, name, phone, normalized_phone, opt_in, notes, created_at, updated_at
      FROM contacts
      WHERE user_id = ?
      ORDER BY id DESC
-     LIMIT ? OFFSET ?`,
-    [userId, safeLimit, safeOffset]
+     LIMIT ${safeLimit} OFFSET ${safeOffset}`,
+    [userId]
   );
 
   if (!Array.isArray(rows)) return [];
