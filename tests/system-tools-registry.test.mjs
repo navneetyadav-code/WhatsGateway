@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { SYSTEM_TOOLS } from '../worker/system-tools/index.mjs';
+import { SYSTEM_TOOLS, loadAvailableSystemTools, isSystemToolEnabled } from '../worker/system-tools/index.mjs';
 import { memoryTool } from '../worker/system-tools/memory.mjs';
 import { sendWhatsappTool } from '../worker/system-tools/send-whatsapp.mjs';
 import { validateToolAcl } from '../worker/ai-security.mjs';
@@ -312,4 +312,129 @@ test('PHP tool isolation reserves system-tool slugs', () => {
   );
   assert.equal(proc.status, 0, proc.stderr || proc.stdout);
   assert.equal(proc.stdout.trim(), 'RESERVED_OK');
+});
+
+test('System-tool toggles: absent config = enabled, malformed JSON fails closed, unknown slugs ignored', () => {
+  assert.equal(isSystemToolEnabled('send_whatsapp', null), true);
+  assert.equal(isSystemToolEnabled('send_whatsapp', ''), true);
+  assert.equal(isSystemToolEnabled('send_whatsapp', '{}'), true);
+  assert.equal(isSystemToolEnabled('send_whatsapp', '{"admin_phones":["123"]}'), true);
+  assert.equal(isSystemToolEnabled('send_whatsapp', '{"system_tools":{"memory":false}}'), true);
+  assert.equal(isSystemToolEnabled('memory', '{"system_tools":{"memory":false}}'), false);
+
+  // Unknown slugs ignored
+  assert.equal(isSystemToolEnabled('unknown_tool', '{"system_tools":{"unknown_tool":true}}'), false);
+
+  // Malformed JSON fails closed
+  assert.equal(isSystemToolEnabled('send_whatsapp', '{bad_json'), false);
+  assert.equal(isSystemToolEnabled('memory', '[]'), false);
+  assert.equal(isSystemToolEnabled('send_mail', '{"system_tools":"invalid"}'), false);
+});
+
+test('loadAvailableSystemTools excludes disabled tools and requires both toggle + connector for send_mail', async () => {
+  const makeDb = (toolsConfigRaw, hasConnector) => ({
+    execute: async (sql) => {
+      if (sql.includes('FROM ai_agent_settings')) {
+        return [[{ tools_config: toolsConfigRaw }]];
+      }
+      if (sql.includes('FROM user_smtp_credentials')) {
+        return [[{ cnt: hasConnector ? 1 : 0 }]];
+      }
+      return [[]];
+    }
+  });
+
+  // Disabled send_whatsapp is not loaded; send_mail without connector is not loaded even when enabled
+  const loaded1 = await loadAvailableSystemTools({
+    userId: 5,
+    db: makeDb(JSON.stringify({ system_tools: { send_whatsapp: false, send_mail: true } }), false),
+    agentMode: 'personal'
+  });
+  assert.deepEqual(loaded1.map(t => t.tool_slug), ['memory']);
+
+  // send_mail with connector ON AND toggle ON is loaded
+  const loaded2 = await loadAvailableSystemTools({
+    userId: 5,
+    db: makeDb(JSON.stringify({ system_tools: { send_whatsapp: false, send_mail: true } }), true),
+    agentMode: 'personal'
+  });
+  assert.deepEqual(loaded2.map(t => t.tool_slug), ['send_mail', 'memory']);
+
+  // send_mail with connector ON but toggle OFF is NOT loaded
+  const loaded3 = await loadAvailableSystemTools({
+    userId: 5,
+    db: makeDb(JSON.stringify({ system_tools: { send_mail: false } }), true),
+    agentMode: 'personal'
+  });
+  assert.deepEqual(loaded3.map(t => t.tool_slug), ['memory', 'send_whatsapp']);
+});
+
+test('UniversalToolsRegistry.executeTool rejects disabled system tool even for staged pending action', async () => {
+  let whatsappEnabled = true;
+  let queuedCount = 0;
+  const mockDb = {
+    execute: async (sql) => {
+      if (sql.includes('FROM ai_agent_settings')) {
+        return [[{ tools_config: JSON.stringify({ system_tools: { send_whatsapp: whatsappEnabled } }) }]];
+      }
+      if (sql.includes('FROM ai_pending_actions')) {
+        return [[{
+          id: 99,
+          action_code: 'ACT-TEST01',
+          tool_slug: 'send_whatsapp',
+          tool_arguments: JSON.stringify({ phone: '919876543210', recipient_name: 'Alice', message: 'Hello' }),
+          status: 'pending'
+        }]];
+      }
+      if (sql.includes('UPDATE ai_pending_actions')) {
+        return [{ affectedRows: 1 }];
+      }
+      if (sql.includes('INSERT INTO message_queue')) {
+        queuedCount += 1;
+        return [{ insertId: 1 }];
+      }
+      return [{ affectedRows: 1 }];
+    }
+  };
+
+  // User toggles send_whatsapp OFF after pending action was staged
+  whatsappEnabled = false;
+  const res = await UniversalToolsRegistry.executeTool(
+    'confirm_pending_action',
+    { action_code: 'ACT-TEST01' },
+    [sendWhatsappTool],
+    {
+      userId: 7,
+      db: mockDb,
+      callerRole: 'admin',
+      agentMode: 'personal'
+    }
+  );
+  assert.equal(res.denied, true);
+  assert.equal(res.disabled, true);
+  assert.match(res.error, /disabled/i);
+  assert.equal(queuedCount, 0);
+});
+
+test('PHP merge_system_tool_toggle_into_config preserves other keys and fails closed on malformed JSON', () => {
+  const phpCode = `
+    require 'src/lib/ToolIsolation.php';
+    $existing = json_encode(['admin_phones' => ['919999999999'], 'voice_stt' => ['enabled' => true]]);
+    $res = merge_system_tool_toggle_into_config($existing, 'send_whatsapp', false);
+    if (!$res['ok']) exit(1);
+    $cfg = $res['tools_config'];
+    if (($cfg['admin_phones'][0] ?? '') !== '919999999999') exit(2);
+    if (($cfg['voice_stt']['enabled'] ?? false) !== true) exit(3);
+    if (($cfg['system_tools']['send_whatsapp'] ?? true) !== false) exit(4);
+    if (!is_system_tool_enabled_in_config(null, 'send_whatsapp')) exit(5);
+    if (is_system_tool_enabled_in_config('{malformed', 'send_whatsapp')) exit(6);
+    $bad = merge_system_tool_toggle_into_config('{malformed', 'send_whatsapp', true);
+    if ($bad['ok']) exit(7);
+    $unk = merge_system_tool_toggle_into_config(null, 'not_a_tool', true);
+    if ($unk['ok']) exit(8);
+    echo 'MERGE_OK';
+  `;
+  const proc = spawnSync('php', ['-r', phpCode], { cwd: process.cwd(), encoding: 'utf8' });
+  assert.equal(proc.status, 0, proc.stderr || proc.stdout);
+  assert.equal(proc.stdout.trim(), 'MERGE_OK');
 });

@@ -83,6 +83,65 @@
 
     <!-- VIEW 1: TOOLS GRID -->
     <div id="viewToolsSection">
+        <!-- Built-in System Tools Section -->
+        <?php if (!empty($systemToolsList)): ?>
+        <div id="builtInSystemToolsSection" class="mb-5 bg-white border border-slate-200 rounded-xl p-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+                <div>
+                    <h3 class="text-xs font-semibold text-slate-900 uppercase tracking-wider">Built-in System Tools</h3>
+                    <p class="text-[11px] text-slate-500 mt-0.5">Enable or disable built-in capabilities. Mode, admin-only access, and confirmation rules are enforced in code.</p>
+                </div>
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200 self-start sm:self-auto">
+                    Registry-Protected
+                </span>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <?php foreach ($systemToolsList as $sysTool):
+                    $slug = (string) $sysTool['tool_slug'];
+                    $isEnabled = !empty($sysTool['enabled']);
+                    $confLabel = ($sysTool['confirmation_mode'] ?? 'always') === 'delete_only' ? 'Confirm on Delete' : 'Confirm Required';
+                ?>
+                <div class="border border-slate-200 rounded-lg p-3 bg-slate-50/40 flex flex-col justify-between gap-2.5" data-system-tool-card="<?= e($slug) ?>">
+                    <div>
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                                <div class="text-xs font-semibold text-slate-900 truncate"><?= e($sysTool['display_name']) ?></div>
+                                <span class="inline-block mt-0.5 font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600"><?= e($slug) ?></span>
+                            </div>
+                            <button type="button"
+                                    role="switch"
+                                    aria-checked="<?= $isEnabled ? 'true' : 'false' ?>"
+                                    data-enabled="<?= $isEnabled ? '1' : '0' ?>"
+                                    onclick="handleSystemToolToggle('<?= e($slug) ?>', this)"
+                                    class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-slate-900/20 <?= $isEnabled ? 'bg-emerald-600' : 'bg-slate-300' ?>"
+                                    title="Toggle <?= e($sysTool['display_name']) ?>">
+                                <span class="pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out <?= $isEnabled ? 'translate-x-4' : 'translate-x-0' ?>"></span>
+                            </button>
+                        </div>
+                        <p class="text-[11px] text-slate-600 mt-2 leading-relaxed"><?= e($sysTool['description']) ?></p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-200/70">
+                        <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                            <?= e(ucfirst((string) $sysTool['agent_mode'])) ?>
+                        </span>
+                        <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+                            Admin Only
+                        </span>
+                        <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                            <?= e($confLabel) ?>
+                        </span>
+                        <?php if (!empty($sysTool['requires_connector']) && empty($sysTool['connector_ready'])): ?>
+                        <a href="<?= e(base_url('ai-credentials')) ?>" class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-300 hover:bg-slate-200 transition-colors" title="Configure an active SMTP or Email API connector in AI & Email">
+                            Needs Email Connector
+                        </a>
+                        <?php endif; ?>
+                    </div>
+                </div>
+                <?php endforeach; ?>
+            </div>
+        </div>
+        <?php endif; ?>
+
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 <?= !$userTools ? 'hidden' : '' ?>" id="toolsCardsGrid">
             <?php foreach ($userTools as $tool): 
                 $cat = $tool['category'];
@@ -971,6 +1030,7 @@
             customToolsImportInspect: '<?= e(base_url('index.php?page=custom-tools-import-inspect')) ?>',
             customToolsImportCommit: '<?= e(base_url('index.php?page=custom-tools-import-commit')) ?>',
             customToolToggle: '<?= e(base_url('index.php?page=custom-tool-toggle')) ?>',
+            systemToolToggle: '<?= e(base_url('api/tools/system-toggle.php')) ?>',
             customToolDelete: '<?= e(base_url('index.php?page=custom-tool-delete')) ?>',
             customToolsList: '<?= e(base_url('index.php?page=custom-tools-list')) ?>'
         }
@@ -981,6 +1041,7 @@
     // Thin named adapters delegating to window.ToolsPage for inline template handlers and UI contracts
     function showToast(message, type = 'success', duration = 3500) { return window.ToolsPage.showToast(message, type, duration); }
     async function handleToolToggle(toolId, btnEl, event) { return window.ToolsPage.handleToolToggle(toolId, btnEl, event); }
+    async function handleSystemToolToggle(toolSlug, btnEl) { return window.ToolsPage.handleSystemToolToggle(toolSlug, btnEl); }
     async function handleSingleToolDelete(toolId, toolName, btnEl, event) { return window.ToolsPage.handleSingleToolDelete(toolId, toolName, btnEl, event); }
     async function submitBulkDelete() { return window.ToolsPage.submitBulkDelete(); }
     async function handleAdminPhonesSubmit(e) { return window.ToolsPage.handleAdminPhonesSubmit(e); }

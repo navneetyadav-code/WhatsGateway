@@ -74,6 +74,107 @@ function is_reserved_system_tool_slug(string $toolSlug): bool
     return in_array(strtolower(trim($toolSlug)), reserved_system_tool_slugs(), true);
 }
 
+/**
+ * Authoritative PHP read-only metadata mirror for toggleable system tools.
+ * Security attributes (agent_mode, rbac_roles, requires_confirmation) are never editable from UI/API.
+ */
+function system_tools_catalog(): array
+{
+    return [
+        'send_whatsapp' => [
+            'tool_slug' => 'send_whatsapp',
+            'display_name' => 'Send WhatsApp Message',
+            'description' => 'Sends a WhatsApp text message to a saved contact by name or phone number.',
+            'agent_mode' => 'personal',
+            'rbac_roles' => ['admin'],
+            'confirmation_mode' => 'always',
+            'requires_connector' => false,
+        ],
+        'memory' => [
+            'tool_slug' => 'memory',
+            'display_name' => 'Personal Memory',
+            'description' => 'Saves, searches, and deletes private facts and notes in your personal memory.',
+            'agent_mode' => 'personal',
+            'rbac_roles' => ['admin'],
+            'confirmation_mode' => 'delete_only',
+            'requires_connector' => false,
+        ],
+        'send_mail' => [
+            'tool_slug' => 'send_mail',
+            'display_name' => 'Send Email',
+            'description' => 'Drafts and sends emails via your configured SMTP or HTTP Email connectors.',
+            'agent_mode' => 'personal',
+            'rbac_roles' => ['admin'],
+            'confirmation_mode' => 'always',
+            'requires_connector' => true,
+        ],
+    ];
+}
+
+function is_system_tool_enabled_in_config(?string $rawToolsConfig, string $toolSlug): bool
+{
+    $catalog = system_tools_catalog();
+    if (!isset($catalog[$toolSlug])) {
+        return false;
+    }
+    if ($rawToolsConfig === null || trim($rawToolsConfig) === '') {
+        return true;
+    }
+    $decoded = json_decode($rawToolsConfig, true);
+    if (json_last_error() !== JSON_ERROR_NONE || !is_array($decoded) || array_is_list($decoded)) {
+        return false;
+    }
+    if (!array_key_exists('system_tools', $decoded)) {
+        return true;
+    }
+    if (!is_array($decoded['system_tools'])) {
+        return false;
+    }
+    if (!array_key_exists($toolSlug, $decoded['system_tools'])) {
+        return true;
+    }
+    return (bool) $decoded['system_tools'][$toolSlug];
+}
+
+function merge_system_tool_toggle_into_config(?string $rawToolsConfig, string $toolSlug, bool $enabled): array
+{
+    $catalog = system_tools_catalog();
+    $slug = strtolower(trim($toolSlug));
+    if (!isset($catalog[$slug])) {
+        return ['ok' => false, 'error' => 'Unknown system tool slug.'];
+    }
+
+    $decoded = [];
+    if ($rawToolsConfig !== null && trim($rawToolsConfig) !== '') {
+        $decoded = json_decode($rawToolsConfig, true);
+        if (json_last_error() !== JSON_ERROR_NONE || !is_array($decoded) || (count($decoded) > 0 && array_is_list($decoded))) {
+            return ['ok' => false, 'error' => 'Existing tools_config JSON is malformed; refusing to overwrite.'];
+        }
+    }
+
+    $systemTools = [];
+    if (isset($decoded['system_tools'])) {
+        if (!is_array($decoded['system_tools'])) {
+            return ['ok' => false, 'error' => 'Existing tools_config.system_tools is malformed; refusing to overwrite.'];
+        }
+        foreach ($decoded['system_tools'] as $k => $v) {
+            if (isset($catalog[$k])) {
+                $systemTools[$k] = (bool) $v;
+            }
+        }
+    }
+
+    $systemTools[$slug] = $enabled;
+    $decoded['system_tools'] = $systemTools;
+
+    $json = json_encode($decoded, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    if ($json === false) {
+        return ['ok' => false, 'error' => 'Failed to encode tools_config JSON.'];
+    }
+
+    return ['ok' => true, 'tools_config' => $decoded, 'json' => $json];
+}
+
 function is_tool_definition_allowed_for_mode(string $category, array $executionConfig, string $toolSlug, string $agentMode): bool
 {
     if ($category === 'builtin') {

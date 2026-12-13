@@ -2354,6 +2354,56 @@
             if (grid) grid.classList.remove('hidden');
         }
     }
+    function setSystemSwitchState(btnEl, enabled) {
+        if (!btnEl) return;
+        btnEl.dataset.enabled = enabled ? '1' : '0';
+        btnEl.setAttribute('aria-checked', enabled ? 'true' : 'false');
+        btnEl.classList.toggle('bg-emerald-600', enabled);
+        btnEl.classList.toggle('bg-slate-300', !enabled);
+        const knob = btnEl.querySelector('span');
+        if (knob) {
+            knob.classList.toggle('translate-x-4', enabled);
+            knob.classList.toggle('translate-x-0', !enabled);
+        }
+    }
+
+    async function handleSystemToolToggle(toolSlug, btnEl) {
+        if (!btnEl || btnEl.dataset.busy === '1') return;
+        const wasEnabled = btnEl.dataset.enabled === '1';
+        const nextEnabled = !wasEnabled;
+
+        btnEl.dataset.busy = '1';
+        setSystemSwitchState(btnEl, nextEnabled);
+
+        try {
+            const res = await fetch(cfg.urls.systemToolToggle, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': toolsCsrfToken,
+                    'X-Requested-With': 'XMLHttpRequest'
+                },
+                body: JSON.stringify({
+                    tool_slug: toolSlug,
+                    enabled: nextEnabled,
+                    csrf_token: toolsCsrfToken
+                }),
+                credentials: 'same-origin'
+            });
+            const data = await res.json();
+            if (!res.ok || !data.ok) {
+                throw new Error(data.error || 'Failed to update system tool setting.');
+            }
+            setSystemSwitchState(btnEl, Boolean(data.enabled));
+            showToast(`${toolSlug} ${data.enabled ? 'enabled' : 'disabled'}.`, 'success');
+        } catch (err) {
+            setSystemSwitchState(btnEl, wasEnabled);
+            showToast(err.message || 'Failed to update system tool setting.', 'error');
+        } finally {
+            btnEl.dataset.busy = '0';
+        }
+    }
+
     window.ToolsPage = {
         switchMainTab,
         filterTools,
@@ -2429,6 +2479,7 @@
         closeZipDropdown,
         handleCardClick,
         handleToolToggle,
+        handleSystemToolToggle,
         handleSingleToolDelete,
         toggleDeleteMode,
         enterDeleteMode,

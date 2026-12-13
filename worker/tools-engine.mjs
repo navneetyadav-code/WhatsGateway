@@ -14,7 +14,7 @@ import crypto from 'crypto';
 import { assertSafeWebhookUrl } from './ssrf-validator.mjs';
 import { decryptExecutionConfigSecrets } from './crypto-helper.mjs';
 import { validateToolAcl } from './ai-security.mjs';
-import { loadAvailableSystemTools } from './system-tools/index.mjs';
+import { loadAvailableSystemTools, SYSTEM_TOOL_SLUGS, fetchUserToolsConfigRaw, isSystemToolEnabled } from './system-tools/index.mjs';
 
 /**
  * Universal Leaf Truncator: Generically compresses and bounds any payload
@@ -872,6 +872,31 @@ export class UniversalToolsRegistry {
       };
       await UniversalToolsRegistry.logInvocation(db, userId, context.callerPhone, callerRole, toolName, args, deniedResponse, 0, 'denied');
       return deniedResponse;
+    }
+
+    // 2b. Enforce live system-tool enable/disable toggle (blocks staged pending actions if toggled off)
+    if (tool.category === 'system_tool' || SYSTEM_TOOL_SLUGS.has(tool.tool_slug)) {
+      let enabled = false;
+      try {
+        const rawToolsConfig = await fetchUserToolsConfigRaw({
+          db,
+          userId,
+          toolsConfigRaw: context.toolsConfigRaw,
+          toolsConfig: db ? undefined : context.toolsConfig
+        });
+        enabled = isSystemToolEnabled(tool.tool_slug, rawToolsConfig);
+      } catch {
+        enabled = false;
+      }
+      if (!enabled) {
+        const disabledResponse = {
+          denied: true,
+          disabled: true,
+          error: `Tool "${toolName}" is currently disabled in owner settings.`
+        };
+        await UniversalToolsRegistry.logInvocation(db, userId, context.callerPhone, callerRole, toolName, args, disabledResponse, 0, 'denied');
+        return disabledResponse;
+      }
     }
 
     // 3. Two-Phase Action Confirmation Interceptor:

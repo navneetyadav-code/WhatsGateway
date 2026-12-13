@@ -106,3 +106,16 @@ if (!empty($customLegacyKey)) {
 
 $allAiKeysForModal = array_merge($userAiKeys, $legacyAiKeys);
 $defaultProviderPriority = $aiRow['provider_priority'] ?? 'gemini';
+
+// 6. Built-in System Tools state (read-only metadata + enabled toggle from tools_config)
+$smtpCountStmt = $pdo->prepare("SELECT COUNT(*) FROM user_smtp_credentials WHERE user_id = ? AND status = 'active'");
+$smtpCountStmt->execute([$userId]);
+$hasActiveEmailConnector = ((int) $smtpCountStmt->fetchColumn()) > 0;
+
+$rawToolsConfigForSystem = $toolsConfigRaw !== null ? (string) $toolsConfigRaw : null;
+$systemToolsList = [];
+foreach (system_tools_catalog() as $sysTool) {
+    $sysTool['enabled'] = is_system_tool_enabled_in_config($rawToolsConfigForSystem, $sysTool['tool_slug']);
+    $sysTool['connector_ready'] = !$sysTool['requires_connector'] || $hasActiveEmailConnector;
+    $systemToolsList[] = $sysTool;
+}
