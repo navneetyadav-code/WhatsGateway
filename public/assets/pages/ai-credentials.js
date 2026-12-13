@@ -200,12 +200,33 @@
         window.closeAllActionMenus();
         if (!isCurrentlyOpen) {
             menu.classList.remove('hidden');
+            menu.style.position = 'fixed';
+            menu.style.zIndex = '60';
+            menu.style.marginTop = '0';
+
+            const btnRect = btn.getBoundingClientRect();
+            const menuHeight = menu.offsetHeight || 200;
+            const spaceBelow = window.innerHeight - btnRect.bottom;
+            const openUp = spaceBelow < menuHeight + 12 && btnRect.top > menuHeight + 12;
+
+            menu.style.top = openUp ? `${btnRect.top - menuHeight - 6}px` : `${btnRect.bottom + 6}px`;
+            menu.style.left = `${Math.max(12, btnRect.right - menu.offsetWidth)}px`;
+            menu.style.right = 'auto';
+
             if (caret) caret.classList.add('rotate-180');
         }
     };
 
     window.closeAllActionMenus = function () {
-        document.querySelectorAll('.action-dropdown').forEach((m) => m.classList.add('hidden'));
+        document.querySelectorAll('.action-dropdown').forEach((m) => {
+            m.classList.add('hidden');
+            m.style.position = '';
+            m.style.top = '';
+            m.style.left = '';
+            m.style.right = '';
+            m.style.zIndex = '';
+            m.style.marginTop = '';
+        });
         document.querySelectorAll('.dropdown-caret').forEach((c) => c.classList.remove('rotate-180'));
     };
 
@@ -607,7 +628,86 @@
         window.syncVoiceProviderUi(initialVoiceProvider);
     }
 
-    // 8. Escape key closes modals and dropdowns
+    // 8. Drag-and-Drop Priority Reordering for AI Provider Keys
+    function initAiKeyDragReorder() {
+        const tbody = document.getElementById('aiKeysTableBody');
+        if (!tbody) return;
+
+        let draggedRow = null;
+
+        function updatePriorityBadges() {
+            const rows = Array.from(tbody.querySelectorAll('.ai-key-row'));
+            rows.forEach((row, idx) => {
+                const prio = idx + 1;
+                const cell = row.querySelector('.ai-key-priority-cell');
+                if (cell) {
+                    cell.innerHTML = `<span class="font-mono text-[11px] font-bold text-slate-700">#${prio}${prio === 1 ? '<span class="text-[9px] font-semibold text-emerald-600 bg-emerald-50 px-1 py-0.2 rounded border border-emerald-200 ml-1">Primary</span>' : ''}</span>`;
+                }
+            });
+        }
+
+        async function persistOrder() {
+            const orderedIds = Array.from(tbody.querySelectorAll('.ai-key-row'))
+                .map(r => parseInt(r.dataset.keyId || '0', 10))
+                .filter(id => id > 0);
+            if (!orderedIds.length || !cfg.urls?.reorderAiKeys) return;
+
+            try {
+                const res = await fetch(cfg.urls.reorderAiKeys, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-Token': getCsrfToken()
+                    },
+                    body: JSON.stringify({ ordered_ids: orderedIds })
+                });
+                const data = await res.json();
+                if (!res.ok || !data.ok) {
+                    throw new Error(data.error || `HTTP ${res.status}`);
+                }
+                if (typeof showToast === 'function') {
+                    showToast('AI key priorities updated.', 'success');
+                }
+            } catch (err) {
+                if (typeof showToast === 'function') {
+                    showToast(err.message || 'Failed to save priority order.', 'error');
+                }
+            }
+        }
+
+        tbody.addEventListener('dragstart', (e) => {
+            const row = e.target.closest('.ai-key-row');
+            if (!row) return;
+            draggedRow = row;
+            row.classList.add('opacity-50', 'bg-slate-50');
+            if (e.dataTransfer) {
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', row.dataset.keyId || '');
+            }
+        });
+
+        tbody.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            if (!draggedRow) return;
+            const targetRow = e.target.closest('.ai-key-row');
+            if (!targetRow || targetRow === draggedRow) return;
+            const rect = targetRow.getBoundingClientRect();
+            const insertAfter = (e.clientY - rect.top) > (rect.height / 2);
+            tbody.insertBefore(draggedRow, insertAfter ? targetRow.nextSibling : targetRow);
+        });
+
+        tbody.addEventListener('dragend', () => {
+            if (!draggedRow) return;
+            draggedRow.classList.remove('opacity-50', 'bg-slate-50');
+            draggedRow = null;
+            updatePriorityBadges();
+            persistOrder();
+        });
+    }
+
+    initAiKeyDragReorder();
+
+    // 9. Escape key closes modals and dropdowns
     window.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') {
             window.closeAllActionMenus();

@@ -251,60 +251,72 @@ $preparedAiKeys = array_map(static function (array $k): array {
             </div>
 
             <!-- Desktop Table View (hidden sm:block) -->
-            <div class="hidden sm:block bg-white rounded-xl border border-slate-200 shadow-2xs overflow-x-auto">
+            <div class="hidden sm:block bg-white rounded-xl border border-slate-200 shadow-2xs">
                 <div>
-                    <table class="w-full min-w-[760px] text-left text-xs text-slate-600 table-fixed">
+                    <table class="w-full text-left text-xs text-slate-600 table-fixed">
                         <colgroup>
-                            <col class="w-[28%]">
-                            <col class="w-[22%]">
-                            <col class="w-[22%]">
-                            <col class="w-[10%]">
-                            <col class="w-[9%]">
+                            <col style="width: 110px;">
+                            <col class="w-[32%]">
+                            <col class="w-[16%]">
+                            <col class="w-[30%]">
                             <col style="width: 110px;">
                         </colgroup>
                         <thead class="bg-slate-50/80 text-[10px] uppercase font-bold text-slate-400 border-b border-slate-200 tracking-wider">
                             <tr>
-                                <th class="px-4 py-3">Provider &amp; Label</th>
-                                <th class="px-4 py-3">API Key</th>
-                                <th class="px-4 py-3">Model &amp; Endpoint</th>
-                                <th class="px-4 py-3">Priority</th>
-                                <th class="px-4 py-3">Status</th>
-                                <th class="px-4 py-3 text-right" style="width: 110px;">Actions</th>
+                                <th class="px-4 py-3">S.No</th>
+                                <th class="px-4 py-3">Name</th>
+                                <th class="px-4 py-3">Provider</th>
+                                <th class="px-4 py-3">Model</th>
+                                <th class="px-4 py-3 text-right" style="width: 110px;">Action</th>
                             </tr>
                         </thead>
-                        <tbody class="divide-y divide-slate-100 font-normal">
+                        <tbody id="aiKeysTableBody" class="divide-y divide-slate-100 font-normal">
                             <?php foreach ($preparedAiKeys as $idx => $item): ?>
                                 <?php
                                 $k = $item['row'];
                                 $prov = $item['prov'];
                                 $badgeClass = $item['badgeClass'];
                                 $provLabel = $item['provLabel'];
-                                $maskedKey = $item['maskedKey'];
                                 ?>
-                                <tr class="hover:bg-slate-50/60 transition-colors">
-                                    <!-- Provider & Label -->
-                                    <td class="px-4 py-3.5 align-middle">
-                                        <div class="flex items-center gap-2.5">
-                                            <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase border <?= $badgeClass ?> shrink-0">
-                                                <?= e($provLabel) ?>
+                                <tr draggable="true" data-key-id="<?= (int) $k['id'] ?>" class="ai-key-row hover:bg-slate-50/60 transition-colors">
+                                    <!-- S.No (Draggable Priority Order) -->
+                                    <td class="px-4 py-3.5 align-middle whitespace-nowrap">
+                                        <div class="flex items-center gap-1.5">
+                                            <span class="ai-drag-handle cursor-grab active:cursor-grabbing text-slate-300 hover:text-slate-600 shrink-0 select-none" title="Drag to reorder">
+                                                <i data-lucide="grip-vertical" class="w-4 h-4"></i>
                                             </span>
-                                            <div class="min-w-0">
-                                                <span class="font-bold text-slate-900 block truncate" title="<?= e($k['label']) ?>"><?= e($k['label']) ?></span>
-                                                <span class="text-[10px] text-slate-400 block">
-                                                    <?= !empty($k['last_used_at']) ? 'Used ' . e(date('M j, H:i', strtotime($k['last_used_at']))) : 'Never used' ?>
-                                                </span>
-                                            </div>
+                                            <span class="ai-key-priority-cell font-mono text-[11px] font-bold text-slate-700">
+                                                #<?= e((string) $k['priority']) ?><?php if ((int) $k['priority'] === 1): ?><span class="text-[9px] font-semibold text-emerald-600 bg-emerald-50 px-1 py-0.2 rounded border border-emerald-200 ml-1">Primary</span><?php endif; ?>
+                                            </span>
                                         </div>
                                     </td>
 
-                                    <!-- Masked Key + Copy -->
+                                    <!-- Name & Status -->
                                     <td class="px-4 py-3.5 align-middle">
-                                        <div class="inline-flex items-center gap-1.5 px-2 py-1 rounded bg-slate-50 border border-slate-200/80 font-mono text-[11px] text-slate-700 max-w-full">
-                                            <span class="truncate"><?= e($maskedKey) ?></span>
-                                            <button type="button" onclick="revealAndCopyKey(<?= (int) $k['id'] ?>, this)" class="text-slate-400 hover:text-slate-700 p-0.5 rounded cursor-pointer shrink-0" title="Reveal &amp; Copy Key">
-                                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
-                                            </button>
+                                        <div class="min-w-0">
+                                            <div class="flex items-center gap-1.5 min-w-0">
+                                                <span class="font-bold text-slate-900 truncate" title="<?= e($k['label']) ?>"><?= e($k['label']) ?></span>
+                                                <?php if ((int) $k['is_active'] === 0): ?>
+                                                    <span class="w-1.5 h-1.5 rounded-full bg-slate-300 shrink-0" title="Paused"></span>
+                                                <?php elseif ($k['status'] === 'rate_limited'): ?>
+                                                    <span class="px-1 py-0.2 rounded text-[9px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 shrink-0">429</span>
+                                                <?php elseif ($k['status'] === 'error'): ?>
+                                                    <span class="px-1 py-0.2 rounded text-[9px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 shrink-0" title="<?= e($k['last_error'] ?? '') ?>">Err</span>
+                                                <?php else: ?>
+                                                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" title="Active"></span>
+                                                <?php endif; ?>
+                                            </div>
+                                            <span class="text-[10px] text-slate-400 block">
+                                                <?= !empty($k['last_used_at']) ? 'Used ' . e(date('M j, H:i', strtotime($k['last_used_at']))) : 'Never used' ?>
+                                            </span>
                                         </div>
+                                    </td>
+
+                                    <!-- Provider -->
+                                    <td class="px-4 py-3.5 align-middle whitespace-nowrap">
+                                        <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase border <?= $badgeClass ?>">
+                                            <?= e($provLabel) ?>
+                                        </span>
                                     </td>
 
                                     <!-- Model & Endpoint -->
@@ -319,37 +331,6 @@ $preparedAiKeys = array_map(static function (array $k): array {
                                                 </span>
                                             <?php endif; ?>
                                         </div>
-                                    </td>
-
-                                    <!-- Priority -->
-                                    <td class="px-4 py-3.5 align-middle">
-                                        <span class="font-mono text-[11px] font-bold text-slate-700">
-                                            #<?= e((string)$k['priority']) ?>
-                                            <?php if ((int)$k['priority'] === 1): ?>
-                                                <span class="text-[9px] font-semibold text-emerald-600 bg-emerald-50 px-1 py-0.2 rounded border border-emerald-200 ml-1">Primary</span>
-                                            <?php endif; ?>
-                                        </span>
-                                    </td>
-
-                                    <!-- Status -->
-                                    <td class="px-4 py-3.5 align-middle whitespace-nowrap">
-                                        <?php if ((int)$k['is_active'] === 0): ?>
-                                            <span class="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400">
-                                                <span class="w-1.5 h-1.5 rounded-full bg-slate-300"></span> Paused
-                                            </span>
-                                        <?php elseif ($k['status'] === 'rate_limited'): ?>
-                                            <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                                                <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> 429
-                                            </span>
-                                        <?php elseif ($k['status'] === 'error'): ?>
-                                            <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200" title="<?= e($k['last_error'] ?? '') ?>">
-                                                <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span> Error
-                                            </span>
-                                        <?php else: ?>
-                                            <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
-                                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Active
-                                            </span>
-                                        <?php endif; ?>
                                     </td>
 
                                     <!-- Actions Dropdown -->
@@ -500,7 +481,7 @@ $preparedAiKeys = array_map(static function (array $k): array {
             </div>
 
             <!-- Desktop Table View (hidden sm:block) -->
-            <div class="hidden sm:block bg-white rounded-xl border border-slate-200 shadow-2xs overflow-x-auto">
+            <div class="hidden sm:block bg-white rounded-xl border border-slate-200 shadow-2xs">
                 <div>
                     <table class="w-full min-w-[760px] text-left text-xs text-slate-600 table-fixed">
                         <colgroup>
@@ -964,6 +945,7 @@ $preparedAiKeys = array_map(static function (array $k): array {
         },
         urls: {
             saveAiKey: <?= json_encode(base_url('api/credentials/save-ai-key.php')) ?>,
+            reorderAiKeys: <?= json_encode(base_url('api/credentials/reorder-ai-keys.php')) ?>,
             revealCredential: <?= json_encode(base_url('api/credentials/reveal.php')) ?>,
             testAiKey: <?= json_encode(base_url('api/credentials/test-ai-key.php')) ?>,
             toggleAiKey: <?= json_encode(base_url('api/credentials/toggle-ai-key.php')) ?>,
