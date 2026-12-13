@@ -140,10 +140,13 @@ if ($mode === 'description') {
                 ? ['HTTP-Referer: https://whatsgateway.local', 'X-Title: WhatsGateway']
                 : [],
         ]);
+        $kid = isset($k['id']) ? (int) $k['id'] : null;
         if (!empty($res['ok']) && trim((string) $res['text']) !== '') {
+            AiProviderClient::markKeyStatus($pdo, $kid, $userId, true);
             $cleanDesc = trim((string) $res['text'], " \t\n\r\0\x0B\"'");
             json_response(['ok' => true, 'description' => $cleanDesc, 'source' => (string) $k['provider']]);
         }
+        AiProviderClient::markKeyStatus($pdo, $kid, $userId, false, $res['error'] ?? 'AI description failed');
     }
 
     json_response(['ok' => false, 'error' => 'AI providers failed to generate description.'], 502);
@@ -196,11 +199,13 @@ foreach ($candidates as $k) {
             ? ['HTTP-Referer: https://whatsgateway.local', 'X-Title: WhatsGateway']
             : [],
     ]);
+    $kid = isset($k['id']) ? (int) $k['id'] : null;
     if (!empty($res['ok']) && trim((string) $res['text']) !== '') {
         $rawText = trim((string) $res['text']);
         $rawText = preg_replace('/^```(?:json)?\s*|\s*```$/m', '', $rawText) ?? $rawText;
         $decoded = json_decode($rawText, true);
         if (is_array($decoded) && isset($decoded['parameters']) && is_array($decoded['parameters'])) {
+            AiProviderClient::markKeyStatus($pdo, $kid, $userId, true);
             json_response([
                 'ok' => true,
                 'source' => (string) $k['provider'],
@@ -211,6 +216,7 @@ foreach ($candidates as $k) {
             ]);
         }
     }
+    AiProviderClient::markKeyStatus($pdo, $kid, $userId, false, $res['error'] ?? 'AI params generation failed');
 }
 
 if ($deterministic['parameters']) {

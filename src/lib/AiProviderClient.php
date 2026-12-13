@@ -251,6 +251,17 @@ final class AiProviderClient
             $pdo->prepare(
                 'UPDATE ai_provider_keys SET status = "error", last_error = ?, fail_count = fail_count + 1 WHERE id = ? AND user_id = ?'
             )->execute([substr((string) $error, 0, 255), $keyId, $userId]);
+
+            // Demote failed key to last priority and compact remaining keys cleanly
+            $stmt = $pdo->prepare('SELECT id FROM ai_provider_keys WHERE user_id = ? AND id <> ? ORDER BY priority ASC, id ASC');
+            $stmt->execute([$userId, $keyId]);
+            $orderedIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+            $orderedIds[] = $keyId;
+
+            $upd = $pdo->prepare('UPDATE ai_provider_keys SET priority = ? WHERE id = ? AND user_id = ?');
+            foreach ($orderedIds as $idx => $kid) {
+                $upd->execute([$idx + 1, $kid, $userId]);
+            }
         }
     }
 }
