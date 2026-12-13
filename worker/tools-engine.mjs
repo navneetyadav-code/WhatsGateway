@@ -708,7 +708,12 @@ export class UniversalToolsRegistry {
            WHERE user_id = ? AND is_active = 1
            ORDER BY id ASC`;
       const params = mode ? [userId, mode] : [userId];
-      const [rows] = await db.execute(sql, params);
+      const [[rows], systemTools] = await Promise.all([
+        db.execute(sql, params),
+        mode === 'personal'
+          ? loadAvailableSystemTools({ userId, db, agentMode: mode })
+          : Promise.resolve([])
+      ]);
 
       const loaded = rows.map(r => {
         const execConfig = typeof r.execution_config === 'string'
@@ -737,9 +742,6 @@ export class UniversalToolsRegistry {
 
       // Merge custom DB tools with registered system tools before mode filtering.
       // When agentMode is null, never expose personal-mode tools.
-      const systemTools = mode === 'personal'
-        ? await loadAvailableSystemTools({ userId, db, agentMode: mode })
-        : [];
       const dbSlugs = new Set(loaded.map(t => t.tool_slug));
       const mergedTools = [
         ...loaded,

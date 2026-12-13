@@ -27,7 +27,8 @@ import {
   sanitizeInput,
   detectJailbreakOrInjection
 } from './ai-agent.mjs';
-import { globalDebouncer } from './chat-debouncer.mjs';
+import { globalDebouncer, resolveDebounceOptions } from './chat-debouncer.mjs';
+import { loadInboundAiContext, shouldSkipQueuePacing } from './inbound-context.mjs';
 import { globalGreetingCache } from './chat-greeting-cache.mjs';
 import { generateSessionUuid, resolveActiveSession, closeSession, isWakeupTrigger, isTopicResetTrigger } from './chat-session-manager.mjs';
 import { ChatMemoryEngine } from './chat-memory.mjs';
@@ -2091,7 +2092,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                     const conv = convCheck[0];
                     if (conv.status === 'open' && conv.bot_paused !== 1 && Number(conv.consecutive_bot_replies || 0) < 8) {
                       
-                      // Step A: Dispatch to 2.5s sliding debouncer to consolidate rapid fragmented messages
+                      // Step A: Dispatch to sliding debouncer (fast-path for owner in Personal mode)
                       globalDebouncer.enqueue(userId, msg.key.remoteJid, {
                         text: rawInboundText,
                         norm,
@@ -2152,23 +2153,6 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
 
                           let replyText = null;
                           try {
-                            // Check for active pending draft in this conversation (for 2-phase confirmation routing)
-                            let pendingAction = null;
-                            try {
-                              const [actionRows] = await db.execute(
-                                `SELECT id, action_code, tool_slug, tool_arguments, preview_summary, status
-                                 FROM ai_pending_actions
-                                 WHERE user_id = ? AND conversation_id = ? AND status = 'pending' AND expires_at > NOW()
-                                 ORDER BY id DESC LIMIT 1`,
-                                [userId, conv.id]
-                              );
-                              if (actionRows && actionRows.length > 0) {
-                                pendingAction = actionRows[0];
-                              }
-                            } catch (actionErr) {
-                              console.warn('[Server] Failed to query pending actions:', actionErr.message);
-                            }
-
                             // AI Security Guard: Input sanitization & anti-injection shield
                             consolidatedText = sanitizeInput(consolidatedText);
                             const injectionCheck = detectJailbreakOrInjection(consolidatedText);
@@ -2190,27 +2174,60 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                               return;
                             }
 
-                            // Dynamic Intent Routing & Adaptive Tool Composition
-                            const activeAgentMode = isPersonalMode ? 'personal' : 'support';
+                            // Parallelize independent user_id-scoped DB reads
+                            const callerRolePromise = (async () => {
+                              let callerRole = 'guest';
+                              if (isAdminCaller) {
+                                callerRole = 'admin';
+                              } else {
+                                const last10 = cleanPhone.length >= 10 ? cleanPhone.slice(-10) : null;
+                                const suffixClause = last10 !== null
+                                  ? ' OR (CHAR_LENGTH(normalized_phone) >= 10 AND RIGHT(normalized_phone, 10) = ?)'
+                                  : '';
+                                const suffixParams = last10 !== null ? [last10] : [];
+                                const [custRows] = await db.execute(
+                                  `SELECT id FROM contacts WHERE user_id = ? AND (phone = ? OR normalized_phone = ?${suffixClause}) LIMIT 1`,
+                                  [userId, senderPhone, senderPhone, ...suffixParams]
+                                );
+                                if (custRows && custRows.length > 0) {
+                                  callerRole = 'customer';
+                                }
+                              }
+                              return callerRole;
+                            })();
+
+                            const {
+                              activeAgentMode,
+                              pendingAction,
+                              allUserTools,
+                              relevantChunks,
+                              userFacts,
+                              relevantTrainingExamples,
+                              callerRole
+                            } = await loadInboundAiContext({
+                              db,
+                              userId,
+                              conversationId: conv.id,
+                              senderPhone,
+                              consolidatedText,
+                              isPersonalMode,
+                              isAdminCaller,
+                              loadUserTools: UniversalToolsRegistry.loadUserTools,
+                              retrieveRelevantKnowledge,
+                              loadUserFacts: ChatFactMemory.loadUserFacts,
+                              getRelevantTrainingExamples,
+                              resolveCallerRole: () => callerRolePromise
+                            });
+
                             const detectedIntents = await detectIntents(consolidatedText, { pendingAction });
-                            const allUserTools = await UniversalToolsRegistry.loadUserTools(userId, db, activeAgentMode);
                             const { activeIntents, filteredTools, skillDirectives } = composeSkillsAndTools(detectedIntents, allUserTools, isPersonalMode, {
                               pendingAction,
                               agentMode: activeAgentMode,
-                              callerRole: isAdminCaller ? 'admin' : 'guest',
+                              callerRole,
                               userMessage: consolidatedText,
                               ownerName: aiSettings.owner_name || '',
                               ownerEmail: aiSettings.owner_email || ''
                             });
-
-                            // In Personal Assistant mode, business customer support knowledge base retrieval is strictly banned/disabled!
-                            const relevantChunks = isPersonalMode ? [] : await retrieveRelevantKnowledge(db, userId, consolidatedText, 3, 0.15);
-                            const userFacts = isPersonalMode
-                              ? await ChatFactMemory.loadUserFacts(db, userId, senderPhone, consolidatedText, { contactOnly: !isAdminCaller })
-                              : { factsText: '' };
-                            const relevantTrainingExamples = (!isPersonalMode || isAdminCaller)
-                              ? await getRelevantTrainingExamples(db, userId, consolidatedText, 2)
-                              : [];
                             const currentDateTime = new Date().toLocaleString('en-US', {
                               timeZone: process.env.APP_TIMEZONE || 'UTC',
                               dateStyle: 'full',
@@ -2248,24 +2265,6 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                                 isAdminCaller
                               }
                             );
-
-                            let callerRole = 'guest';
-                            if (isAdminCaller) {
-                              callerRole = 'admin';
-                            } else {
-                              const last10 = cleanPhone.length >= 10 ? cleanPhone.slice(-10) : null;
-                              const suffixClause = last10 !== null
-                                ? ' OR (CHAR_LENGTH(normalized_phone) >= 10 AND RIGHT(normalized_phone, 10) = ?)'
-                                : '';
-                              const suffixParams = last10 !== null ? [last10] : [];
-                              const [custRows] = await db.execute(
-                                `SELECT id FROM contacts WHERE user_id = ? AND (phone = ? OR normalized_phone = ?${suffixClause}) LIMIT 1`,
-                                [userId, senderPhone, senderPhone, ...suffixParams]
-                              );
-                              if (custRows && custRows.length > 0) {
-                                callerRole = 'customer';
-                              }
-                            }
 
                             const toolsContext = {
                               db,
@@ -2309,7 +2308,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                         } catch (debouncedErr) {
                           logger.error({ debouncedErr: debouncedErr.message, userId }, 'Error executing debounced AI reply');
                         }
-                      });
+                      }, resolveDebounceOptions({ isPersonalMode, isAdminCaller }));
 
                       aiHandled = true;
                     }
@@ -2731,7 +2730,10 @@ async function sendQueuedMessage(message) {
     return;
   }
 
-  await new Promise((resolve) => setTimeout(resolve, SEND_DELAY_MS));
+  const skipPacing = await shouldSkipQueuePacing(db, message, payload, recipient.normalizedTo, isAdminPhoneMatch);
+  if (!skipPacing) {
+    await new Promise((resolve) => setTimeout(resolve, SEND_DELAY_MS));
+  }
 
   if (!recipient.isGroup && !recipient.isLid && typeof session.sock.onWhatsApp === 'function') {
     const verified = await verifyRecipientLookup(session.sock, recipient.jid, recipient.normalizedTo);

@@ -113,7 +113,8 @@ jobs:
             tests/tool-acl-and-intent-hardening.test.mjs \
             tests/tool-mode-isolation-worker.test.mjs \
             tests/batch8a-node-secret-decryption.test.mjs \
-            tests/system-tools-registry.test.mjs
+            tests/system-tools-registry.test.mjs \
+            tests/latency-optimizations.test.mjs
 
   docker-ci:
     name: Docker & Compose Build Check

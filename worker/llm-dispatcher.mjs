@@ -67,13 +67,35 @@ async function executeToolWithAcl(fnName, fnArgs, userTools, toolsContext) {
     return { error: 'Per-user tool call budget exceeded. Please try again shortly.' };
   }
   const rawResult = await UniversalToolsRegistry.executeTool(fnName, fnArgs, userTools, toolsContext);
-  return truncateToolOutput(rawResult, 8000);
+  const fenced = truncateToolOutput(rawResult, 8000);
+  const directConfirmationReply = formatStagedConfirmationReply(rawResult);
+  if (directConfirmationReply && fenced && typeof fenced === 'object') {
+    Object.defineProperty(fenced, '__directConfirmationReply', {
+      value: directConfirmationReply,
+      enumerable: false
+    });
+  }
+  return fenced;
+}
+
+export function formatStagedConfirmationReply(stagedResult) {
+  if (!stagedResult || !stagedResult.staged || !stagedResult.requires_confirmation || !stagedResult.action_code) {
+    return null;
+  }
+  const summary = String(stagedResult.summary || '').trim();
+  const actionCode = String(stagedResult.action_code || '').trim();
+  const prompt = String(
+    stagedResult.prompt ||
+    'Please review and reply "Confirm" / "Yes" to proceed, or "Cancel" to discard.'
+  ).trim();
+  return scrubSecrets(`*Confirmation Required* (${actionCode})\n\n${summary}\n\n${prompt}`);
 }
 
 /**
  * Call Google Gemini API with Autonomous Multi-Turn Function Calling Support
  */
 async function callGemini(apiKey, model, systemPrompt, userMessage, temperature = 0.4, maxTokens = 500, conversationHistory = [], toolsContext = null) {
+  const fetchImpl = toolsContext?.fetchImpl || fetch;
   const modelName = (model && String(model).trim()) || process.env.DEFAULT_GEMINI_MODEL || 'gemini-3.5-flash';
   const contents = ChatMemoryEngine.buildGeminiContents(systemPrompt, conversationHistory, userMessage);
   const { userTools, declarations: toolDeclarations } = await loadToolDeclarations(toolsContext, 'Gemini');
@@ -115,7 +137,7 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
       const activeUrl = `https://generativelanguage.googleapis.com/v1beta/models/${activeModel}:generateContent?key=${apiKey}`;
 
       try {
-        response = await fetch(activeUrl, {
+        response = await fetchImpl(activeUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
@@ -150,10 +172,14 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
 
     if (functionCalls.length > 0 && toolsContext) {
       const functionResponseParts = [];
+      let singleDirectReply = null;
       for (const call of functionCalls) {
         const fnName = call.functionCall.name;
         const fnArgs = call.functionCall.args || {};
         const structuredResponse = await executeToolWithAcl(fnName, fnArgs, userTools, toolsContext);
+        if (functionCalls.length === 1 && structuredResponse?.__directConfirmationReply) {
+          singleDirectReply = structuredResponse.__directConfirmationReply;
+        }
 
         const respPart = {
           functionResponse: {
@@ -165,6 +191,10 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
           respPart.functionResponse.id = call.functionCall.id || call.id;
         }
         functionResponseParts.push(respPart);
+      }
+
+      if (singleDirectReply) {
+        return singleDirectReply;
       }
 
       contents.push(candidate.content);
@@ -286,6 +316,7 @@ async function callOpenAiCompatible({
     messages.push(assistantMsg);
 
     if (assistantMsg.tool_calls && assistantMsg.tool_calls.length > 0 && toolsContext) {
+      let singleDirectReply = null;
       for (const tCall of assistantMsg.tool_calls) {
         const fnName = tCall.function.name;
         let fnArgs = {};
@@ -294,12 +325,18 @@ async function callOpenAiCompatible({
         } catch (_) {}
 
         const structuredResult = await executeToolWithAcl(fnName, fnArgs, userTools, toolsContext);
+        if (assistantMsg.tool_calls.length === 1 && structuredResult?.__directConfirmationReply) {
+          singleDirectReply = structuredResult.__directConfirmationReply;
+        }
         messages.push({
           role: 'tool',
           tool_call_id: tCall.id,
           name: fnName,
           content: JSON.stringify(structuredResult)
         });
+      }
+      if (singleDirectReply) {
+        return singleDirectReply;
       }
     } else {
       const text = (assistantMsg.content || '').trim();
@@ -325,7 +362,8 @@ async function callGroq(apiKey, model, systemPrompt, userMessage, temperature = 
     maxTokens,
     conversationHistory,
     toolsContext,
-    fallbackWithoutToolsOnRejection: false
+    fallbackWithoutToolsOnRejection: false,
+    fetchImpl: toolsContext?.fetchImpl || fetch
   });
 }
 

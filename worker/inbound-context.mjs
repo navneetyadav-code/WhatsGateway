@@ -1,0 +1,124 @@
+/**
+ * Inbound AI Context Loader & Owner Pacing Guard
+ * ----------------------------------------------
+ * Parallelizes independent user_id-scoped DB reads for inbound WhatsApp AI turns
+ * and enforces server-side mode+role verification for owner queue pacing bypass.
+ */
+
+export async function lookupCallerRole(db, userId, senderPhone) {
+  const cleanPhone = String(senderPhone || '').replace(/\D/g, '');
+  const last10 = cleanPhone.length >= 10 ? cleanPhone.slice(-10) : null;
+  const suffixClause = last10 !== null
+    ? ' OR (CHAR_LENGTH(normalized_phone) >= 10 AND RIGHT(normalized_phone, 10) = ?)'
+    : '';
+  const suffixParams = last10 !== null ? [last10] : [];
+  const [custRows] = await db.execute(
+    `SELECT id FROM contacts WHERE user_id = ? AND (phone = ? OR normalized_phone = ?${suffixClause}) LIMIT 1`,
+    [userId, senderPhone, senderPhone, ...suffixParams]
+  );
+  return (custRows && custRows.length > 0) ? 'customer' : 'guest';
+}
+
+export async function loadInboundAiContext({
+  db,
+  userId,
+  conversationId,
+  senderPhone,
+  consolidatedText,
+  isPersonalMode,
+  isAdminCaller,
+  loadUserTools,
+  retrieveRelevantKnowledge,
+  loadUserFacts,
+  getRelevantTrainingExamples,
+  resolveCallerRole = null
+}) {
+  const activeAgentMode = isPersonalMode ? 'personal' : 'support';
+
+  const pendingActionPromise = (async () => {
+    try {
+      const [actionRows] = await db.execute(
+        `SELECT id, action_code, tool_slug, tool_arguments, preview_summary, status
+         FROM ai_pending_actions
+         WHERE user_id = ? AND conversation_id = ? AND status = 'pending' AND expires_at > NOW()
+         ORDER BY id DESC LIMIT 1`,
+        [userId, conversationId]
+      );
+      return (actionRows && actionRows.length > 0) ? actionRows[0] : null;
+    } catch (actionErr) {
+      console.warn('[Server] Failed to query pending actions:', actionErr.message);
+      return null;
+    }
+  })();
+
+  const [
+    pendingAction,
+    allUserTools,
+    relevantChunks,
+    userFacts,
+    relevantTrainingExamples,
+    callerRole
+  ] = await Promise.all([
+    pendingActionPromise,
+    loadUserTools(userId, db, activeAgentMode),
+    isPersonalMode
+      ? Promise.resolve([])
+      : retrieveRelevantKnowledge(db, userId, consolidatedText, 3, 0.15),
+    isPersonalMode
+      ? loadUserFacts(db, userId, senderPhone, consolidatedText, { contactOnly: !isAdminCaller })
+      : Promise.resolve({ factsText: '' }),
+    (!isPersonalMode || isAdminCaller)
+      ? getRelevantTrainingExamples(db, userId, consolidatedText, 2)
+      : Promise.resolve([]),
+    typeof resolveCallerRole === 'function'
+      ? resolveCallerRole()
+      : (isAdminCaller
+          ? Promise.resolve('admin')
+          : lookupCallerRole(db, userId, senderPhone))
+  ]);
+
+  return {
+    activeAgentMode,
+    pendingAction,
+    allUserTools,
+    relevantChunks,
+    userFacts,
+    relevantTrainingExamples,
+    callerRole
+  };
+}
+
+/**
+ * Server-side guard for skipping SEND_DELAY_MS pacing.
+ * Only priority-10 AI assistant replies to the verified owner in Personal mode may skip pacing.
+ * Never trusts caller-supplied priority or payload claims alone.
+ */
+export async function shouldSkipQueuePacing(db, message, payload, normalizedRecipient, isAdminPhoneMatchFn) {
+  if (!db || !message) return false;
+  if (Number(message.priority) !== 10) return false;
+  if (message.api_key_id !== null && message.api_key_id !== undefined) return false;
+  if (!payload || payload.source !== 'ai_assistant') return false;
+  if (payload.campaign_id || payload.humanize) return false;
+
+  const targetPhone = String(normalizedRecipient || '').replace(/\D/g, '');
+  if (!targetPhone) return false;
+
+  try {
+    const [rows] = await db.execute(
+      'SELECT agent_mode, tools_config FROM ai_agent_settings WHERE user_id = ? LIMIT 1',
+      [message.user_id]
+    );
+    if (!rows || rows.length === 0) return false;
+    const settings = rows[0];
+    if (String(settings.agent_mode || '').toLowerCase() !== 'personal') return false;
+
+    const rawConfig = settings.tools_config;
+    const parsedConfig = typeof rawConfig === 'string'
+      ? JSON.parse(rawConfig || '{}')
+      : (rawConfig || {});
+    const adminPhones = Array.isArray(parsedConfig?.admin_phones) ? parsedConfig.admin_phones : [];
+    return adminPhones.some(p => isAdminPhoneMatchFn(p, targetPhone));
+  } catch {
+    return false;
+  }
+}
