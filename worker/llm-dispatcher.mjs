@@ -83,12 +83,22 @@ export function formatStagedConfirmationReply(stagedResult) {
     return null;
   }
   const summary = String(stagedResult.summary || '').trim();
-  const actionCode = String(stagedResult.action_code || '').trim();
+  const draft = stagedResult.draft && typeof stagedResult.draft === 'object' ? stagedResult.draft : null;
   const prompt = String(
     stagedResult.prompt ||
-    'Please review and reply "Confirm" / "Yes" to proceed, or "Cancel" to discard.'
+    'Reply *Yes* / *Send* to confirm, or *Cancel* to discard.'
   ).trim();
-  return scrubSecrets(`*Confirmation Required* (${actionCode})\n\n${summary}\n\n${prompt}`);
+
+  let bodyBlock = summary;
+  if (draft && draft.recipient_name !== undefined && draft.message !== undefined) {
+    const phoneLine = draft.phone_masked ? `\n• *Phone:* ${draft.phone_masked}` : '';
+    const optOutLine = /opted out/i.test(summary) ? '\n⚠️ _Note: This contact has opted out._' : '';
+    bodyBlock = `📱 *WhatsApp Draft*\n• *To:* ${draft.recipient_name}${phoneLine}${optOutLine}\n\n*Message:*\n${draft.message}`;
+  } else if (draft && draft.to !== undefined && draft.subject !== undefined && draft.body !== undefined) {
+    bodyBlock = `📧 *Email Draft*\n• *To:* ${draft.to}\n• *Subject:* ${draft.subject}\n\n*Body:*\n${draft.body}`;
+  }
+
+  return scrubSecrets(`${bodyBlock}\n\n${prompt}`);
 }
 
 /**

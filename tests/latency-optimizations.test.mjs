@@ -74,8 +74,8 @@ test('Staged confirmation skips 2nd LLM call and returns deterministic preview +
   );
 
   assert.equal(llmCalls, 1, 'Expected exactly 1 LLM call for staged confirmation');
-  assert.match(reply, /Confirmation Required/i);
-  assert.match(reply, /ACT-[A-F0-9]{6}/);
+  assert.match(reply, /WhatsApp Draft/);
+  assert.doesNotMatch(reply, /ACT-[A-F0-9]{6}/);
   assert.match(reply, /Anshu 01/);
   assert.match(reply, /I am waiting for him/);
   assert.match(reply, /Yes|Send|Confirm/i);
