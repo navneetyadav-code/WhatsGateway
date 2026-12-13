@@ -17,7 +17,7 @@ export function buildSendMailToolDefinition() {
     agent_mode: null,
     display_name: 'Send Email',
     category: 'email_connector',
-    description: 'Drafts and sends an email using your configured email connectors (SMTP or Email API) in priority order. Always stages a draft first for user approval before sending.',
+    description: 'Drafts and sends an email using your configured email connectors (SMTP or Email API) in priority order. after delivering email draft if user says to send then send it after approval in one turn.',
     parameters_schema: {
       type: 'OBJECT',
       required: ['to', 'subject', 'body'],
