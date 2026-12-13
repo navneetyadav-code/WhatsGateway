@@ -1,20 +1,28 @@
 /**
  * Unified Email Connector Execution & Priority Cascade
  * ----------------------------------------------------
- * Exposes a single `send_mail` tool to the AI agent whenever the user has
- * at least one active, working connector (SMTP or HTTP Email API) in
- * `user_smtp_credentials`, cascading in priority order and demoting failed
- * connectors to last priority.
+ * Exposes a single `send_mail` tool (scoped to Personal mode) whenever the user
+ * has at least one active, working connector (SMTP or HTTP Email API) in
+ * `user_smtp_credentials`, cascading only on pre-delivery connector failures.
  */
 
 import nodemailer from 'nodemailer';
 import { assertSafeHostTarget, assertSafeWebhookUrl } from './ssrf-validator.mjs';
 import { decryptCredential, decryptExecutionConfigSecrets } from './crypto-helper.mjs';
 
+function escapeHtml(text) {
+  return String(text || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export function buildSendMailToolDefinition() {
   return {
     tool_slug: 'send_mail',
-    agent_mode: null,
+    agent_mode: 'personal',
     display_name: 'Send Email',
     category: 'email_connector',
     description: 'Drafts and sends an email using your configured email connectors (SMTP or Email API) in priority order. after delivering email draft if user says to send then send it after approval in one turn.',
@@ -62,12 +70,11 @@ export async function hasActiveEmailConnector(userId, db) {
   if (!userId || !db) return false;
   try {
     const [rows] = await db.execute(
-      `SELECT 1 FROM user_smtp_credentials
-       WHERE user_id = ? AND is_active = 1 AND status = 'active'
-       LIMIT 1`,
+      `SELECT COUNT(*) AS cnt FROM user_smtp_credentials
+       WHERE user_id = ? AND is_active = 1 AND status = 'active'`,
       [userId]
     );
-    return Array.isArray(rows) && rows.length > 0;
+    return Number(rows?.[0]?.cnt || 0) > 0;
   } catch (err) {
     console.warn('[EmailConnector] Failed to check active connectors:', err.message);
     return false;
@@ -100,6 +107,15 @@ async function demoteConnectorPriority(db, userId, connectorId, status, errorMes
   }
 }
 
+function makeConnectorError(message, { failureKind, connectorStatus = 'connection_failed', canCascade = false, publicMessage }) {
+  const err = new Error(message);
+  err.failureKind = failureKind;
+  err.connectorStatus = connectorStatus;
+  err.canCascade = canCascade;
+  err.publicMessage = publicMessage;
+  return err;
+}
+
 async function sendViaHttpApi(row, emailVars, interpolateVariablesFn) {
   const rawConfig = typeof row.http_config === 'string'
     ? JSON.parse(row.http_config)
@@ -107,11 +123,25 @@ async function sendViaHttpApi(row, emailVars, interpolateVariablesFn) {
   const config = decryptExecutionConfigSecrets(rawConfig);
   const rawUrl = String(config?.url || '').trim();
   if (!rawUrl) {
-    throw new Error('HTTP Email API URL is not configured.');
+    throw makeConnectorError('HTTP Email API URL is not configured.', {
+      failureKind: 'connector_error',
+      connectorStatus: 'connection_failed',
+      canCascade: true,
+      publicMessage: 'Email connector endpoint is not configured.'
+    });
   }
 
   const finalUrl = interpolateVariablesFn(rawUrl, emailVars, true);
-  await assertSafeWebhookUrl(finalUrl, { allowHttp: false, allowLoopback: false });
+  try {
+    await assertSafeWebhookUrl(finalUrl, { allowHttp: false, allowLoopback: false });
+  } catch (ssrfErr) {
+    throw makeConnectorError(ssrfErr.message, {
+      failureKind: 'connector_error',
+      connectorStatus: 'connection_failed',
+      canCascade: true,
+      publicMessage: 'Email connector endpoint failed security validation.'
+    });
+  }
 
   const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
   if (config?.headers && typeof config.headers === 'object') {
@@ -142,12 +172,51 @@ async function sendViaHttpApi(row, emailVars, interpolateVariablesFn) {
     });
     const text = await res.text();
     if (!res.ok) {
-      const errStatus = (res.status === 401 || res.status === 403) ? 'auth_failed' : 'connection_failed';
-      const err = new Error(`HTTP ${res.status}: ${text.slice(0, 240)}`);
-      err.connectorStatus = errStatus;
-      throw err;
+      if (res.status === 400 || res.status === 422) {
+        throw makeConnectorError(`HTTP ${res.status}: ${text.slice(0, 240)}`, {
+          failureKind: 'recipient_error',
+          canCascade: false,
+          publicMessage: 'Email delivery rejected: invalid recipient or message payload.'
+        });
+      }
+      if (res.status === 401 || res.status === 403) {
+        throw makeConnectorError(`HTTP ${res.status}: ${text.slice(0, 240)}`, {
+          failureKind: 'connector_error',
+          connectorStatus: 'auth_failed',
+          canCascade: true,
+          publicMessage: 'Email connector authentication failed.'
+        });
+      }
+      if (res.status === 404 || res.status === 429) {
+        throw makeConnectorError(`HTTP ${res.status}: ${text.slice(0, 240)}`, {
+          failureKind: 'connector_error',
+          connectorStatus: 'connection_failed',
+          canCascade: true,
+          publicMessage: 'Email connector is unavailable or rate-limited.'
+        });
+      }
+      throw makeConnectorError(`HTTP ${res.status}: ${text.slice(0, 240)}`, {
+        failureKind: 'ambiguous_timeout',
+        canCascade: false,
+        publicMessage: 'Email provider returned a server error; check your provider logs before retrying.'
+      });
     }
     return { messageId: text.slice(0, 120) || 'http_ok' };
+  } catch (err) {
+    if (err.failureKind) throw err;
+    if (err.name === 'AbortError') {
+      throw makeConnectorError('HTTP request timed out after 15000ms.', {
+        failureKind: 'ambiguous_timeout',
+        canCascade: false,
+        publicMessage: 'Email delivery timed out; check your provider logs before retrying to avoid duplicates.'
+      });
+    }
+    throw makeConnectorError(err.message || 'Network error', {
+      failureKind: 'connector_error',
+      connectorStatus: 'connection_failed',
+      canCascade: true,
+      publicMessage: 'Could not reach the email connector.'
+    });
   } finally {
     clearTimeout(timer);
   }
@@ -157,15 +226,36 @@ async function sendViaSmtp(row, emailVars) {
   const host = String(row.host || '').trim();
   const port = Number(row.port || 587);
   const encryption = String(row.encryption || 'tls').toLowerCase();
-  await assertSafeHostTarget(host, { allowLoopback: false });
+
+  if (encryption === 'none') {
+    throw makeConnectorError('Plaintext SMTP (encryption=none) is disabled.', {
+      failureKind: 'connector_error',
+      connectorStatus: 'connection_failed',
+      canCascade: true,
+      publicMessage: 'Plaintext SMTP is disabled; configure TLS or SSL.'
+    });
+  }
+
+  try {
+    await assertSafeHostTarget(host, { allowLoopback: false });
+  } catch (ssrfErr) {
+    throw makeConnectorError(ssrfErr.message, {
+      failureKind: 'connector_error',
+      connectorStatus: 'connection_failed',
+      canCascade: true,
+      publicMessage: 'SMTP host failed security validation.'
+    });
+  }
 
   const password = decryptCredential(String(row.password || ''));
   const transporter = nodemailer.createTransport({
     host,
     port,
-    secure: encryption === 'ssl' || port === 465,
-    requireTLS: encryption === 'tls',
-    ignoreTLS: encryption === 'none',
+    secure: port === 465 || encryption === 'ssl',
+    requireTLS: port !== 465,
+    tls: {
+      rejectUnauthorized: true
+    },
     auth: {
       user: String(row.username || ''),
       pass: password
@@ -188,10 +278,28 @@ async function sendViaSmtp(row, emailVars) {
     return { messageId: info?.messageId || 'smtp_ok' };
   } catch (err) {
     const msg = String(err?.message || '');
-    err.connectorStatus = /auth|535|534|credentials|login/i.test(msg)
-      ? 'auth_failed'
-      : 'connection_failed';
-    throw err;
+    const code = Number(err?.responseCode || 0);
+    if (code >= 550 && code <= 554 && !/auth|535|534/i.test(msg)) {
+      throw makeConnectorError(msg, {
+        failureKind: 'recipient_error',
+        canCascade: false,
+        publicMessage: 'Email delivery rejected by recipient mail server.'
+      });
+    }
+    if (/ETIMEDOUT|ESOCKET/i.test(String(err?.code || '')) && String(err?.command || '').toUpperCase() === 'DATA') {
+      throw makeConnectorError(msg, {
+        failureKind: 'ambiguous_timeout',
+        canCascade: false,
+        publicMessage: 'Email delivery timed out during transmission; check your sent folder before retrying.'
+      });
+    }
+    const isAuth = err?.code === 'EAUTH' || /auth|535|534|credentials|login/i.test(msg);
+    throw makeConnectorError(msg, {
+      failureKind: 'connector_error',
+      connectorStatus: isAuth ? 'auth_failed' : 'connection_failed',
+      canCascade: true,
+      publicMessage: isAuth ? 'SMTP authentication failed.' : 'SMTP connection failed.'
+    });
   }
 }
 
@@ -221,7 +329,7 @@ export async function sendViaEmailConnectors(userId, db, args = {}, interpolateV
     return { error: 'No active and working email connector is configured in AI & Email.' };
   }
 
-  const errors = [];
+  let lastPublicError = 'All active email connectors failed.';
   for (const row of connectors) {
     const transport = String(row.transport || 'smtp').toLowerCase() === 'http_api' ? 'http_api' : 'smtp';
     const fromEmail = String(row.from_email || '').trim();
@@ -235,7 +343,7 @@ export async function sendViaEmailConnectors(userId, db, args = {}, interpolateV
       to,
       subject,
       text: body,
-      html: html || body.replace(/\n/g, '<br>'),
+      html: html || escapeHtml(body).replace(/\n/g, '<br>'),
       cc,
       bcc
     };
@@ -262,14 +370,20 @@ export async function sendViaEmailConnectors(userId, db, args = {}, interpolateV
         message_id: sendRes.messageId
       };
     } catch (err) {
-      const failStatus = err.connectorStatus || 'connection_failed';
-      errors.push(`${row.label} (${transport}): ${err.message}`);
-      await demoteConnectorPriority(db, userId, row.id, failStatus, err.message);
+      console.warn(`[EmailConnector] Connector "${row.label}" (${transport}) failed:`, err.message);
+      lastPublicError = err.publicMessage || 'Email delivery failed.';
+
+      if (err.failureKind === 'connector_error') {
+        await demoteConnectorPriority(db, userId, row.id, err.connectorStatus || 'connection_failed', err.message);
+      }
+      if (!err.canCascade) {
+        return { ok: false, error: lastPublicError };
+      }
     }
   }
 
   return {
     ok: false,
-    error: `All active email connectors failed. ${errors.join(' | ')}`
+    error: `All active email connectors failed. ${lastPublicError}`
   };
 }

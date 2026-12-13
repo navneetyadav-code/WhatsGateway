@@ -736,11 +736,14 @@ export class UniversalToolsRegistry {
 
       const resultTools = mode ? loaded.filter(t => isToolAllowedForMode(t, mode)) : loaded;
 
-      // Auto-expose unified `send_mail` tool when at least one active, working Email Connector exists
-      if (!resultTools.some(t => t.tool_slug === 'send_mail')) {
+      // Auto-expose unified `send_mail` tool strictly in Personal mode when at least one active connector exists
+      if ((!mode || mode === 'personal') && !resultTools.some(t => t.tool_slug === 'send_mail')) {
         const hasEmail = await hasActiveEmailConnector(userId, db);
         if (hasEmail) {
-          resultTools.push(buildSendMailToolDefinition());
+          const sendMailTool = buildSendMailToolDefinition();
+          if (!mode || isToolAllowedForMode(sendMailTool, mode)) {
+            resultTools.push(sendMailTool);
+          }
         }
       }
 
