@@ -25,7 +25,8 @@ $endpoint = trim((string) ($input['endpoint'] ?? ''));
 if ($provider === 'custom' && $endpoint === '') {
     $endpoint = 'https://api.openai.com/v1';
 }
-$priority = isset($input['priority']) ? max(1, (int) $input['priority']) : 1;
+$rawPriority = $input['priority'] ?? null;
+$priority = ($rawPriority !== null && $rawPriority !== '' && (int) $rawPriority > 0) ? (int) $rawPriority : null;
 
 if (!in_array($provider, ['gemini', 'groq', 'custom'], true)) {
     json_response(['ok' => false, 'error' => 'Invalid AI provider. Supported: gemini, groq, custom.'], 422);
@@ -53,13 +54,34 @@ if ($model === '') {
     }
 }
 
+function normalize_ai_key_priorities(PDO $pdo, int $userId, int $pinnedKeyId, ?int $desiredPriority): int
+{
+    $stmt = $pdo->prepare('SELECT id FROM ai_provider_keys WHERE user_id = ? AND id <> ? ORDER BY priority ASC, id ASC');
+    $stmt->execute([$userId, $pinnedKeyId]);
+    $otherIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+
+    $total = count($otherIds) + 1;
+    $targetPos = $desiredPriority === null ? $total : max(1, min($total, $desiredPriority));
+    array_splice($otherIds, $targetPos - 1, 0, [$pinnedKeyId]);
+
+    $upd = $pdo->prepare('UPDATE ai_provider_keys SET priority = ? WHERE id = ? AND user_id = ?');
+    foreach ($otherIds as $idx => $kid) {
+        $upd->execute([$idx + 1, $kid, $userId]);
+    }
+
+    return $targetPos;
+}
+
 try {
+    $pdo->beginTransaction();
+
     if ($id !== null) {
         // Update existing key
-        $checkStmt = $pdo->prepare('SELECT id, api_key, model, endpoint FROM ai_provider_keys WHERE id = ? AND user_id = ? LIMIT 1');
+        $checkStmt = $pdo->prepare('SELECT id, api_key, model, endpoint, priority FROM ai_provider_keys WHERE id = ? AND user_id = ? LIMIT 1');
         $checkStmt->execute([$id, $userId]);
         $existing = $checkStmt->fetch();
         if (!$existing) {
+            $pdo->rollBack();
             json_response(['ok' => false, 'error' => 'API key record not found.'], 404);
             exit;
         }
@@ -67,28 +89,39 @@ try {
         $finalKey = ($apiKey !== '') ? encrypt_credential($apiKey) : $existing['api_key'];
         $finalModel = ($model !== '') ? $model : ($existing['model'] ?? null);
         $finalEndpoint = ($endpoint !== '') ? $endpoint : ($existing['endpoint'] ?? null);
+        $targetPriority = $priority ?? (int) ($existing['priority'] ?? 1);
 
         $updateStmt = $pdo->prepare(
             'UPDATE ai_provider_keys 
              SET provider = ?, label = ?, api_key = ?, model = ?, endpoint = ?, priority = ?, status = "active", last_error = NULL
              WHERE id = ? AND user_id = ?'
         );
-        $updateStmt->execute([$provider, $label, $finalKey, $finalModel, $finalEndpoint, $priority, $id, $userId]);
+        $updateStmt->execute([$provider, $label, $finalKey, $finalModel, $finalEndpoint, $targetPriority, $id, $userId]);
         $keyId = $id;
+        $priority = normalize_ai_key_priorities($pdo, $userId, $keyId, $targetPriority);
     } else {
-        // Insert new key
+        // Insert new key (auto-assign next priority when omitted)
         if ($apiKey === '') {
+            $pdo->rollBack();
             json_response(['ok' => false, 'error' => 'API key string cannot be empty.'], 422);
             exit;
         }
+
+        $maxStmt = $pdo->prepare('SELECT COALESCE(MAX(priority), 0) FROM ai_provider_keys WHERE user_id = ?');
+        $maxStmt->execute([$userId]);
+        $nextPriority = ((int) $maxStmt->fetchColumn()) + 1;
+        $targetPriority = $priority ?? $nextPriority;
 
         $insertStmt = $pdo->prepare(
             'INSERT INTO ai_provider_keys (user_id, provider, label, api_key, model, endpoint, priority, is_active, status)
              VALUES (?, ?, ?, ?, ?, ?, ?, 1, "active")'
         );
-        $insertStmt->execute([$userId, $provider, $label, encrypt_credential($apiKey), $model ?: null, $endpoint ?: null, $priority]);
+        $insertStmt->execute([$userId, $provider, $label, encrypt_credential($apiKey), $model ?: null, $endpoint ?: null, $targetPriority]);
         $keyId = (int) $pdo->lastInsertId();
+        $priority = normalize_ai_key_priorities($pdo, $userId, $keyId, $targetPriority);
     }
+
+    $pdo->commit();
 
     // Ensure ai_agent_settings exists and is enabled for this user
     $ownerName = trim((string) ($user['name'] ?? 'Boss')) ?: 'Boss';

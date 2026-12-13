@@ -259,7 +259,8 @@
         document.getElementById('keyLabel').value = '';
         document.getElementById('keyString').value = '';
         document.getElementById('keyModel').value = defaultBackendModels[provider] || '';
-        document.getElementById('keyPriority').value = '1';
+        const existingCount = document.querySelectorAll('[onclick*="editAiKey("]').length;
+        document.getElementById('keyPriority').value = String(existingCount + 1);
         const endpointInput = document.getElementById('keyEndpoint');
         if (endpointInput) endpointInput.value = cfg.customEndpoint || 'https://api.openai.com/v1';
         onKeyProviderChange();
