@@ -581,6 +581,10 @@ async function resolveJidToPhone(userId, jid, session = null) {
   if (!jid) return '';
   const rawJid = String(jid).trim();
 
+  if (rawJid === 'status@broadcast' || rawJid.endsWith('@newsletter') || rawJid.endsWith('@broadcast')) {
+    return '';
+  }
+
   // 1. Group chat
   if (rawJid.endsWith('@g.us')) {
     return rawJid;
@@ -1515,7 +1519,8 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
         session.lastActivityAt = Date.now();
 
         for (const msg of m.messages) {
-          if (!msg.message || msg.key.remoteJid === 'status@broadcast') continue;
+          const remoteJid = String(msg.key?.remoteJid || '');
+          if (!msg.message || !remoteJid || remoteJid === 'status@broadcast' || remoteJid.endsWith('@newsletter') || remoteJid.endsWith('@broadcast')) continue;
 
           // 0. Sync outgoing messages sent from the physical phone app
           if (msg.key.fromMe) {

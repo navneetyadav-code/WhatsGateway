@@ -39,14 +39,14 @@
     <!-- Queue Table -->
     <section class="bg-white rounded-lg border border-slate-200 overflow-hidden">
         <div class="overflow-x-auto">
-            <table class="w-full text-left border-collapse whitespace-nowrap">
+            <table class="w-full table-fixed text-left border-collapse">
                 <thead>
                     <tr class="bg-slate-50 text-[10px] font-semibold text-slate-500 uppercase tracking-wider border-b border-slate-200">
-                        <th class="px-4 py-2.5 w-16">S.No</th>
-                        <th class="px-4 py-2.5">Recipient</th>
-                        <th class="px-4 py-2.5">Status</th>
+                        <th class="px-4 py-2.5 w-14">S.No</th>
+                        <th class="px-4 py-2.5 w-36">Recipient</th>
+                        <th class="px-4 py-2.5 w-28">Status</th>
                         <th class="px-4 py-2.5">Message</th>
-                        <th class="px-4 py-2.5 text-right">Actions</th>
+                        <th class="px-4 py-2.5 w-24 text-right">Actions</th>
                     </tr>
                 </thead>
                 <tbody id="liveQueueTable" class="divide-y divide-slate-100">
@@ -86,19 +86,20 @@
                                 'created_at' => (string) ($message['created_at'] ?? ''),
                             ];
                         ?>
-                        <tr class="queue-row hover:bg-slate-50/70 transition-colors" data-status="<?= e($message['status']) ?>" data-search="<?= e(strtolower($recipientText . ' ' . ($message['body'] ?? ''))) ?>">
+                        <tr id="queueRow-<?= (int) $message['id'] ?>" class="queue-row hover:bg-slate-50/70 transition-colors" data-status="<?= e($message['status']) ?>" data-search="<?= e(strtolower($recipientText . ' ' . ($message['body'] ?? ''))) ?>">
                             <td class="px-4 py-2.5 text-xs font-mono text-slate-500 tabular-nums"><?= (($queuePage - 1) * $queuePerPage) + $idx + 1 ?></td>
-                            <td class="px-4 py-2.5 text-xs font-mono font-medium text-slate-900 tabular-nums"><?= e($recipientText) ?></td>
-                            <td class="px-4 py-2.5">
+                            <td class="px-4 py-2.5 text-xs font-mono font-medium text-slate-900 tabular-nums truncate"><?= e($recipientText) ?></td>
+                            <td class="queue-status-cell px-4 py-2.5">
                                 <span class="px-2 py-0.5 text-[10px] font-semibold rounded border inline-flex items-center gap-1.5 <?= $sc ?>">
                                     <span class="w-1.5 h-1.5 rounded-full <?= $dc ?>"></span>
                                     <?= e(ucfirst($message['status'])) ?>
                                 </span>
                             </td>
-                            <td class="px-4 py-2.5 text-xs text-slate-600 truncate max-w-[240px] sm:max-w-xs" title="<?= e($message['body']) ?>"><?= e(mb_substr($message['body'], 0, 55)) ?><?= mb_strlen($message['body']) > 55 ? '...' : '' ?></td>
+                            <td class="px-4 py-2.5 text-xs text-slate-600">
+                                <div class="truncate" title="<?= e($message['body']) ?>"><?= e($message['body']) ?></div>
+                            </td>
                             <td class="px-4 py-2.5 text-right">
-                                <button type="button" onclick="openQueueDetailModal(<?= e(json_encode($modalItem, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP)) ?>)"
-                                    class="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer">
+                                <button type="button" class="queue-view-btn inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer" data-item='<?= e(json_encode($modalItem, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP)) ?>' onclick="openQueueDetailModal(JSON.parse(this.dataset.item))">
                                     <i data-lucide="eye" class="w-3 h-3 text-slate-500"></i>
                                     <span>View</span>
                                 </button>
@@ -229,8 +230,70 @@
             if (emptyFilter) emptyFilter.classList.toggle('hidden', !(visible === 0 && rows.length > 0));
         }
 
+        let activeQueueItem = null;
+
+        async function submitQueueAction(formEl, nextStatus) {
+            const btn = formEl.querySelector('button[type="submit"]');
+            if (btn) btn.disabled = true;
+            try {
+                const body = new URLSearchParams(new FormData(formEl));
+                const res = await fetch(formEl.action, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/x-www-form-urlencoded',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: body.toString(),
+                    credentials: 'same-origin'
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || data.ok === false) {
+                    throw new Error(data.error || 'Action failed');
+                }
+
+                if (activeQueueItem) {
+                    const prevStatus = activeQueueItem.status;
+                    activeQueueItem.status = nextStatus;
+                    activeQueueItem.status_label = nextStatus.charAt(0).toUpperCase() + nextStatus.slice(1);
+                    const row = document.getElementById('queueRow-' + activeQueueItem.id);
+                    if (row) {
+                        row.dataset.status = nextStatus;
+                        const viewBtn = row.querySelector('.queue-view-btn');
+                        if (viewBtn) viewBtn.dataset.item = JSON.stringify(activeQueueItem);
+                        const statusCell = row.querySelector('.queue-status-cell');
+                        if (statusCell) {
+                            const cls = nextStatus === 'queued'
+                                ? 'bg-slate-100 text-slate-700 border-slate-200'
+                                : 'bg-orange-50 text-orange-700 border-orange-200';
+                            const dot = nextStatus === 'queued' ? 'bg-slate-500' : 'bg-orange-500';
+                            statusCell.innerHTML = `<span class="px-2 py-0.5 text-[10px] font-semibold rounded border inline-flex items-center gap-1.5 ${cls}"><span class="w-1.5 h-1.5 rounded-full ${dot}"></span>${activeQueueItem.status_label}</span>`;
+                        }
+                    }
+                    const qEl = document.getElementById('liveQueuedCount');
+                    const fEl = document.getElementById('liveQueueFailedCount');
+                    if (qEl && prevStatus === 'queued' && nextStatus === 'cancelled') {
+                        qEl.textContent = String(Math.max(0, Number(qEl.textContent || 0) - 1));
+                    } else if (qEl && nextStatus === 'queued') {
+                        qEl.textContent = String(Number(qEl.textContent || 0) + 1);
+                        if (fEl && prevStatus === 'failed') {
+                            fEl.textContent = String(Math.max(0, Number(fEl.textContent || 0) - 1));
+                        }
+                    }
+                    filterQueueRows();
+                }
+
+                closeQueueDetailModal();
+                if (typeof showToast === 'function') showToast(data.message || 'Queue updated.', 'success');
+            } catch (err) {
+                if (typeof showToast === 'function') showToast(err.message, 'error');
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
         function openQueueDetailModal(item) {
             if (!item) return;
+            activeQueueItem = Object.assign({}, item);
             const modal = document.getElementById('queueDetailModal');
             const panel = document.getElementById('queueDetailPanel');
             if (!modal || !panel) return;
@@ -265,6 +328,7 @@
             if (item.status === 'queued') {
                 document.getElementById('qdCancelId').value = item.id;
                 cancelForm.classList.remove('hidden');
+                cancelForm.onsubmit = (e) => { e.preventDefault(); submitQueueAction(cancelForm, 'cancelled'); };
             } else {
                 cancelForm.classList.add('hidden');
             }
@@ -272,6 +336,7 @@
             if (item.status === 'failed' || item.status === 'cancelled') {
                 document.getElementById('qdRetryId').value = item.id;
                 retryForm.classList.remove('hidden');
+                retryForm.onsubmit = (e) => { e.preventDefault(); submitQueueAction(retryForm, 'queued'); };
             } else {
                 retryForm.classList.add('hidden');
             }

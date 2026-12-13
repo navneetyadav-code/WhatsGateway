@@ -151,8 +151,8 @@
                             'allow_humanize' => !empty($key['allow_humanize']),
                         ];
                     ?>
-                        <tr class="key-row hover:bg-slate-50/70 transition-colors" data-name="<?= e(strtolower($key['name'])) ?>" data-prefix="<?= e(strtolower($key['key_prefix'])) ?>" data-status="<?= e($key['status']) ?>">
-                            <td class="px-4 py-3 text-xs font-mono text-slate-500"><?= $idx + 1 ?></td>
+                        <tr id="keyRow-<?= (int) $key['id'] ?>" class="key-row hover:bg-slate-50/70 transition-colors" data-id="<?= (int) $key['id'] ?>" data-name="<?= e(strtolower($key['name'])) ?>" data-prefix="<?= e(strtolower($key['key_prefix'])) ?>" data-status="<?= e($key['status']) ?>">
+                            <td class="key-sno px-4 py-3 text-xs font-mono text-slate-500"><?= $idx + 1 ?></td>
                             <td class="px-4 py-3">
                                 <div class="text-[13px] font-semibold text-slate-900"><?= e($key['name']) ?></div>
                                 <div class="text-[11px] font-mono text-slate-500 mt-0.5 flex items-center gap-1.5">
@@ -162,7 +162,7 @@
                                     </button>
                                 </div>
                             </td>
-                            <td class="px-4 py-3">
+                            <td class="key-scope-cell px-4 py-3">
                                 <?php if ($isActiveKey): ?>
                                     <span class="px-2 py-0.5 text-[11px] font-mono font-semibold bg-emerald-50 text-emerald-700 rounded-md border border-emerald-200/80 inline-flex items-center gap-1.5">
                                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
@@ -179,8 +179,7 @@
                                 <?= e($modalPayload['expires_label']) ?>
                             </td>
                             <td class="px-4 py-3 text-right">
-                                <button type="button" onclick="openApiKeyActionModal(<?= e(json_encode($modalPayload, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP)) ?>)"
-                                    class="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer">
+                                <button type="button" class="key-manage-btn inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer" data-key='<?= e(json_encode($modalPayload, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP)) ?>' onclick="openApiKeyActionModal(JSON.parse(this.dataset.key))">
                                     <i data-lucide="sliders-horizontal" class="w-3 h-3 text-slate-500"></i>
                                     <span>Manage</span>
                                 </button>
@@ -216,23 +215,34 @@
         <div class="fixed inset-0 z-10 flex items-center justify-center p-4">
             <div id="apiKeyActionPanel" class="w-full max-w-md rounded-xl bg-white border border-slate-200 shadow-2xl overflow-hidden transform scale-95 opacity-0 transition-all duration-150 ease-out">
                 <!-- Header -->
-                <div class="px-5 py-3.5 border-b border-slate-200 flex items-start justify-between gap-3">
-                    <div class="min-w-0">
-                        <div class="flex items-center gap-2">
-                            <h3 id="akModalName" class="text-sm font-semibold text-slate-900 truncate"></h3>
-                            <span id="akModalStatusBadge" class="px-2 py-0.5 rounded text-[10px] font-semibold border shrink-0"></span>
-                        </div>
-                        <p class="text-[11px] font-mono text-slate-500 mt-0.5">
-                            <span id="akModalPrefix"></span>•••• &middot; Scopes: <span id="akModalScopes" class="text-slate-700"></span> &middot; Expires: <span id="akModalExpires"></span>
-                        </p>
+                <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <h3 id="akModalName" class="text-sm font-semibold text-slate-900 truncate"></h3>
+                        <span id="akModalStatusBadge" class="px-2 py-0.5 rounded text-[10px] font-semibold border shrink-0"></span>
                     </div>
                     <button type="button" onclick="closeApiKeyActionModal()" class="text-slate-400 hover:text-slate-700 p-1 rounded-md hover:bg-slate-100 transition-colors cursor-pointer" aria-label="Close">
                         <i data-lucide="x" class="w-4 h-4"></i>
                     </button>
                 </div>
 
+                <!-- Structured 3-Column Metadata Strip -->
+                <div class="grid grid-cols-3 divide-x divide-slate-200 border-b border-slate-200 bg-slate-50/70 text-[11px]">
+                    <div class="px-3.5 py-2 min-w-0">
+                        <span class="block text-[10px] font-medium uppercase tracking-wider text-slate-400">Prefix</span>
+                        <span id="akModalPrefix" class="font-mono font-semibold text-slate-800 truncate block mt-0.5"></span>
+                    </div>
+                    <div class="px-3.5 py-2 min-w-0">
+                        <span class="block text-[10px] font-medium uppercase tracking-wider text-slate-400">Scopes</span>
+                        <span id="akModalScopes" class="font-mono font-semibold text-slate-800 truncate block mt-0.5"></span>
+                    </div>
+                    <div class="px-3.5 py-2 min-w-0">
+                        <span class="block text-[10px] font-medium uppercase tracking-wider text-slate-400">Expires</span>
+                        <span id="akModalExpires" class="font-mono font-semibold text-slate-800 truncate block mt-0.5"></span>
+                    </div>
+                </div>
+
                 <!-- Edit Limits Form -->
-                <form method="post" action="<?= e(base_url('index.php?page=api-key-limits')) ?>" class="p-5 space-y-3.5">
+                <form id="akLimitsForm" method="post" action="<?= e(base_url('index.php?page=api-key-limits')) ?>" onsubmit="submitApiKeyLimits(event)" class="p-5 space-y-3.5">
                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                     <input type="hidden" name="id" id="akModalLimitsId" value="">
 
@@ -453,14 +463,90 @@
             return true;
         }
 
+        let activeKeyPayload = null;
+
+        async function postKeyAction(url, formEl) {
+            const body = new URLSearchParams(new FormData(formEl));
+            const res = await fetch(url, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/x-www-form-urlencoded',
+                    'X-Requested-With': 'XMLHttpRequest'
+                },
+                body: body.toString(),
+                credentials: 'same-origin'
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || data.ok === false) {
+                throw new Error(data.error || 'Request failed');
+            }
+            return data;
+        }
+
+        function refreshKeyRowDom(updated) {
+            const row = document.getElementById('keyRow-' + updated.id);
+            if (!row) return;
+            row.dataset.status = updated.status;
+
+            const btn = row.querySelector('.key-manage-btn');
+            if (btn) btn.dataset.key = JSON.stringify(updated);
+
+            const scopeCell = row.querySelector('.key-scope-cell');
+            if (scopeCell) {
+                if (updated.is_active) {
+                    scopeCell.innerHTML = `
+                        <span class="px-2 py-0.5 text-[11px] font-mono font-semibold bg-emerald-50 text-emerald-700 rounded-md border border-emerald-200/80 inline-flex items-center gap-1.5">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                            ${escapeKeyHtml(updated.scopes)}
+                        </span>`;
+                } else {
+                    scopeCell.innerHTML = `
+                        <span class="px-2 py-0.5 text-[10px] font-semibold rounded-md border inline-flex items-center gap-1.5 bg-slate-100 text-slate-600 border-slate-200">
+                            <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
+                            ${escapeKeyHtml(updated.status_label)}
+                        </span>`;
+                }
+            }
+            filterKeyRows();
+        }
+
+        function escapeKeyHtml(str) {
+            return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+
+        async function submitApiKeyLimits(event) {
+            event.preventDefault();
+            const form = event.target;
+            const saveBtn = form.querySelector('button[type="submit"]');
+            if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = 'Saving...'; }
+            try {
+                const res = await postKeyAction(form.action, form);
+                if (activeKeyPayload) {
+                    activeKeyPayload.rate_per_minute = Number(document.getElementById('akModalRateMin').value || 60);
+                    activeKeyPayload.rate_per_hour = Number(document.getElementById('akModalRateHour').value || 1000);
+                    activeKeyPayload.rate_per_day = Number(document.getElementById('akModalRateDay').value || 10000);
+                    activeKeyPayload.ip_allowlist = document.getElementById('akModalIpAllowlist').value || '';
+                    activeKeyPayload.allow_humanize = document.getElementById('akModalHumanize').checked;
+                    refreshKeyRowDom(activeKeyPayload);
+                }
+                closeApiKeyActionModal();
+                if (typeof showToast === 'function') showToast(res.message || 'API key limits updated.', 'success');
+            } catch (err) {
+                if (typeof showToast === 'function') showToast(err.message, 'error');
+            } finally {
+                if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = 'Save Changes'; }
+            }
+        }
+
         function openApiKeyActionModal(data) {
             if (!data) return;
+            activeKeyPayload = Object.assign({}, data);
             const modal = document.getElementById('apiKeyActionModal');
             const panel = document.getElementById('apiKeyActionPanel');
             if (!modal || !panel) return;
 
             document.getElementById('akModalName').textContent = data.name || 'API Key';
-            document.getElementById('akModalPrefix').textContent = data.key_prefix || '';
+            document.getElementById('akModalPrefix').textContent = (data.key_prefix || '') + '••••';
             document.getElementById('akModalScopes').textContent = data.scopes || 'all (*)';
             document.getElementById('akModalExpires').textContent = data.expires_label || 'Never';
 
@@ -490,6 +576,24 @@
                 statusBtn.className = 'px-2.5 py-1.5 text-xs font-medium rounded-md border bg-white transition-colors cursor-pointer ' + (
                     willDisable ? 'text-slate-700 border-slate-300 hover:bg-slate-100' : 'text-emerald-700 border-emerald-200 hover:bg-emerald-50'
                 );
+                statusForm.onsubmit = async (e) => {
+                    e.preventDefault();
+                    statusBtn.disabled = true;
+                    try {
+                        await postKeyAction(statusForm.action, statusForm);
+                        const nextStatus = document.getElementById('akStatusValue').value;
+                        activeKeyPayload.status = nextStatus;
+                        activeKeyPayload.is_active = (nextStatus === 'active');
+                        activeKeyPayload.status_label = nextStatus === 'active' ? 'Active' : 'Disabled';
+                        refreshKeyRowDom(activeKeyPayload);
+                        closeApiKeyActionModal();
+                        if (typeof showToast === 'function') showToast(`API key ${nextStatus === 'active' ? 'enabled' : 'disabled'}.`, 'success');
+                    } catch (err) {
+                        if (typeof showToast === 'function') showToast(err.message, 'error');
+                    } finally {
+                        statusBtn.disabled = false;
+                    }
+                };
             }
 
             const revokeForm = document.getElementById('akRevokeForm');
@@ -527,19 +631,44 @@
             setTimeout(() => { modal.classList.add('hidden'); }, 150);
         }
 
-        function confirmInlineAction(btn, formId, armedLabel) {
-            if (btn.dataset.armed === '1') {
-                document.getElementById(formId)?.submit();
+        async function confirmInlineAction(btn, formId, armedLabel) {
+            if (btn.dataset.armed !== '1') {
+                btn.dataset.armed = '1';
+                btn.textContent = armedLabel;
+                setTimeout(() => {
+                    if (btn.dataset.armed === '1') {
+                        btn.dataset.armed = '0';
+                        btn.textContent = formId === 'akRevokeForm' ? 'Revoke' : 'Delete';
+                    }
+                }, 3000);
                 return;
             }
-            btn.dataset.armed = '1';
-            btn.textContent = armedLabel;
-            setTimeout(() => {
-                if (btn.dataset.armed === '1') {
-                    btn.dataset.armed = '0';
-                    btn.textContent = formId === 'akRevokeForm' ? 'Revoke' : 'Delete';
+
+            const form = document.getElementById(formId);
+            if (!form) return;
+            btn.disabled = true;
+            try {
+                const res = await postKeyAction(form.action, form);
+                if (formId === 'akRevokeForm' && activeKeyPayload) {
+                    activeKeyPayload.status = 'revoked';
+                    activeKeyPayload.is_active = false;
+                    activeKeyPayload.is_revoked = true;
+                    activeKeyPayload.status_label = 'Revoked';
+                    refreshKeyRowDom(activeKeyPayload);
+                } else if (formId === 'akDeleteForm' && activeKeyPayload) {
+                    const row = document.getElementById('keyRow-' + activeKeyPayload.id);
+                    if (row) row.remove();
+                    document.querySelectorAll('#apiKeysTableBody .key-row .key-sno').forEach((cell, i) => {
+                        cell.textContent = String(i + 1);
+                    });
                 }
-            }, 3000);
+                closeApiKeyActionModal();
+                if (typeof showToast === 'function') showToast(res.message || 'Updated.', 'success');
+            } catch (err) {
+                if (typeof showToast === 'function') showToast(err.message, 'error');
+            } finally {
+                btn.disabled = false;
+            }
         }
 
         function copyTokenToClipboard(inputId, button) {

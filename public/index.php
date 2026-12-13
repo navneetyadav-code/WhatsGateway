@@ -134,6 +134,9 @@ if ($page === 'api-key-revoke' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
     revoke_api_key((int) $user['id'], (int) ($_POST['id'] ?? 0));
+    if (index_is_ajax()) {
+        json_response(['ok' => true, 'message' => 'API key revoked.']);
+    }
     flash('success', 'API key revoked.');
     redirect_to('index.php?page=api-keys');
 }
@@ -141,7 +144,11 @@ if ($page === 'api-key-revoke' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 if ($page === 'api-key-status' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
-    update_api_key_status((int) $user['id'], (int) ($_POST['id'] ?? 0), (string) ($_POST['status'] ?? 'disabled'));
+    $newStatus = (string) ($_POST['status'] ?? 'disabled');
+    update_api_key_status((int) $user['id'], (int) ($_POST['id'] ?? 0), $newStatus);
+    if (index_is_ajax()) {
+        json_response(['ok' => true, 'status' => $newStatus, 'message' => 'API key status updated.']);
+    }
     redirect_to('index.php?page=api-keys');
 }
 
@@ -149,6 +156,9 @@ if ($page === 'api-key-limits' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
     update_api_key_limits((int) $user['id'], (int) ($_POST['id'] ?? 0), $_POST);
+    if (index_is_ajax()) {
+        json_response(['ok' => true, 'message' => 'API key limits updated.']);
+    }
     flash('success', 'API key limits updated.');
     redirect_to('index.php?page=api-keys');
 }
@@ -157,6 +167,9 @@ if ($page === 'api-key-delete' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
     delete_api_key((int) $user['id'], (int) ($_POST['id'] ?? 0));
+    if (index_is_ajax()) {
+        json_response(['ok' => true, 'message' => 'API key deleted.']);
+    }
     flash('success', 'API key deleted.');
     redirect_to('index.php?page=api-keys');
 }
@@ -165,6 +178,9 @@ if ($page === 'message-retry' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
     retry_message((int) $user['id'], (int) ($_POST['id'] ?? 0));
+    if (index_is_ajax()) {
+        json_response(['ok' => true, 'status' => 'queued', 'message' => 'Message re-queued for retry.']);
+    }
     redirect_to('index.php?page=queue');
 }
 
@@ -302,6 +318,9 @@ if ($page === 'message-cancel' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
     cancel_message((int) $user['id'], (int) ($_POST['id'] ?? 0));
+    if (index_is_ajax()) {
+        json_response(['ok' => true, 'status' => 'cancelled', 'message' => 'Message cancelled.']);
+    }
     redirect_to('index.php?page=queue');
 }
 
