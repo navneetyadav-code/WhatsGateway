@@ -65,6 +65,7 @@ if (is_array($bodyTemplate)) {
         foreach ($node as $k => $v) {
             $lk = strtolower((string) $k);
             if (is_string($v)) {
+                $isEmailOrPlaceholder = str_contains($v, '@') || (bool) preg_match('/^\{[a-z0-9_]+\}$/i', trim($v));
                 if (in_array($lk, ['subject', 'title'], true)) {
                     $node[$k] = '{subject}';
                 } elseif (in_array($lk, ['text', 'textcontent', 'textbody', 'plain_text', 'body'], true)) {
@@ -73,15 +74,15 @@ if (is_array($bodyTemplate)) {
                     $node[$k] = '{html}';
                 } elseif ($isContentContext && $lk === 'value') {
                     $node[$k] = str_contains($contentType, 'html') ? '{html}' : '{text}';
-                } elseif ($lk === 'from' && str_contains($v, '@')) {
+                } elseif ($lk === 'from' && $isEmailOrPlaceholder) {
                     $node[$k] = '{from}';
-                } elseif (($lk === 'to' || ($isToContext && is_int($k))) && str_contains($v, '@')) {
+                } elseif (($lk === 'to' || ($isToContext && is_int($k))) && $isEmailOrPlaceholder) {
                     $node[$k] = '{to}';
-                } elseif ($isSenderContext && $lk === 'email' && str_contains($v, '@')) {
+                } elseif ($isSenderContext && $lk === 'email' && $isEmailOrPlaceholder) {
                     $node[$k] = '{from_email}';
                 } elseif ($isSenderContext && $lk === 'name') {
                     $node[$k] = '{from_name}';
-                } elseif ($lk === 'email' && str_contains($v, '@')) {
+                } elseif ($lk === 'email' && $isEmailOrPlaceholder) {
                     $node[$k] = '{to}';
                 }
             } elseif (is_array($v)) {
