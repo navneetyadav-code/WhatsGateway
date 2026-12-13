@@ -10,7 +10,7 @@
     "@whiskeysockets/baileys": "^7.1.0",
     "express": "5.3.0",
     "mysql2": "^3.26.4",
-    "nodemailer": "10.6.1",
+    "nodemailer": "10.6.6",
     "pino": "10.4.0",
     "qrcode": "1.5.4"
   }
