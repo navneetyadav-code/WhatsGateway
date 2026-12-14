@@ -27,8 +27,12 @@ export class MessageDebouncer {
    * @param {string} remoteJid
    * @returns {string}
    */
-  getKey(userId, remoteJid) {
-    return `${userId}:${remoteJid}`;
+  getKey(userId, remoteJid, participant = '') {
+    // Group chats share one remoteJid across senders: key by participant too,
+    // otherwise different people's fragments merge into one prompt/callback.
+    // Strip device suffix (123:4@...) so one sender's devices share a buffer.
+    const sender = String(participant || '').replace(/:\d+(?=@)/, '');
+    return sender ? `${userId}:${remoteJid}:${sender}` : `${userId}:${remoteJid}`;
   }
 
   /**
@@ -50,7 +54,7 @@ export class MessageDebouncer {
    * @param {Function} onFlush - Callback invoked with consolidated message batch
    */
   enqueue(userId, remoteJid, item, onFlush, options = {}) {
-    const key = this.getKey(userId, remoteJid);
+    const key = this.getKey(userId, remoteJid, item?.participant ?? item?.msg?.key?.participant ?? '');
     const text = (item.text || '').trim();
     const now = Date.now();
     const effectiveDebounceMs = Math.max(Number(options?.debounceMs ?? this.debounceMs) || this.debounceMs, 0);
@@ -162,8 +166,8 @@ export class MessageDebouncer {
    * @param {string|number} userId
    * @param {string} remoteJid
    */
-  cancel(userId, remoteJid) {
-    const key = this.getKey(userId, remoteJid);
+  cancel(userId, remoteJid, participant = '') {
+    const key = this.getKey(userId, remoteJid, participant);
     const entry = this.buffers.get(key);
     if (entry) {
       clearTimeout(entry.timer);
@@ -178,8 +182,8 @@ export class MessageDebouncer {
    * @param {string} remoteJid
    * @returns {boolean}
    */
-  hasPending(userId, remoteJid) {
-    return this.buffers.has(this.getKey(userId, remoteJid));
+  hasPending(userId, remoteJid, participant = '') {
+    return this.buffers.has(this.getKey(userId, remoteJid, participant));
   }
 }
 

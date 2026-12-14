@@ -2110,6 +2110,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                       
                       // Step A: Dispatch to sliding debouncer (fast-path for owner in Personal mode)
                       globalDebouncer.enqueue(userId, msg.key.remoteJid, {
+                        participant: msg.key.participant || '',
                         text: rawInboundText,
                         norm,
                         msg,
