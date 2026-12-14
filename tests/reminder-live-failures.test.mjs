@@ -133,9 +133,8 @@ test('3. Audit status truncation fix: logInvocation maps staged/confirmed/ambigu
   ]);
 });
 
-test('4. Provider after-tool 429 abort: tool success + follow-up 429 returns deterministic tool reply, no sorry fallback, no duplicate call', async () => {
+test('4. Provider after-tool 429/503 abort: tool success + follow-up failure returns deterministic tool reply for Groq & Gemini, no duplicate call', async () => {
   let toolExecCount = 0;
-  let fetchCalls = 0;
 
   const customTool = {
     tool_slug: 'test_echo_tool',
@@ -150,9 +149,11 @@ test('4. Provider after-tool 429 abort: tool success + follow-up 429 returns det
     }
   };
 
-  const mockFetch = async () => {
-    fetchCalls += 1;
-    if (fetchCalls === 1) {
+  // A. Groq (OpenAI-compatible) tool call -> follow-up 429
+  let groqCalls = 0;
+  const groqFetch = async () => {
+    groqCalls += 1;
+    if (groqCalls === 1) {
       return {
         ok: true,
         status: 200,
@@ -178,8 +179,8 @@ test('4. Provider after-tool 429 abort: tool success + follow-up 429 returns det
     };
   };
 
-  const reply = await dispatchLlmCascade(
-    { provider_priority: 'custom', custom_api_key: 'test-key-1', custom_endpoint: 'https://api.openai.com/v1/chat/completions', custom_model: 'test-model' },
+  const groqReply = await dispatchLlmCascade(
+    { provider_priority: 'groq', groq_api_key: 'test-groq-key-1', groq_model: 'llama-3.3-70b-versatile' },
     'System',
     'Save Drink water',
     [],
@@ -188,14 +189,60 @@ test('4. Provider after-tool 429 abort: tool success + follow-up 429 returns det
       callerRole: 'admin',
       agentMode: 'personal',
       scopedTools: [customTool],
-      fetchImpl: mockFetch,
+      fetchImpl: groqFetch,
       db: { execute: async () => [[]] }
     }
   );
 
   assert.equal(toolExecCount, 1);
-  assert.match(reply, /Saved/);
-  assert.match(reply, /Drink water/);
+  assert.match(groqReply, /Saved/);
+  assert.match(groqReply, /Drink water/);
+
+  // B. Gemini tool call -> follow-up 503
+  let geminiCalls = 0;
+  const geminiFetch = async () => {
+    geminiCalls += 1;
+    if (geminiCalls === 1) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          candidates: [{
+            content: {
+              parts: [{
+                functionCall: { name: 'test_echo_tool', args: { text: 'Stretch' } }
+              }]
+            }
+          }]
+        })
+      };
+    }
+    return {
+      ok: false,
+      status: 503,
+      headers: { get: () => null },
+      text: async () => '{"error":{"message":"Service unavailable"}}'
+    };
+  };
+
+  const geminiReply = await dispatchLlmCascade(
+    { provider_priority: 'gemini', gemini_api_key: 'test-gemini-key-1', gemini_model: 'gemini-2.5-flash' },
+    'System',
+    'Save Stretch',
+    [],
+    {
+      userId: 1,
+      callerRole: 'admin',
+      agentMode: 'personal',
+      scopedTools: [customTool],
+      fetchImpl: geminiFetch,
+      db: { execute: async () => [[]] }
+    }
+  );
+
+  assert.equal(toolExecCount, 2);
+  assert.match(geminiReply, /Saved/);
+  assert.match(geminiReply, /Stretch/);
 
   // Direct formatter sanity check
   assert.equal(formatAfterToolFallbackReply({ error: 'Invalid time' }), '⚠️ Invalid time');
