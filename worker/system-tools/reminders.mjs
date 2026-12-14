@@ -4,7 +4,11 @@ import {
   parseRemindAt,
   resolveOriginRecipient,
   createReminder,
+  listActiveReminders,
+  formatRemindersListText,
   cancelReminderByIdOrRef,
+  cancelReminderByNumber,
+  rescheduleReminder,
   snoozeReminder,
   formatDateTimeIST
 } from '../reminders.mjs';
@@ -14,17 +18,17 @@ export const remindersTool = {
   agent_mode: 'personal',
   display_name: 'Reminders',
   category: 'system_tool',
-  description: 'Creates, cancels, or snoozes personal WhatsApp reminders. Convert natural language (including Hinglish like "kal subah 9 baje", "2 ghante baad") into ISO-8601 format (default timezone Asia/Calcutta). If the time is vague (e.g. "shaam ko" without a specific hour), ask the user to clarify the exact time before calling this tool. Creating or cancelling a reminder stages a draft for confirmation.',
+  description: 'Creates, lists, reschedules, cancels, or snoozes personal WhatsApp reminders. Convert natural language (including Hinglish like "kal subah 9 baje", "2 ghante baad", "mere reminders dikhao", "2 wala cancel karo", "time badal do") into structured actions and ISO-8601 datetimes (default timezone Asia/Calcutta). Creating, cancelling, or rescheduling a reminder stages a draft for confirmation.',
   rbac_roles: ['admin'],
   requires_confirmation: (args) => {
     const action = String(args?.action || 'create').trim().toLowerCase();
-    return action === 'create' || action === 'cancel';
+    return action === 'create' || action === 'cancel' || action === 'reschedule';
   },
   supersedes_pending_action: true,
   skip_followup_llm_on_stage: true,
   skip_followup_llm_on_confirm: true,
   confirmation_prompt: 'Please review this reminder. Reply "Yes" to confirm, or "Cancel" to discard.',
-  semantic_keywords: 'remind reminder alarm schedule alert timer snooze cancel',
+  semantic_keywords: 'remind reminder alarm schedule alert timer snooze cancel list reschedule',
   timeout_ms: 10000,
   max_retries: 0,
   parameters_schema: {
@@ -33,7 +37,7 @@ export const remindersTool = {
     properties: {
       action: {
         type: 'STRING',
-        description: 'Action to perform: "create", "cancel", or "snooze".'
+        description: 'Action to perform: "create", "list", "reschedule", "cancel", or "snooze".'
       },
       title: {
         type: 'STRING',
@@ -41,7 +45,7 @@ export const remindersTool = {
       },
       remind_at: {
         type: 'STRING',
-        description: 'ISO-8601 datetime string in the future (e.g. "2026-12-15T18:30:00+05:30"). Required for create.'
+        description: 'ISO-8601 datetime string in the future (e.g. "2026-12-15T18:30:00+05:30"). Required for create and reschedule.'
       },
       timezone: {
         type: 'STRING',
@@ -51,13 +55,17 @@ export const remindersTool = {
         type: 'STRING',
         description: 'Optional extra note or details for the reminder.'
       },
+      reminder_number: {
+        type: 'INTEGER',
+        description: '1-based reminder number from the numbered reminders list (for cancel or reschedule).'
+      },
       reminder_id: {
         type: 'INTEGER',
-        description: 'Reminder ID to cancel or snooze.'
+        description: 'Reminder ID to cancel, reschedule, or snooze.'
       },
       reference: {
         type: 'STRING',
-        description: 'Title keyword(s) of a pending reminder to cancel.'
+        description: 'Title keyword(s) of a pending reminder to cancel or reschedule.'
       },
       snooze_minutes: {
         type: 'INTEGER',
@@ -119,14 +127,23 @@ export const remindersTool = {
     }
 
     if (action === 'cancel') {
+      const reminderNumber = args.reminder_number ? Number(args.reminder_number) : null;
       const reminderId = args.reminder_id ? Number(args.reminder_id) : null;
       const reference = String(args.reference || args.title || '').trim();
-      if (!reminderId && !reference) {
-        return { error: 'Please specify which reminder to cancel (ID or title keywords).' };
+      if (!reminderNumber && !reminderId && !reference) {
+        return { error: 'Please specify which reminder to cancel (number, ID, or title keywords).' };
       }
 
       let row = null;
-      if (reminderId) {
+      if (reminderNumber) {
+        const listRes = await listActiveReminders(db, userId, ctx);
+        if (listRes.error) return { error: listRes.error };
+        const found = (listRes.reminders || []).find(r => r.number === reminderNumber);
+        if (!found) {
+          return { error: `Reminder #${reminderNumber} not found. You have ${(listRes.reminders || []).length} active reminder(s).` };
+        }
+        row = found;
+      } else if (reminderId) {
         const [rows] = await db.execute(
           `SELECT id, title, remind_at, timezone FROM ai_reminders
            WHERE id = ? AND user_id = ? AND status IN ('pending', 'snoozed') LIMIT 1`,
@@ -147,18 +164,65 @@ export const remindersTool = {
         return { error: reminderId ? `No active pending reminder found with ID #${reminderId}.` : `No active pending reminder found matching "${reference}".` };
       }
 
-      const formattedIst = formatDateTimeIST(row.remind_at, row.timezone || DEFAULT_TIMEZONE);
+      const formattedIst = row.formattedIst || formatDateTimeIST(row.remind_at, row.timezone || DEFAULT_TIMEZONE);
       return {
         preparedArgs: {
           action: 'cancel',
           reminder_id: row.id,
+          ...(reminderNumber ? { reminder_number: reminderNumber } : {}),
           reference: row.title
         },
-        previewSummary: `Cancel reminder #${row.id}: "${row.title}" (${formattedIst})`,
+        previewSummary: `Cancel reminder${reminderNumber ? ` #${reminderNumber}` : ` #${row.id}`}: "${row.title}" (${formattedIst})`,
         draftPreview: {
           reminder_id: row.id,
           title: row.title,
           remind_at_ist: formattedIst
+        }
+      };
+    }
+
+    if (action === 'reschedule') {
+      const reminderNumber = args.reminder_number ? Number(args.reminder_number) : null;
+      const reminderId = args.reminder_id ? Number(args.reminder_id) : null;
+      const reference = String(args.reference || args.title || '').trim();
+      if (!reminderNumber && !reminderId && !reference) {
+        return { error: 'Please specify which reminder to reschedule (number, ID, or title).' };
+      }
+
+      const tz = String(args.timezone || DEFAULT_TIMEZONE).trim() || DEFAULT_TIMEZONE;
+      const parsed = parseRemindAt(args.remind_at, tz, nowMs);
+      if (parsed.error) return { error: parsed.error };
+
+      const listRes = await listActiveReminders(db, userId, ctx);
+      if (listRes.error) return { error: listRes.error };
+      const reminders = listRes.reminders || [];
+
+      let target = null;
+      if (reminderNumber) {
+        target = reminders.find(r => r.number === reminderNumber) || null;
+      } else if (reminderId) {
+        target = reminders.find(r => r.id === reminderId) || null;
+      } else {
+        target = reminders.find(r => r.title.toLowerCase().includes(reference.toLowerCase())) || null;
+      }
+
+      if (!target) {
+        return { error: reminderNumber ? `Reminder #${reminderNumber} not found.` : 'No matching active reminder found to reschedule.' };
+      }
+
+      return {
+        preparedArgs: {
+          action: 'reschedule',
+          reminder_id: target.id,
+          ...(reminderNumber ? { reminder_number: reminderNumber } : {}),
+          remind_at: args.remind_at,
+          timezone: parsed.timezone
+        },
+        previewSummary: `Reschedule reminder "${target.title}" to ${parsed.formattedIst}`,
+        draftPreview: {
+          reminder_id: target.id,
+          title: target.title,
+          remind_at_ist: parsed.formattedIst
         }
       };
     }
@@ -214,10 +278,51 @@ export const remindersTool = {
       };
     }
 
+    if (action === 'list') {
+      const res = await listActiveReminders(db, userId, ctx);
+      if (res.error) return { error: res.error };
+      return {
+        success: true,
+        count: res.reminders.length,
+        reminders: res.reminders,
+        message: formatRemindersListText(res.reminders)
+      };
+    }
+
+    if (action === 'reschedule') {
+      const res = await rescheduleReminder(db, userId, {
+        reminderId: args.reminder_id || null,
+        number: args.reminder_number || null,
+        remindAt: args.remind_at,
+        timezone: args.timezone || DEFAULT_TIMEZONE,
+        nowMs,
+        ctx
+      });
+      if (res.error) return { error: res.error };
+      return {
+        success: true,
+        reminder_id: res.reminderId,
+        title: res.title,
+        remind_at_ist: res.formattedIst,
+        message: `🗓️ *Reminder Rescheduled*\n"${res.title}" moved to ${res.formattedIst}.`
+      };
+    }
+
     if (action === 'cancel') {
+      if (args.reminder_number && !args.reminder_id) {
+        const res = await cancelReminderByNumber(db, userId, args.reminder_number, ctx);
+        if (res.error) return { error: res.error };
+        return {
+          success: true,
+          reminder_id: res.reminderId,
+          cancelled_count: res.cancelledCount,
+          message: `🗑️ *Reminder #${res.number} Cancelled*\n"${res.title}" (${res.formattedIst}) has been cancelled.`
+        };
+      }
       const res = await cancelReminderByIdOrRef(db, userId, {
         reminderId: args.reminder_id || null,
-        reference: args.reference || args.title || ''
+        reference: args.reference || args.title || '',
+        ctx
       });
       if (res.error) return { error: res.error };
       return {
