@@ -45,6 +45,7 @@ import {
   handleInboundOptAndSelfHeal
 } from './opt-out.mjs';
 import { handlePendingClarificationOrHelp } from './pending-clarification.mjs';
+import { handleReminderChatCommand, startReminderScheduler } from './reminders.mjs';
 import { mapBaileysStatus, isEnumTruncationError } from './status-update.mjs';
 import { ProviderFallbackTracker, PROVIDER_FAILURE_FALLBACK_TEXT } from './provider-fallback.mjs';
 import { buildOrderedProviderKeys } from './provider-keys.mjs';
@@ -2263,6 +2264,17 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                             if (pendingClarification.handled && pendingClarification.replyText) {
                               replyText = pendingClarification.replyText;
                             } else {
+                              const reminderCmd = await handleReminderChatCommand({
+                                db,
+                                userId,
+                                activeAgentMode,
+                                isAdminCaller,
+                                pendingAction,
+                                consolidatedText
+                              });
+                              if (reminderCmd.handled && reminderCmd.replyText) {
+                                replyText = reminderCmd.replyText;
+                              } else {
                             const detectedIntents = await detectIntents(consolidatedText, { pendingAction });
                             const { activeIntents, filteredTools, skillDirectives } = composeSkillsAndTools(detectedIntents, allUserTools, isPersonalMode, {
                               pendingAction,
@@ -2332,6 +2344,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                             };
 
                             replyText = await generateAiReply(aiSettings, systemPrompt, userMessage, historyTurns, toolsContext);
+                              }
                             }
                           } finally {
                             await stopTyping();
@@ -4031,17 +4044,22 @@ async function startWorker() {
     logger.warn({ err: err.message }, 'Failed to pre-load sessions from database on worker startup');
   }
 
+  let reminderScheduler = null;
   const server = app.listen(PORT, '127.0.0.1', () => {
     console.info(`[worker] listener=http://127.0.0.1:${PORT} health_route=GET /health database=ready`);
     // Adaptive queue polling loop (legacy compatibility: setInterval(processQueueOnce, QUEUE_POLL_MS))
     scheduleNextQueuePoll(0);
     setInterval(processWebhookQueueOnce, QUEUE_POLL_MS);
+    reminderScheduler = startReminderScheduler({ db, triggerUserQueue, logger });
   });
   attachClientErrorDiagnostics(server, logger);
 
   // DIST-04: Graceful shutdown hook - flush in-flight debouncer, back up sessions, and release leases before exit
   const handleGracefulShutdown = async (signal) => {
     logger.info({ signal }, 'Received termination signal, starting graceful shutdown...');
+    try {
+      reminderScheduler?.stop();
+    } catch (e) {}
     try {
       await globalDebouncer.flushAll();
     } catch (e) {}

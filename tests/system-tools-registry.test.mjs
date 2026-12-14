@@ -358,7 +358,7 @@ test('loadAvailableSystemTools excludes disabled tools and requires both toggle 
     db: makeDb(JSON.stringify({ system_tools: { send_whatsapp: false, send_mail: true } }), false),
     agentMode: 'personal'
   });
-  assert.deepEqual(loaded1.map(t => t.tool_slug), ['memory', 'contacts']);
+  assert.deepEqual(loaded1.map(t => t.tool_slug), ['memory', 'contacts', 'reminders']);
 
   // send_mail with connector ON AND toggle ON is loaded
   const loaded2 = await loadAvailableSystemTools({
@@ -366,7 +366,7 @@ test('loadAvailableSystemTools excludes disabled tools and requires both toggle 
     db: makeDb(JSON.stringify({ system_tools: { send_whatsapp: false, send_mail: true } }), true),
     agentMode: 'personal'
   });
-  assert.deepEqual(loaded2.map(t => t.tool_slug), ['send_mail', 'memory', 'contacts']);
+  assert.deepEqual(loaded2.map(t => t.tool_slug), ['send_mail', 'memory', 'contacts', 'reminders']);
 
   // send_mail with connector ON but toggle OFF is NOT loaded
   const loaded3 = await loadAvailableSystemTools({
@@ -374,7 +374,7 @@ test('loadAvailableSystemTools excludes disabled tools and requires both toggle 
     db: makeDb(JSON.stringify({ system_tools: { send_mail: false } }), true),
     agentMode: 'personal'
   });
-  assert.deepEqual(loaded3.map(t => t.tool_slug), ['memory', 'send_whatsapp', 'contacts']);
+  assert.deepEqual(loaded3.map(t => t.tool_slug), ['memory', 'send_whatsapp', 'contacts', 'reminders']);
 });
 
 test('UniversalToolsRegistry.executeTool rejects disabled system tool even for staged pending action', async () => {
