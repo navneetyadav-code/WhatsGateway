@@ -44,6 +44,7 @@ import {
   OPT_IN_COMMANDS,
   handleInboundOptAndSelfHeal
 } from './opt-out.mjs';
+import { handlePendingClarificationOrHelp } from './pending-clarification.mjs';
 import {
   restoreSessionFromDb,
   clearSessionFromDb,
@@ -2221,6 +2222,18 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                               resolveCallerRole: () => callerRolePromise
                             });
 
+                            const pendingClarification = await handlePendingClarificationOrHelp({
+                              db,
+                              userId,
+                              conversationId: conv.id,
+                              activeAgentMode,
+                              pendingAction,
+                              consolidatedText
+                            });
+
+                            if (pendingClarification.handled && pendingClarification.replyText) {
+                              replyText = pendingClarification.replyText;
+                            } else {
                             const detectedIntents = await detectIntents(consolidatedText, { pendingAction });
                             const { activeIntents, filteredTools, skillDirectives } = composeSkillsAndTools(detectedIntents, allUserTools, isPersonalMode, {
                               pendingAction,
@@ -2290,6 +2303,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                             };
 
                             replyText = await generateAiReply(aiSettings, systemPrompt, userMessage, historyTurns, toolsContext);
+                            }
                           } finally {
                             await stopTyping();
                           }

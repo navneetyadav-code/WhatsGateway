@@ -12,7 +12,7 @@ export const sendWhatsappTool = {
   agent_mode: 'personal',
   display_name: 'Send WhatsApp Message',
   category: 'system_tool',
-  description: 'Sends a WhatsApp text message to a saved contact by name, phone, or notes (or explicit phone number). draft message if user says to send then send it after approval in one turn.',
+  description: 'Sends a WhatsApp text message to a saved contact by name, phone, or notes (or explicit phone number). Polish the message text (grammar, spelling, capitalization) while preserving exact meaning, facts, names, dates, and numbers (never invent details). Draft message first and send after approval.',
   rbac_roles: ['admin'],
   requires_confirmation: true,
   supersedes_pending_action: true,
@@ -36,7 +36,7 @@ export const sendWhatsappTool = {
       },
       message: {
         type: 'STRING',
-        description: 'Exact WhatsApp message text to send.'
+        description: 'Polished WhatsApp message text to send (fix grammar, spelling, and capitalization while preserving exact meaning, facts, names, dates, and numbers; never invent details).'
       }
     }
   },
@@ -96,10 +96,17 @@ export const sendWhatsappTool = {
     if (matches.length > 1) {
       return {
         ambiguous: true,
+        skip_followup_llm: true,
+        raw_name: rawName,
+        message_text: message,
         error: `Multiple contacts match "${rawName}". Please specify which contact you want to message.`,
-        candidates: matches.map(c => ({
+        candidates: matches.map((c, idx) => ({
+          index: idx + 1,
+          contact_id: c.id,
           name: c.name,
-          phone_masked: c.phone_masked
+          phone_digits: c.phone_digits,
+          phone_masked: c.phone_masked,
+          opt_in: c.opt_in
         }))
       };
     }

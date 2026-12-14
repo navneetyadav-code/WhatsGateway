@@ -208,7 +208,7 @@ test('send_whatsapp resolves contact, rejects ambiguous/missing contacts, binds 
   assert.match(noneRes.error, /provide their phone number/i);
   assert.equal(pendingRows.size, 0);
 
-  // Multiple matches -> ambiguous candidates returned, never guesses, nothing staged
+  // Multiple matches -> ambiguous candidates returned, clarification staged, no send_whatsapp draft staged
   contactMode = 'ambiguous';
   const ambRes = await UniversalToolsRegistry.executeTool(
     'send_whatsapp',
@@ -217,8 +217,12 @@ test('send_whatsapp resolves contact, rejects ambiguous/missing contacts, binds 
     { userId: 10, db: mockDb, callerRole: 'admin', agentMode: 'personal', conversationId: 1 }
   );
   assert.equal(ambRes.ambiguous, true);
+  assert.equal(ambRes.skip_followup_llm, true);
   assert.equal(ambRes.candidates.length, 2);
-  assert.equal(pendingRows.size, 0);
+  assert.equal(
+    Array.from(pendingRows.values()).some((r) => r.tool_slug === 'send_whatsapp'),
+    false
+  );
 
   // Single match -> stages draft with name + masked number + exact message, then confirm sends bound recipient+text
   contactMode = 'single';

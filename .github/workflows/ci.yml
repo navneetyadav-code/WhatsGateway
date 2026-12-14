@@ -121,7 +121,8 @@ jobs:
             tests/auth-state-resilience.test.mjs \
             tests/message-status-tracking.test.mjs \
             tests/rag-retrieval-pagination.test.mjs \
-            tests/opt-out-commands.test.mjs
+            tests/opt-out-commands.test.mjs \
+            tests/live-test-bugs.test.mjs
 
   docker-ci:
     name: Docker & Compose Build Check

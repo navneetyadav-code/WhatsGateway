@@ -959,6 +959,46 @@ export class UniversalToolsRegistry {
           await UniversalToolsRegistry.logInvocation(db, userId, context.callerPhone, callerRole, toolName, args, errPayload, Date.now() - startTime, 'error', prepErr.message);
           return errPayload;
         }
+        if (prep?.ambiguous && Array.isArray(prep.candidates) && prep.candidates.length > 1) {
+          const clarActionCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+          const clarExpiresAt = new Date(Date.now() + 15 * 60 * 1000);
+          try {
+            await db.execute(
+              `UPDATE ai_pending_actions
+               SET status = 'cancelled', updated_at = NOW()
+               WHERE user_id = ? AND conversation_id = ? AND tool_slug IN ('send_whatsapp', 'clarify_whatsapp_recipient') AND status = 'pending'`,
+              [userId, context.conversationId || 0]
+            );
+            await db.execute(
+              `INSERT INTO ai_pending_actions
+               (user_id, conversation_id, action_code, tool_slug, tool_arguments, preview_summary, status, expires_at)
+               VALUES (?, ?, ?, 'clarify_whatsapp_recipient', ?, ?, 'pending', ?)`,
+              [
+                userId,
+                context.conversationId || 0,
+                clarActionCode,
+                JSON.stringify({
+                  raw_name: prep.raw_name,
+                  message: prep.message_text,
+                  agent_mode: context.agentMode || null,
+                  candidates: prep.candidates
+                }),
+                prep.error || `Select recipient for "${prep.raw_name}"`,
+                clarExpiresAt
+              ]
+            );
+          } catch (clarErr) {
+            console.warn('[UniversalToolsRegistry] Failed to stage contact clarification:', clarErr.message);
+          }
+          const ambiguousResult = {
+            ambiguous: true,
+            skip_followup_llm: true,
+            raw_name: prep.raw_name,
+            candidates: prep.candidates
+          };
+          await UniversalToolsRegistry.logInvocation(db, userId, context.callerPhone, callerRole, toolName, args, ambiguousResult, Date.now() - startTime, 'ambiguous');
+          return ambiguousResult;
+        }
         if (prep?.error) {
           await UniversalToolsRegistry.logInvocation(db, userId, context.callerPhone, callerRole, toolName, args, prep, Date.now() - startTime, 'error');
           return prep;

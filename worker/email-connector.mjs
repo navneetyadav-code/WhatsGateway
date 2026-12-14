@@ -25,10 +25,10 @@ export function buildSendMailToolDefinition() {
     agent_mode: 'personal',
     display_name: 'Send Email',
     category: 'email_connector',
-    description: 'Drafts and sends an email using your configured email connectors (SMTP or Email API) in priority order. after delivering email draft if user says to send then send it after approval in one turn.',
+    description: 'Drafts and sends an email using your configured email connectors (SMTP or Email API) in priority order. Always generate a concise, relevant subject yourself — NEVER ask the user for a subject line. Polish the email body into clear, correct professional English while preserving exact meaning, facts, names, dates, and numbers (never invent details).',
     parameters_schema: {
       type: 'OBJECT',
-      required: ['to', 'subject', 'body'],
+      required: ['to', 'body'],
       properties: {
         to: {
           type: 'STRING',
@@ -36,11 +36,11 @@ export function buildSendMailToolDefinition() {
         },
         subject: {
           type: 'STRING',
-          description: 'Email subject line.'
+          description: 'Concise email subject line. Always generate this automatically from the user request/body; never ask the user for a subject.'
         },
         body: {
           type: 'STRING',
-          description: 'Full plain-text email body.'
+          description: 'Full plain-text email body, polished into clear, correct professional English while preserving exact meaning, facts, names, dates, and numbers (do not invent details).'
         },
         html: {
           type: 'STRING',

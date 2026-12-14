@@ -103,6 +103,12 @@ export function formatDirectToolReply(result) {
   if (!result || !result.skip_followup_llm) {
     return null;
   }
+  if (result.ambiguous && Array.isArray(result.candidates) && result.candidates.length > 0) {
+    const lines = result.candidates.map((c, idx) => `${idx + 1}. ${c.name} (${c.phone_masked})`);
+    return scrubSecrets(
+      `Multiple contacts match "${result.raw_name || 'that name'}". Reply with the number or name:\n${lines.join('\n')}`
+    );
+  }
   if (result.staged && result.requires_confirmation && result.action_code) {
     const summary = String(result.summary || '').trim();
     const draft = result.draft && typeof result.draft === 'object' ? result.draft : null;
