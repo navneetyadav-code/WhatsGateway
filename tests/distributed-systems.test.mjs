@@ -14,7 +14,9 @@ import { MessageDebouncer } from '../worker/chat-debouncer.mjs';
  * - DIST-04: Chat debouncer crash & shutdown resilience via flushAll() and termination handlers
  */
 
-const serverSource = fs.readFileSync(path.resolve('worker/server.mjs'), 'utf8');
+const serverSource = fs.readFileSync(path.resolve('worker/server.mjs'), 'utf8')
+  + '\n'
+  + fs.readFileSync(path.resolve('worker/session-helpers.mjs'), 'utf8');
 
 // =============================================================================
 // DIST-01: Auto-Wake Connection Readiness Polling
