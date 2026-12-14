@@ -57,6 +57,12 @@ import {
   parseEmojiPool,
   normalizeRecipient as normalizeRecipientWithCountryCode
 } from './server-utils.mjs';
+import {
+  safelyCleanupAttachment as cleanupAttachmentWithDeps,
+  cleanupExpiredLeases as cleanupExpiredLeasesWithDeps,
+  claimNextMessage as claimNextMessageWithDeps,
+  releaseMessageToQueue as releaseMessageToQueueWithDeps
+} from './queue-sender.mjs';
 import { mapBaileysStatus, isEnumTruncationError } from './status-update.mjs';
 import { ProviderFallbackTracker, PROVIDER_FAILURE_FALLBACK_TEXT } from './provider-fallback.mjs';
 import { buildOrderedProviderKeys } from './provider-keys.mjs';
@@ -2399,179 +2405,10 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
   return session;
 }
 
-async function safelyCleanupAttachment(message, payload) {
-  try {
-    const attachment = payload?.attachment;
-    if (!attachment?.is_temp || !attachment.path) {
-      return;
-    }
-
-    const attachmentPath = resolve(attachment.path);
-    if (!existsSync(attachmentPath)) {
-      return;
-    }
-
-    const filename = basename(attachmentPath);
-
-    // 1. If part of an active campaign, retain media until campaign finishes or cancels
-    if (payload?.campaign_id) {
-      const [campRows] = await db.execute(
-        `SELECT status FROM campaigns WHERE id = ? LIMIT 1`,
-        [payload.campaign_id]
-      );
-      if (campRows[0] && ['queued', 'processing', 'running'].includes(campRows[0].status)) {
-        return;
-      }
-    }
-
-    // 2. Check if any other queued or processing messages still reference this attachment
-    const [activeRows] = await db.execute(
-      `SELECT id FROM message_queue
-       WHERE id != ?
-         AND status IN ('queued', 'processing')
-         AND (payload LIKE ? OR payload LIKE ?)
-       LIMIT 1`,
-      [message.id, `%${filename}%`, `%${attachment.path.replace(/\\/g, '\\\\')}%`]
-    );
-    if (activeRows.length > 0) {
-      return;
-    }
-
-    // 3. Decrement or check media_assets record reference count
-    try {
-      const [assetRows] = await db.execute(
-        `SELECT id, reference_count FROM media_assets
-         WHERE file_path = ? OR storage_key = ? OR file_path LIKE ?
-         LIMIT 1`,
-        [attachment.path, filename, `%${filename}`]
-      );
-      if (assetRows.length > 0) {
-        const asset = assetRows[0];
-        if (asset.reference_count > 1) {
-          await db.execute(
-            `UPDATE media_assets SET reference_count = reference_count - 1 WHERE id = ?`,
-            [asset.id]
-          );
-          return;
-        }
-        await db.execute(`DELETE FROM media_assets WHERE id = ?`, [asset.id]);
-      }
-    } catch (_) {}
-
-    // No active references left: safely delete file
-    await rm(attachmentPath, { force: true });
-    logger.info({ path: attachmentPath }, 'Ephemeral media cleaned up safely.');
-  } catch (err) {
-    logger.warn({ err: err.message }, 'Failed during safe media cleanup');
-  }
-}
-
-async function cleanupExpiredLeases() {
-  try {
-    await db.execute(
-      `UPDATE message_queue
-       SET status = 'failed', locked_at = NULL, locked_by = NULL,
-           error_message = COALESCE(error_message, 'Worker lease expired after the final delivery attempt.')
-       WHERE status = 'processing'
-         AND (locked_at IS NULL OR locked_at < DATE_SUB(NOW(), INTERVAL 5 MINUTE))
-         AND attempts >= max_attempts`
-    );
-
-    // Expired leases that were in-flight with an assigned provider_message_id
-    // are rescheduled with a 15-second reconciliation window instead of being blindly resent
-    await db.execute(
-      `UPDATE message_queue
-       SET status = 'queued', locked_at = NULL, locked_by = NULL,
-           available_at = DATE_ADD(NOW(), INTERVAL 15 SECOND),
-           error_message = 'Worker lease expired while in-flight; marked as uncertain for reconciliation.'
-       WHERE status = 'processing'
-         AND (locked_at IS NULL OR locked_at < DATE_SUB(NOW(), INTERVAL 5 MINUTE))
-         AND provider_message_id IS NOT NULL
-         AND attempts < max_attempts`
-    );
-
-    const [expiredRows] = await db.execute(
-      `UPDATE message_queue
-       SET status = 'queued', locked_at = NULL, locked_by = NULL,
-           error_message = COALESCE(error_message, 'Worker lease expired; message returned to the retry queue.')
-       WHERE status = 'processing'
-         AND (locked_at IS NULL OR locked_at < DATE_SUB(NOW(), INTERVAL 5 MINUTE))
-         AND provider_message_id IS NULL
-         AND attempts < max_attempts`
-    );
-    if (expiredRows.affectedRows > 0) {
-      logger.warn({ count: expiredRows.affectedRows }, 'Expired worker leases returned to the retry queue');
-    }
-  } catch (err) {
-    logger.warn({ err: err.message }, 'Failed during expired worker lease cleanup');
-  }
-}
-
-async function claimNextMessage(userId = null) {
-  await cleanupExpiredLeases();
-
-  // Atomic transaction claim with FOR UPDATE SKIP LOCKED
-  const conn = await db.getConnection();
-  try {
-    await conn.beginTransaction();
-
-    const userClause = (userId !== null && userId !== undefined) ? 'AND user_id = ?' : '';
-    const queryParams = (userId !== null && userId !== undefined) ? [userId] : [];
-
-    const [rows] = await conn.execute(
-      `SELECT * FROM message_queue
-       WHERE status = 'queued'
-         AND available_at <= NOW()
-         ${userClause}
-       ORDER BY priority DESC, available_at ASC, id ASC
-       LIMIT 1
-       FOR UPDATE SKIP LOCKED`,
-      queryParams
-    );
-
-    if (!rows || rows.length === 0) {
-      await conn.commit();
-      return null;
-    }
-
-    const message = rows[0];
-
-    await conn.execute(
-      `UPDATE message_queue
-       SET status = 'processing',
-           locked_at = NOW(),
-           locked_by = ?,
-           attempts = attempts + 1
-       WHERE id = ?`,
-      [WORKER_ID, message.id]
-    );
-
-    await conn.commit();
-
-    message.status = 'processing';
-    message.locked_by = WORKER_ID;
-    message.locked_at = new Date();
-    message.attempts = (Number(message.attempts) || 0) + 1;
-
-    return message;
-  } catch (error) {
-    try {
-      await conn.rollback();
-    } catch (_) {}
-    throw error;
-  } finally {
-    conn.release();
-  }
-}
-
-async function releaseMessageToQueue(message) {
-  await db.execute(
-    `UPDATE message_queue
-     SET status = 'queued', locked_at = NULL, locked_by = NULL
-     WHERE id = ?`,
-    [message.id]
-  );
-}
+const safelyCleanupAttachment = (message, payload) => cleanupAttachmentWithDeps({ db, logger }, message, payload);
+const cleanupExpiredLeases = () => cleanupExpiredLeasesWithDeps({ db, logger });
+const claimNextMessage = (userId = null) => claimNextMessageWithDeps({ db, logger, workerId: WORKER_ID }, userId);
+const releaseMessageToQueue = (message) => releaseMessageToQueueWithDeps({ db }, message);
 
 async function sendQueuedMessage(message) {
   let payload = {};
