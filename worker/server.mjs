@@ -47,6 +47,7 @@ import {
 import { handlePendingClarificationOrHelp } from './pending-clarification.mjs';
 import { mapBaileysStatus, isEnumTruncationError } from './status-update.mjs';
 import { ProviderFallbackTracker, PROVIDER_FAILURE_FALLBACK_TEXT } from './provider-fallback.mjs';
+import { buildOrderedProviderKeys } from './provider-keys.mjs';
 
 const providerFallbackTracker = new ProviderFallbackTracker();
 import {
@@ -1884,47 +1885,39 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
             ? Number(aiSettings.enabled ?? 1) === 1
             : (Number(aiSettings.enabled ?? 1) === 1 && Number(aiSettings.auto_reply_enabled ?? 1) === 1);
 
-          // Fetch user-isolated keys from ai_provider_keys table
+          // Fetch user-isolated keys from ai_provider_keys table (priority ASC) + last-resort legacy/env keys
+          const canUseGlobalAiFallback = process.env.ALLOW_GLOBAL_AI_FALLBACK === 'true' || Number(userId) === 1;
+          let providerKeyRows = [];
           try {
             const [pKeys] = await db.execute(
-              'SELECT provider, api_key, model, endpoint FROM ai_provider_keys WHERE user_id = ? AND is_active = 1 ORDER BY priority ASC, id ASC',
+              'SELECT id, provider, label, api_key, model, endpoint, priority FROM ai_provider_keys WHERE user_id = ? AND is_active = 1 ORDER BY priority ASC, id ASC',
               [userId]
             );
-            if (pKeys && pKeys.length > 0) {
-              for (const pk of pKeys) {
-                const prov = (pk.provider || '').toLowerCase();
-                const decryptedKey = decryptCredential(pk.api_key);
-                if (prov === 'gemini' && !aiSettings.gemini_api_key && decryptedKey) {
-                  aiSettings.gemini_api_key = decryptedKey;
-                  if (pk.model) aiSettings.gemini_model = pk.model;
-                } else if (prov === 'groq' && !aiSettings.groq_api_key && decryptedKey) {
-                  aiSettings.groq_api_key = decryptedKey;
-                  if (pk.model) aiSettings.groq_model = pk.model;
-                } else if ((prov === 'custom' || prov === 'openrouter') && !aiSettings.custom_api_key && decryptedKey) {
-                  aiSettings.custom_api_key = decryptedKey;
-                  if (pk.model) aiSettings.custom_model = pk.model;
-                  if (pk.endpoint) aiSettings.custom_endpoint = pk.endpoint;
-                }
-              }
-            }
+            if (Array.isArray(pKeys)) providerKeyRows = pKeys;
           } catch (kErr) {
             logger.warn({ err: kErr.message }, '[Worker] Failed to query ai_provider_keys fallback');
           }
 
-          // SEC-10: Restrict shared server AI credentials.
-          // In multi-tenant environments, standard users must not consume the host server's AI quota.
-          // Only the instance admin/owner (userId === 1) or deployments explicitly opting in via ALLOW_GLOBAL_AI_FALLBACK may use global keys.
-          const canUseGlobalAiFallback = process.env.ALLOW_GLOBAL_AI_FALLBACK === 'true' || Number(userId) === 1;
-          if (canUseGlobalAiFallback && !aiSettings.gemini_api_key && process.env.GEMINI_API_KEY) {
-            aiSettings.gemini_api_key = process.env.GEMINI_API_KEY;
+          aiSettings.provider_keys = buildOrderedProviderKeys({
+            rows: providerKeyRows,
+            aiSettings,
+            envKeys: process.env,
+            canUseGlobalAiFallback,
+          });
+
+          // Keep top-priority key populated on legacy fields for presence checks
+          if (aiSettings.provider_keys.gemini[0]) {
+            aiSettings.gemini_api_key = aiSettings.provider_keys.gemini[0].apiKey;
+            if (aiSettings.provider_keys.gemini[0].model) aiSettings.gemini_model = aiSettings.provider_keys.gemini[0].model;
           }
-          if (canUseGlobalAiFallback && !aiSettings.groq_api_key && process.env.GROQ_API_KEY) {
-            aiSettings.groq_api_key = process.env.GROQ_API_KEY;
+          if (aiSettings.provider_keys.groq[0]) {
+            aiSettings.groq_api_key = aiSettings.provider_keys.groq[0].apiKey;
+            if (aiSettings.provider_keys.groq[0].model) aiSettings.groq_model = aiSettings.provider_keys.groq[0].model;
           }
-          if (canUseGlobalAiFallback && !aiSettings.custom_api_key && (process.env.CUSTOM_API_KEY || process.env.OPENROUTER_API_KEY)) {
-            aiSettings.custom_api_key = process.env.CUSTOM_API_KEY || process.env.OPENROUTER_API_KEY;
-            if (process.env.CUSTOM_MODEL) aiSettings.custom_model = process.env.CUSTOM_MODEL;
-            if (process.env.CUSTOM_ENDPOINT) aiSettings.custom_endpoint = process.env.CUSTOM_ENDPOINT;
+          if (aiSettings.provider_keys.custom[0]) {
+            aiSettings.custom_api_key = aiSettings.provider_keys.custom[0].apiKey;
+            if (aiSettings.provider_keys.custom[0].model) aiSettings.custom_model = aiSettings.provider_keys.custom[0].model;
+            if (aiSettings.provider_keys.custom[0].endpoint) aiSettings.custom_endpoint = aiSettings.provider_keys.custom[0].endpoint;
           }
           const ownerName = (aiSettings?.owner_name || '').trim() || 'the owner';
 

@@ -10,6 +10,11 @@ import { UniversalToolsRegistry } from './tools-engine.mjs';
 import { scrubSecrets, validateToolAcl } from './ai-security.mjs';
 import { truncateToolOutput, userAiBudget } from './prompt-guard.mjs';
 import { assertSafeWebhookUrl } from './ssrf-validator.mjs';
+import {
+  classifyProviderError,
+  globalKeyCooldowns,
+  recordProviderKeyUsage
+} from './provider-keys.mjs';
 
 export function sanitizeJsonSchemaForOpenAi(schema, isOptionalProp = false) {
   if (!schema || typeof schema !== 'object') {
@@ -204,7 +209,7 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
 
     let response;
     let attempts = 0;
-    let lastErrText = '';
+    let lastErr = null;
     while (attempts < candidateModels.length) {
       const activeModel = candidateModels[attempts];
       const activeUrl = `https://generativelanguage.googleapis.com/v1beta/models/${activeModel}:generateContent?key=${apiKey}`;
@@ -220,18 +225,20 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
         if (response.ok) break;
 
         const errText = await response.text();
-        lastErrText = errText;
+        lastErr = new Error(`Gemini API error status ${response.status}: ${errText.slice(0, 200)}`);
+        lastErr.status = response.status;
+        lastErr.retryAfter = response.headers?.get?.('retry-after') || null;
         console.warn(`[LLM Dispatcher] Gemini model ${activeModel} failed (status ${response.status}): ${errText.slice(0, 200)}. Cascading...`);
         attempts++;
       } catch (fetchErr) {
-        lastErrText = fetchErr.message;
+        lastErr = fetchErr;
         console.warn(`[LLM Dispatcher] Gemini network error for ${activeModel}: ${fetchErr.message}. Cascading...`);
         attempts++;
       }
     }
 
     if (!response || !response.ok) {
-      throw new Error(`Gemini API error across all models: ${lastErrText}`);
+      throw lastErr || new Error('Gemini API error across all models');
     }
 
     const data = await response.json();
@@ -377,13 +384,19 @@ async function callOpenAiCompatible({
           throw new Error(`${providerLabel} error (${response.status}): redirects are not allowed for AI endpoints`);
         }
       } else {
-        throw new Error(`${providerLabel} error (${response.status}): ${errPeek}`);
+        const httpErr = new Error(`${providerLabel} error (${response.status}): ${errPeek}`);
+        httpErr.status = response.status;
+        httpErr.retryAfter = response.headers?.get?.('retry-after') || null;
+        throw httpErr;
       }
     }
 
     if (!response.ok) {
       const errText = await response.text();
-      throw new Error(`${providerLabel} error (${response.status}): ${errText}`);
+      const httpErr = new Error(`${providerLabel} error (${response.status}): ${errText}`);
+      httpErr.status = response.status;
+      httpErr.retryAfter = response.headers?.get?.('retry-after') || null;
+      throw httpErr;
     }
 
     const data = await response.json();
@@ -474,8 +487,34 @@ export async function callCustomApi(apiKey, model, endpoint, systemPrompt, userM
   });
 }
 
+function resolveProviderKeyEntries(settings, prov) {
+  const configured = settings?.provider_keys?.[prov];
+  if (Array.isArray(configured) && configured.length > 0) {
+    return configured;
+  }
+  if (prov === 'gemini' && settings?.gemini_api_key) {
+    return [{ id: null, provider: 'gemini', label: 'Primary', priority: 1, apiKey: settings.gemini_api_key, model: settings.gemini_model || null }];
+  }
+  if (prov === 'groq' && settings?.groq_api_key) {
+    return [{ id: null, provider: 'groq', label: 'Primary', priority: 1, apiKey: settings.groq_api_key, model: settings.groq_model || null }];
+  }
+  const customKey = settings?.custom_api_key || settings?.openrouter_api_key;
+  if (prov === 'custom' && customKey) {
+    return [{
+      id: null,
+      provider: 'custom',
+      label: 'Primary',
+      priority: 1,
+      apiKey: customKey,
+      model: settings.custom_model || settings.openrouter_model || null,
+      endpoint: settings.custom_endpoint || null,
+    }];
+  }
+  return [];
+}
+
 /**
- * Multi-Provider Cascade Dispatcher
+ * Multi-Provider Cascade Dispatcher with Per-Provider Key Rotation & Cooldown
  */
 export async function dispatchLlmCascade(settings, systemPrompt, customerMessage, conversationHistory = [], toolsContext = null) {
   if (toolsContext?.userId) {
@@ -495,55 +534,82 @@ export async function dispatchLlmCascade(settings, systemPrompt, customerMessage
     providers.push('custom', 'gemini', 'groq');
   }
 
+  const cooldownTracker = toolsContext?.keyCooldownTracker || globalKeyCooldowns;
   let lastError = null;
+
   for (const prov of providers) {
-    try {
-      if (prov === 'gemini' && settings.gemini_api_key) {
-        return await callGemini(
-          settings.gemini_api_key,
-          settings.gemini_model,
-          systemPrompt,
-          customerMessage,
-          settings.temperature,
-          settings.max_tokens,
-          conversationHistory,
-          toolsContext
+    const entries = resolveProviderKeyEntries(settings, prov);
+    if (entries.length === 0) continue;
+
+    for (const keyEntry of entries) {
+      if (cooldownTracker.isCooledDown(keyEntry)) {
+        console.info(`[LLM Dispatcher] Skipping cooled-down ${prov} key (${keyEntry.label || 'Key'}, priority=${keyEntry.priority ?? '?'})`);
+        continue;
+      }
+
+      try {
+        let reply;
+        if (prov === 'gemini') {
+          reply = await callGemini(
+            keyEntry.apiKey,
+            keyEntry.model || settings.gemini_model,
+            systemPrompt,
+            customerMessage,
+            settings.temperature,
+            settings.max_tokens,
+            conversationHistory,
+            toolsContext
+          );
+        } else if (prov === 'groq') {
+          reply = await callGroq(
+            keyEntry.apiKey,
+            keyEntry.model || settings.groq_model,
+            systemPrompt,
+            customerMessage,
+            settings.temperature,
+            settings.max_tokens,
+            conversationHistory,
+            toolsContext
+          );
+        } else {
+          reply = await callCustomApi(
+            keyEntry.apiKey,
+            keyEntry.model || settings.custom_model || settings.openrouter_model,
+            keyEntry.endpoint || settings.custom_endpoint,
+            systemPrompt,
+            customerMessage,
+            settings.temperature,
+            settings.max_tokens,
+            conversationHistory,
+            toolsContext,
+            toolsContext?.fetchImpl || fetch
+          );
+        }
+
+        cooldownTracker.clear(keyEntry);
+        await recordProviderKeyUsage({ db: toolsContext?.db, keyEntry, ok: true });
+        return reply;
+      } catch (err) {
+        const errDetail = err.cause?.message ? `${err.message} (${err.cause.message})` : err.message;
+        if (err?.afterToolExecution) {
+          console.error(`[LLM Dispatcher] Provider '${prov}' failed after tool execution (${errDetail}); aborting cascade to avoid duplicate tool calls.`);
+          throw err;
+        }
+
+        const errClass = classifyProviderError(err);
+        lastError = err;
+
+        if (errClass.isRequestError) {
+          console.warn(`[LLM Dispatcher] Provider '${prov}' returned 400 request error (${errDetail}); skipping remaining keys for '${prov}'.`);
+          break;
+        }
+
+        const cooldownMs = cooldownTracker.markFailed(keyEntry, err);
+        await recordProviderKeyUsage({ db: toolsContext?.db, keyEntry, ok: false, err });
+        console.warn(
+          `[LLM Dispatcher] Provider '${prov}' key (${keyEntry.label || 'Key'}, priority=${keyEntry.priority ?? '?'}) failed (${errDetail}); cooled down for ${Math.round(cooldownMs / 1000)}s and rotating...`
         );
       }
-      if (prov === 'groq' && settings.groq_api_key) {
-        return await callGroq(
-          settings.groq_api_key,
-          settings.groq_model,
-          systemPrompt,
-          customerMessage,
-          settings.temperature,
-          settings.max_tokens,
-          conversationHistory,
-          toolsContext
-        );
-      }
-      const customKey = settings.custom_api_key || settings.openrouter_api_key;
-      if (prov === 'custom' && customKey) {
-        return await callCustomApi(
-          customKey,
-          settings.custom_model || settings.openrouter_model,
-          settings.custom_endpoint,
-          systemPrompt,
-          customerMessage,
-          settings.temperature,
-          settings.max_tokens,
-          conversationHistory,
-          toolsContext
-        );
-      }
-    } catch (err) {
-      const errDetail = err.cause?.message ? `${err.message} (${err.cause.message})` : err.message;
-      if (err?.afterToolExecution) {
-        console.error(`[LLM Dispatcher] Provider '${prov}' failed after tool execution (${errDetail}); aborting cascade to avoid duplicate tool calls.`);
-        throw err;
-      }
-      console.warn(`[LLM Dispatcher] Provider '${prov}' failed: ${errDetail}. Cascading to next provider...`);
-      lastError = err;
     }
   }
 
