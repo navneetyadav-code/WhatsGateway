@@ -834,6 +834,18 @@ export class UniversalToolsRegistry {
       }
       const targetArgs = typeof pending.tool_arguments === 'string' ? JSON.parse(pending.tool_arguments) : (pending.tool_arguments || {});
       const execRes = await UniversalToolsRegistry.executeTool(pending.tool_slug, targetArgs, tools, { ...context, skipConfirmation: true });
+      // Release the claim on failure so the approved draft can be retried
+      // (e.g. contact edited, tool toggled off, SMTP down at confirm time).
+      // Never release when the action actually went through (queued/sent/ok),
+      // to avoid duplicate execution on retry.
+      const execFailed = execRes && typeof execRes === 'object' && (execRes.error || execRes.denied);
+      const execWentThrough = execRes && typeof execRes === 'object' && (execRes.queued || execRes.sent || execRes.ok);
+      if (execFailed && !execWentThrough) {
+        await db.execute(
+          "UPDATE ai_pending_actions SET status = 'pending', updated_at = NOW() WHERE id = ? AND status = 'confirmed'",
+          [pending.id]
+        );
+      }
       const targetTool = tools.find(t => t.tool_slug === pending.tool_slug);
       if (targetTool?.skip_followup_llm_on_confirm && execRes && typeof execRes === 'object' && !execRes.error && !execRes.denied) {
         return { ...execRes, skip_followup_llm: true };
@@ -844,10 +856,13 @@ export class UniversalToolsRegistry {
     if (toolName === 'cancel_pending_action') {
       const actionCode = String(args?.action_code || '').trim();
       if (!actionCode) return { error: 'Missing action_code to cancel.' };
-      await db.execute(
+      const [cancelRes] = await db.execute(
         'UPDATE ai_pending_actions SET status = "cancelled", updated_at = NOW() WHERE user_id = ? AND action_code = ? AND status = "pending"',
         [userId, actionCode]
       );
+      if (!cancelRes || Number(cancelRes.affectedRows || 0) !== 1) {
+        return { error: `Pending action "${actionCode}" was not found, has already been executed, or has expired.` };
+      }
       return { cancelled: true, skip_followup_llm: true, message: 'Pending action has been discarded safely.' };
     }
 
