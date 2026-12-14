@@ -4,7 +4,9 @@ import { readFileSync } from 'node:fs';
 
 const migration = readFileSync(new URL('../migrations/001_initial_schema.sql', import.meta.url), 'utf8');
 const entrypoint = readFileSync(new URL('../docker/entrypoint.sh', import.meta.url), 'utf8');
-const worker = readFileSync(new URL('../worker/server.mjs', import.meta.url), 'utf8');
+const worker = readFileSync(new URL('../worker/server.mjs', import.meta.url), 'utf8')
+  + '\n'
+  + readFileSync(new URL('../worker/queue-sender.mjs', import.meta.url), 'utf8');
 const workerClient = readFileSync(new URL('../src/lib/WorkerClient.php', import.meta.url), 'utf8');
 const healthEndpoint = readFileSync(new URL('../public/api/health.php', import.meta.url), 'utf8');
 

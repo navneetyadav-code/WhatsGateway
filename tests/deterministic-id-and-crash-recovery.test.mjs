@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import crypto from 'node:crypto';
 
-const workerSource = readFileSync(new URL('../worker/server.mjs', import.meta.url), 'utf8');
+const workerSource = readFileSync(new URL('../worker/server.mjs', import.meta.url), 'utf8')
+  + '\n'
+  + readFileSync(new URL('../worker/queue-sender.mjs', import.meta.url), 'utf8');
 
 // ============================================================================
 // PART 1: Baileys Compatibility Verification
