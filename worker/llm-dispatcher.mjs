@@ -102,6 +102,12 @@ async function executeToolWithAcl(fnName, fnArgs, userTools, toolsContext) {
   }
   const rawResult = await UniversalToolsRegistry.executeTool(fnName, fnArgs, userTools, toolsContext);
   const fenced = truncateToolOutput(rawResult, 8000);
+  if (fenced && typeof fenced === 'object') {
+    Object.defineProperty(fenced, '__rawToolResult', {
+      value: rawResult,
+      enumerable: false
+    });
+  }
   const directConfirmationReply = formatDirectToolReply(rawResult);
   if (directConfirmationReply && fenced && typeof fenced === 'object') {
     Object.defineProperty(fenced, '__directConfirmationReply', {
@@ -168,6 +174,26 @@ export function formatDirectToolReply(result) {
   return null;
 }
 
+export function formatAfterToolFallbackReply(toolResult) {
+  const raw = toolResult?.__rawToolResult || toolResult;
+  if (!raw || typeof raw !== 'object') {
+    return '✅ Done.';
+  }
+  const direct = formatDirectToolReply({ ...raw, skip_followup_llm: true });
+  if (direct) return direct;
+  if (raw.error) {
+    return scrubSecrets(`⚠️ ${String(raw.error)}`);
+  }
+  if (raw.message) {
+    return scrubSecrets(String(raw.message));
+  }
+  if (raw.staged && raw.summary) {
+    const prompt = String(raw.prompt || 'Reply *Yes* to confirm, or *Cancel* to discard.').trim();
+    return scrubSecrets(`${String(raw.summary).trim()}\n\n${prompt}`);
+  }
+  return '✅ Done.';
+}
+
 export { formatDirectToolReply as formatStagedConfirmationReply };
 
 /**
@@ -189,6 +215,7 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
     : [];
   const candidateModels = Array.from(new Set([modelName, ...fallbackList]));
 
+  let lastToolResult = null;
   try {
     while (turn < maxTurns) {
     turn++;
@@ -261,6 +288,7 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
         const fnName = call.functionCall.name;
         const fnArgs = call.functionCall.args || {};
         const structuredResponse = await executeToolWithAcl(fnName, fnArgs, userTools, scopedCtx);
+        lastToolResult = structuredResponse;
         if (functionCalls.length === 1 && structuredResponse?.__directConfirmationReply) {
           singleDirectReply = structuredResponse.__directConfirmationReply;
         }
@@ -298,7 +326,10 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
 
   throw new Error('Gemini function calling loop exceeded max turns without generating text');
   } catch (err) {
-    if (turnTracker.executedCount > 0) err.afterToolExecution = true;
+    if (turnTracker.executedCount > 0) {
+      err.afterToolExecution = true;
+      err.lastToolResult = lastToolResult;
+    }
     throw err;
   }
 }
@@ -338,6 +369,7 @@ async function callOpenAiCompatible({
   let turn = 0;
   let allowTools = openAiTools.length > 0;
 
+  let lastToolResult = null;
   try {
     while (turn < maxTurns) {
     turn++;
@@ -422,6 +454,7 @@ async function callOpenAiCompatible({
         } catch (_) {}
 
         const structuredResult = await executeToolWithAcl(fnName, fnArgs, userTools, scopedCtx);
+        lastToolResult = structuredResult;
         if (assistantMsg.tool_calls.length === 1 && structuredResult?.__directConfirmationReply) {
           singleDirectReply = structuredResult.__directConfirmationReply;
         }
@@ -446,7 +479,10 @@ async function callOpenAiCompatible({
 
   throw new Error(`${providerLabel} function calling loop exceeded max turns`);
   } catch (err) {
-    if (turnTracker.executedCount > 0) err.afterToolExecution = true;
+    if (turnTracker.executedCount > 0) {
+      err.afterToolExecution = true;
+      err.lastToolResult = lastToolResult;
+    }
     throw err;
   }
 }
@@ -596,8 +632,8 @@ export async function dispatchLlmCascade(settings, systemPrompt, customerMessage
       } catch (err) {
         const errDetail = err.cause?.message ? `${err.message} (${err.cause.message})` : err.message;
         if (err?.afterToolExecution) {
-          console.error(`[LLM Dispatcher] Provider '${prov}' failed after tool execution (${errDetail}); aborting cascade to avoid duplicate tool calls.`);
-          throw err;
+          console.warn(`[LLM Dispatcher] Provider '${prov}' failed after tool execution (${errDetail}); returning deterministic tool result instead of fallback error.`);
+          return formatAfterToolFallbackReply(err.lastToolResult);
         }
 
         const errClass = classifyProviderError(err);

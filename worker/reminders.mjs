@@ -173,12 +173,13 @@ export function normalizePhoneDigits(phone) {
  */
 export async function resolveOwnerPhone(db, userId, ctx = {}) {
   const fromCaller = normalizePhoneDigits(ctx.callerPhone);
-  if (fromCaller) return fromCaller;
+  // Real E.164 phone numbers are <= 13 digits; 14+ digit values are typically WhatsApp LIDs.
+  if (fromCaller && fromCaller.length <= 13) return fromCaller;
 
   if (Array.isArray(ctx.ownerNotifyPhones)) {
     for (const p of ctx.ownerNotifyPhones) {
       const digits = normalizePhoneDigits(p);
-      if (digits) return digits;
+      if (digits && digits.length <= 13) return digits;
     }
   }
 
@@ -189,7 +190,7 @@ export async function resolveOwnerPhone(db, userId, ctx = {}) {
       if (digits) return digits;
     }
   }
-  return '';
+  return fromCaller || '';
 }
 
 /**
@@ -481,8 +482,8 @@ export async function processDueReminders({
 
     await db.execute(
       `INSERT INTO message_queue
-       (user_id, api_key_id, recipient, normalized_recipient, message_type, body, payload, priority, status)
-       VALUES (?, NULL, ?, ?, 'text', ?, ?, ?, 'queued')`,
+       (user_id, api_key_id, recipient, normalized_recipient, message_type, body, payload, priority, status, available_at)
+       VALUES (?, NULL, ?, ?, 'text', ?, ?, ?, 'queued', NOW())`,
       [row.user_id, recipientJid, phone, body, payload, BOT_SUPERIOR_PRIORITY]
     );
 
@@ -615,6 +616,7 @@ export function startReminderScheduler({
 
   const startupTimer = setTimeout(tick, 2000);
   const interval = setInterval(tick, pollMs);
+  logger.info?.({ pollMs, instanceId }, '[Reminders] Scheduler started');
 
   return {
     tick,

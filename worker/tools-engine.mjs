@@ -754,11 +754,18 @@ export class UniversalToolsRegistry {
         }
       });
 
+      // In personal mode, when the built-in reminders system tool is active, suppress legacy
+      // schedule_followup custom tools so owner reminder intents never double-stage drafts.
+      const hasRemindersSystemTool = mode === 'personal' && systemTools.some(t => t.tool_slug === 'reminders');
+      const filteredCustom = hasRemindersSystemTool
+        ? loaded.filter(t => t.tool_slug !== 'schedule_followup')
+        : loaded;
+
       // Merge custom DB tools with registered system tools before mode filtering.
       // When agentMode is null, never expose personal-mode tools.
-      const dbSlugs = new Set(loaded.map(t => t.tool_slug));
+      const dbSlugs = new Set(filteredCustom.map(t => t.tool_slug));
       const mergedTools = [
-        ...loaded,
+        ...filteredCustom,
         ...systemTools.filter(t => !dbSlugs.has(t.tool_slug))
       ];
 
@@ -1134,6 +1141,15 @@ export class UniversalToolsRegistry {
   static async logInvocation(db, userId, callerPhone, callerRole, toolName, args, result, latencyMs, status) {
     if (!db || !userId) return;
 
+    // Normalize granular lifecycle statuses ('staged', 'confirmed', 'ambiguous', 'error', 'denied')
+    // to ai_tool_invocations.status ENUM('success', 'failed', 'blocked') to prevent Data truncated errors.
+    const rawStatus = String(status || 'success').toLowerCase();
+    const dbStatus = (rawStatus === 'blocked' || rawStatus === 'denied')
+      ? 'blocked'
+      : (rawStatus === 'failed' || rawStatus === 'error')
+        ? 'failed'
+        : 'success';
+
     try {
       await db.execute(
         `INSERT INTO ai_tool_invocations 
@@ -1147,7 +1163,7 @@ export class UniversalToolsRegistry {
           JSON.stringify(args || {}),
           JSON.stringify(result || {}).slice(0, 4000),
           latencyMs || 0,
-          status || 'success'
+          dbStatus
         ]
       );
     } catch (e) {
