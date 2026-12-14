@@ -117,6 +117,10 @@ jobs:
             tests/latency-optimizations.test.mjs \
             tests/intent-router-scoring.test.mjs \
             tests/confirm-pending-release.test.mjs
+            tests/whatsapp-formatter.test.mjs \
+            tests/auth-state-resilience.test.mjs \
+            tests/message-status-tracking.test.mjs \
+            tests/rag-retrieval-pagination.test.mjs
 
   docker-ci:
     name: Docker & Compose Build Check

@@ -3,7 +3,7 @@ import { buildPersonalPrompt } from './engine-personal.mjs';
 import { dispatchLlmCascade } from './llm-dispatcher.mjs';
 import { formatForWhatsApp } from './whatsapp-formatter.mjs';
 import { sanitizeInput, detectJailbreakOrInjection, scrubSecrets, verifyCallerRole, validateToolAcl } from './ai-security.mjs';
-import { tokenize, buildTfVector, cosineSimilarity, denseCosineSimilarity, scoreKnowledgeChunks } from './lib/vector-search.mjs';
+import { tokenize, buildTfVector, cosineSimilarity, denseCosineSimilarity, fetchAndScoreKnowledgeChunks } from './lib/vector-search.mjs';
 
 export {
   buildSupportPrompt,
@@ -32,11 +32,7 @@ export {
  */
 export async function retrieveRelevantKnowledge(db, userId, queryText, topK = 3, threshold = 0.15) {
   try {
-    const [rows] = await db.execute(
-      'SELECT id, title, content, embedding, embedding_model FROM ai_knowledge_chunks WHERE user_id = ? AND is_active = 1 LIMIT 200',
-      [userId]
-    );
-    return scoreKnowledgeChunks(rows, queryText, topK, threshold);
+    return await fetchAndScoreKnowledgeChunks(db, userId, queryText, topK, threshold);
   } catch (err) {
     console.error('[AI Agent RAG] Retrieval error:', err.message);
     return [];

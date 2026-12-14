@@ -9,7 +9,7 @@
  */
 
 import { sanitizeInput, detectJailbreakOrInjection } from './ai-security.mjs';
-import { tokenize, buildTfVector, cosineSimilarity, scoreKnowledgeChunks } from './lib/vector-search.mjs';
+import { tokenize, buildTfVector, cosineSimilarity, fetchAndScoreKnowledgeChunks } from './lib/vector-search.mjs';
 import { fenceUntrustedData, sanitizeUntrustedText, UNTRUSTED_DATA_RULE } from './prompt-guard.mjs';
 
 export { tokenize, buildTfVector, cosineSimilarity };
@@ -21,11 +21,7 @@ export async function retrieveSupportKnowledge(db, userId, queryText, topK = 3, 
   if (!db || !userId || !queryText) return [];
 
   try {
-    const [rows] = await db.execute(
-      'SELECT id, title, content FROM ai_knowledge_chunks WHERE user_id = ? AND is_active = 1 LIMIT 200',
-      [userId]
-    );
-    return scoreKnowledgeChunks(rows, queryText, topK, threshold);
+    return await fetchAndScoreKnowledgeChunks(db, userId, queryText, topK, threshold);
   } catch (err) {
     console.error('[SupportEngine RAG] Retrieval error:', err.message);
     return [];
