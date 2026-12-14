@@ -130,7 +130,8 @@ jobs:
             tests/reminder-live-failures.test.mjs \
             tests/reminder-origin-recipient.test.mjs \
             tests/reminders-phase2.test.mjs \
-            tests/reminders-phase3.test.mjs
+            tests/reminders-phase3.test.mjs \
+            tests/reminders-phase4.test.mjs
 
   docker-ci:
     name: Docker & Compose Build Check
