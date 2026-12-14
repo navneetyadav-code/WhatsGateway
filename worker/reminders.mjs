@@ -136,6 +136,166 @@ export function parseRemindAt(input, timezone = DEFAULT_TIMEZONE, nowMs = Date.n
   };
 }
 
+const WEEKDAY_NAMES = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+const WEEKDAY_ALIASES = new Map([
+  ['sun', 0], ['sunday', 0],
+  ['mon', 1], ['monday', 1],
+  ['tue', 2], ['tues', 2], ['tuesday', 2],
+  ['wed', 3], ['wednesday', 3],
+  ['thu', 4], ['thur', 4], ['thurs', 4], ['thursday', 4],
+  ['fri', 5], ['friday', 5],
+  ['sat', 6], ['saturday', 6]
+]);
+
+/**
+ * Normalizes and validates a repeat rule.
+ * Supported: daily, weekdays, weekly, weekly:<sun..sat>, monthly, monthly:<1..31>, or null/none.
+ * Returns normalized string, null (for none), or { error }.
+ */
+export function normalizeRepeatRule(rawRule) {
+  if (rawRule === null || rawRule === undefined) return null;
+  const raw = String(rawRule).trim().toLowerCase();
+  if (!raw || raw === 'none' || raw === 'off' || raw === 'once') return null;
+
+  if (raw === 'daily' || raw === 'everyday' || raw === 'every day' || raw === 'roz') {
+    return 'daily';
+  }
+  if (raw === 'weekdays' || raw === 'weekday' || raw === 'mon-fri' || raw === 'workdays') {
+    return 'weekdays';
+  }
+  if (raw === 'weekly' || raw === 'every week') {
+    return 'weekly';
+  }
+  if (raw.startsWith('weekly:')) {
+    const dayStr = raw.slice(7).trim();
+    const idx = WEEKDAY_ALIASES.get(dayStr);
+    if (idx === undefined) {
+      return { error: `Invalid weekly repeat day "${dayStr}". Use mon..sun.` };
+    }
+    return `weekly:${WEEKDAY_NAMES[idx]}`;
+  }
+  if (raw === 'monthly' || raw === 'every month') {
+    return 'monthly';
+  }
+  if (raw.startsWith('monthly:')) {
+    const dom = Number(raw.slice(8).trim());
+    if (!Number.isInteger(dom) || dom < 1 || dom > 31) {
+      return { error: 'Monthly repeat day must be between 1 and 31.' };
+    }
+    return `monthly:${dom}`;
+  }
+
+  return { error: `Unsupported repeat rule "${rawRule}". Use "daily", "weekdays", "weekly", "weekly:mon".."weekly:sun", or "monthly".` };
+}
+
+function daysInMonth(year, month1Based) {
+  return new Date(Date.UTC(year, month1Based, 0)).getUTCDate();
+}
+
+function getWallClockParts(utcMs, timeZone = DEFAULT_TIMEZONE) {
+  const tz = isValidTimezone(timeZone) ? timeZone : DEFAULT_TIMEZONE;
+  const dtf = new Intl.DateTimeFormat('en-US', {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    weekday: 'short',
+    hour12: false
+  });
+  const parts = {};
+  for (const p of dtf.formatToParts(new Date(utcMs))) {
+    if (p.type !== 'literal') parts[p.type] = p.value;
+  }
+  const hour = parts.hour === '24' ? 0 : Number(parts.hour);
+  const weekdayIdx = WEEKDAY_ALIASES.get(String(parts.weekday || '').toLowerCase()) ?? 0;
+  return {
+    year: Number(parts.year),
+    month: Number(parts.month),
+    day: Number(parts.day),
+    hour,
+    minute: Number(parts.minute),
+    second: Number(parts.second),
+    weekday: weekdayIdx
+  };
+}
+
+function wallClockToUtcMs({ year, month, day, hour, minute, second }, timeZone = DEFAULT_TIMEZONE) {
+  const tz = isValidTimezone(timeZone) ? timeZone : DEFAULT_TIMEZONE;
+  const wallUtc = Date.UTC(year, month - 1, day, hour, minute, second);
+  const offset1 = getTimezoneOffsetMs(wallUtc, tz);
+  const approxUtc = wallUtc - offset1;
+  const offset2 = getTimezoneOffsetMs(approxUtc, tz);
+  return wallUtc - offset2;
+}
+
+/**
+ * Computes the next strictly-future occurrence (> nowMs) for a repeating reminder,
+ * preserving local wall-clock time in `timezone` and handling month-end/leap/year boundaries.
+ */
+export function computeNextOccurrenceUtc(currentRemindAt, repeatRule, timezone = DEFAULT_TIMEZONE, nowMs = Date.now()) {
+  const normalized = normalizeRepeatRule(repeatRule);
+  if (!normalized || typeof normalized === 'object') return null;
+
+  const baseMs = fromMysqlUtcDatetime(currentRemindAt);
+  if (!Number.isFinite(baseMs)) return null;
+
+  const tz = isValidTimezone(timezone) ? timezone : DEFAULT_TIMEZONE;
+  const baseParts = getWallClockParts(baseMs, tz);
+  let { year, month, day } = baseParts;
+  const { hour, minute, second } = baseParts;
+
+  const targetMonthlyDom = normalized.startsWith('monthly:')
+    ? Number(normalized.slice(8))
+    : baseParts.day;
+  const targetWeeklyDay = normalized.startsWith('weekly:')
+    ? WEEKDAY_ALIASES.get(normalized.slice(7))
+    : null;
+
+  const addDaysToWall = (deltaDays) => {
+    const d = new Date(Date.UTC(year, month - 1, day + deltaDays));
+    year = d.getUTCFullYear();
+    month = d.getUTCMonth() + 1;
+    day = d.getUTCDate();
+  };
+
+  for (let i = 0; i < 2000; i++) {
+    if (normalized === 'daily') {
+      addDaysToWall(1);
+    } else if (normalized === 'weekdays') {
+      addDaysToWall(1);
+      const wd = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+      if (wd === 0 || wd === 6) continue;
+    } else if (normalized === 'weekly') {
+      addDaysToWall(7);
+    } else if (normalized.startsWith('weekly:')) {
+      addDaysToWall(1);
+      const wd = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+      if (wd !== targetWeeklyDay) continue;
+    } else if (normalized === 'monthly' || normalized.startsWith('monthly:')) {
+      month += 1;
+      if (month > 12) {
+        month = 1;
+        year += 1;
+      }
+      day = Math.min(targetMonthlyDom, daysInMonth(year, month));
+    }
+
+    const candidateMs = wallClockToUtcMs({ year, month, day, hour, minute, second }, tz);
+    if (candidateMs > nowMs) {
+      return {
+        utcMs: candidateMs,
+        utcDatetime: toMysqlUtcDatetime(candidateMs),
+        formattedIst: formatDateTimeIST(candidateMs, tz)
+      };
+    }
+  }
+
+  return null;
+}
+
 /**
  * Formats a UTC ms timestamp or Date into a human-readable IST (or specified timezone) string.
  */
@@ -325,7 +485,7 @@ export async function listActiveReminders(db, userId, ctx = {}) {
 
   const { clause, params: originParams } = buildOriginFilter(origin);
   const [rows] = await db.execute(
-    `SELECT id, title, message, remind_at, timezone, status, recipient_jid, recipient_phone
+    `SELECT id, title, message, remind_at, timezone, repeat_rule, status, recipient_jid, recipient_phone
      FROM ai_reminders
      WHERE user_id = ? AND status IN ('pending', 'snoozed') ${clause}
      ORDER BY remind_at ASC, id ASC
@@ -340,6 +500,7 @@ export async function listActiveReminders(db, userId, ctx = {}) {
     message: r.message || null,
     remind_at: r.remind_at,
     timezone: r.timezone || DEFAULT_TIMEZONE,
+    repeat_rule: r.repeat_rule || null,
     formattedIst: formatDateTimeIST(r.remind_at, r.timezone || DEFAULT_TIMEZONE),
     status: r.status
   }));
@@ -354,7 +515,10 @@ export function formatRemindersListText(reminders = []) {
   if (!Array.isArray(reminders) || reminders.length === 0) {
     return '📭 *No Active Reminders*\nYou have no pending reminders in this chat.';
   }
-  const lines = reminders.map(r => `${r.number}. *${r.title}* — ${r.formattedIst}`);
+  const lines = reminders.map(r => {
+    const rep = r.repeat_rule ? ` _(${r.repeat_rule})_` : '';
+    return `${r.number}. *${r.title}* — ${r.formattedIst}${rep}`;
+  });
   return `📋 *Your Reminders*\n${lines.join('\n')}\n\nReply *"cancel 1"* to cancel, or ask to reschedule any number.`;
 }
 
@@ -407,6 +571,7 @@ export async function rescheduleReminder(db, userId, {
   number = null,
   remindAt,
   timezone = DEFAULT_TIMEZONE,
+  repeatRule = undefined,
   nowMs = Date.now(),
   ctx = {}
 } = {}) {
@@ -415,6 +580,14 @@ export async function rescheduleReminder(db, userId, {
   const tz = String(timezone || DEFAULT_TIMEZONE).trim() || DEFAULT_TIMEZONE;
   const parsed = parseRemindAt(remindAt, tz, nowMs);
   if (parsed.error) return { error: parsed.error };
+
+  let normalizedRepeat = undefined;
+  if (repeatRule !== undefined) {
+    normalizedRepeat = normalizeRepeatRule(repeatRule);
+    if (normalizedRepeat && typeof normalizedRepeat === 'object' && normalizedRepeat.error) {
+      return { error: normalizedRepeat.error };
+    }
+  }
 
   let target = null;
   if (number !== null && number !== undefined) {
@@ -447,11 +620,13 @@ export async function rescheduleReminder(db, userId, {
     return { error: 'Please specify which reminder to reschedule (number or ID).' };
   }
 
+  const repeatSql = normalizedRepeat !== undefined ? ', repeat_rule = ?' : '';
+  const repeatParams = normalizedRepeat !== undefined ? [normalizedRepeat] : [];
   const [upd] = await db.execute(
     `UPDATE ai_reminders
-     SET remind_at = ?, timezone = ?, status = 'pending', claim_token = NULL, claimed_at = NULL, sent_at = NULL
+     SET remind_at = ?, timezone = ?, status = 'pending', claim_token = NULL, claimed_at = NULL, sent_at = NULL${repeatSql}
      WHERE id = ? AND user_id = ? AND status IN ('pending', 'snoozed')`,
-    [parsed.utcDatetime, parsed.timezone, target.id, userId]
+    [parsed.utcDatetime, parsed.timezone, ...repeatParams, target.id, userId]
   );
   if (!upd || upd.affectedRows === 0) {
     return { error: `Reminder "${target.title}" could not be rescheduled (already processed).` };
@@ -574,6 +749,7 @@ export async function snoozeReminder(db, userId, { reminderId = null, minutes = 
          sent_at = NULL,
          claim_token = NULL,
          claimed_at = NULL,
+         repeat_rule = NULL,
          snooze_count = snooze_count + 1
      WHERE id = ? AND user_id = ?`,
     [nextUtc, target.id, userId]
@@ -687,6 +863,22 @@ export async function processDueReminders({
          WHERE id = ? AND claim_token = ?`,
         ['Missed by more than 24 hours during downtime', row.id, claimToken]
       );
+      if (row.repeat_rule) {
+        const nextOcc = computeNextOccurrenceUtc(row.remind_at, row.repeat_rule, row.timezone || DEFAULT_TIMEZONE, nowMs);
+        if (nextOcc) {
+          await createReminder(db, {
+            userId: row.user_id,
+            conversationId: row.conversation_id || null,
+            recipientPhone: row.recipient_phone || '',
+            recipientJid: row.recipient_jid || null,
+            title: row.title,
+            message: row.message || null,
+            remindAtUtc: nextOcc.utcDatetime,
+            timezone: row.timezone || DEFAULT_TIMEZONE,
+            repeatRule: row.repeat_rule
+          });
+        }
+      }
       expired++;
       continue;
     }
@@ -738,12 +930,29 @@ export async function processDueReminders({
       [row.user_id, recipientJid, normalizedRecipient, body, payload, BOT_SUPERIOR_PRIORITY]
     );
 
-    await db.execute(
+    const [sentUpd] = await db.execute(
       `UPDATE ai_reminders
        SET status = 'sent', sent_at = ?, claim_token = NULL
        WHERE id = ? AND claim_token = ?`,
       [nowUtc, row.id, claimToken]
     );
+
+    if (sentUpd && sentUpd.affectedRows === 1 && row.repeat_rule) {
+      const nextOcc = computeNextOccurrenceUtc(row.remind_at, row.repeat_rule, row.timezone || DEFAULT_TIMEZONE, nowMs);
+      if (nextOcc) {
+        await createReminder(db, {
+          userId: row.user_id,
+          conversationId: row.conversation_id || null,
+          recipientPhone: row.recipient_phone || '',
+          recipientJid: row.recipient_jid || null,
+          title: row.title,
+          message: row.message || null,
+          remindAtUtc: nextOcc.utcDatetime,
+          timezone: row.timezone || DEFAULT_TIMEZONE,
+          repeatRule: row.repeat_rule
+        });
+      }
+    }
 
     sent++;
     triggeredUsers.add(String(row.user_id));

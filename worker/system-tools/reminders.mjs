@@ -2,6 +2,7 @@ import {
   DEFAULT_TIMEZONE,
   DEFAULT_SNOOZE_MINUTES,
   parseRemindAt,
+  normalizeRepeatRule,
   resolveOriginRecipient,
   createReminder,
   listActiveReminders,
@@ -18,17 +19,17 @@ export const remindersTool = {
   agent_mode: 'personal',
   display_name: 'Reminders',
   category: 'system_tool',
-  description: 'Creates, lists, reschedules, cancels, or snoozes personal WhatsApp reminders. Convert natural language (including Hinglish like "kal subah 9 baje", "2 ghante baad", "mere reminders dikhao", "2 wala cancel karo", "time badal do") into structured actions and ISO-8601 datetimes (default timezone Asia/Calcutta). Creating, cancelling, or rescheduling a reminder stages a draft for confirmation.',
+  description: 'Creates, lists, reschedules, cancels, stops repeat, or snoozes personal WhatsApp reminders. Convert natural language (including Hinglish like "kal subah 9 baje", "roz subah 9 baje", "har Monday", "mahine ki 1 tarikh", "mere reminders dikhao", "2 wala cancel karo", "time badal do") into structured actions, ISO-8601 datetimes (default timezone Asia/Calcutta), and repeat_rule ("daily", "weekdays", "weekly", "weekly:mon".."weekly:sun", "monthly"). Creating, cancelling, stopping repeat, or rescheduling stages a draft for confirmation.',
   rbac_roles: ['admin'],
   requires_confirmation: (args) => {
     const action = String(args?.action || 'create').trim().toLowerCase();
-    return action === 'create' || action === 'cancel' || action === 'reschedule';
+    return action === 'create' || action === 'cancel' || action === 'reschedule' || action === 'stop_repeat';
   },
   supersedes_pending_action: true,
   skip_followup_llm_on_stage: true,
   skip_followup_llm_on_confirm: true,
   confirmation_prompt: 'Please review this reminder. Reply "Yes" to confirm, or "Cancel" to discard.',
-  semantic_keywords: 'remind reminder alarm schedule alert timer snooze cancel list reschedule',
+  semantic_keywords: 'remind reminder alarm schedule alert timer snooze cancel list reschedule repeat daily weekly monthly weekdays',
   timeout_ms: 10000,
   max_retries: 0,
   parameters_schema: {
@@ -37,7 +38,7 @@ export const remindersTool = {
     properties: {
       action: {
         type: 'STRING',
-        description: 'Action to perform: "create", "list", "reschedule", "cancel", or "snooze".'
+        description: 'Action to perform: "create", "list", "reschedule", "cancel", "stop_repeat", or "snooze".'
       },
       title: {
         type: 'STRING',
@@ -54,6 +55,10 @@ export const remindersTool = {
       message: {
         type: 'STRING',
         description: 'Optional extra note or details for the reminder.'
+      },
+      repeat_rule: {
+        type: 'STRING',
+        description: 'Optional repeat rule: "daily", "weekdays", "weekly", "weekly:mon".."weekly:sun", "monthly", or "none" to stop repeating.'
       },
       reminder_number: {
         type: 'INTEGER',
@@ -104,6 +109,11 @@ export const remindersTool = {
         return { error: 'Owner WhatsApp phone number is not configured.' };
       }
 
+      const normalizedRepeat = normalizeRepeatRule(args.repeat_rule);
+      if (normalizedRepeat && typeof normalizedRepeat === 'object' && normalizedRepeat.error) {
+        return { error: normalizedRepeat.error };
+      }
+
       const prepared = {
         action: 'create',
         title,
@@ -111,17 +121,20 @@ export const remindersTool = {
         remind_at: args.remind_at,
         remind_at_utc: parsed.utcDatetime,
         timezone: parsed.timezone,
+        repeat_rule: normalizedRepeat,
         recipient_phone: origin.recipientPhone,
         recipient_jid: origin.recipientJid
       };
 
+      const repeatSuffix = normalizedRepeat ? ` (Repeat: ${normalizedRepeat})` : '';
       return {
         preparedArgs: prepared,
-        previewSummary: `Set reminder: "${title}" for ${parsed.formattedIst}`,
+        previewSummary: `Set reminder: "${title}" for ${parsed.formattedIst}${repeatSuffix}`,
         draftPreview: {
           title,
           remind_at_ist: parsed.formattedIst,
-          timezone: parsed.timezone
+          timezone: parsed.timezone,
+          ...(normalizedRepeat ? { repeat_rule: normalizedRepeat } : {})
         }
       };
     }
@@ -216,13 +229,44 @@ export const remindersTool = {
           reminder_id: target.id,
           ...(reminderNumber ? { reminder_number: reminderNumber } : {}),
           remind_at: args.remind_at,
-          timezone: parsed.timezone
+          timezone: parsed.timezone,
+          ...(args.repeat_rule !== undefined ? { repeat_rule: args.repeat_rule } : {})
         },
         previewSummary: `Reschedule reminder "${target.title}" to ${parsed.formattedIst}`,
         draftPreview: {
           reminder_id: target.id,
           title: target.title,
           remind_at_ist: parsed.formattedIst
+        }
+      };
+    }
+
+    if (action === 'stop_repeat') {
+      const reminderNumber = args.reminder_number ? Number(args.reminder_number) : null;
+      const reminderId = args.reminder_id ? Number(args.reminder_id) : null;
+      const reference = String(args.reference || args.title || '').trim();
+      if (!reminderNumber && !reminderId && !reference) {
+        return { error: 'Please specify which repeating reminder series to stop.' };
+      }
+      const listRes = await listActiveReminders(db, userId, ctx);
+      if (listRes.error) return { error: listRes.error };
+      const reminders = listRes.reminders || [];
+      let target = null;
+      if (reminderNumber) target = reminders.find(r => r.number === reminderNumber) || null;
+      else if (reminderId) target = reminders.find(r => r.id === reminderId) || null;
+      else target = reminders.find(r => r.title.toLowerCase().includes(reference.toLowerCase())) || null;
+      if (!target) {
+        return { error: 'No matching active repeating reminder found.' };
+      }
+      return {
+        preparedArgs: {
+          action: 'stop_repeat',
+          reminder_id: target.id
+        },
+        previewSummary: `Stop repeating series for "${target.title}" (${target.formattedIst})`,
+        draftPreview: {
+          reminder_id: target.id,
+          title: target.title
         }
       };
     }
@@ -253,6 +297,10 @@ export const remindersTool = {
       if (origin.error) {
         return { error: origin.error };
       }
+      const normalizedRepeat = normalizeRepeatRule(args.repeat_rule);
+      if (normalizedRepeat && typeof normalizedRepeat === 'object' && normalizedRepeat.error) {
+        return { error: normalizedRepeat.error };
+      }
       const created = await createReminder(db, {
         userId,
         conversationId: ctx.conversationId || null,
@@ -261,12 +309,14 @@ export const remindersTool = {
         title: args.title,
         message: args.message || null,
         remindAtUtc: parsed.utcDatetime,
-        timezone: parsed.timezone
+        timezone: parsed.timezone,
+        repeatRule: normalizedRepeat
       });
       if (created.error) {
         return { error: created.error };
       }
 
+      const repLine = normalizedRepeat ? `\n🔁 Repeat: ${normalizedRepeat}` : '';
       return {
         success: true,
         reminder_id: created.id,
@@ -274,7 +324,8 @@ export const remindersTool = {
         remind_at_utc: created.remindAtUtc,
         remind_at_ist: parsed.formattedIst,
         timezone: created.timezone,
-        message: `✅ *Reminder Set*\n"${created.title}"\n🗓️ ${parsed.formattedIst}`
+        repeat_rule: normalizedRepeat,
+        message: `✅ *Reminder Set*\n"${created.title}"\n🗓️ ${parsed.formattedIst}${repLine}`
       };
     }
 
@@ -295,6 +346,7 @@ export const remindersTool = {
         number: args.reminder_number || null,
         remindAt: args.remind_at,
         timezone: args.timezone || DEFAULT_TIMEZONE,
+        repeatRule: args.repeat_rule,
         nowMs,
         ctx
       });
@@ -305,6 +357,20 @@ export const remindersTool = {
         title: res.title,
         remind_at_ist: res.formattedIst,
         message: `🗓️ *Reminder Rescheduled*\n"${res.title}" moved to ${res.formattedIst}.`
+      };
+    }
+
+    if (action === 'stop_repeat') {
+      const res = await cancelReminderByIdOrRef(db, userId, {
+        reminderId: args.reminder_id || null,
+        reference: args.reference || args.title || '',
+        ctx
+      });
+      if (res.error) return { error: res.error };
+      return {
+        success: true,
+        reminder_id: res.reminderId,
+        message: `🛑 *Repeating Series Stopped*\n"${res.title || `#${res.reminderId}`}" has been cancelled.`
       };
     }
 
