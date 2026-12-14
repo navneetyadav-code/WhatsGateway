@@ -19,7 +19,10 @@ const INJECTION_PATTERNS = [
 const SECRET_PATTERNS = [
   /AIzaSy[A-Za-z0-9_-]{33}/g,                   // Google Gemini API key
   /gsk_[A-Za-z0-9]{48,}/g,                      // Groq API key
-  /sk-or-[A-Za-z0-9]{48,}/g,                    // OpenRouter API key
+  /sk-or-[A-Za-z0-9]{48,}/g,                    // OpenRouter API key (legacy)
+  /sk-(?:proj|or-v1|ant|live)-[A-Za-z0-9_-]{16,}/g, // OpenAI project / OpenRouter v1 / Anthropic
+  /wa_live_[A-Za-z0-9_-]{16,}/g,                // WhatsGateway API key
+  /Bearer\s+[A-Za-z0-9._-]{16,}/gi,             // Authorization bearer token
   /sk-[A-Za-z0-9]{32,}/g,                       // OpenAI / Generic secret key
   /enc:v1:[A-Za-z0-9+/=]+/g,                     // Internal encrypted credential
   /(?:password|api_key|secret_key|system_token)\s*[:=]\s*['"][^'"]+['"]/gi
@@ -86,7 +89,9 @@ export function verifyCallerRole(senderPhone, adminPhones = []) {
   if (Array.isArray(adminPhones) && adminPhones.length > 0) {
     for (const admin of adminPhones) {
       const cleanAdmin = normalizePhone(admin);
-      if (cleanAdmin && (cleanSender === cleanAdmin || cleanSender.slice(-10) === cleanAdmin.slice(-10))) {
+      // Strict exact E.164 digit equality only (no last-10 suffix match:
+      // a same-last-10 number from another country must not become admin).
+      if (cleanAdmin && cleanAdmin.length >= 8 && cleanSender === cleanAdmin) {
         return { isAdmin: true, role: 'admin' };
       }
     }
@@ -163,10 +168,12 @@ export function validateToolAcl(toolSlug, callerRole, toolObj = null) {
         reason: `Access Denied: Mutating HTTP method "${method}" on tool "${toolSlug}" is restricted to admin.`
       };
     }
-  } else if (toolObj.category === 'webhook') {
+  } else if (toolObj.category === 'webhook' || toolObj.category === 'shared_env_api') {
+    // shared_env_api executes arbitrary routes with a stored bearer token;
+    // admin-only like webhook, regardless of rbac misconfiguration.
     return {
       allowed: false,
-      reason: `Access Denied: Webhook tool "${toolSlug}" is restricted to admin.`
+      reason: `Access Denied: ${toolObj.category} tool "${toolSlug}" is restricted to admin.`
     };
   }
 

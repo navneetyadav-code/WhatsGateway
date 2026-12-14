@@ -12,8 +12,10 @@ export function sanitizeUntrustedText(raw, maxChars = 2000) {
   let text = String(raw ?? '');
   // Strip ASCII control chars except \t (0x09), \n (0x0A), \r (0x0D)
   text = text.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
+  // Strip zero-width / format chars used to disguise fence-close tags
+  text = text.replace(/[\u200b-\u200f\u202a-\u202e\ufeff]/g, '');
   // Neutralize attempts to close <untrusted_data> or inject <system> tags
-  text = text.replace(/<\/?\s*(untrusted_data|system|instruction)\b[^>]*>/gi, '[tag-stripped]');
+  text = text.replace(/<\s*\/?\s*(untrusted_data|system|instruction)\b[^>]*>/gi, '[tag-stripped]');
 
   if (maxChars > 0 && text.length > maxChars) {
     text = text.slice(0, maxChars) + '…[truncated]';

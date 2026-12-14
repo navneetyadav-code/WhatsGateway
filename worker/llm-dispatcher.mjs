@@ -57,6 +57,18 @@ async function loadToolDeclarations(toolsContext, providerLabel) {
  * Execute a single tool call after checking caller ACL.
  */
 async function executeToolWithAcl(fnName, fnArgs, userTools, toolsContext) {
+  // Dedupe identical tool calls within one dispatch turn: a model (or
+  // injected tool output) repeating the same mutating call must not
+  // execute it twice. Confirm/cancel are exempt (state-changing by design).
+  const dedupeKey = (fnName === 'confirm_pending_action' || fnName === 'cancel_pending_action')
+    ? null
+    : `${fnName}:${JSON.stringify(fnArgs || {})}`;
+  if (dedupeKey && toolsContext) {
+    if (!toolsContext.__toolCallCache) toolsContext.__toolCallCache = new Map();
+    if (toolsContext.__toolCallCache.has(dedupeKey)) {
+      return toolsContext.__toolCallCache.get(dedupeKey);
+    }
+  }
   const toolObj = Array.isArray(userTools) ? userTools.find(t => t.tool_slug === fnName) || null : null;
   const aclCheck = validateToolAcl(fnName, toolsContext.callerRole || 'guest', toolObj);
   if (!aclCheck.allowed) {
@@ -77,6 +89,9 @@ async function executeToolWithAcl(fnName, fnArgs, userTools, toolsContext) {
       value: directConfirmationReply,
       enumerable: false
     });
+  }
+  if (dedupeKey && toolsContext?.__toolCallCache) {
+    toolsContext.__toolCallCache.set(dedupeKey, fenced);
   }
   return fenced;
 }
