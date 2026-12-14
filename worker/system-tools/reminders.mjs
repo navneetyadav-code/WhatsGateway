@@ -14,7 +14,7 @@ export const remindersTool = {
   agent_mode: 'personal',
   display_name: 'Reminders',
   category: 'system_tool',
-  description: 'Creates, cancels, or snoozes personal WhatsApp reminders. Convert natural language dates/times into ISO-8601 format (default timezone Asia/Calcutta). Creating or cancelling a reminder stages a draft for confirmation.',
+  description: 'Creates, cancels, or snoozes personal WhatsApp reminders. Convert natural language (including Hinglish like "kal subah 9 baje", "2 ghante baad") into ISO-8601 format (default timezone Asia/Calcutta). If the time is vague (e.g. "shaam ko" without a specific hour), ask the user to clarify the exact time before calling this tool. Creating or cancelling a reminder stages a draft for confirmation.',
   rbac_roles: ['admin'],
   requires_confirmation: (args) => {
     const action = String(args?.action || 'create').trim().toLowerCase();
@@ -50,10 +50,6 @@ export const remindersTool = {
       message: {
         type: 'STRING',
         description: 'Optional extra note or details for the reminder.'
-      },
-      repeat_rule: {
-        type: 'STRING',
-        description: 'Optional repeat rule (e.g. "daily", "weekdays", "weekly", "monthly").'
       },
       reminder_id: {
         type: 'INTEGER',
@@ -104,19 +100,16 @@ export const remindersTool = {
         remind_at: args.remind_at,
         remind_at_utc: parsed.utcDatetime,
         timezone: parsed.timezone,
-        repeat_rule: args.repeat_rule ? String(args.repeat_rule).trim() : null,
         recipient_phone: recipientPhone
       };
 
-      const repeatSuffix = prepared.repeat_rule ? ` (Repeat: ${prepared.repeat_rule})` : '';
       return {
         preparedArgs: prepared,
-        previewSummary: `Set reminder: "${title}" for ${parsed.formattedIst}${repeatSuffix}`,
+        previewSummary: `Set reminder: "${title}" for ${parsed.formattedIst}`,
         draftPreview: {
           title,
           remind_at_ist: parsed.formattedIst,
-          timezone: parsed.timezone,
-          ...(prepared.repeat_rule ? { repeat_rule: prepared.repeat_rule } : {})
+          timezone: parsed.timezone
         }
       };
     }
@@ -194,8 +187,7 @@ export const remindersTool = {
         title: args.title,
         message: args.message || null,
         remindAtUtc: parsed.utcDatetime,
-        timezone: parsed.timezone,
-        repeatRule: args.repeat_rule || null
+        timezone: parsed.timezone
       });
       if (created.error) {
         return { error: created.error };

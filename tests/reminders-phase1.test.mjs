@@ -558,3 +558,103 @@ test('Mode & RBAC isolation for reminders tool and migration 037 idempotency', a
   const noComments = migrationSql.replace(/^\s*--.*$/gm, '');
   assert.doesNotMatch(noComments, /\b(DROP|TRUNCATE|DELETE FROM)\b/i);
 });
+
+test('Human behaviour: wrong/vague format rejected, midnight & month-end boundaries in IST', () => {
+  const nowMs = Date.parse('2026-12-15T00:00:00Z');
+
+  // Vague / invalid formats
+  for (const bad of ['', 'shaam ko', 'kal subah', '2026-13-45T10:00:00', '2026-12-20T25:00:00']) {
+    const res = parseRemindAt(bad, DEFAULT_TIMEZONE, nowMs);
+    assert.ok(res.error, `Expected error for "${bad}"`);
+  }
+
+  // Midnight boundary in IST (+05:30): 23:59 IST = 18:29 UTC same day; 00:05 IST next day = 18:35 UTC prev day
+  const beforeMidnight = parseRemindAt('2026-12-15T23:59:00', DEFAULT_TIMEZONE, nowMs);
+  assert.equal(beforeMidnight.utcDatetime, '2026-12-15 18:29:00');
+  const afterMidnight = parseRemindAt('2026-12-16T00:05:00', DEFAULT_TIMEZONE, nowMs);
+  assert.equal(afterMidnight.utcDatetime, '2026-12-15 18:35:00');
+
+  // Month-end & year-end boundary in IST
+  const yearEnd = parseRemindAt('2026-12-31T23:59:00', DEFAULT_TIMEZONE, nowMs);
+  assert.equal(yearEnd.utcDatetime, '2026-12-31 18:29:00');
+  const janEnd = parseRemindAt('2027-01-31T23:30:00', DEFAULT_TIMEZONE, nowMs);
+  assert.equal(janEnd.utcDatetime, '2027-01-31 18:00:00');
+});
+
+test('Human behaviour: change of mind supersedes prior draft, long text + emoji, duplicate same time, repeated snooze, no-LLM fire', async () => {
+  const db = createFakeRemindersDb();
+  const nowMs = Date.parse('2026-12-15T00:00:00Z');
+  const ctx = {
+    userId: 1,
+    conversationId: 77,
+    db,
+    callerRole: 'admin',
+    callerPhone: '15550001111',
+    agentMode: 'personal',
+    nowMs
+  };
+
+  // Change of mind: first draft superseded by second draft
+  const draft1 = await UniversalToolsRegistry.executeTool(
+    'reminders',
+    { action: 'create', title: 'Buy milk', remind_at: '2026-12-15T18:00:00' },
+    [remindersTool],
+    ctx
+  );
+  const draft2 = await UniversalToolsRegistry.executeTool(
+    'reminders',
+    { action: 'create', title: '💊 Take meds!', remind_at: '2026-12-15T19:00:00' },
+    [remindersTool],
+    ctx
+  );
+  assert.equal(db.state.pendingActions.find(p => p.action_code === draft1.action_code).status, 'cancelled');
+  assert.equal(db.state.pendingActions.find(p => p.action_code === draft2.action_code).status, 'pending');
+
+  const conf2 = await UniversalToolsRegistry.executeTool(
+    'confirm_pending_action',
+    { action_code: draft2.action_code },
+    [remindersTool],
+    ctx
+  );
+  assert.equal(conf2.success, true);
+
+  // Very long title (>255 chars) + duplicate same timestamp
+  const longTitle = 'A'.repeat(300);
+  const draft3 = await UniversalToolsRegistry.executeTool(
+    'reminders',
+    { action: 'create', title: longTitle, message: 'Full details preserved', remind_at: '2026-12-15T19:00:00' },
+    [remindersTool],
+    ctx
+  );
+  const conf3 = await UniversalToolsRegistry.executeTool(
+    'confirm_pending_action',
+    { action_code: draft3.action_code },
+    [remindersTool],
+    ctx
+  );
+  assert.equal(conf3.success, true);
+  assert.equal(db.state.reminders.length, 2);
+  assert.equal(db.state.reminders[1].title.length, 255);
+  assert.equal(db.state.reminders[1].message, 'Full details preserved');
+
+  // Fire both at 19:00 IST (13:30 UTC) — zero LLM dependency
+  const fireMs = Date.parse('2026-12-15T13:30:05Z');
+  const fired = await processDueReminders({ db, triggerQueue: () => {}, nowMs: fireMs });
+  assert.equal(fired.sent, 2);
+  assert.equal(db.state.messageQueue.length, 2);
+  assert.match(db.state.messageQueue[0].body, /💊 Take meds!/);
+
+  // Repeated snoozing on latest fired reminder: 10m -> fire -> 15m -> fire -> 1h
+  let t = fireMs + 10_000;
+  for (const [cmd, mins] of [['snooze 10m', 10], ['snooze 15m', 15], ['snooze 1h', 60]]) {
+    const sRes = await handleReminderChatCommand({
+      db, userId: 1, activeAgentMode: 'personal', isAdminCaller: true, pendingAction: null, consolidatedText: cmd, nowMs: t
+    });
+    assert.equal(sRes.handled, true);
+    t += mins * 60_000 + 1000;
+    const fRes = await processDueReminders({ db, triggerQueue: () => {}, nowMs: t });
+    assert.equal(fRes.sent, 1);
+  }
+  const snoozedRow = db.state.reminders[1];
+  assert.equal(snoozedRow.snooze_count, 3);
+});
