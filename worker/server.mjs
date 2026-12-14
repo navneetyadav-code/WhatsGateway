@@ -2725,7 +2725,8 @@ async function sendQueuedMessage(message) {
       }
       if (campRows[0].status === 'paused') {
         logger.info({ messageId: message.id, campaignId: payload.campaign_id }, 'Campaign is paused; deferring message send.');
-        await db.execute('UPDATE message_queue SET status = "queued", locked_at = NULL, locked_by = NULL, available_at = DATE_ADD(NOW(), INTERVAL 30 SECOND) WHERE id = ?', [message.id]);
+        // Do not burn delivery attempts while campaign is paused.
+        await db.execute('UPDATE message_queue SET status = "queued", attempts = GREATEST(attempts - 1, 0), locked_at = NULL, locked_by = NULL, available_at = DATE_ADD(NOW(), INTERVAL 30 SECOND) WHERE id = ?', [message.id]);
         return;
       }
     }
@@ -2835,6 +2836,17 @@ async function sendQueuedMessage(message) {
   if (currentQueueStatus[0] && currentQueueStatus[0].status === 'cancelled') {
     logger.info({ messageId: message.id }, 'Message was cancelled during pacing/humanize delay; aborting send.');
     return;
+  }
+  if (payload?.campaign_id) {
+    const [campNow] = await db.execute('SELECT status FROM campaigns WHERE id = ? LIMIT 1', [payload.campaign_id]);
+    if (campNow?.[0]?.status === 'cancelled') {
+      await db.execute('UPDATE message_queue SET status = "cancelled", error_message = "Campaign was cancelled" WHERE id = ?', [message.id]);
+      return;
+    }
+    if (campNow?.[0]?.status === 'paused') {
+      await db.execute('UPDATE message_queue SET status = "queued", attempts = GREATEST(attempts - 1, 0), locked_at = NULL, locked_by = NULL, available_at = DATE_ADD(NOW(), INTERVAL 30 SECOND) WHERE id = ?', [message.id]);
+      return;
+    }
   }
   if (currentQueueStatus[0] && ['sent', 'delivered', 'read'].includes(currentQueueStatus[0].status)) {
     logger.info({ messageId: message.id, status: currentQueueStatus[0].status }, 'Message already confirmed via async receipt reconciliation; skipping redundant resend.');
@@ -3078,7 +3090,7 @@ async function processWebhookQueueOnce() {
         const placeholders = jobIds.map(() => '?').join(',');
         await conn.execute(
           `UPDATE webhook_queue
-           SET status = 'processing', locked_at = NOW(), locked_by = ?
+           SET status = 'processing', locked_at = NOW(), locked_by = ?, attempts = attempts + 1
            WHERE id IN (${placeholders})`,
           [WORKER_ID, ...jobIds]
         );
@@ -3133,6 +3145,7 @@ async function markMessageSent(message, result, normalizedTo) {
     [message.user_id, normalizedTo, String(message.body).slice(0, 255), response]
   );
   await sendWebhook(message.user_id, {
+    event_id: `evt_sent_${message.id}`,
     event: 'message.sent',
     message_id: message.id,
     to: normalizedTo,
@@ -3164,8 +3177,7 @@ async function markMessageFailed(message, error, normalizedTo = null, isUncertai
   const isPermanent = errString.includes('not registered') ||
     errString.includes('Invalid recipient') ||
     errString.includes('opted out') ||
-    errString.includes('missing from storage') ||
-    errString.includes('invalid');
+    errString.includes('missing from storage');
   const finalFail = isPermanent || attempts >= maxAttempts;
   const nextStatus = finalFail ? 'failed' : 'queued';
   const baseDelay = Math.min(300, 5 * Math.pow(2, Math.max(0, attempts - 1)));
@@ -3191,6 +3203,7 @@ async function markMessageFailed(message, error, normalizedTo = null, isUncertai
       [message.user_id, normalizedTo || message.recipient, String(message.body).slice(0, 255), error]
     );
     await sendWebhook(message.user_id, {
+      event_id: `evt_failed_${message.id}`,
       event: 'message.failed',
       message_id: message.id,
       to: normalizedTo || message.recipient,
