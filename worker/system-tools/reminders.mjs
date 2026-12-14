@@ -14,12 +14,43 @@ import {
   formatDateTimeIST
 } from '../reminders.mjs';
 
+/**
+ * Deterministic fallback parser when the LLM puts an action reminder into title/message
+ * without populating action_type / action_recipient_name / action_message.
+ * Never triggers on plain reminders like "Call Mom" or "Drink water".
+ */
+export function inferWhatsAppActionFromText(title = '', message = '') {
+  const candidates = [
+    String(message || '').trim(),
+    String(title || '').trim(),
+    [title, message].map(s => String(s || '').trim()).filter(Boolean).join(' ')
+  ].filter(Boolean);
+
+  for (const text of candidates) {
+    // English: "message Shivam that meeting is tomorrow", "send whatsapp to Shivam saying hello"
+    let m = text.match(/^(?:remind(?:\s+me)?(?:\s+to)?\s+)?(?:to\s+)?(?:send\s+(?:a\s+)?(?:whatsapp\s+)?(?:message|msg)\s+to|message|msg|whatsapp|text|ping)\s+([A-Za-z][A-Za-z0-9 ._-]{0,40}?)\s+(?:that|saying|:|-)\s+(.+)$/i);
+    if (m) {
+      const recipient = m[1].trim();
+      const body = m[2].trim();
+      if (recipient && body) return { recipient_name: recipient, message: body };
+    }
+    // Hinglish: "Shivam ko message karna ki kal meeting hai"
+    m = text.match(/^([A-Za-z][A-Za-z0-9 ._-]{0,40}?)\s+ko\s+(?:whatsapp\s+)?(?:message|msg)\s+(?:karna|bhejna|bhej\s+dena|kar\s+dena)\s+(?:ki|ke|:)\s+(.+)$/i);
+    if (m) {
+      const recipient = m[1].trim();
+      const body = m[2].trim();
+      if (recipient && body) return { recipient_name: recipient, message: body };
+    }
+  }
+  return null;
+}
+
 export const remindersTool = {
   tool_slug: 'reminders',
   agent_mode: 'personal',
   display_name: 'Reminders',
   category: 'system_tool',
-  description: 'Creates, lists, reschedules, cancels, stops repeat, or snoozes personal WhatsApp reminders. Convert natural language (including Hinglish like "kal subah 9 baje", "roz subah 9 baje", "har Monday", "mahine ki 1 tarikh", "mere reminders dikhao", "2 wala cancel karo", "time badal do") into structured actions, ISO-8601 datetimes (default timezone Asia/Calcutta), and repeat_rule ("daily", "weekdays", "weekly", "weekly:mon".."weekly:sun", "monthly"). Creating, cancelling, stopping repeat, or rescheduling stages a draft for confirmation.',
+  description: 'Creates, lists, reschedules, cancels, stops repeat, or snoozes personal WhatsApp reminders. Convert natural language (including Hinglish like "kal subah 9 baje", "roz subah 9 baje", "har Monday", "mahine ki 1 tarikh", "mere reminders dikhao", "2 wala cancel karo", "time badal do") into structured actions, ISO-8601 datetimes (default timezone Asia/Calcutta), and repeat_rule ("daily", "weekdays", "weekly", "weekly:mon".."weekly:sun", "monthly"). For action-linked reminders to message someone later (e.g. "message Shivam that meeting is tomorrow" -> action_type="send_whatsapp", action_recipient_name="Shivam", action_message="Meeting is tomorrow"; or "Shivam ko message karna ki kal meeting hai" -> action_type="send_whatsapp", action_recipient_name="Shivam", action_message="Kal meeting hai"), ALWAYS populate action_type, action_recipient_name/action_phone, and action_message so a WhatsApp draft is staged at fire time. Creating, cancelling, stopping repeat, or rescheduling stages a draft for confirmation.',
   rbac_roles: ['admin'],
   requires_confirmation: (args) => {
     const action = String(args?.action || 'create').trim().toLowerCase();
@@ -152,6 +183,12 @@ export const remindersTool = {
           ...(aPhone ? { phone: aPhone } : {}),
           message: aMsg
         };
+      } else {
+        const inferred = inferWhatsAppActionFromText(title, args.message || '');
+        if (inferred) {
+          actionType = 'send_whatsapp';
+          actionPayload = inferred;
+        }
       }
 
       const prepared = {
