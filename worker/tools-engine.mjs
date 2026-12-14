@@ -966,7 +966,8 @@ export class UniversalToolsRegistry {
             db,
             callerRole,
             agentMode: context.agentMode || null,
-            conversationId: context.conversationId || 0
+            conversationId: context.conversationId || 0,
+            ...(context.nowMs !== undefined ? { nowMs: context.nowMs } : {})
           });
         } catch (prepErr) {
           const errPayload = { error: `Tool "${toolName}" preparation failed: ${prepErr.message}` };

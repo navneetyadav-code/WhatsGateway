@@ -124,7 +124,8 @@ jobs:
             tests/opt-out-commands.test.mjs \
             tests/live-test-bugs.test.mjs \
             tests/provider-failure-fallback.test.mjs \
-            tests/provider-key-rotation.test.mjs
+            tests/provider-key-rotation.test.mjs \
+            tests/reminders-phase1.test.mjs
 
   docker-ci:
     name: Docker & Compose Build Check

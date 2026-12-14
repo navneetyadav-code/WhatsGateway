@@ -1,0 +1,625 @@
+import crypto from 'node:crypto';
+
+export const DEFAULT_TIMEZONE = 'Asia/Calcutta';
+export const MISSED_EXPIRE_MS = 24 * 60 * 60 * 1000;
+export const DELAYED_NOTE_MS = 5 * 60 * 1000;
+export const STALE_CLAIM_MS = 2 * 60 * 1000;
+export const DEFAULT_SNOOZE_MINUTES = 10;
+export const MAX_SNOOZE_MINUTES = 7 * 24 * 60;
+
+const IST_TIMEZONES = new Set(['Asia/Calcutta', 'Asia/Kolkata']);
+
+/**
+ * Validates whether a string is a supported IANA timezone.
+ */
+export function isValidTimezone(tz) {
+  if (!tz || typeof tz !== 'string') return false;
+  try {
+    Intl.DateTimeFormat('en-US', { timeZone: tz.trim() });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Formats a UTC millisecond timestamp into MySQL/TiDB UTC DATETIME ('YYYY-MM-DD HH:MM:SS').
+ */
+export function toMysqlUtcDatetime(ms) {
+  const d = new Date(ms);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ` +
+    `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
+}
+
+/**
+ * Parses a MySQL/TiDB DATETIME value (Date or 'YYYY-MM-DD HH:MM:SS' UTC string) into UTC ms.
+ */
+export function fromMysqlUtcDatetime(val) {
+  if (val instanceof Date) return val.getTime();
+  if (typeof val === 'number') return val;
+  const s = String(val || '').trim();
+  if (!s) return NaN;
+  if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(s)) {
+    return Date.parse(s.replace(' ', 'T') + 'Z');
+  }
+  return Date.parse(s);
+}
+
+/**
+ * Computes the UTC offset in milliseconds for an IANA timezone at a given UTC timestamp.
+ */
+function getTimezoneOffsetMs(utcMs, timeZone) {
+  const dtf = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false
+  });
+  const parts = {};
+  for (const p of dtf.formatToParts(new Date(utcMs))) {
+    if (p.type !== 'literal') parts[p.type] = p.value;
+  }
+  const hour = parts.hour === '24' ? '00' : parts.hour;
+  const asUtc = Date.UTC(
+    Number(parts.year),
+    Number(parts.month) - 1,
+    Number(parts.day),
+    Number(hour),
+    Number(parts.minute),
+    Number(parts.second)
+  );
+  return asUtc - utcMs;
+}
+
+/**
+ * Parses an ISO-like datetime string into UTC ms.
+ * - Explicit offset ('Z', '+05:30', '-04:00') is respected directly.
+ * - Naive local datetime ('YYYY-MM-DDTHH:mm(:ss)') is interpreted in `timezone` (default Asia/Calcutta).
+ * - Rejects invalid or past timestamps (<= nowMs).
+ */
+export function parseRemindAt(input, timezone = DEFAULT_TIMEZONE, nowMs = Date.now()) {
+  const tz = String(timezone || DEFAULT_TIMEZONE).trim() || DEFAULT_TIMEZONE;
+  if (!isValidTimezone(tz)) {
+    return { error: `Invalid timezone "${tz}". Use an IANA timezone like "Asia/Calcutta".` };
+  }
+
+  const raw = String(input || '').trim();
+  if (!raw) {
+    return { error: 'Reminder date/time (remind_at) is required.' };
+  }
+
+  let utcMs = NaN;
+  const hasExplicitOffset = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw);
+  if (hasExplicitOffset) {
+    utcMs = Date.parse(raw);
+  } else {
+    const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?$/);
+    if (m) {
+      const year = Number(m[1]);
+      const month = Number(m[2]);
+      const day = Number(m[3]);
+      const hour = Number(m[4] ?? 9);
+      const minute = Number(m[5] ?? 0);
+      const second = Number(m[6] ?? 0);
+      if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) {
+        return { error: `Invalid date/time "${raw}".` };
+      }
+      const wallUtc = Date.UTC(year, month - 1, day, hour, minute, second);
+      const offset1 = getTimezoneOffsetMs(wallUtc, tz);
+      const approxUtc = wallUtc - offset1;
+      const offset2 = getTimezoneOffsetMs(approxUtc, tz);
+      utcMs = wallUtc - offset2;
+    } else {
+      utcMs = Date.parse(raw);
+    }
+  }
+
+  if (!Number.isFinite(utcMs)) {
+    return { error: `Could not parse reminder date/time "${raw}". Provide an ISO-8601 datetime.` };
+  }
+
+  if (utcMs <= nowMs) {
+    return { error: `Reminder time (${formatDateTimeIST(utcMs, tz)}) must be in the future.` };
+  }
+
+  return {
+    utcMs,
+    utcDatetime: toMysqlUtcDatetime(utcMs),
+    timezone: tz,
+    formattedIst: formatDateTimeIST(utcMs, tz)
+  };
+}
+
+/**
+ * Formats a UTC ms timestamp or Date into a human-readable IST (or specified timezone) string.
+ */
+export function formatDateTimeIST(msOrDate, timezone = DEFAULT_TIMEZONE) {
+  const ms = fromMysqlUtcDatetime(msOrDate);
+  if (!Number.isFinite(ms)) return String(msOrDate || '');
+  const tz = isValidTimezone(timezone) ? timezone : DEFAULT_TIMEZONE;
+  const formatted = new Intl.DateTimeFormat('en-IN', {
+    timeZone: tz,
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true
+  }).format(new Date(ms));
+
+  if (IST_TIMEZONES.has(tz)) {
+    return `${formatted} IST`;
+  }
+  return `${formatted} (${tz})`;
+}
+
+/**
+ * Normalizes digits-only phone and validates minimum length.
+ */
+export function normalizePhoneDigits(phone) {
+  const digits = String(phone || '').replace(/[^\d]/g, '');
+  return digits.length >= 8 ? digits : '';
+}
+
+/**
+ * Resolves the owner's WhatsApp phone digits from context or users table.
+ */
+export async function resolveOwnerPhone(db, userId, ctx = {}) {
+  const fromCaller = normalizePhoneDigits(ctx.callerPhone);
+  if (fromCaller) return fromCaller;
+
+  if (Array.isArray(ctx.ownerNotifyPhones)) {
+    for (const p of ctx.ownerNotifyPhones) {
+      const digits = normalizePhoneDigits(p);
+      if (digits) return digits;
+    }
+  }
+
+  if (db && userId) {
+    const [rows] = await db.execute('SELECT phone FROM users WHERE id = ? LIMIT 1', [userId]);
+    if (rows && rows[0]?.phone) {
+      const digits = normalizePhoneDigits(rows[0].phone);
+      if (digits) return digits;
+    }
+  }
+  return '';
+}
+
+/**
+ * Creates a pending reminder in the database.
+ */
+export async function createReminder(db, {
+  userId,
+  conversationId = null,
+  recipientPhone,
+  title,
+  message = null,
+  remindAtUtc,
+  timezone = DEFAULT_TIMEZONE,
+  repeatRule = null
+}) {
+  const cleanTitle = String(title || '').trim().slice(0, 255);
+  if (!cleanTitle) {
+    return { error: 'Reminder title is required.' };
+  }
+  const phone = normalizePhoneDigits(recipientPhone);
+  if (!phone) {
+    return { error: 'Owner WhatsApp phone number is required to deliver reminders.' };
+  }
+
+  const [res] = await db.execute(
+    `INSERT INTO ai_reminders
+     (user_id, conversation_id, recipient_phone, title, message, remind_at, timezone, repeat_rule, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+    [
+      userId,
+      conversationId || null,
+      phone,
+      cleanTitle,
+      message ? String(message).trim() : null,
+      remindAtUtc,
+      timezone || DEFAULT_TIMEZONE,
+      repeatRule ? String(repeatRule).trim().slice(0, 64) : null
+    ]
+  );
+
+  return {
+    id: res.insertId,
+    title: cleanTitle,
+    remindAtUtc,
+    timezone: timezone || DEFAULT_TIMEZONE
+  };
+}
+
+/**
+ * Cancels a pending/snoozed reminder by explicit ID or title reference (scoped to user_id).
+ */
+export async function cancelReminderByIdOrRef(db, userId, { reminderId = null, reference = '' } = {}) {
+  if (!db || !userId) return { error: 'User and database context are required.' };
+
+  if (reminderId) {
+    const [res] = await db.execute(
+      `UPDATE ai_reminders
+       SET status = 'cancelled', claim_token = NULL
+       WHERE id = ? AND user_id = ? AND status IN ('pending', 'snoozed')`,
+      [Number(reminderId), userId]
+    );
+    if (!res || res.affectedRows === 0) {
+      return { error: `No active pending reminder found with ID #${reminderId}.` };
+    }
+    return { cancelled: true, cancelledCount: res.affectedRows, reminderId: Number(reminderId) };
+  }
+
+  const ref = String(reference || '').trim();
+  if (!ref) {
+    return { error: 'Please specify which reminder to cancel (ID or title keywords).' };
+  }
+
+  const [matches] = await db.execute(
+    `SELECT id, title, remind_at, timezone
+     FROM ai_reminders
+     WHERE user_id = ? AND status IN ('pending', 'snoozed') AND LOWER(title) LIKE ?
+     ORDER BY remind_at ASC
+     LIMIT 5`,
+    [userId, `%${ref.toLowerCase()}%`]
+  );
+
+  if (!matches || matches.length === 0) {
+    return { error: `No active pending reminder found matching "${ref}".` };
+  }
+
+  const target = matches[0];
+  const [upd] = await db.execute(
+    `UPDATE ai_reminders
+     SET status = 'cancelled', claim_token = NULL
+     WHERE id = ? AND user_id = ? AND status IN ('pending', 'snoozed')`,
+    [target.id, userId]
+  );
+
+  if (!upd || upd.affectedRows === 0) {
+    return { error: `Reminder "${target.title}" could not be cancelled (already processed).` };
+  }
+
+  return {
+    cancelled: true,
+    cancelledCount: 1,
+    reminderId: target.id,
+    title: target.title,
+    formattedIst: formatDateTimeIST(target.remind_at, target.timezone || DEFAULT_TIMEZONE)
+  };
+}
+
+/**
+ * Snoozes a reminder by `minutes` from `nowMs`, resetting status to 'pending' and sent_at to NULL.
+ */
+export async function snoozeReminder(db, userId, { reminderId = null, minutes = DEFAULT_SNOOZE_MINUTES, nowMs = Date.now() } = {}) {
+  if (!db || !userId) return { error: 'User and database context are required.' };
+
+  const mins = Math.max(1, Math.min(MAX_SNOOZE_MINUTES, Number(minutes) || DEFAULT_SNOOZE_MINUTES));
+  let target = null;
+
+  if (reminderId) {
+    const [rows] = await db.execute(
+      `SELECT id, title, timezone, status
+       FROM ai_reminders
+       WHERE id = ? AND user_id = ? AND status IN ('sent', 'pending', 'snoozed')
+       LIMIT 1`,
+      [Number(reminderId), userId]
+    );
+    target = rows?.[0] || null;
+  } else {
+    const sixHoursAgoUtc = toMysqlUtcDatetime(nowMs - 6 * 60 * 60 * 1000);
+    const [rows] = await db.execute(
+      `SELECT id, title, timezone, status
+       FROM ai_reminders
+       WHERE user_id = ? AND status = 'sent' AND sent_at >= ?
+       ORDER BY sent_at DESC, id DESC
+       LIMIT 1`,
+      [userId, sixHoursAgoUtc]
+    );
+    target = rows?.[0] || null;
+  }
+
+  if (!target) {
+    return { error: 'No recent reminder found to snooze.' };
+  }
+
+  const nextMs = nowMs + mins * 60 * 1000;
+  const nextUtc = toMysqlUtcDatetime(nextMs);
+  const tz = target.timezone || DEFAULT_TIMEZONE;
+
+  const [upd] = await db.execute(
+    `UPDATE ai_reminders
+     SET status = 'pending',
+         remind_at = ?,
+         sent_at = NULL,
+         claim_token = NULL,
+         claimed_at = NULL,
+         snooze_count = snooze_count + 1
+     WHERE id = ? AND user_id = ?`,
+    [nextUtc, target.id, userId]
+  );
+
+  if (!upd || upd.affectedRows === 0) {
+    return { error: 'Failed to snooze reminder.' };
+  }
+
+  return {
+    snoozed: true,
+    reminderId: target.id,
+    title: target.title,
+    minutes: mins,
+    remindAtUtc: nextUtc,
+    formattedIst: formatDateTimeIST(nextMs, tz)
+  };
+}
+
+/**
+ * Formats the outbound WhatsApp text for a fired reminder.
+ */
+export function formatFiredReminderText(reminder, nowMs = Date.now()) {
+  const scheduledMs = fromMysqlUtcDatetime(reminder.remind_at);
+  const tz = reminder.timezone || DEFAULT_TIMEZONE;
+  const delayedByMs = Number.isFinite(scheduledMs) ? (nowMs - scheduledMs) : 0;
+  const isDelayed = delayedByMs > DELAYED_NOTE_MS;
+
+  const lines = [
+    isDelayed ? '⏰ *Reminder (Delayed)*' : '⏰ *Reminder*',
+    `*${reminder.title}*`
+  ];
+  if (reminder.message && String(reminder.message).trim() && String(reminder.message).trim() !== reminder.title) {
+    lines.push(String(reminder.message).trim());
+  }
+  if (isDelayed) {
+    lines.push(`_Scheduled for ${formatDateTimeIST(scheduledMs, tz)}_`);
+  }
+  lines.push('');
+  lines.push('Reply *"snooze 10m"* to snooze or *"cancel"* to dismiss.');
+  return lines.join('\n');
+}
+
+/**
+ * Polls due reminders, claims each atomically, enqueues priority-10 WhatsApp delivery,
+ * and marks sent exactly once. Recovers stale 'processing' claims on restart.
+ */
+export async function processDueReminders({
+  db,
+  triggerQueue = () => {},
+  nowMs = Date.now(),
+  logger = console,
+  instanceId = null
+} = {}) {
+  if (!db) return { claimed: 0, sent: 0, expired: 0, recovered: 0 };
+
+  const nowUtc = toMysqlUtcDatetime(nowMs);
+  const staleBeforeUtc = toMysqlUtcDatetime(nowMs - STALE_CLAIM_MS);
+
+  // 1. Restart / crash recovery: reclaim stale 'processing' rows that never completed send
+  let recovered = 0;
+  try {
+    const [recRes] = await db.execute(
+      `UPDATE ai_reminders
+       SET status = 'pending', claim_token = NULL, claimed_at = NULL
+       WHERE status = 'processing' AND sent_at IS NULL AND claimed_at < ?`,
+      [staleBeforeUtc]
+    );
+    recovered = Number(recRes?.affectedRows || 0);
+  } catch (err) {
+    logger.warn?.({ err: err.message }, '[Reminders] Failed stale claim recovery');
+  }
+
+  // 2. Fetch candidate due reminders
+  const [dueRows] = await db.execute(
+    `SELECT * FROM ai_reminders
+     WHERE status = 'pending' AND remind_at <= ?
+     ORDER BY remind_at ASC
+     LIMIT 20`,
+    [nowUtc]
+  );
+
+  if (!dueRows || dueRows.length === 0) {
+    return { claimed: 0, sent: 0, expired: 0, recovered };
+  }
+
+  let claimed = 0;
+  let sent = 0;
+  let expired = 0;
+  const triggeredUsers = new Set();
+
+  for (const row of dueRows) {
+    const claimToken = `${instanceId || 'worker'}-${crypto.randomUUID()}`;
+    const [claimRes] = await db.execute(
+      `UPDATE ai_reminders
+       SET status = 'processing', claim_token = ?, claimed_at = ?
+       WHERE id = ? AND status = 'pending' AND sent_at IS NULL`,
+      [claimToken, nowUtc, row.id]
+    );
+
+    if (!claimRes || claimRes.affectedRows !== 1) {
+      continue;
+    }
+    claimed++;
+
+    const scheduledMs = fromMysqlUtcDatetime(row.remind_at);
+    if (Number.isFinite(scheduledMs) && (nowMs - scheduledMs) > MISSED_EXPIRE_MS) {
+      await db.execute(
+        `UPDATE ai_reminders
+         SET status = 'expired', claim_token = NULL, error_message = ?
+         WHERE id = ? AND claim_token = ?`,
+        ['Missed by more than 24 hours during downtime', row.id, claimToken]
+      );
+      expired++;
+      continue;
+    }
+
+    const phone = normalizePhoneDigits(row.recipient_phone) || await resolveOwnerPhone(db, row.user_id);
+    if (!phone) {
+      await db.execute(
+        `UPDATE ai_reminders
+         SET status = 'failed', claim_token = NULL, error_message = ?
+         WHERE id = ? AND claim_token = ?`,
+        ['No owner WhatsApp phone configured', row.id, claimToken]
+      );
+      continue;
+    }
+
+    const body = formatFiredReminderText(row, nowMs);
+    const recipientJid = `${phone}@s.whatsapp.net`;
+    const payload = JSON.stringify({
+      source: 'reminder',
+      reminder_id: row.id,
+      conversation_id: row.conversation_id || null,
+      type: 'text'
+    });
+
+    await db.execute(
+      `INSERT INTO message_queue
+       (user_id, api_key_id, recipient, normalized_recipient, message_type, body, payload, priority, status)
+       VALUES (?, NULL, ?, ?, 'text', ?, ?, 10, 'queued')`,
+      [row.user_id, recipientJid, phone, body, payload]
+    );
+
+    await db.execute(
+      `UPDATE ai_reminders
+       SET status = 'sent', sent_at = ?, claim_token = NULL
+       WHERE id = ? AND claim_token = ?`,
+      [nowUtc, row.id, claimToken]
+    );
+
+    sent++;
+    triggeredUsers.add(String(row.user_id));
+  }
+
+  for (const uid of triggeredUsers) {
+    try {
+      triggerQueue(uid);
+    } catch (_) {}
+  }
+
+  return { claimed, sent, expired, recovered };
+}
+
+/**
+ * Parses a snooze duration string like "10m", "15 min", "1h", "2 hours", or bare "snooze".
+ * Returns minutes or null if not a snooze command.
+ */
+export function parseSnoozeCommand(text) {
+  const trimmed = String(text || '').trim().toLowerCase().replace(/[.!?]+$/g, '');
+  if (trimmed === 'snooze') return DEFAULT_SNOOZE_MINUTES;
+  const m = trimmed.match(/^snooze\s+(\d+)\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours)?$/i);
+  if (!m) return null;
+  const value = Number(m[1]);
+  if (!Number.isFinite(value) || value <= 0) return null;
+  const unit = (m[2] || 'm').toLowerCase();
+  return unit.startsWith('h') ? value * 60 : value;
+}
+
+/**
+ * Deterministic chat command handler for replying "snooze 10m" or "cancel" to a fired reminder.
+ * Enforces Personal mode + Admin caller isolation and yields to any active pendingAction.
+ */
+export async function handleReminderChatCommand({
+  db,
+  userId,
+  activeAgentMode,
+  isAdminCaller,
+  pendingAction,
+  consolidatedText,
+  nowMs = Date.now()
+} = {}) {
+  if (!db || !userId || activeAgentMode !== 'personal' || !isAdminCaller) {
+    return { handled: false };
+  }
+  if (pendingAction && pendingAction.status === 'pending') {
+    return { handled: false };
+  }
+
+  const trimmed = String(consolidatedText || '').trim();
+  if (!trimmed) return { handled: false };
+
+  const snoozeMinutes = parseSnoozeCommand(trimmed);
+  if (snoozeMinutes !== null) {
+    const res = await snoozeReminder(db, userId, { minutes: snoozeMinutes, nowMs });
+    if (res.error) {
+      return { handled: false };
+    }
+    return {
+      handled: true,
+      replyText: `😴 *Snoozed*\n"${res.title}" rescheduled for ${res.formattedIst}.`
+    };
+  }
+
+  const lower = trimmed.toLowerCase().replace(/[.!?]+$/g, '');
+  if (/^(cancel|dismiss|stop reminder|cancel reminder)$/i.test(lower)) {
+    const thirtyMinsAgoUtc = toMysqlUtcDatetime(nowMs - 30 * 60 * 1000);
+    const [recentSent] = await db.execute(
+      `SELECT id, title FROM ai_reminders
+       WHERE user_id = ? AND status = 'sent' AND sent_at >= ?
+       ORDER BY sent_at DESC, id DESC LIMIT 1`,
+      [userId, thirtyMinsAgoUtc]
+    );
+    if (recentSent && recentSent.length > 0) {
+      const target = recentSent[0];
+      await db.execute(
+        `UPDATE ai_reminders SET status = 'cancelled', claim_token = NULL WHERE id = ? AND user_id = ?`,
+        [target.id, userId]
+      );
+      return {
+        handled: true,
+        replyText: `🗑️ *Reminder Dismissed*\n"${target.title}" has been dismissed.`
+      };
+    }
+  }
+
+  return { handled: false };
+}
+
+/**
+ * Starts the background reminder polling loop in the worker.
+ */
+export function startReminderScheduler({
+  db,
+  triggerUserQueue = () => {},
+  logger = console,
+  pollMs = 15000
+} = {}) {
+  let running = false;
+  const instanceId = `w-${process.pid}`;
+
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const stats = await processDueReminders({
+        db,
+        triggerQueue: triggerUserQueue,
+        logger,
+        instanceId
+      });
+      if (stats.sent > 0 || stats.recovered > 0 || stats.expired > 0) {
+        logger.info?.(stats, '[Reminders] Scheduler tick processed reminders');
+      }
+    } catch (err) {
+      logger.error?.({ err: err.message }, '[Reminders] Scheduler tick error');
+    } finally {
+      running = false;
+    }
+  };
+
+  const startupTimer = setTimeout(tick, 2000);
+  const interval = setInterval(tick, pollMs);
+
+  return {
+    tick,
+    stop: () => {
+      clearTimeout(startupTimer);
+      clearInterval(interval);
+    }
+  };
+}
