@@ -6,6 +6,7 @@ import {
   normalizeDigits,
   maskPhoneNumber
 } from '../contacts.mjs';
+import { BOT_SUPERIOR_PRIORITY } from '../queue-priority.mjs';
 
 export const sendWhatsappTool = {
   tool_slug: 'send_whatsapp',
@@ -195,8 +196,8 @@ export const sendWhatsappTool = {
     });
     const [insertRes] = await db.execute(
       `INSERT INTO message_queue (user_id, api_key_id, recipient, normalized_recipient, message_type, body, payload, priority, status)
-       VALUES (?, NULL, ?, ?, 'text', ?, ?, 10, 'queued')`,
-      [userId, jid, stagedPhone, message, payload]
+       VALUES (?, NULL, ?, ?, 'text', ?, ?, ?, 'queued')`,
+      [userId, jid, stagedPhone, message, payload, BOT_SUPERIOR_PRIORITY]
     );
     const queueId = insertRes?.insertId ?? null;
     if (typeof ctx.triggerQueue === 'function') {
