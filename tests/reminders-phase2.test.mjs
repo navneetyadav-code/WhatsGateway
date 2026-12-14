@@ -79,7 +79,7 @@ function createPhase2MockDb() {
         return [{ affectedRows: 1 }];
       }
 
-      if (q.startsWith('SELECT id, title, message, remind_at, timezone, status, recipient_jid, recipient_phone FROM ai_reminders')) {
+      if (q.startsWith('SELECT id, title, message, remind_at, timezone, repeat_rule, status, recipient_jid, recipient_phone FROM ai_reminders')) {
         const userId = params[0];
         const rows = state.reminders
           .filter(r => r.user_id === userId && ['pending', 'snoozed'].includes(r.status) && matchesOrigin(r, q, params))
