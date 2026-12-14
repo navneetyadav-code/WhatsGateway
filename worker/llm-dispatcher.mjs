@@ -78,7 +78,10 @@ async function executeToolWithAcl(fnName, fnArgs, userTools, toolsContext) {
   if (!budget.allowed) {
     return { error: 'Per-user tool call budget exceeded. Please try again shortly.' };
   }
-  if (toolsContext?.__turnTracker) {
+  // Only mutating executions block cascade retry: a read-only lookup
+  // (e.g. contacts search) followed by a provider timeout must still
+  // fall through to the next provider, not die silently.
+  if (toolsContext?.__turnTracker && !toolObj?.read_only) {
     toolsContext.__turnTracker.executedCount += 1;
   }
   const rawResult = await UniversalToolsRegistry.executeTool(fnName, fnArgs, userTools, toolsContext);

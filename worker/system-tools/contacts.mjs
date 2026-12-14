@@ -24,6 +24,7 @@ export const contactsTool = {
   description: 'Read-only lookup over your saved contacts: search by name/phone/notes, list contacts (masked numbers), get a single contact (full number), or count contacts.',
   rbac_roles: ['admin'],
   requires_confirmation: false,
+  read_only: true,
   semantic_keywords: 'contacts directory search lookup phone number count list',
   timeout_ms: 8000,
   max_retries: 0,
