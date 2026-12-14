@@ -804,10 +804,24 @@ export class UniversalToolsRegistry {
     return declarations;
   }
 
+  static stripNullishArgs(rawArgs) {
+    if (!rawArgs || typeof rawArgs !== 'object' || Array.isArray(rawArgs)) {
+      return rawArgs || {};
+    }
+    const cleaned = {};
+    for (const [k, v] of Object.entries(rawArgs)) {
+      if (v !== null && v !== undefined) {
+        cleaned[k] = v;
+      }
+    }
+    return cleaned;
+  }
+
   /**
    * Dispatches and executes tool dynamically by slug
    */
-  static async executeTool(toolName, args, tools = [], context = {}) {
+  static async executeTool(toolName, rawArgs, tools = [], context = {}) {
+    const args = UniversalToolsRegistry.stripNullishArgs(rawArgs);
     const startTime = Date.now();
     const callerRole = context.callerRole || 'guest';
     const userId = context.userId;

@@ -52,7 +52,7 @@ export const sendWhatsappTool = {
       return { error: 'Message text is required.' };
     }
 
-    const rawExplicitPhone = String(args.phone || '').trim();
+    const rawExplicitPhone = String(args.phone || args.recipient_phone || '').trim();
     const normalizedExplicit = rawExplicitPhone ? normalizePhone(rawExplicitPhone) : '';
     const explicitDigits = normalizeDigits(normalizedExplicit || rawExplicitPhone);
     if (explicitDigits.length >= 7) {

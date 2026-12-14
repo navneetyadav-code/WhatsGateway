@@ -11,17 +11,28 @@ import { scrubSecrets, validateToolAcl } from './ai-security.mjs';
 import { truncateToolOutput, userAiBudget } from './prompt-guard.mjs';
 import { assertSafeWebhookUrl } from './ssrf-validator.mjs';
 
-function sanitizeJsonSchemaForOpenAi(schema) {
+export function sanitizeJsonSchemaForOpenAi(schema, isOptionalProp = false) {
   if (!schema || typeof schema !== 'object') {
     return { type: 'object', properties: {} };
   }
+  const requiredSet = Array.isArray(schema.required) ? new Set(schema.required) : null;
   const clean = Array.isArray(schema) ? [] : {};
   for (const [k, v] of Object.entries(schema)) {
     if (k === 'type' && typeof v === 'string') {
       const lower = v.toLowerCase();
-      clean[k] = ['string', 'number', 'integer', 'boolean', 'array', 'object', 'null'].includes(lower) ? lower : 'string';
+      const mapped = ['string', 'number', 'integer', 'boolean', 'array', 'object', 'null'].includes(lower) ? lower : 'string';
+      clean[k] = (isOptionalProp && ['string', 'number', 'integer', 'boolean'].includes(mapped))
+        ? [mapped, 'null']
+        : mapped;
+    } else if (k === 'properties' && v && typeof v === 'object' && !Array.isArray(v)) {
+      const props = {};
+      for (const [propName, propSchema] of Object.entries(v)) {
+        const optional = requiredSet ? !requiredSet.has(propName) : true;
+        props[propName] = sanitizeJsonSchemaForOpenAi(propSchema, optional);
+      }
+      clean[k] = props;
     } else if (v && typeof v === 'object') {
-      clean[k] = sanitizeJsonSchemaForOpenAi(v);
+      clean[k] = sanitizeJsonSchemaForOpenAi(v, false);
     } else {
       clean[k] = v;
     }

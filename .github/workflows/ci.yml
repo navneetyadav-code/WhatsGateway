@@ -122,7 +122,8 @@ jobs:
             tests/message-status-tracking.test.mjs \
             tests/rag-retrieval-pagination.test.mjs \
             tests/opt-out-commands.test.mjs \
-            tests/live-test-bugs.test.mjs
+            tests/live-test-bugs.test.mjs \
+            tests/provider-failure-fallback.test.mjs
 
   docker-ci:
     name: Docker & Compose Build Check

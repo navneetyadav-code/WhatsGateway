@@ -45,6 +45,10 @@ import {
   handleInboundOptAndSelfHeal
 } from './opt-out.mjs';
 import { handlePendingClarificationOrHelp } from './pending-clarification.mjs';
+import { mapBaileysStatus, isEnumTruncationError } from './status-update.mjs';
+import { ProviderFallbackTracker, PROVIDER_FAILURE_FALLBACK_TEXT } from './provider-fallback.mjs';
+
+const providerFallbackTracker = new ProviderFallbackTracker();
 import {
   restoreSessionFromDb,
   clearSessionFromDb,
@@ -1338,7 +1342,6 @@ async function handleMessageStatusUpdate(userId, providerMessageId, newStatus, t
   }
 
   // 2. Monotonic state order: queued -> processing -> sent -> delivered -> read
-  // Never downgrade a read message to delivered
   if (msg.status === 'read') {
     return;
   }
@@ -1347,22 +1350,38 @@ async function handleMessageStatusUpdate(userId, providerMessageId, newStatus, t
   }
 
   if (newStatus === 'delivered') {
-    const [res] = await db.execute(
-      `UPDATE message_queue
-       SET status = 'delivered',
-           delivered_at = COALESCE(delivered_at, NOW())
-       WHERE id = ? AND status IN ('queued', 'processing', 'sent')`,
-      [msg.id]
-    );
+    if (msg.delivered_at) return;
+    let res;
+    try {
+      [res] = await db.execute(
+        `UPDATE message_queue
+         SET status = 'delivered',
+             delivered_at = COALESCE(delivered_at, NOW())
+         WHERE id = ? AND status IN ('queued', 'processing', 'sent')`,
+        [msg.id]
+      );
+    } catch (err) {
+      if (!isEnumTruncationError(err)) throw err;
+      [res] = await db.execute(
+        `UPDATE message_queue
+         SET delivered_at = COALESCE(delivered_at, NOW())
+         WHERE id = ? AND delivered_at IS NULL AND status IN ('queued', 'processing', 'sent')`,
+        [msg.id]
+      );
+    }
 
     if (res.affectedRows > 0) {
-      await db.execute(
-        `UPDATE message_logs
-         SET status = 'delivered'
-         WHERE user_id = ? AND recipient = ? AND status IN ('queued', 'sent')
-         ORDER BY id DESC LIMIT 1`,
-        [userId, msg.normalized_recipient || msg.recipient]
-      );
+      try {
+        await db.execute(
+          `UPDATE message_logs
+           SET status = 'delivered'
+           WHERE user_id = ? AND recipient = ? AND status IN ('queued', 'sent')
+           ORDER BY id DESC LIMIT 1`,
+          [userId, msg.normalized_recipient || msg.recipient]
+        );
+      } catch (err) {
+        if (!isEnumTruncationError(err)) throw err;
+      }
 
       await enqueueWebhookEvent(userId, 'message.delivered', {
         message_id: msg.id,
@@ -1373,23 +1392,40 @@ async function handleMessageStatusUpdate(userId, providerMessageId, newStatus, t
       }, msg.id);
     }
   } else if (newStatus === 'read') {
-    const [res] = await db.execute(
-      `UPDATE message_queue
-       SET status = 'read',
-           read_at = COALESCE(read_at, NOW()),
-           delivered_at = COALESCE(delivered_at, NOW())
-       WHERE id = ? AND status IN ('queued', 'processing', 'sent', 'delivered')`,
-      [msg.id]
-    );
+    if (msg.read_at) return;
+    let res;
+    try {
+      [res] = await db.execute(
+        `UPDATE message_queue
+         SET status = 'read',
+             read_at = COALESCE(read_at, NOW()),
+             delivered_at = COALESCE(delivered_at, NOW())
+         WHERE id = ? AND status IN ('queued', 'processing', 'sent', 'delivered')`,
+        [msg.id]
+      );
+    } catch (err) {
+      if (!isEnumTruncationError(err)) throw err;
+      [res] = await db.execute(
+        `UPDATE message_queue
+         SET read_at = COALESCE(read_at, NOW()),
+             delivered_at = COALESCE(delivered_at, NOW())
+         WHERE id = ? AND read_at IS NULL AND status IN ('queued', 'processing', 'sent', 'delivered')`,
+        [msg.id]
+      );
+    }
 
     if (res.affectedRows > 0) {
-      await db.execute(
-        `UPDATE message_logs
-         SET status = 'read'
-         WHERE user_id = ? AND recipient = ? AND status IN ('queued', 'sent', 'delivered')
-         ORDER BY id DESC LIMIT 1`,
-        [userId, msg.normalized_recipient || msg.recipient]
-      );
+      try {
+        await db.execute(
+          `UPDATE message_logs
+           SET status = 'read'
+           WHERE user_id = ? AND recipient = ? AND status IN ('queued', 'sent', 'delivered')
+           ORDER BY id DESC LIMIT 1`,
+          [userId, msg.normalized_recipient || msg.recipient]
+        );
+      } catch (err) {
+        if (!isEnumTruncationError(err)) throw err;
+      }
 
       await enqueueWebhookEvent(userId, 'message.read', {
         message_id: msg.id,
@@ -2323,6 +2359,22 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                           }
                         } catch (debouncedErr) {
                           logger.error({ debouncedErr: debouncedErr.message, userId }, 'Error executing debounced AI reply');
+                          if (providerFallbackTracker.shouldSend(userId, conv.id)) {
+                            try {
+                              await queueBotReply(
+                                userId,
+                                msg.key.remoteJid,
+                                senderPhone,
+                                PROVIDER_FAILURE_FALLBACK_TEXT,
+                                conv.id,
+                                conv.session_uuid || null,
+                                'AI Assistant',
+                                { incrementConsecutive: false }
+                              );
+                            } catch (fbErr) {
+                              logger.warn({ fbErr: fbErr.message, userId }, 'Failed to queue provider failure fallback reply');
+                            }
+                          }
                         }
                       }, resolveDebounceOptions({ isPersonalMode, isAdminCaller }));
 
@@ -2407,10 +2459,9 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
           if (!providerMessageId) continue;
 
           // Baileys WAMessageStatus: 3 = DELIVERY_ACK, 4 = READ, 5 = PLAYED
-          if (status === 3 || status === 'DELIVERY_ACK') {
-            await handleMessageStatusUpdate(userId, providerMessageId, 'delivered', item.update?.messageTimestamp);
-          } else if (status === 4 || status === 5 || status === 'READ' || status === 'PLAYED') {
-            await handleMessageStatusUpdate(userId, providerMessageId, 'read', item.update?.messageTimestamp);
+          const mappedStatus = mapBaileysStatus(status);
+          if (mappedStatus) {
+            await handleMessageStatusUpdate(userId, providerMessageId, mappedStatus, item.update?.messageTimestamp);
           }
         }
       } catch (err) {
