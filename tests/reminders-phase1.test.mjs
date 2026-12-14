@@ -100,12 +100,13 @@ function createFakeRemindersDb({ users = [{ id: 1, phone: '15550001111' }] } = {
 
       // ai_reminders
       if (q.startsWith('INSERT INTO ai_reminders')) {
-        const [userId, convId, phone, title, message, remindAt, tz, repeatRule] = params;
+        const [userId, convId, phone, recipientJid, title, message, remindAt, tz, repeatRule] = params;
         const row = {
           id: state.nextReminderId++,
           user_id: userId,
           conversation_id: convId,
           recipient_phone: phone,
+          recipient_jid: recipientJid,
           title,
           message,
           remind_at: remindAt,

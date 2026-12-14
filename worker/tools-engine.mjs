@@ -972,6 +972,9 @@ export class UniversalToolsRegistry {
             userId,
             db,
             callerRole,
+            callerPhone: context.callerPhone || null,
+            callerJid: context.callerJid || null,
+            ownerNotifyPhones: context.ownerNotifyPhones || null,
             agentMode: context.agentMode || null,
             conversationId: context.conversationId || 0,
             ...(context.nowMs !== undefined ? { nowMs: context.nowMs } : {})
