@@ -17,6 +17,7 @@ export const sendWhatsappTool = {
   requires_confirmation: true,
   supersedes_pending_action: true,
   skip_followup_llm_on_stage: true,
+  skip_followup_llm_on_confirm: true,
   confirmation_prompt: 'Please review this WhatsApp message draft. Reply "Yes" / "Send" to send it, or "Cancel" to discard.',
   semantic_keywords: 'whatsapp message send contact text chat',
   timeout_ms: 10000,

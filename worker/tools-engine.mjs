@@ -833,7 +833,12 @@ export class UniversalToolsRegistry {
         return { error: `Pending action "${actionCode}" was already executed or expired.` };
       }
       const targetArgs = typeof pending.tool_arguments === 'string' ? JSON.parse(pending.tool_arguments) : (pending.tool_arguments || {});
-      return await UniversalToolsRegistry.executeTool(pending.tool_slug, targetArgs, tools, { ...context, skipConfirmation: true });
+      const execRes = await UniversalToolsRegistry.executeTool(pending.tool_slug, targetArgs, tools, { ...context, skipConfirmation: true });
+      const targetTool = tools.find(t => t.tool_slug === pending.tool_slug);
+      if (targetTool?.skip_followup_llm_on_confirm && execRes && typeof execRes === 'object' && !execRes.error && !execRes.denied) {
+        return { ...execRes, skip_followup_llm: true };
+      }
+      return execRes;
     }
 
     if (toolName === 'cancel_pending_action') {
@@ -843,7 +848,7 @@ export class UniversalToolsRegistry {
         'UPDATE ai_pending_actions SET status = "cancelled", updated_at = NOW() WHERE user_id = ? AND action_code = ? AND status = "pending"',
         [userId, actionCode]
       );
-      return { cancelled: true, message: `Action "${actionCode}" has been discarded safely.` };
+      return { cancelled: true, skip_followup_llm: true, message: 'Pending action has been discarded safely.' };
     }
 
     // 1. Locate tool in catalog

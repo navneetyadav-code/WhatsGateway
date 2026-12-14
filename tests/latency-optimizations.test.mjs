@@ -6,6 +6,7 @@ import { loadInboundAiContext, shouldSkipQueuePacing } from '../worker/inbound-c
 import { sendWhatsappTool } from '../worker/system-tools/send-whatsapp.mjs';
 import { sendMailTool } from '../worker/system-tools/send-mail.mjs';
 import { contactsTool } from '../worker/system-tools/contacts.mjs';
+import { SYSTEM_CONFIRM_TOOL } from '../worker/intent-router.mjs';
 
 function makeToolMockDb() {
   return {
@@ -348,4 +349,146 @@ test('shouldSkipQueuePacing allows only verified Personal-mode owner replies and
     isAdminPhoneMatch
   );
   assert.equal(supportSend, false);
+});
+
+test('confirm_pending_action for send_whatsapp returns deterministic queued reply in 1 LLM call', async () => {
+  let llmCalls = 0;
+  let queuedCount = 0;
+  const mockDb = {
+    execute: async (sql) => {
+      if (sql.includes('FROM ai_agent_settings')) return [[{ tools_config: null }]];
+      if (sql.includes('FROM ai_pending_actions')) {
+        return [[{
+          id: 20,
+          action_code: 'ACT-F947F4',
+          tool_slug: 'send_whatsapp',
+          tool_arguments: JSON.stringify({
+            contact_id: 34,
+            phone: '917856994916',
+            recipient_name: 'Shivam',
+            masked_phone: '91******4916',
+            message: 'I will not be coming for the end term exam'
+          }),
+          status: 'pending'
+        }]];
+      }
+      if (sql.includes('UPDATE ai_pending_actions')) return [{ affectedRows: 1 }];
+      if (sql.includes('FROM contacts')) {
+        return [[{ id: 34, user_id: 1, name: 'Shivam', phone: '+917856994916', normalized_phone: '+917856994916', opt_in: 1, notes: '' }]];
+      }
+      if (sql.includes('INSERT INTO message_queue')) {
+        queuedCount += 1;
+        return [{ insertId: 150260 }];
+      }
+      return [{ affectedRows: 1 }];
+    }
+  };
+
+  const mockFetch = async () => {
+    llmCalls += 1;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{
+          message: {
+            role: 'assistant',
+            tool_calls: [{
+              id: 'call_confirm_1',
+              type: 'function',
+              function: { name: 'confirm_pending_action', arguments: JSON.stringify({ action_code: 'ACT-F947F4' }) }
+            }]
+          }
+        }]
+      })
+    };
+  };
+
+  const reply = await dispatchLlmCascade(
+    { provider_priority: 'groq', groq_api_key: 'gsk_test_123', groq_model: 'openai/gpt-oss-120b' },
+    'System prompt',
+    'Yes send it',
+    [],
+    {
+      userId: 1,
+      db: mockDb,
+      callerRole: 'admin',
+      agentMode: 'personal',
+      conversationId: 9,
+      scopedTools: [SYSTEM_CONFIRM_TOOL, sendWhatsappTool],
+      fetchImpl: mockFetch
+    }
+  );
+
+  assert.equal(llmCalls, 1, 'Expected 1 LLM call on confirm_pending_action for send_whatsapp');
+  assert.equal(queuedCount, 1);
+  assert.match(reply, /WhatsApp Queued/);
+  assert.match(reply, /Shivam/);
+  assert.match(reply, /I will not be coming for the end term exam/);
+});
+
+test('dispatchLlmCascade aborts cascade if provider fails on Turn 2 after tool execution', async () => {
+  let providerCalls = 0;
+  let toolExecutions = 0;
+  const mockDb = {
+    execute: async (sql) => {
+      if (sql.includes('FROM ai_agent_settings')) return [[{ tools_config: null }]];
+      if (sql.includes('COUNT(*) AS total')) {
+        toolExecutions += 1;
+        return [[{ total: 45, opted_in: 45 }]];
+      }
+      return [{ affectedRows: 1 }];
+    }
+  };
+
+  const mockFetch = async () => {
+    providerCalls += 1;
+    if (providerCalls === 1) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{
+            message: {
+              role: 'assistant',
+              tool_calls: [{
+                id: 'call_cnt_1',
+                type: 'function',
+                function: { name: 'contacts', arguments: JSON.stringify({ action: 'count' }) }
+              }]
+            }
+          }]
+        })
+      };
+    }
+    throw new Error('Turn 2 upstream timeout');
+  };
+
+  await assert.rejects(
+    dispatchLlmCascade(
+      {
+        provider_priority: 'groq',
+        groq_api_key: 'gsk_test_123',
+        groq_model: 'openai/gpt-oss-120b',
+        gemini_api_key: 'gem_backup_123',
+        gemini_model: 'gemini-3.5-flash'
+      },
+      'System prompt',
+      'How many contacts?',
+      [],
+      {
+        userId: 1,
+        db: mockDb,
+        callerRole: 'admin',
+        agentMode: 'personal',
+        conversationId: 9,
+        scopedTools: [contactsTool],
+        fetchImpl: mockFetch
+      }
+    ),
+    /Turn 2 upstream timeout/
+  );
+
+  assert.equal(providerCalls, 2, 'Should fail after Turn 2 on Groq without cascading to Gemini');
+  assert.equal(toolExecutions, 1, 'Tool must execute only once');
 });

@@ -66,9 +66,12 @@ async function executeToolWithAcl(fnName, fnArgs, userTools, toolsContext) {
   if (!budget.allowed) {
     return { error: 'Per-user tool call budget exceeded. Please try again shortly.' };
   }
+  if (toolsContext?.__turnTracker) {
+    toolsContext.__turnTracker.executedCount += 1;
+  }
   const rawResult = await UniversalToolsRegistry.executeTool(fnName, fnArgs, userTools, toolsContext);
   const fenced = truncateToolOutput(rawResult, 8000);
-  const directConfirmationReply = formatStagedConfirmationReply(rawResult);
+  const directConfirmationReply = formatDirectToolReply(rawResult);
   if (directConfirmationReply && fenced && typeof fenced === 'object') {
     Object.defineProperty(fenced, '__directConfirmationReply', {
       value: directConfirmationReply,
@@ -78,38 +81,55 @@ async function executeToolWithAcl(fnName, fnArgs, userTools, toolsContext) {
   return fenced;
 }
 
-export function formatStagedConfirmationReply(stagedResult) {
-  if (!stagedResult || !stagedResult.skip_followup_llm) {
+export function formatDirectToolReply(result) {
+  if (!result || !result.skip_followup_llm) {
     return null;
   }
-  if (!stagedResult || !stagedResult.staged || !stagedResult.requires_confirmation || !stagedResult.action_code) {
-    return null;
-  }
-  const summary = String(stagedResult.summary || '').trim();
-  const draft = stagedResult.draft && typeof stagedResult.draft === 'object' ? stagedResult.draft : null;
-  const prompt = String(
-    stagedResult.prompt ||
-    'Reply *Yes* / *Send* to confirm, or *Cancel* to discard.'
-  ).trim();
+  if (result.staged && result.requires_confirmation && result.action_code) {
+    const summary = String(result.summary || '').trim();
+    const draft = result.draft && typeof result.draft === 'object' ? result.draft : null;
+    const prompt = String(
+      result.prompt ||
+      'Reply *Yes* / *Send* to confirm, or *Cancel* to discard.'
+    ).trim();
 
-  let bodyBlock = summary;
-  if (draft && draft.recipient_name !== undefined && draft.message !== undefined) {
-    const phoneLine = draft.phone_masked ? `\n• *Phone:* ${draft.phone_masked}` : '';
-    const optOutLine = /opted out/i.test(summary) ? '\n⚠️ _Note: This contact has opted out._' : '';
-    bodyBlock = `📱 *WhatsApp Draft*\n• *To:* ${draft.recipient_name}${phoneLine}${optOutLine}\n\n*Message:*\n${draft.message}`;
+    let bodyBlock = summary;
+    if (draft && draft.recipient_name !== undefined && draft.message !== undefined) {
+      const phoneLine = draft.phone_masked ? `\n• *Phone:* ${draft.phone_masked}` : '';
+      const optOutLine = /opted out/i.test(summary) ? '\n⚠️ _Note: This contact has opted out._' : '';
+      bodyBlock = `📱 *WhatsApp Draft*\n• *To:* ${draft.recipient_name}${phoneLine}${optOutLine}\n\n*Message:*\n${draft.message}`;
+    }
+
+    return scrubSecrets(`${bodyBlock}\n\n${prompt}`);
   }
 
-  return scrubSecrets(`${bodyBlock}\n\n${prompt}`);
+  if (result.ok && result.queued) {
+    const toLine = result.recipient_name
+      ? `${result.recipient_name}${result.phone_masked ? ` (${result.phone_masked})` : ''}`
+      : (result.phone_masked || 'Recipient');
+    const msgBlock = result.message ? `\n• *Message:* ${result.message}` : '';
+    return scrubSecrets(`⏳ *WhatsApp Queued*\n• *To:* ${toLine}${msgBlock}`);
+  }
+
+  if (result.cancelled) {
+    return scrubSecrets(`🗑️ *Cancelled*\n${String(result.message || 'Pending action discarded.')}`);
+  }
+
+  return null;
 }
+
+export { formatDirectToolReply as formatStagedConfirmationReply };
 
 /**
  * Call Google Gemini API with Autonomous Multi-Turn Function Calling Support
  */
 async function callGemini(apiKey, model, systemPrompt, userMessage, temperature = 0.4, maxTokens = 500, conversationHistory = [], toolsContext = null) {
   const fetchImpl = toolsContext?.fetchImpl || fetch;
+  const turnTracker = { executedCount: 0 };
+  const scopedCtx = toolsContext ? { ...toolsContext, __turnTracker: turnTracker } : null;
   const modelName = (model && String(model).trim()) || process.env.DEFAULT_GEMINI_MODEL || 'gemini-3.5-flash';
   const contents = ChatMemoryEngine.buildGeminiContents(systemPrompt, conversationHistory, userMessage);
-  const { userTools, declarations: toolDeclarations } = await loadToolDeclarations(toolsContext, 'Gemini');
+  const { userTools, declarations: toolDeclarations } = await loadToolDeclarations(scopedCtx, 'Gemini');
 
   const maxTurns = 4;
   let turn = 0;
@@ -119,7 +139,8 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
     : [];
   const candidateModels = Array.from(new Set([modelName, ...fallbackList]));
 
-  while (turn < maxTurns) {
+  try {
+    while (turn < maxTurns) {
     turn++;
     const payload = {
       contents,
@@ -181,13 +202,13 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
     const parts = candidate.content.parts || [];
     const functionCalls = parts.filter(p => p.functionCall);
 
-    if (functionCalls.length > 0 && toolsContext) {
+    if (functionCalls.length > 0 && scopedCtx) {
       const functionResponseParts = [];
       let singleDirectReply = null;
       for (const call of functionCalls) {
         const fnName = call.functionCall.name;
         const fnArgs = call.functionCall.args || {};
-        const structuredResponse = await executeToolWithAcl(fnName, fnArgs, userTools, toolsContext);
+        const structuredResponse = await executeToolWithAcl(fnName, fnArgs, userTools, scopedCtx);
         if (functionCalls.length === 1 && structuredResponse?.__directConfirmationReply) {
           singleDirectReply = structuredResponse.__directConfirmationReply;
         }
@@ -224,6 +245,10 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
   }
 
   throw new Error('Gemini function calling loop exceeded max turns without generating text');
+  } catch (err) {
+    if (turnTracker.executedCount > 0) err.afterToolExecution = true;
+    throw err;
+  }
 }
 
 /**
@@ -244,8 +269,10 @@ async function callOpenAiCompatible({
   fallbackWithoutToolsOnRejection = false,
   fetchImpl = fetch
 }) {
+  const turnTracker = { executedCount: 0 };
+  const scopedCtx = toolsContext ? { ...toolsContext, __turnTracker: turnTracker } : null;
   const messages = ChatMemoryEngine.buildOpenAiMessages(systemPrompt, conversationHistory, userMessage);
-  const { userTools, declarations } = await loadToolDeclarations(toolsContext, providerLabel);
+  const { userTools, declarations } = await loadToolDeclarations(scopedCtx, providerLabel);
   const openAiTools = declarations.map(decl => ({
     type: 'function',
     function: {
@@ -259,7 +286,8 @@ async function callOpenAiCompatible({
   let turn = 0;
   let allowTools = openAiTools.length > 0;
 
-  while (turn < maxTurns) {
+  try {
+    while (turn < maxTurns) {
     turn++;
     const payload = {
       model: modelName,
@@ -326,7 +354,7 @@ async function callOpenAiCompatible({
     const assistantMsg = choice.message;
     messages.push(assistantMsg);
 
-    if (assistantMsg.tool_calls && assistantMsg.tool_calls.length > 0 && toolsContext) {
+    if (assistantMsg.tool_calls && assistantMsg.tool_calls.length > 0 && scopedCtx) {
       let singleDirectReply = null;
       for (const tCall of assistantMsg.tool_calls) {
         const fnName = tCall.function.name;
@@ -335,7 +363,7 @@ async function callOpenAiCompatible({
           fnArgs = JSON.parse(tCall.function.arguments || '{}');
         } catch (_) {}
 
-        const structuredResult = await executeToolWithAcl(fnName, fnArgs, userTools, toolsContext);
+        const structuredResult = await executeToolWithAcl(fnName, fnArgs, userTools, scopedCtx);
         if (assistantMsg.tool_calls.length === 1 && structuredResult?.__directConfirmationReply) {
           singleDirectReply = structuredResult.__directConfirmationReply;
         }
@@ -359,6 +387,10 @@ async function callOpenAiCompatible({
   }
 
   throw new Error(`${providerLabel} function calling loop exceeded max turns`);
+  } catch (err) {
+    if (turnTracker.executedCount > 0) err.afterToolExecution = true;
+    throw err;
+  }
 }
 
 async function callGroq(apiKey, model, systemPrompt, userMessage, temperature = 0.4, maxTokens = 500, conversationHistory = [], toolsContext = null) {
@@ -465,6 +497,10 @@ export async function dispatchLlmCascade(settings, systemPrompt, customerMessage
       }
     } catch (err) {
       const errDetail = err.cause?.message ? `${err.message} (${err.cause.message})` : err.message;
+      if (err?.afterToolExecution) {
+        console.error(`[LLM Dispatcher] Provider '${prov}' failed after tool execution (${errDetail}); aborting cascade to avoid duplicate tool calls.`);
+        throw err;
+      }
       console.warn(`[LLM Dispatcher] Provider '${prov}' failed: ${errDetail}. Cascading to next provider...`);
       lastError = err;
     }
