@@ -37,14 +37,19 @@ function createAmbiguousDb({ contacts = [], pendingActions = [] } = {}) {
         const rows = state.contacts.filter((c) => c.user_id === userId);
         return [rows];
       }
-      if (q.startsWith('UPDATE ai_pending_actions') && q.includes('SET status = "cancelled"') || q.includes("SET status = 'cancelled'")) {
+      if (q.startsWith('UPDATE ai_pending_actions')) {
+        const statusMatch = q.match(/SET\s+status\s*=\s*['"]([a-z_]+)['"]/i);
+        const nextStatus = statusMatch ? statusMatch[1] : null;
+        if (nextStatus && !['pending', 'confirmed', 'cancelled', 'expired'].includes(nextStatus)) {
+          throw new Error(`Data truncated for column 'status': '${nextStatus}'`);
+        }
+        if (nextStatus === 'confirmed') {
+          const [id, userId] = params;
+          const target = state.pendingActions.find((a) => a.id === id && a.user_id === userId);
+          if (target) target.status = 'confirmed';
+          return [{ affectedRows: target ? 1 : 0 }];
+        }
         return [{ affectedRows: 1 }];
-      }
-      if (q.startsWith('UPDATE ai_pending_actions') && q.includes('SET status = "executed"')) {
-        const [id, userId] = params;
-        const target = state.pendingActions.find((a) => a.id === id && a.user_id === userId);
-        if (target) target.status = 'executed';
-        return [{ affectedRows: target ? 1 : 0 }];
       }
       if (q.startsWith('INSERT INTO ai_pending_actions')) {
         const [userId, conversationId, actionCode, maybeSlugOrArgs, maybeArgsOrSummary, maybeSummaryOrExp, maybeExp] = params;
@@ -219,7 +224,7 @@ test('Bug 3: Ordinal reply ("The first one", "dusra", name, suffix) stages draft
   assert.equal(resolved.handled, true);
   assert.match(resolved.replyText, /\*WhatsApp Draft\*/);
   assert.match(resolved.replyText, /Shivam Kumar/);
-  assert.equal(db.state.pendingActions[0].status, 'executed');
+  assert.equal(db.state.pendingActions[0].status, 'confirmed');
   assert.equal(db.state.pendingActions[1].tool_slug, 'send_whatsapp');
   assert.equal(db.state.pendingActions[1].status, 'pending');
 
@@ -235,4 +240,58 @@ test('Bug 3: Ordinal reply ("The first one", "dusra", name, suffix) stages draft
   assert.equal(helpRes.handled, true);
   assert.match(helpRes.replyText, /Pending Draft/);
   assert.match(helpRes.replyText, /Yes.*Send.*Cancel/);
+});
+
+test('Bug 3 live-shape: tools-engine staged clarification -> "The first one" -> draft; staging error never silent', async () => {
+  const db = createAmbiguousDb({
+    contacts: [
+      { id: 20, user_id: 1, name: 'Shivam Alpha', phone: '+15550100301', normalized_phone: '15550100301', opt_in: 1 },
+      { id: 21, user_id: 1, name: 'Shivam Beta', phone: '+15550100302', normalized_phone: '15550100302', opt_in: 1 },
+    ],
+  });
+
+  // Stage via real UniversalToolsRegistry.executeTool (live tool_arguments shape)
+  const amb = await UniversalToolsRegistry.executeTool(
+    'send_whatsapp',
+    { recipient_name: 'Shivam', message: 'Live test' },
+    [sendWhatsappTool],
+    { userId: 1, db, callerRole: 'admin', agentMode: 'personal', conversationId: 77 }
+  );
+  assert.equal(amb.ambiguous, true);
+  assert.equal(db.state.pendingActions.length, 1);
+
+  const liveStagedRow = db.state.pendingActions[0];
+  const ordRes = await handlePendingClarificationOrHelp({
+    db,
+    userId: 1,
+    conversationId: 77,
+    activeAgentMode: 'personal',
+    pendingAction: liveStagedRow,
+    consolidatedText: 'The first one',
+  });
+  assert.equal(ordRes.handled, true);
+  assert.match(ordRes.replyText, /\*WhatsApp Draft\*/);
+  assert.equal(db.state.pendingActions[0].status, 'confirmed');
+  assert.equal(db.state.pendingActions[1].tool_slug, 'send_whatsapp');
+
+  // Staging error must return fallback reply, never throw/silence
+  const failingDb = {
+    async execute(sql) {
+      if (String(sql).includes('FROM contacts')) {
+        return [[{ id: 20, user_id: 1, name: 'Shivam Alpha', phone: '+15550100301', normalized_phone: '15550100301', opt_in: 1 }]];
+      }
+      throw new Error('Simulated DB write failure');
+    },
+  };
+  const fallbackRes = await handlePendingClarificationOrHelp({
+    db: failingDb,
+    userId: 1,
+    conversationId: 77,
+    activeAgentMode: 'personal',
+    pendingAction: { ...liveStagedRow, status: 'pending' },
+    consolidatedText: 'The first one',
+  });
+  assert.equal(fallbackRes.handled, true);
+  assert.ok(fallbackRes.replyText && fallbackRes.replyText.length > 0);
+  assert.match(fallbackRes.replyText, /Could not prepare that selection/);
 });

@@ -127,7 +127,7 @@ export async function handlePendingClarificationOrHelp({
 
     if (/^(cancel|no|discard|abort|stop|mat bhejo)$/i.test(lower)) {
       await db.execute(
-        'UPDATE ai_pending_actions SET status = "cancelled", updated_at = NOW() WHERE id = ? AND user_id = ?',
+        "UPDATE ai_pending_actions SET status = 'cancelled', updated_at = NOW() WHERE id = ? AND user_id = ?",
         [pendingAction.id, userId]
       );
       return {
@@ -148,66 +148,80 @@ export async function handlePendingClarificationOrHelp({
       };
     }
 
-    // Mark clarification executed and stage the actual send_whatsapp draft
-    await db.execute(
-      'UPDATE ai_pending_actions SET status = "executed", updated_at = NOW() WHERE id = ? AND user_id = ?',
-      [pendingAction.id, userId]
-    );
+    try {
+      const chosenPhone = String(chosen.phone_digits || chosen.phone || '').trim();
+      const prep = await sendWhatsappTool.prepare(
+        {
+          phone: chosenPhone,
+          recipient_name: chosen.name,
+          message: args.message || '',
+        },
+        {
+          userId,
+          db,
+          agentMode: activeAgentMode,
+          conversationId,
+        }
+      );
 
-    const prep = await sendWhatsappTool.prepare(
-      {
-        phone: chosen.phone_digits,
-        recipient_name: chosen.name,
-        message: args.message || '',
-      },
-      {
-        userId,
-        db,
-        agentMode: activeAgentMode,
-        conversationId,
+      if (prep?.error) {
+        return { handled: true, replyText: prep.error };
       }
-    );
 
-    if (prep?.error) {
-      return { handled: true, replyText: prep.error };
+      // Mark clarification confirmed (valid in ai_pending_actions.status ENUM)
+      await db.execute(
+        "UPDATE ai_pending_actions SET status = 'confirmed', updated_at = NOW() WHERE id = ? AND user_id = ?",
+        [pendingAction.id, userId]
+      );
+
+      const actionCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+      const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+      await db.execute(
+        `UPDATE ai_pending_actions
+         SET status = 'cancelled', updated_at = NOW()
+         WHERE user_id = ? AND conversation_id = ? AND tool_slug = 'send_whatsapp' AND status = 'pending'`,
+        [userId, conversationId]
+      );
+      await db.execute(
+        `INSERT INTO ai_pending_actions
+         (user_id, conversation_id, action_code, tool_slug, tool_arguments, preview_summary, status, expires_at)
+         VALUES (?, ?, ?, 'send_whatsapp', ?, ?, 'pending', ?)`,
+        [
+          userId,
+          conversationId,
+          actionCode,
+          JSON.stringify(prep.preparedArgs),
+          prep.previewSummary,
+          expiresAt,
+        ]
+      );
+
+      const stageResult = {
+        staged: true,
+        requires_confirmation: true,
+        action_code: actionCode,
+        summary: prep.previewSummary,
+        draft: prep.draftPreview,
+        skip_followup_llm: true,
+        prompt: sendWhatsappTool.confirmation_prompt,
+      };
+
+      const directReply = formatDirectToolReply(stageResult);
+      return {
+        handled: true,
+        replyText: directReply || `${prep.previewSummary}\n\n${sendWhatsappTool.confirmation_prompt}`,
+      };
+    } catch (err) {
+      console.warn('[PendingClarification] Failed to stage selected contact:', err.message);
+      return {
+        handled: true,
+        replyText: formatAmbiguousCandidatesMessage(
+          args.raw_name,
+          candidates,
+          'Could not prepare that selection. Please reply with the number (1-' + candidates.length + '), contact name, or "Cancel":'
+        ),
+      };
     }
-
-    const actionCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
-    await db.execute(
-      `UPDATE ai_pending_actions
-       SET status = 'cancelled', updated_at = NOW()
-       WHERE user_id = ? AND conversation_id = ? AND tool_slug = 'send_whatsapp' AND status = 'pending'`,
-      [userId, conversationId]
-    );
-    await db.execute(
-      `INSERT INTO ai_pending_actions
-       (user_id, conversation_id, action_code, tool_slug, tool_arguments, preview_summary, status, expires_at)
-       VALUES (?, ?, ?, 'send_whatsapp', ?, ?, 'pending', ?)`,
-      [
-        userId,
-        conversationId,
-        actionCode,
-        JSON.stringify(prep.preparedArgs),
-        prep.previewSummary,
-        expiresAt,
-      ]
-    );
-
-    const stageResult = {
-      staged: true,
-      requires_confirmation: true,
-      action_code: actionCode,
-      summary: prep.previewSummary,
-      draft: prep.draftPreview,
-      skip_followup_llm: true,
-      prompt: sendWhatsappTool.confirmation_prompt,
-    };
-
-    return {
-      handled: true,
-      replyText: formatDirectToolReply(stageResult),
-    };
   }
 
   // 2. Pending draft receiving "?" gets a short status reminder instead of silence
