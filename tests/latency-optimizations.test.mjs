@@ -139,7 +139,7 @@ test('Non-staged tool result (contacts count) still performs follow-up LLM turn'
   assert.equal(reply, 'You have 45 saved contacts.');
 });
 
-test('send_mail staged confirmation still performs follow-up LLM turn (only send_whatsapp skips 2nd call)', async () => {
+test('send_mail staged confirmation skips follow-up LLM turn like send_whatsapp', async () => {
   let llmCalls = 0;
   const mockFetch = async () => {
     llmCalls += 1;
@@ -194,7 +194,7 @@ test('send_mail staged confirmation still performs follow-up LLM turn (only send
     }
   );
 
-  assert.equal(llmCalls, 2, 'Expected 2 LLM calls for send_mail staged confirmation');
+  assert.equal(llmCalls, 1, 'Expected 1 LLM call: deterministic email draft reply, no 2nd turn to time out');
   assert.match(reply, /email draft/i);
 });
 

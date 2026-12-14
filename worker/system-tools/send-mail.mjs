@@ -9,6 +9,10 @@ export const sendMailTool = {
   rbac_roles: ['admin'],
   requires_confirmation: true,
   supersedes_pending_action: true,
+  // Deterministic draft/sent replies: no 2nd LLM call that can time out
+  // after the email already left (same as send_whatsapp).
+  skip_followup_llm_on_stage: true,
+  skip_followup_llm_on_confirm: true,
   confirmation_prompt: 'Please review this email draft. Reply "Yes" / "Send" to send it, tell me what to change, or say "Cancel" to discard.',
   semantic_keywords: 'email mail send draft smtp resend brevo',
   timeout_ms: 15000,

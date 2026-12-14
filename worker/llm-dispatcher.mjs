@@ -112,7 +112,9 @@ export function formatDirectToolReply(result) {
     ).trim();
 
     let bodyBlock = summary;
-    if (draft && draft.recipient_name !== undefined && draft.message !== undefined) {
+    if (draft && draft.to !== undefined && draft.subject !== undefined) {
+      bodyBlock = `📧 *Email Draft*\n• *To:* ${draft.to}\n• *Subject:* ${draft.subject}\n\n${String(draft.body || '').slice(0, 1500)}`;
+    } else if (draft && draft.recipient_name !== undefined && draft.message !== undefined) {
       const phoneLine = draft.phone_masked ? `\n• *Phone:* ${draft.phone_masked}` : '';
       const optOutLine = /opted out/i.test(summary) ? '\n⚠️ _Note: This contact has opted out._' : '';
       bodyBlock = `📱 *WhatsApp Draft*\n• *To:* ${draft.recipient_name}${phoneLine}${optOutLine}\n\n*Message:*\n${draft.message}`;
@@ -127,6 +129,10 @@ export function formatDirectToolReply(result) {
       : (result.phone_masked || 'Recipient');
     const msgBlock = result.message ? `\n• *Message:* ${result.message}` : '';
     return scrubSecrets(`⏳ *WhatsApp Queued*\n• *To:* ${toLine}${msgBlock}`);
+  }
+
+  if (result.ok && result.sent && result.to && result.subject) {
+    return scrubSecrets(`✅ *Email Sent*\n• *To:* ${result.to}\n• *Subject:* ${result.subject}`);
   }
 
   if (result.cancelled) {
