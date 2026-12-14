@@ -194,12 +194,62 @@ export async function resolveOwnerPhone(db, userId, ctx = {}) {
 }
 
 /**
+ * Resolves the originating sender recipient ({ recipientJid, recipientPhone }) for a new reminder.
+ * - Preserves @lid JIDs without fabricating a phone number.
+ * - Preserves the exact originating phone/@s.whatsapp.net JID when present.
+ * - Falls back to ownerNotifyPhones / users.phone only when no originating sender is available.
+ */
+export async function resolveOriginRecipient(db, userId, ctx = {}) {
+  const rawJid = String(ctx.callerJid || '').trim();
+  const callerDigits = normalizePhoneDigits(ctx.callerPhone);
+  const validCallerPhone = (callerDigits && callerDigits.length <= 13) ? callerDigits : '';
+
+  if (rawJid) {
+    if (rawJid.endsWith('@g.us')) {
+      return { error: 'Reminders cannot be targeted to group chats.' };
+    }
+    if (rawJid.endsWith('@lid')) {
+      return {
+        recipientJid: rawJid,
+        recipientPhone: validCallerPhone
+      };
+    }
+    const jidPhone = normalizePhoneDigits(rawJid.replace(/@.*$/, ''));
+    const phone = validCallerPhone || (jidPhone.length <= 13 ? jidPhone : '');
+    const normalizedJid = rawJid.includes('@') ? rawJid : (phone ? `${phone}@s.whatsapp.net` : '');
+    if (normalizedJid) {
+      return {
+        recipientJid: normalizedJid,
+        recipientPhone: phone
+      };
+    }
+  }
+
+  if (validCallerPhone) {
+    return {
+      recipientJid: `${validCallerPhone}@s.whatsapp.net`,
+      recipientPhone: validCallerPhone
+    };
+  }
+
+  const fallbackPhone = await resolveOwnerPhone(db, userId, ctx);
+  if (fallbackPhone) {
+    return {
+      recipientJid: `${fallbackPhone}@s.whatsapp.net`,
+      recipientPhone: fallbackPhone
+    };
+  }
+  return { recipientJid: '', recipientPhone: '' };
+}
+
+/**
  * Creates a pending reminder in the database.
  */
 export async function createReminder(db, {
   userId,
   conversationId = null,
-  recipientPhone,
+  recipientPhone = '',
+  recipientJid = null,
   title,
   message = null,
   remindAtUtc,
@@ -211,18 +261,20 @@ export async function createReminder(db, {
     return { error: 'Reminder title is required.' };
   }
   const phone = normalizePhoneDigits(recipientPhone);
-  if (!phone) {
-    return { error: 'Owner WhatsApp phone number is required to deliver reminders.' };
+  const jid = recipientJid ? String(recipientJid).trim() : (phone ? `${phone}@s.whatsapp.net` : null);
+  if (!jid && !phone) {
+    return { error: 'Originating WhatsApp recipient is required to deliver reminders.' };
   }
 
   const [res] = await db.execute(
     `INSERT INTO ai_reminders
-     (user_id, conversation_id, recipient_phone, title, message, remind_at, timezone, repeat_rule, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+     (user_id, conversation_id, recipient_phone, recipient_jid, title, message, remind_at, timezone, repeat_rule, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
     [
       userId,
       conversationId || null,
       phone,
+      jid,
       cleanTitle,
       message ? String(message).trim() : null,
       remindAtUtc,
@@ -235,7 +287,9 @@ export async function createReminder(db, {
     id: res.insertId,
     title: cleanTitle,
     remindAtUtc,
-    timezone: timezone || DEFAULT_TIMEZONE
+    timezone: timezone || DEFAULT_TIMEZONE,
+    recipientJid: jid,
+    recipientPhone: phone
   };
 }
 
@@ -460,19 +514,39 @@ export async function processDueReminders({
       continue;
     }
 
-    const phone = normalizePhoneDigits(row.recipient_phone) || await resolveOwnerPhone(db, row.user_id);
-    if (!phone) {
+    const storedJid = String(row.recipient_jid || '').trim();
+    const storedPhone = normalizePhoneDigits(row.recipient_phone);
+    let recipientJid = '';
+    let normalizedRecipient = '';
+
+    if (storedJid) {
+      recipientJid = storedJid;
+      normalizedRecipient = (storedPhone && storedPhone.length <= 13)
+        ? storedPhone
+        : storedJid.replace(/@.*$/, '');
+    } else if (storedPhone && storedPhone.length <= 13) {
+      recipientJid = `${storedPhone}@s.whatsapp.net`;
+      normalizedRecipient = storedPhone;
+    } else {
+      // Fallback only for legacy rows with no stored originating recipient
+      const fallbackPhone = await resolveOwnerPhone(db, row.user_id);
+      if (fallbackPhone) {
+        recipientJid = `${fallbackPhone}@s.whatsapp.net`;
+        normalizedRecipient = fallbackPhone;
+      }
+    }
+
+    if (!recipientJid) {
       await db.execute(
         `UPDATE ai_reminders
          SET status = 'failed', claim_token = NULL, error_message = ?
          WHERE id = ? AND claim_token = ?`,
-        ['No owner WhatsApp phone configured', row.id, claimToken]
+        ['No WhatsApp recipient configured', row.id, claimToken]
       );
       continue;
     }
 
     const body = formatFiredReminderText(row, nowMs);
-    const recipientJid = `${phone}@s.whatsapp.net`;
     const payload = JSON.stringify({
       source: 'reminder',
       reminder_id: row.id,
@@ -484,7 +558,7 @@ export async function processDueReminders({
       `INSERT INTO message_queue
        (user_id, api_key_id, recipient, normalized_recipient, message_type, body, payload, priority, status, available_at)
        VALUES (?, NULL, ?, ?, 'text', ?, ?, ?, 'queued', NOW())`,
-      [row.user_id, recipientJid, phone, body, payload, BOT_SUPERIOR_PRIORITY]
+      [row.user_id, recipientJid, normalizedRecipient, body, payload, BOT_SUPERIOR_PRIORITY]
     );
 
     await db.execute(

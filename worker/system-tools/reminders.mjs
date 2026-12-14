@@ -2,7 +2,7 @@ import {
   DEFAULT_TIMEZONE,
   DEFAULT_SNOOZE_MINUTES,
   parseRemindAt,
-  resolveOwnerPhone,
+  resolveOriginRecipient,
   createReminder,
   cancelReminderByIdOrRef,
   snoozeReminder,
@@ -88,8 +88,11 @@ export const remindersTool = {
         return { error: parsed.error };
       }
 
-      const recipientPhone = await resolveOwnerPhone(db, userId, ctx);
-      if (!recipientPhone) {
+      const origin = await resolveOriginRecipient(db, userId, ctx);
+      if (origin.error) {
+        return { error: origin.error };
+      }
+      if (!origin.recipientJid && !origin.recipientPhone) {
         return { error: 'Owner WhatsApp phone number is not configured.' };
       }
 
@@ -100,7 +103,8 @@ export const remindersTool = {
         remind_at: args.remind_at,
         remind_at_utc: parsed.utcDatetime,
         timezone: parsed.timezone,
-        recipient_phone: recipientPhone
+        recipient_phone: origin.recipientPhone,
+        recipient_jid: origin.recipientJid
       };
 
       return {
@@ -179,11 +183,17 @@ export const remindersTool = {
         return { error: parsed.error };
       }
 
-      const recipientPhone = args.recipient_phone || await resolveOwnerPhone(db, userId, ctx);
+      const origin = (args.recipient_jid || args.recipient_phone)
+        ? { recipientJid: args.recipient_jid || null, recipientPhone: args.recipient_phone || '' }
+        : await resolveOriginRecipient(db, userId, ctx);
+      if (origin.error) {
+        return { error: origin.error };
+      }
       const created = await createReminder(db, {
         userId,
         conversationId: ctx.conversationId || null,
-        recipientPhone,
+        recipientPhone: origin.recipientPhone,
+        recipientJid: origin.recipientJid,
         title: args.title,
         message: args.message || null,
         remindAtUtc: parsed.utcDatetime,

@@ -127,7 +127,8 @@ jobs:
             tests/provider-key-rotation.test.mjs \
             tests/reminders-phase1.test.mjs \
             tests/superior-priority-confirm.test.mjs \
-            tests/reminder-live-failures.test.mjs
+            tests/reminder-live-failures.test.mjs \
+            tests/reminder-origin-recipient.test.mjs
 
   docker-ci:
     name: Docker & Compose Build Check

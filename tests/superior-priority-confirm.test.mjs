@@ -74,12 +74,13 @@ function createPriorityAndConfirmMockDb() {
       }
 
       if (q.startsWith('INSERT INTO ai_reminders')) {
-        const [userId, convId, phone, title, message, remindAt, tz, repeatRule] = params;
+        const [userId, convId, phone, recipientJid, title, message, remindAt, tz, repeatRule] = params;
         const row = {
           id: state.nextReminderId++,
           user_id: userId,
           conversation_id: convId,
           recipient_phone: phone,
+          recipient_jid: recipientJid,
           title,
           message,
           remind_at: remindAt,
