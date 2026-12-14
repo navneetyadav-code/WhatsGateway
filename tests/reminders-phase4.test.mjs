@@ -311,3 +311,50 @@ test('Phase 4 ambiguous contact at fire time: stages clarification (no guess), r
   assert.match(pick1.replyText, /WhatsApp Draft/);
   assert.match(pick1.replyText, /Rahul (Sharma|Verma)/);
 });
+
+test('Phase 4 fallback parser: English & Hinglish message phrasings populate action, plain reminders do NOT', async () => {
+  const db = createPhase4MockDb({
+    contacts: [{ id: 5, user_id: 1, name: 'Shivam', phone_number: '15550007777', normalized_phone: '15550007777', phone_masked: '+1***7777', opt_in: 1, notes: '' }]
+  });
+  const nowMs = Date.parse('2026-12-15T10:00:00Z');
+  const ctx = {
+    userId: 1,
+    conversationId: 88,
+    db,
+    callerRole: 'admin',
+    callerPhone: '15550002222',
+    callerJid: '15550002222@s.whatsapp.net',
+    agentMode: 'personal',
+    nowMs
+  };
+
+  // English phrasing without explicit action_* args
+  const engStage = await UniversalToolsRegistry.executeTool(
+    'reminders',
+    { action: 'create', title: 'Message Shivam that meeting is tomorrow', remind_at: '2026-12-15T16:00:00' },
+    [remindersTool],
+    ctx
+  );
+  assert.equal(engStage.staged, true);
+  assert.match(engStage.summary, /stage WhatsApp draft to Shivam: "meeting is tomorrow"/i);
+
+  // Hinglish phrasing without explicit action_* args
+  const hiStage = await UniversalToolsRegistry.executeTool(
+    'reminders',
+    { action: 'create', title: 'Shivam ko message karna ki kal meeting hai', remind_at: '2026-12-15T16:00:00' },
+    [remindersTool],
+    ctx
+  );
+  assert.equal(hiStage.staged, true);
+  assert.match(hiStage.summary, /stage WhatsApp draft to Shivam: "kal meeting hai"/i);
+
+  // Plain reminder does NOT become an action reminder
+  const plainStage = await UniversalToolsRegistry.executeTool(
+    'reminders',
+    { action: 'create', title: 'Call Mom', remind_at: '2026-12-15T16:00:00' },
+    [remindersTool],
+    ctx
+  );
+  assert.equal(plainStage.staged, true);
+  assert.doesNotMatch(plainStage.summary, /Action at fire/i);
+});
