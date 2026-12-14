@@ -46,6 +46,7 @@ import {
 } from './opt-out.mjs';
 import { handlePendingClarificationOrHelp } from './pending-clarification.mjs';
 import { handleReminderChatCommand, startReminderScheduler } from './reminders.mjs';
+import { BOT_SUPERIOR_PRIORITY, CAMPAIGN_NORMAL_PRIORITY } from './queue-priority.mjs';
 import { mapBaileysStatus, isEnumTruncationError } from './status-update.mjs';
 import { ProviderFallbackTracker, PROVIDER_FAILURE_FALLBACK_TEXT } from './provider-fallback.mjs';
 import { buildOrderedProviderKeys } from './provider-keys.mjs';
@@ -1295,12 +1296,12 @@ async function queueBotReply(userId, remoteJid, senderPhone, body, convId, sessi
   const normalizedPhone = senderPhone || String(remoteJid).replace(/@.*$/, '');
   const [queueInsert] = await db.execute(
     `INSERT INTO message_queue (user_id, api_key_id, recipient, normalized_recipient, message_type, body, payload, priority, status)
-     VALUES (?, NULL, ?, ?, 'text', ?, ?, 10, 'queued')`,
-    [userId, remoteJid, normalizedPhone, textBody, queuePayload]
+     VALUES (?, NULL, ?, ?, 'text', ?, ?, ?, 'queued')`,
+    [userId, remoteJid, normalizedPhone, textBody, queuePayload, BOT_SUPERIOR_PRIORITY]
   );
 
   triggerUserQueue(String(userId));
-  logger.info({ userId, convId, chatMessageId, queueId: queueInsert.insertId }, 'Queued autonomous bot reply (priority 10)');
+  logger.info({ userId, convId, chatMessageId, queueId: queueInsert.insertId }, `Queued autonomous bot reply (priority ${BOT_SUPERIOR_PRIORITY})`);
   return { chatMessageId, queueId: queueInsert.insertId };
 }
 
@@ -2252,13 +2253,31 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                               resolveCallerRole: () => callerRolePromise
                             });
 
+                            const earlyToolsContext = {
+                              db,
+                              userId,
+                              conversationId: conv.id,
+                              callerPhone: senderPhone,
+                              callerName: conv.contact_name || msg.pushName || 'User',
+                              callerRole,
+                              isAdminCaller,
+                              agentMode: activeAgentMode,
+                              ownerName: (aiSettings.owner_name || '').trim() || 'the owner',
+                              ownerNotifyPhones: adminPhones,
+                              triggerQueue: triggerUserQueue,
+                              sessionUuid: activeSessionUuid,
+                              toolsConfig
+                            };
+
                             const pendingClarification = await handlePendingClarificationOrHelp({
                               db,
                               userId,
                               conversationId: conv.id,
                               activeAgentMode,
                               pendingAction,
-                              consolidatedText
+                              consolidatedText,
+                              tools: allUserTools,
+                              toolsContext: earlyToolsContext
                             });
 
                             if (pendingClarification.handled && pendingClarification.replyText) {
@@ -2445,8 +2464,8 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
 
             const payload = JSON.stringify({ source: 'chatbot', rule_id: matchedRule.id, type: 'text' });
             await db.execute(
-              `INSERT INTO message_queue (user_id, api_key_id, recipient, message_type, body, payload, priority) VALUES (?, NULL, ?, 'text', ?, ?, 5)`,
-              [userId, msg.key.remoteJid, matchedRule.reply_text, payload]
+              `INSERT INTO message_queue (user_id, api_key_id, recipient, message_type, body, payload, priority) VALUES (?, NULL, ?, 'text', ?, ?, ?)`,
+              [userId, msg.key.remoteJid, matchedRule.reply_text, payload, CAMPAIGN_NORMAL_PRIORITY]
             );
           }
         }
@@ -3983,8 +4002,8 @@ app.post('/sessions/:userId/send', async (req, res) => {
     const payload = JSON.stringify({ source: 'direct_send', type: 'text' });
     const [insertResult] = await db.execute(
       `INSERT INTO message_queue (user_id, api_key_id, recipient, normalized_recipient, message_type, body, payload, priority, status)
-       VALUES (?, NULL, ?, ?, 'text', ?, ?, 10, 'queued')`,
-      [req.params.userId, recipient.jid, recipient.normalizedTo, message, payload]
+       VALUES (?, NULL, ?, ?, 'text', ?, ?, ?, 'queued')`,
+      [req.params.userId, recipient.jid, recipient.normalizedTo, message, payload, BOT_SUPERIOR_PRIORITY]
     );
     const queueId = insertResult.insertId;
 

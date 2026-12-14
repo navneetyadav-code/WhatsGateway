@@ -44,8 +44,10 @@ export function classifyProviderError(err) {
   })();
   const msg = String(err?.message || '');
 
-  // HTTP 400 (schema / tool-call validation / bad request) is a request error, not a key error.
-  const isRequestError = status === 400;
+  // HTTP 400 (schema / tool-call validation / bad request) is a request error, not a key error,
+  // EXCEPT when the 400 is actually an invalid/expired API key or key-specific model error (e.g. Gemini API_KEY_INVALID).
+  const isKeyOrModelAuthError = /api.?key|invalid.?key|expired|permission|quota|billing|model.*not.*found|not_found/i.test(msg);
+  const isRequestError = status === 400 && !isKeyOrModelAuthError;
   const isDailyLimit = /tokens per day|TPD|daily|quota/i.test(msg);
   const isRateLimit = status === 429 || /rate limit|too many requests/i.test(msg);
   const isAuthOrQuota = status === 401 || status === 403 || status === 402;

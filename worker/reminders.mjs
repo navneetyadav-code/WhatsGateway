@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { BOT_SUPERIOR_PRIORITY } from './queue-priority.mjs';
 
 export const DEFAULT_TIMEZONE = 'Asia/Calcutta';
 export const MISSED_EXPIRE_MS = 24 * 60 * 60 * 1000;
@@ -481,8 +482,8 @@ export async function processDueReminders({
     await db.execute(
       `INSERT INTO message_queue
        (user_id, api_key_id, recipient, normalized_recipient, message_type, body, payload, priority, status)
-       VALUES (?, NULL, ?, ?, 'text', ?, ?, 10, 'queued')`,
-      [row.user_id, recipientJid, phone, body, payload]
+       VALUES (?, NULL, ?, ?, 'text', ?, ?, ?, 'queued')`,
+      [row.user_id, recipientJid, phone, body, payload, BOT_SUPERIOR_PRIORITY]
     );
 
     await db.execute(

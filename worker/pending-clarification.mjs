@@ -8,6 +8,7 @@
 import crypto from 'node:crypto';
 import { formatDirectToolReply } from './llm-dispatcher.mjs';
 import { sendWhatsappTool } from './system-tools/send-whatsapp.mjs';
+import { UniversalToolsRegistry } from './tools-engine.mjs';
 
 export const CLARIFICATION_TOOL_SLUG = 'clarify_whatsapp_recipient';
 
@@ -89,7 +90,21 @@ export function resolveCandidateReply(text, candidates = []) {
 }
 
 /**
- * Handles pending contact clarification replies and "?" status reminders deterministically.
+ * Deterministic confirmation / cancellation reply matchers for staged pending actions.
+ */
+export function isPendingConfirmReply(text) {
+  const lower = String(text || '').trim().toLowerCase().replace(/[.!?]+$/g, '').trim();
+  return /^(yes|y|yep|yeah|yup|ok|okay|sure|confirm|send|send it|do it|go ahead|proceed|haan|ha|han|ji|kar do|bhej do|theek hai|thik hai)$/i.test(lower);
+}
+
+export function isPendingCancelReply(text) {
+  const lower = String(text || '').trim().toLowerCase().replace(/[.!?]+$/g, '').trim();
+  return /^(cancel|no|n|nope|discard|abort|stop|mat bhejo|mat karo|rehndo|rehne do|nahi|nhi)$/i.test(lower);
+}
+
+/**
+ * Handles pending contact clarification replies, "?" status reminders, and
+ * deterministic Yes/Cancel confirmation for any staged ai_pending_actions draft (zero LLM calls).
  * Returns `{ handled: boolean, replyText?: string }`.
  */
 export async function handlePendingClarificationOrHelp({
@@ -99,6 +114,8 @@ export async function handlePendingClarificationOrHelp({
   activeAgentMode,
   pendingAction,
   consolidatedText,
+  tools = null,
+  toolsContext = null,
 }) {
   if (!pendingAction || pendingAction.status !== 'pending') {
     return { handled: false };
@@ -231,6 +248,51 @@ export async function handlePendingClarificationOrHelp({
       handled: true,
       replyText: `⏳ *Pending Draft*\n${summary}\n\nReply *Yes* / *Send* to confirm, or *Cancel* to discard.`,
     };
+  }
+
+  // 3. Deterministic Yes/Cancel on any staged pending action (zero LLM calls, immune to provider failure)
+  if (pendingAction.action_code && Array.isArray(tools) && toolsContext) {
+    const execCtx = {
+      ...toolsContext,
+      db,
+      userId,
+      conversationId,
+      agentMode: activeAgentMode || toolsContext.agentMode || null,
+    };
+
+    if (isPendingConfirmReply(trimmed)) {
+      const execRes = await UniversalToolsRegistry.executeTool(
+        'confirm_pending_action',
+        { action_code: pendingAction.action_code },
+        tools,
+        execCtx
+      );
+      if (execRes?.error) {
+        return { handled: true, replyText: String(execRes.error) };
+      }
+      const formatted = formatDirectToolReply({ ...execRes, skip_followup_llm: true });
+      return {
+        handled: true,
+        replyText: formatted || String(execRes?.message || '✅ Confirmed and executed.'),
+      };
+    }
+
+    if (isPendingCancelReply(trimmed)) {
+      const execRes = await UniversalToolsRegistry.executeTool(
+        'cancel_pending_action',
+        { action_code: pendingAction.action_code },
+        tools,
+        execCtx
+      );
+      if (execRes?.error) {
+        return { handled: true, replyText: String(execRes.error) };
+      }
+      const formatted = formatDirectToolReply({ ...execRes, skip_followup_llm: true });
+      return {
+        handled: true,
+        replyText: formatted || '🗑️ *Cancelled*\nPending action has been discarded safely.',
+      };
+    }
   }
 
   return { handled: false };

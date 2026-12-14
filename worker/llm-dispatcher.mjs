@@ -157,6 +157,10 @@ export function formatDirectToolReply(result) {
     return scrubSecrets(`✅ *Email Sent*\n• *To:* ${result.to}\n• *Subject:* ${result.subject}`);
   }
 
+  if (result.success && result.message) {
+    return scrubSecrets(String(result.message));
+  }
+
   if (result.cancelled) {
     return scrubSecrets(`🗑️ *Cancelled*\n${String(result.message || 'Pending action discarded.')}`);
   }
