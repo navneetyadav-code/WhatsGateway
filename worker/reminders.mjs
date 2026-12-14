@@ -294,9 +294,182 @@ export async function createReminder(db, {
 }
 
 /**
- * Cancels a pending/snoozed reminder by explicit ID or title reference (scoped to user_id).
+ * Builds SQL origin filter clause & params so list/cancel/reschedule stay isolated
+ * to the originating chat (recipient_jid / recipient_phone).
  */
-export async function cancelReminderByIdOrRef(db, userId, { reminderId = null, reference = '' } = {}) {
+export function buildOriginFilter({ recipientJid = '', recipientPhone = '' } = {}) {
+  const jid = String(recipientJid || '').trim();
+  const phone = normalizePhoneDigits(recipientPhone);
+  if (jid && phone && phone.length <= 13) {
+    return {
+      clause: 'AND (recipient_jid = ? OR (recipient_jid IS NULL AND recipient_phone = ?))',
+      params: [jid, phone]
+    };
+  }
+  if (jid) {
+    return { clause: 'AND recipient_jid = ?', params: [jid] };
+  }
+  if (phone && phone.length <= 13) {
+    return { clause: 'AND recipient_phone = ?', params: [phone] };
+  }
+  return { clause: '', params: [] };
+}
+
+/**
+ * Lists active (pending/snoozed) reminders for the user & originating chat, ordered by remind_at ASC.
+ */
+export async function listActiveReminders(db, userId, ctx = {}) {
+  if (!db || !userId) return { error: 'User and database context are required.' };
+  const origin = await resolveOriginRecipient(db, userId, ctx);
+  if (origin.error) return { error: origin.error };
+
+  const { clause, params: originParams } = buildOriginFilter(origin);
+  const [rows] = await db.execute(
+    `SELECT id, title, message, remind_at, timezone, status, recipient_jid, recipient_phone
+     FROM ai_reminders
+     WHERE user_id = ? AND status IN ('pending', 'snoozed') ${clause}
+     ORDER BY remind_at ASC, id ASC
+     LIMIT 25`,
+    [userId, ...originParams]
+  );
+
+  const reminders = (rows || []).map((r, idx) => ({
+    number: idx + 1,
+    id: r.id,
+    title: r.title,
+    message: r.message || null,
+    remind_at: r.remind_at,
+    timezone: r.timezone || DEFAULT_TIMEZONE,
+    formattedIst: formatDateTimeIST(r.remind_at, r.timezone || DEFAULT_TIMEZONE),
+    status: r.status
+  }));
+
+  return { reminders };
+}
+
+/**
+ * Formats a numbered list of active reminders in IST for WhatsApp.
+ */
+export function formatRemindersListText(reminders = []) {
+  if (!Array.isArray(reminders) || reminders.length === 0) {
+    return '📭 *No Active Reminders*\nYou have no pending reminders in this chat.';
+  }
+  const lines = reminders.map(r => `${r.number}. *${r.title}* — ${r.formattedIst}`);
+  return `📋 *Your Reminders*\n${lines.join('\n')}\n\nReply *"cancel 1"* to cancel, or ask to reschedule any number.`;
+}
+
+/**
+ * Cancels an active reminder by its 1-based number in the user's originating-chat list.
+ */
+export async function cancelReminderByNumber(db, userId, number, ctx = {}) {
+  const num = Number(number);
+  if (!Number.isInteger(num) || num < 1) {
+    return { error: 'Please provide a valid reminder number (1 or higher).' };
+  }
+
+  const listRes = await listActiveReminders(db, userId, ctx);
+  if (listRes.error) return { error: listRes.error };
+  const reminders = listRes.reminders || [];
+  if (reminders.length === 0) {
+    return { error: 'You have no active reminders to cancel.' };
+  }
+
+  const target = reminders.find(r => r.number === num);
+  if (!target) {
+    return { error: `Reminder #${num} not found. You have ${reminders.length} active reminder(s).` };
+  }
+
+  const [upd] = await db.execute(
+    `UPDATE ai_reminders
+     SET status = 'cancelled', claim_token = NULL
+     WHERE id = ? AND user_id = ? AND status IN ('pending', 'snoozed')`,
+    [target.id, userId]
+  );
+  if (!upd || upd.affectedRows === 0) {
+    return { error: `Reminder #${num} ("${target.title}") was already processed.` };
+  }
+
+  return {
+    cancelled: true,
+    cancelledCount: 1,
+    number: num,
+    reminderId: target.id,
+    title: target.title,
+    formattedIst: target.formattedIst
+  };
+}
+
+/**
+ * Reschedules an active reminder by ID (or number + origin) to a new future time.
+ */
+export async function rescheduleReminder(db, userId, {
+  reminderId = null,
+  number = null,
+  remindAt,
+  timezone = DEFAULT_TIMEZONE,
+  nowMs = Date.now(),
+  ctx = {}
+} = {}) {
+  if (!db || !userId) return { error: 'User and database context are required.' };
+
+  const tz = String(timezone || DEFAULT_TIMEZONE).trim() || DEFAULT_TIMEZONE;
+  const parsed = parseRemindAt(remindAt, tz, nowMs);
+  if (parsed.error) return { error: parsed.error };
+
+  let target = null;
+  if (number !== null && number !== undefined) {
+    const num = Number(number);
+    if (!Number.isInteger(num) || num < 1) {
+      return { error: 'Please provide a valid reminder number (1 or higher).' };
+    }
+    const listRes = await listActiveReminders(db, userId, ctx);
+    if (listRes.error) return { error: listRes.error };
+    target = (listRes.reminders || []).find(r => r.number === num) || null;
+    if (!target) {
+      return { error: `Reminder #${num} not found.` };
+    }
+  } else if (reminderId) {
+    const origin = await resolveOriginRecipient(db, userId, ctx);
+    if (origin.error) return { error: origin.error };
+    const { clause, params: originParams } = buildOriginFilter(origin);
+    const [rows] = await db.execute(
+      `SELECT id, title, remind_at, timezone
+       FROM ai_reminders
+       WHERE id = ? AND user_id = ? AND status IN ('pending', 'snoozed') ${clause}
+       LIMIT 1`,
+      [Number(reminderId), userId, ...originParams]
+    );
+    target = rows?.[0] || null;
+    if (!target) {
+      return { error: `No active reminder found with ID #${reminderId}.` };
+    }
+  } else {
+    return { error: 'Please specify which reminder to reschedule (number or ID).' };
+  }
+
+  const [upd] = await db.execute(
+    `UPDATE ai_reminders
+     SET remind_at = ?, timezone = ?, status = 'pending', claim_token = NULL, claimed_at = NULL, sent_at = NULL
+     WHERE id = ? AND user_id = ? AND status IN ('pending', 'snoozed')`,
+    [parsed.utcDatetime, parsed.timezone, target.id, userId]
+  );
+  if (!upd || upd.affectedRows === 0) {
+    return { error: `Reminder "${target.title}" could not be rescheduled (already processed).` };
+  }
+
+  return {
+    rescheduled: true,
+    reminderId: target.id,
+    title: target.title,
+    remindAtUtc: parsed.utcDatetime,
+    formattedIst: parsed.formattedIst
+  };
+}
+
+/**
+ * Cancels a pending/snoozed reminder by explicit ID or title reference (scoped to user_id & origin).
+ */
+export async function cancelReminderByIdOrRef(db, userId, { reminderId = null, reference = '', ctx = {} } = {}) {
   if (!db || !userId) return { error: 'User and database context are required.' };
 
   if (reminderId) {
@@ -317,13 +490,17 @@ export async function cancelReminderByIdOrRef(db, userId, { reminderId = null, r
     return { error: 'Please specify which reminder to cancel (ID or title keywords).' };
   }
 
+  const origin = await resolveOriginRecipient(db, userId, ctx);
+  if (origin.error) return { error: origin.error };
+  const { clause, params: originParams } = buildOriginFilter(origin);
+
   const [matches] = await db.execute(
     `SELECT id, title, remind_at, timezone
      FROM ai_reminders
-     WHERE user_id = ? AND status IN ('pending', 'snoozed') AND LOWER(title) LIKE ?
+     WHERE user_id = ? AND status IN ('pending', 'snoozed') ${clause} AND LOWER(title) LIKE ?
      ORDER BY remind_at ASC
      LIMIT 5`,
-    [userId, `%${ref.toLowerCase()}%`]
+    [userId, ...originParams, `%${ref.toLowerCase()}%`]
   );
 
   if (!matches || matches.length === 0) {
@@ -597,7 +774,31 @@ export function parseSnoozeCommand(text) {
 }
 
 /**
- * Deterministic chat command handler for replying "snooze 10m" or "cancel" to a fired reminder.
+ * Matches deterministic list-reminders commands in English & Hinglish.
+ */
+export function isListRemindersCommand(text) {
+  const lower = String(text || '').trim().toLowerCase().replace(/[.!?]+$/g, '').trim();
+  return /^(list( my)? reminders?|show( my)? reminders?|my reminders?|reminders list|reminder list|mere reminders?( dikhao| batao)?|reminders? dikhao)$/i.test(lower);
+}
+
+/**
+ * Parses deterministic cancel-by-number commands in English & Hinglish (e.g. "cancel 2", "cancel #2", "2 wala cancel karo").
+ * Returns 1-based integer or null.
+ */
+export function parseCancelNumberCommand(text) {
+  const lower = String(text || '').trim().toLowerCase().replace(/[.!?]+$/g, '').trim();
+  let m = lower.match(/^(?:cancel|delete|remove)\s+(?:reminder\s+)?#?(\d+)$/i);
+  if (!m) {
+    m = lower.match(/^(?:reminder\s+)?#?(\d+)\s+(?:wala\s+|number\s+)?(?:cancel|delete|remove)(?:\s+karo|\s+krdo|\s+kar\s+do)?$/i);
+  }
+  if (!m) return null;
+  const num = Number(m[1]);
+  return Number.isInteger(num) && num >= 1 ? num : null;
+}
+
+/**
+ * Deterministic chat command handler for replying "snooze 10m", "cancel", "list my reminders",
+ * or "cancel 2" in Personal mode.
  * Enforces Personal mode + Admin caller isolation and yields to any active pendingAction.
  */
 export async function handleReminderChatCommand({
@@ -607,6 +808,8 @@ export async function handleReminderChatCommand({
   isAdminCaller,
   pendingAction,
   consolidatedText,
+  callerJid = null,
+  callerPhone = null,
   nowMs = Date.now()
 } = {}) {
   if (!db || !userId || activeAgentMode !== 'personal' || !isAdminCaller) {
@@ -618,6 +821,27 @@ export async function handleReminderChatCommand({
 
   const trimmed = String(consolidatedText || '').trim();
   if (!trimmed) return { handled: false };
+
+  const originCtx = { callerJid, callerPhone };
+
+  if (isListRemindersCommand(trimmed)) {
+    const res = await listActiveReminders(db, userId, originCtx);
+    if (res.error) return { handled: true, replyText: res.error };
+    return {
+      handled: true,
+      replyText: formatRemindersListText(res.reminders)
+    };
+  }
+
+  const cancelNum = parseCancelNumberCommand(trimmed);
+  if (cancelNum !== null) {
+    const res = await cancelReminderByNumber(db, userId, cancelNum, originCtx);
+    if (res.error) return { handled: true, replyText: `⚠️ ${res.error}` };
+    return {
+      handled: true,
+      replyText: `🗑️ *Reminder #${res.number} Cancelled*\n"${res.title}" (${res.formattedIst}) has been cancelled.`
+    };
+  }
 
   const snoozeMinutes = parseSnoozeCommand(trimmed);
   if (snoozeMinutes !== null) {

@@ -2290,7 +2290,9 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                                 activeAgentMode,
                                 isAdminCaller,
                                 pendingAction,
-                                consolidatedText
+                                consolidatedText,
+                                callerJid: msg.key.remoteJid,
+                                callerPhone: senderPhone
                               });
                               if (reminderCmd.handled && reminderCmd.replyText) {
                                 replyText = reminderCmd.replyText;
