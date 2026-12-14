@@ -42,9 +42,7 @@ import { normalizeVoiceConfig, transcribeAudio } from './voice-transcriber.mjs';
 import {
   OPT_OUT_COMMANDS,
   OPT_IN_COMMANDS,
-  isOwnerOrAdminNumber,
-  selfHealAdminSuppression,
-  processInboundOptCommand
+  handleInboundOptAndSelfHeal
 } from './opt-out.mjs';
 import {
   restoreSessionFromDb,
@@ -1770,52 +1768,40 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
             ? process.env.ADMIN_WHITELIST_PHONES.split(',').map(s => s.trim()).filter(Boolean)
             : [];
 
-          // Owner/admin exemption: checks session.phone, users.phone, and ai_agent_settings.tools_config.admin_phones
-          const isOwnNumber = await isOwnerOrAdminNumber({
+          // Gated opt-out/opt-in & lazy admin self-heal:
+          // - Normal messages only run 1 indexed recipient_suppressions lookup (0 users/ai_agent_settings queries).
+          // - Only /stop, /start, or an existing suppression row triggers full owner/admin verification.
+          const optResult = await handleInboundOptAndSelfHeal({
             db,
+            logger,
             userId,
             sessionPhone: session.phone,
+            remoteJid: msg.key.remoteJid,
             senderPhone: optSenderPhone,
-            envAdminPhones: envAdminPhonesList
-          });
-
-          // Self-heal: if an owner/admin number has a stale suppression row, delete it automatically
-          if (isOwnNumber) {
-            await selfHealAdminSuppression({ db, logger, userId, senderPhone: optSenderPhone });
-          }
-
-          if (OPT_OUT_KEYWORDS.includes(rawText) || OPT_IN_KEYWORDS.includes(rawText)) {
-            const optResult = await processInboundOptCommand({
-              db,
-              logger,
-              userId,
-              remoteJid: msg.key.remoteJid,
-              senderPhone: optSenderPhone,
-              rawText,
-              isOwnNumber,
-              sendConfirmation: async (replyText, { allowSuppressed } = {}) => {
-                try {
-                  await queueBotReply(
-                    userId,
-                    msg.key.remoteJid,
-                    optSenderPhone,
-                    replyText,
-                    conversationId,
-                    currentSessionUuid,
-                    'AI Assistant',
-                    { allowSuppressedConfirmation: Boolean(allowSuppressed) }
-                  );
-                } catch (replyErr) {
-                  logger.warn({ replyErr: replyErr.message, userId }, 'Failed to queue opt-out/opt-in confirmation reply');
-                }
+            rawText,
+            envAdminPhones: envAdminPhonesList,
+            sendConfirmation: async (replyText, { allowSuppressed } = {}) => {
+              try {
+                await queueBotReply(
+                  userId,
+                  msg.key.remoteJid,
+                  optSenderPhone,
+                  replyText,
+                  conversationId,
+                  currentSessionUuid,
+                  'AI Assistant',
+                  { allowSuppressedConfirmation: Boolean(allowSuppressed) }
+                );
+              } catch (replyErr) {
+                logger.warn({ replyErr: replyErr.message, userId }, 'Failed to queue opt-out/opt-in confirmation reply');
               }
-            });
-            if (optResult.handled) {
-              if (optResult.action === 'opt_out') {
-                logger.info({ userId, phone: optSenderPhone }, 'Processed inbound opt-out command');
-              }
-              continue;
             }
+          });
+          if (optResult.handled) {
+            if (optResult.action === 'opt_out') {
+              logger.info({ userId, phone: optSenderPhone }, 'Processed inbound opt-out command');
+            }
+            continue;
           }
 
           // Pre-fetch or auto-provision AI agent settings directly from DB (no silent support-mode fallback override)

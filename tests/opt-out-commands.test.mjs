@@ -13,6 +13,7 @@ import {
   isOwnerOrAdminNumber,
   selfHealAdminSuppression,
   processInboundOptCommand,
+  handleInboundOptAndSelfHeal,
 } from '../worker/opt-out.mjs';
 
 function createMockDb({
@@ -24,12 +25,23 @@ function createMockDb({
     suppressions: [...suppressions],
     contactsUpdates: [],
     queueCancellations: [],
+    queries: [],
   };
 
   const db = {
     state,
     async execute(sql, params = []) {
       const q = String(sql).trim();
+      state.queries.push(q);
+      if (q.startsWith('SELECT 1 FROM recipient_suppressions')) {
+        const [userId, normalizedPhone, phone] = params;
+        const hit = state.suppressions.some(
+          (r) =>
+            r.user_id === userId &&
+            (r.normalized_phone === normalizedPhone || r.phone === phone)
+        );
+        return [hit ? [{ '1': 1 }] : []];
+      }
       if (q.startsWith('SELECT phone FROM users')) {
         const phone = users[params[0]] ?? null;
         return [phone ? [{ phone }] : []];
@@ -197,6 +209,50 @@ test('Pre-existing suppression row for an admin number is self-healed automatica
   });
   assert.equal(healed, true);
   assert.equal(db.state.suppressions.length, 0);
+});
+
+test('Normal non-keyword message from normal user skips users/ai_agent_settings/DELETE queries', async () => {
+  const db = createMockDb({
+    users: { 1: '910000000000' },
+    aiSettings: { 1: JSON.stringify({ admin_phones: ['+15550100123'] }) },
+  });
+
+  const res = await handleInboundOptAndSelfHeal({
+    db,
+    userId: 1,
+    sessionPhone: '910000000000',
+    remoteJid: '919800000099@s.whatsapp.net',
+    senderPhone: '919800000099',
+    rawText: 'Hello, how are you?',
+  });
+
+  assert.equal(res.handled, false);
+  assert.equal(db.state.queries.length, 1);
+  assert.match(db.state.queries[0], /^SELECT 1 FROM recipient_suppressions/);
+  assert.equal(
+    db.state.queries.some((q) => q.includes('FROM users') || q.includes('FROM ai_agent_settings') || q.startsWith('DELETE')),
+    false
+  );
+});
+
+test('Normal non-keyword message from suppressed admin self-heals automatically', async () => {
+  const db = createMockDb({
+    aiSettings: { 1: JSON.stringify({ admin_phones: ['+15550100123'] }) },
+    suppressions: [{ user_id: 1, phone: '15550100123', normalized_phone: '15550100123' }],
+  });
+
+  const res = await handleInboundOptAndSelfHeal({
+    db,
+    userId: 1,
+    sessionPhone: '910000000000',
+    remoteJid: '15550100123@s.whatsapp.net',
+    senderPhone: '15550100123',
+    rawText: 'Cancel',
+  });
+
+  assert.equal(res.handled, false);
+  assert.equal(db.state.suppressions.length, 0);
+  assert.equal(db.state.queries.some((q) => q.startsWith('DELETE FROM recipient_suppressions')), true);
 });
 
 test('worker/server.mjs narrows suppression bypass strictly to internal opt_out_confirmation', () => {

@@ -48,7 +48,7 @@ export function parseAdminPhones(toolsConfig) {
 
 /**
  * Matches two phone numbers by normalized digits, including 10-digit vs country-code variants
- * (e.g., 9507286092 vs +919507286092).
+ * (e.g., 5550100123 vs +15550100123).
  */
 export function isPhoneMatch(configured, incoming) {
   const a = normalizePhoneDigits(configured);
@@ -108,6 +108,23 @@ export async function isOwnerOrAdminNumber({
   }
 
   return false;
+}
+
+/**
+ * Checks via a single indexed lookup whether a suppression row exists for this sender.
+ */
+export async function hasSuppressionRow({ db, userId, senderPhone }) {
+  const senderDigits = normalizePhoneDigits(senderPhone);
+  if (!senderDigits) return false;
+  try {
+    const [rows] = await db.execute(
+      'SELECT 1 FROM recipient_suppressions WHERE user_id = ? AND (normalized_phone = ? OR phone = ?) LIMIT 1',
+      [userId, senderDigits, senderPhone]
+    );
+    return Boolean(rows && rows.length > 0);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -219,4 +236,65 @@ export async function processInboundOptCommand({
 
   // Non-suppressed user sending /start: allow normal wakeup/chat flow
   return { handled: false, action: 'none' };
+}
+
+/**
+ * High-level inbound gate:
+ * - For `/stop` and `/start`: runs full owner/admin verification, self-heals if admin, and processes command.
+ * - For normal non-keyword messages: runs only a single indexed `recipient_suppressions` lookup, and
+ *   only if a suppression row exists does it verify owner/admin status and self-heal.
+ */
+export async function handleInboundOptAndSelfHeal({
+  db,
+  logger,
+  userId,
+  sessionPhone,
+  remoteJid,
+  senderPhone,
+  rawText,
+  envAdminPhones = [],
+  sendConfirmation,
+}) {
+  const normalizedCmd = String(rawText || '').trim().toLowerCase();
+  const isOptCommand =
+    OPT_OUT_COMMANDS.includes(normalizedCmd) || OPT_IN_COMMANDS.includes(normalizedCmd);
+
+  if (!isOptCommand) {
+    const suppressed = await hasSuppressionRow({ db, userId, senderPhone });
+    if (suppressed) {
+      const isOwnNumber = await isOwnerOrAdminNumber({
+        db,
+        userId,
+        sessionPhone,
+        senderPhone,
+        envAdminPhones,
+      });
+      if (isOwnNumber) {
+        await selfHealAdminSuppression({ db, logger, userId, senderPhone });
+      }
+    }
+    return { handled: false, action: 'none' };
+  }
+
+  const isOwnNumber = await isOwnerOrAdminNumber({
+    db,
+    userId,
+    sessionPhone,
+    senderPhone,
+    envAdminPhones,
+  });
+  if (isOwnNumber) {
+    await selfHealAdminSuppression({ db, logger, userId, senderPhone });
+  }
+
+  return await processInboundOptCommand({
+    db,
+    logger,
+    userId,
+    remoteJid,
+    senderPhone,
+    rawText: normalizedCmd,
+    isOwnNumber,
+    sendConfirmation,
+  });
 }
