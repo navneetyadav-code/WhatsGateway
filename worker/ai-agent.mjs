@@ -61,7 +61,7 @@ export function detectFrustrationAndEscalation(text) {
     'talk to human', 'speak to human', 'human agent', 'real human', 'need a human', 'want a human', 'human support',
     'talk to a person', 'speak to a person', 'real person', 'actual person', 'need a person', 'live person',
     'talk to agent', 'speak to agent', 'connect to agent', 'connect me to an agent', 'live agent', 'human representative',
-    'support team', 'customer service representative', 'customer care',
+    'customer service representative',
     'talk to someone', 'speak to someone', 'talk to operator', 'speak to operator',
     'transfer to human', 'call transfer', 'transfer me', 'talk to manager', 'speak to manager',
     'insaan se baat', 'kisi se baat', 'baat karao', 'call lagao', 'phone pe baat'
@@ -76,9 +76,12 @@ export function detectFrustrationAndEscalation(text) {
   }
 
   // 2. High severity complaint / fraud / legal keywords
+  // Threat/complaint intent only: bare 'court'/'lawyer'/'fir'/'police'
+  // appear in benign questions ("court hearing date?") and must not pause the bot.
   const SEVERE_KEYWORDS = [
-    'fraud', 'scam', 'cheater', 'stolen', 'police', 'lawyer', 'consumer court',
-    'sue', 'court', 'chargeback', 'loot', 'chor', 'fir', 'fake service', 'worst company'
+    'fraud', 'scam', 'cheater', 'stolen', 'consumer court', 'chargeback',
+    'loot liya', 'chor hai', 'fake service', 'worst company',
+    'police complaint', 'fir karunga', 'fir karungi', 'court jaunga', 'lawyer bhejunga', 'sue you', 'legal action'
   ];
   for (const kw of SEVERE_KEYWORDS) {
     const regex = new RegExp(`\\b${kw}\\b`, 'i');

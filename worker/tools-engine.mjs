@@ -12,7 +12,7 @@
 
 import crypto from 'crypto';
 import { assertSafeWebhookUrl } from './ssrf-validator.mjs';
-import { decryptExecutionConfigSecrets } from './crypto-helper.mjs';
+import { decryptExecutionConfigSecrets, decryptCredential } from './crypto-helper.mjs';
 import { validateToolAcl } from './ai-security.mjs';
 import { loadAvailableSystemTools, SYSTEM_TOOL_SLUGS, fetchUserToolsConfigRaw, isSystemToolEnabled } from './system-tools/index.mjs';
 
@@ -180,13 +180,11 @@ async function safeFetch(targetUrl, reqOptions = {}, { allowHttp = true, allowLo
 
     const nextHeaders = { ...(currentOptions.headers || {}) };
     if (prevParsed.origin !== nextParsed.origin) {
-      delete nextHeaders.Authorization;
-      delete nextHeaders.authorization;
-      delete nextHeaders['X-Api-Key'];
-      delete nextHeaders['x-api-key'];
-      delete nextHeaders['X-API-KEY'];
-      delete nextHeaders.Cookie;
-      delete nextHeaders.cookie;
+      for (const name of Object.keys(nextHeaders)) {
+        if (!['accept', 'content-type', 'user-agent'].includes(name.toLowerCase())) {
+          delete nextHeaders[name];
+        }
+      }
     }
 
     const preserveMethod = res.status === 307 || res.status === 308;
@@ -446,7 +444,16 @@ async function executeCustomRestApi(executionConfig, args = {}) {
 /**
  * Executes a Production Shared API (Config-driven Action Routes)
  */
-async function executeSharedEnvApi(executionConfig, args = {}) {
+async function executeSharedEnvApi(rawExecutionConfig, args = {}) {
+  const executionConfig = decryptExecutionConfigSecrets(rawExecutionConfig || {});
+  // Nested environment tokens are not covered by the helper; decrypt explicitly.
+  for (const envName of ['production', 'live']) {
+    const envCfg = executionConfig.environments?.[envName];
+    if (envCfg?.bearer_token) envCfg.bearer_token = decryptCredential(envCfg.bearer_token);
+  }
+  if (executionConfig.bearer_token) {
+    executionConfig.bearer_token = decryptCredential(executionConfig.bearer_token);
+  }
   // Production-only resolution: direct base_url or production/live environment
   const baseUrl = executionConfig.base_url
     || executionConfig.environments?.production?.base_url
@@ -519,11 +526,15 @@ async function executeSharedEnvApi(executionConfig, args = {}) {
         bodyPayload = restArgs;
       }
     }
+  } else if (args.action && Object.keys(actionRoutes).length > 0) {
+    // Route allowlist configured: unconfigured actions must not become
+    // arbitrary authenticated endpoint calls.
+    return { error: `Unknown action "${args.action}". Configured actions: ${Object.keys(actionRoutes).join(', ')}` };
   } else {
-    // Universal fallback: use configured endpoint or requested action as path
     endpoint = executionConfig.endpoint
       ? interpolateVariables(executionConfig.endpoint, args, true)
-      : (args.action ? `/${args.action.replace(/^\/+/, '')}` : '');
+      : (args.action && /^[a-z0-9_\/-]+$/i.test(String(args.action)) && !String(args.action).includes('..')
+          ? `/${String(args.action).replace(/^\/+/, '')}` : '');
     method = (executionConfig.method || 'GET').toUpperCase();
     if (['POST', 'PUT', 'PATCH'].includes(method)) {
       const { action: _act, ...restArgs } = args;
@@ -609,7 +620,8 @@ async function executeSharedEnvApi(executionConfig, args = {}) {
 /**
  * Executes an Outbound Webhook tool
  */
-async function executeWebhookTool(executionConfig, args = {}) {
+async function executeWebhookTool(rawExecutionConfig, args = {}) {
+  const executionConfig = decryptExecutionConfigSecrets(rawExecutionConfig || {});
   const targetUrl = executionConfig.target_url || '';
   if (!targetUrl) {
     return { error: 'Webhook target URL is not configured.' };
@@ -644,8 +656,9 @@ async function executeWebhookTool(executionConfig, args = {}) {
     }, { allowHttp: false, allowLoopback: false });
 
     return {
-      dispatched: true,
+      dispatched: res.ok,
       status: res.status,
+      ...(res.ok ? {} : { error: `Webhook endpoint returned HTTP ${res.status}` }),
       message: `Webhook sent with status ${res.status}`
     };
   } catch (err) {
@@ -713,14 +726,14 @@ export class UniversalToolsRegistry {
         loadAvailableSystemTools({ userId, db, agentMode: mode })
       ]);
 
-      const loaded = rows.map(r => {
+      const loaded = rows.flatMap(r => { try {
         const execConfig = typeof r.execution_config === 'string'
           ? JSON.parse(r.execution_config)
           : (r.execution_config || {});
         if (execConfig && typeof execConfig === 'object') {
           delete execConfig.__allow_test_mock;
         }
-        return {
+        return [{
           tool_slug: r.tool_slug,
           agent_mode: r.agent_mode || 'support',
           display_name: r.display_name,
@@ -735,7 +748,10 @@ export class UniversalToolsRegistry {
           semantic_keywords: r.semantic_keywords || '',
           timeout_ms: Number(r.timeout_ms) || 5000,
           max_retries: Number(r.max_retries) || 1
-        };
+        }]; } catch (rowErr) {
+          console.error(`[UniversalToolsRegistry] Skipping malformed tool row ${r.tool_slug}:`, rowErr.message);
+          return [];
+        }
       });
 
       // Merge custom DB tools with registered system tools before mode filtering.
