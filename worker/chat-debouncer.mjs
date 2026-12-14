@@ -120,12 +120,16 @@ export class MessageDebouncer {
     const primary = items[items.length - 1];
 
     try {
-      return entry.onFlush({
+      const res = entry.onFlush({
         consolidatedText,
         itemCount: items.length,
         items,
         primaryItem: primary
       });
+      if (res && typeof res.catch === 'function') {
+        res.catch((err) => console.error(`[MessageDebouncer] Error in onFlush for ${key}:`, err));
+      }
+      return res;
     } catch (err) {
       console.error(`[MessageDebouncer] Error in onFlush for ${key}:`, err);
     }

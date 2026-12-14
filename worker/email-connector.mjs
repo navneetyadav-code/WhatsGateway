@@ -158,7 +158,9 @@ async function sendViaHttpApi(row, emailVars, interpolateVariablesFn) {
         to: emailVars.to,
         subject: emailVars.subject,
         text: emailVars.text,
-        html: emailVars.html
+        html: emailVars.html,
+        cc: emailVars.cc,
+        bcc: emailVars.bcc
       };
 
   const controller = new AbortController();
@@ -168,8 +170,16 @@ async function sendViaHttpApi(row, emailVars, interpolateVariablesFn) {
       method,
       headers,
       body: typeof payload === 'string' ? payload : JSON.stringify(payload),
-      signal: controller.signal
+      signal: controller.signal,
+      redirect: 'manual'
     });
+    if (res.status >= 300 && res.status < 400) {
+      throw makeConnectorError(`HTTP ${res.status}: redirect refused`, {
+        failureKind: 'connector_error',
+        canCascade: true,
+        publicMessage: 'Email endpoint redirected; refusing to follow.'
+      });
+    }
     const text = await res.text();
     if (!res.ok) {
       if (res.status === 400 || res.status === 422) {
@@ -353,12 +363,18 @@ export async function sendViaEmailConnectors(userId, db, args = {}, interpolateV
         ? await sendViaHttpApi(row, emailVars, interpolateVariablesFn)
         : await sendViaSmtp(row, emailVars);
 
-      await db.execute(
-        `UPDATE user_smtp_credentials
-         SET last_used_at = NOW(), status = 'active', last_error = NULL, fail_count = 0
-         WHERE id = ? AND user_id = ?`,
-        [row.id, userId]
-      );
+      // Bookkeeping must never turn a delivered email into a reported
+      // failure (that invites a duplicate on retry/cascade).
+      try {
+        await db.execute(
+          `UPDATE user_smtp_credentials
+           SET last_used_at = NOW(), status = 'active', last_error = NULL, fail_count = 0
+           WHERE id = ? AND user_id = ?`,
+          [row.id, userId]
+        );
+      } catch (bookErr) {
+        console.warn(`[EmailConnector] last_used_at update failed for "${row.label}":`, bookErr.message);
+      }
 
       return {
         ok: true,

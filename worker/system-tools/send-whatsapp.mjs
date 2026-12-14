@@ -156,6 +156,11 @@ export const sendWhatsappTool = {
           error: 'Contact no longer exists or was deleted after staging. Aborting send.'
         };
       }
+      if (freshContact.opt_in === 0 && Number(args.opt_in ?? 1) !== 0) {
+        return {
+          error: `Contact "${freshContact.name}" opted out after staging. Please re-stage the message to approve with the opt-out warning.`
+        };
+      }
       if (freshContact.phone_digits !== stagedPhone) {
         return {
           error: `Contact phone number for "${freshContact.name}" changed after staging. Please re-stage the message.`

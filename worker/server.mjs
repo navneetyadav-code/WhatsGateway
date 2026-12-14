@@ -1753,7 +1753,23 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
           const OPT_OUT_KEYWORDS = ['stop', 'unsubscribe', 'opt out', 'optout', 'cancel', 'quit', 'arretez', 'alto'];
           const OPT_IN_KEYWORDS = ['start', 'unstop', 'subscribe', 'commencer'];
 
-          if (OPT_OUT_KEYWORDS.includes(rawText)) {
+          // Owner exemption: the account owner saying "cancel"/"stop" is
+          // discarding a pending draft, not opting out of his own messages.
+          let isOwnNumber = false;
+          if (OPT_OUT_KEYWORDS.includes(rawText) || OPT_IN_KEYWORDS.includes(rawText)) {
+            const ownDigits = String(session.phone || '').replace(/[^\d]/g, '');
+            const senderClean = String(senderPhone || '').replace(/[^\d]/g, '');
+            isOwnNumber = Boolean(ownDigits && senderClean && ownDigits === senderClean);
+            if (!isOwnNumber && senderClean) {
+              try {
+                const [ownRows] = await db.execute('SELECT phone FROM users WHERE id = ? LIMIT 1', [userId]);
+                const userDigits = String(ownRows?.[0]?.phone || '').replace(/[^\d]/g, '');
+                isOwnNumber = Boolean(userDigits && userDigits === senderClean);
+              } catch (_) {}
+            }
+          }
+
+          if (!isOwnNumber && OPT_OUT_KEYWORDS.includes(rawText)) {
             const senderDigits = senderPhone;
             if (senderDigits) {
               try {
@@ -1781,7 +1797,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
             continue; // Do NOT evaluate chatbot rules on opt-out commands
           }
 
-          if (OPT_IN_KEYWORDS.includes(rawText)) {
+          if (!isOwnNumber && OPT_IN_KEYWORDS.includes(rawText)) {
             const senderDigits = senderPhone;
             if (senderDigits) {
               try {
@@ -2816,6 +2832,10 @@ async function sendQueuedMessage(message) {
     'SELECT status, provider_message_id, delivered_at, read_at FROM message_queue WHERE id = ? LIMIT 1',
     [message.id]
   );
+  if (currentQueueStatus[0] && currentQueueStatus[0].status === 'cancelled') {
+    logger.info({ messageId: message.id }, 'Message was cancelled during pacing/humanize delay; aborting send.');
+    return;
+  }
   if (currentQueueStatus[0] && ['sent', 'delivered', 'read'].includes(currentQueueStatus[0].status)) {
     logger.info({ messageId: message.id, status: currentQueueStatus[0].status }, 'Message already confirmed via async receipt reconciliation; skipping redundant resend.');
     return;

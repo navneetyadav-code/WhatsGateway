@@ -58,7 +58,7 @@ export function escapeLikeWildcards(value) {
 function formatContactRow(row) {
   const rawPhone = String(row.normalized_phone || row.phone || '').trim();
   const normalizedPhone = normalizePhone(rawPhone) || rawPhone;
-  const digits = normalizeDigits(rawPhone);
+  const digits = normalizeDigits(normalizedPhone);
   return {
     id: Number(row.id),
     user_id: row.user_id !== undefined ? Number(row.user_id) : undefined,
