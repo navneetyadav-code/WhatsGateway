@@ -70,7 +70,7 @@ export class GreetingCache {
     }
 
     const isPersonal = options.isPersonalMode === true;
-    const isAdmin = options.isAdminCaller !== false;
+    const isAdmin = options.isAdminCaller === true; // fail closed: never leak owner greeting by default
     const owner = (options.ownerName || '').trim();
 
     // If within cooldown (e.g. 5 minutes) and user is spamming greetings

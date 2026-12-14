@@ -41,6 +41,7 @@ export class ChatFactMemory {
         SELECT id, memory_type, memory_key, memory_value, contact_phone
         FROM ai_user_memory
         WHERE user_id = ?
+          AND (expires_at IS NULL OR expires_at > NOW())
       `;
 
       if (cleanPhone && options.contactOnly) {
@@ -53,7 +54,7 @@ export class ChatFactMemory {
         query += ` AND (contact_phone = '' OR contact_phone IS NULL)`;
       }
 
-      query += ` ORDER BY memory_type ASC, id ASC`;
+      query += ` ORDER BY memory_type ASC, id ASC LIMIT 200`;
 
       const [rows] = await db.execute(query, params);
 
