@@ -98,8 +98,8 @@ function createFakeRemindersDb({ users = [{ id: 1, phone: '15550001111' }] } = {
         return [{ affectedRows: 1 }];
       }
 
-      // reminders
-      if (q.startsWith('INSERT INTO reminders')) {
+      // ai_reminders
+      if (q.startsWith('INSERT INTO ai_reminders')) {
         const [userId, convId, phone, title, message, remindAt, tz, repeatRule] = params;
         const row = {
           id: state.nextReminderId++,
@@ -122,7 +122,7 @@ function createFakeRemindersDb({ users = [{ id: 1, phone: '15550001111' }] } = {
         return [{ insertId: row.id }];
       }
 
-      if (q.startsWith("UPDATE reminders SET status = 'pending', claim_token = NULL, claimed_at = NULL WHERE status = 'processing'")) {
+      if (q.startsWith("UPDATE ai_reminders SET status = 'pending', claim_token = NULL, claimed_at = NULL WHERE status = 'processing'")) {
         const [staleBefore] = params;
         let count = 0;
         for (const r of state.reminders) {
@@ -136,7 +136,7 @@ function createFakeRemindersDb({ users = [{ id: 1, phone: '15550001111' }] } = {
         return [{ affectedRows: count }];
       }
 
-      if (q.startsWith("SELECT * FROM reminders WHERE status = 'pending' AND remind_at <= ?")) {
+      if (q.startsWith("SELECT * FROM ai_reminders WHERE status = 'pending' AND remind_at <= ?")) {
         const [nowUtc] = params;
         const rows = state.reminders
           .filter(r => r.status === 'pending' && r.remind_at <= nowUtc)
@@ -146,7 +146,7 @@ function createFakeRemindersDb({ users = [{ id: 1, phone: '15550001111' }] } = {
         return [rows];
       }
 
-      if (q.startsWith("UPDATE reminders SET status = 'processing', claim_token = ?, claimed_at = ? WHERE id = ? AND status = 'pending' AND sent_at IS NULL")) {
+      if (q.startsWith("UPDATE ai_reminders SET status = 'processing', claim_token = ?, claimed_at = ? WHERE id = ? AND status = 'pending' AND sent_at IS NULL")) {
         const [claimToken, claimedAt, id] = params;
         const r = state.reminders.find(x => x.id === id && x.status === 'pending' && x.sent_at === null);
         if (!r) return [{ affectedRows: 0 }];
@@ -156,7 +156,7 @@ function createFakeRemindersDb({ users = [{ id: 1, phone: '15550001111' }] } = {
         return [{ affectedRows: 1 }];
       }
 
-      if (q.startsWith("UPDATE reminders SET status = 'expired'")) {
+      if (q.startsWith("UPDATE ai_reminders SET status = 'expired'")) {
         const [errMsg, id, claimToken] = params;
         const r = state.reminders.find(x => x.id === id && x.claim_token === claimToken);
         if (!r) return [{ affectedRows: 0 }];
@@ -166,7 +166,7 @@ function createFakeRemindersDb({ users = [{ id: 1, phone: '15550001111' }] } = {
         return [{ affectedRows: 1 }];
       }
 
-      if (q.startsWith("UPDATE reminders SET status = 'failed'")) {
+      if (q.startsWith("UPDATE ai_reminders SET status = 'failed'")) {
         const [errMsg, id, claimToken] = params;
         const r = state.reminders.find(x => x.id === id && x.claim_token === claimToken);
         if (!r) return [{ affectedRows: 0 }];
@@ -176,7 +176,7 @@ function createFakeRemindersDb({ users = [{ id: 1, phone: '15550001111' }] } = {
         return [{ affectedRows: 1 }];
       }
 
-      if (q.startsWith("UPDATE reminders SET status = 'sent', sent_at = ?, claim_token = NULL WHERE id = ? AND claim_token = ?")) {
+      if (q.startsWith("UPDATE ai_reminders SET status = 'sent', sent_at = ?, claim_token = NULL WHERE id = ? AND claim_token = ?")) {
         const [sentAt, id, claimToken] = params;
         const r = state.reminders.find(x => x.id === id && x.claim_token === claimToken);
         if (!r) return [{ affectedRows: 0 }];
@@ -202,13 +202,13 @@ function createFakeRemindersDb({ users = [{ id: 1, phone: '15550001111' }] } = {
         return [{ insertId: row.id }];
       }
 
-      if (q.startsWith('SELECT id, title, remind_at, timezone FROM reminders WHERE id = ? AND user_id = ?')) {
+      if (q.startsWith('SELECT id, title, remind_at, timezone FROM ai_reminders WHERE id = ? AND user_id = ?')) {
         const [id, userId] = params;
         const rows = state.reminders.filter(r => r.id === Number(id) && r.user_id === userId && ['pending', 'snoozed'].includes(r.status));
         return [rows];
       }
 
-      if (q.startsWith('SELECT id, title, remind_at, timezone FROM reminders WHERE user_id = ? AND status IN')) {
+      if (q.startsWith('SELECT id, title, remind_at, timezone FROM ai_reminders WHERE user_id = ? AND status IN')) {
         const [userId, likePat] = params;
         const needle = likePat.replace(/%/g, '');
         const rows = state.reminders
@@ -217,7 +217,7 @@ function createFakeRemindersDb({ users = [{ id: 1, phone: '15550001111' }] } = {
         return [rows];
       }
 
-      if (q.startsWith("UPDATE reminders SET status = 'cancelled', claim_token = NULL WHERE id = ? AND user_id = ? AND status IN")) {
+      if (q.startsWith("UPDATE ai_reminders SET status = 'cancelled', claim_token = NULL WHERE id = ? AND user_id = ? AND status IN")) {
         const [id, userId] = params;
         const r = state.reminders.find(x => x.id === Number(id) && x.user_id === userId && ['pending', 'snoozed'].includes(x.status));
         if (!r) return [{ affectedRows: 0 }];
@@ -226,7 +226,7 @@ function createFakeRemindersDb({ users = [{ id: 1, phone: '15550001111' }] } = {
         return [{ affectedRows: 1 }];
       }
 
-      if (q.startsWith("SELECT id, title, timezone, status FROM reminders WHERE user_id = ? AND status = 'sent' AND sent_at >= ?")) {
+      if (q.startsWith("SELECT id, title, timezone, status FROM ai_reminders WHERE user_id = ? AND status = 'sent' AND sent_at >= ?")) {
         const [userId, sinceUtc] = params;
         const rows = state.reminders
           .filter(r => r.user_id === userId && r.status === 'sent' && r.sent_at >= sinceUtc)
@@ -234,7 +234,7 @@ function createFakeRemindersDb({ users = [{ id: 1, phone: '15550001111' }] } = {
         return [rows];
       }
 
-      if (q.startsWith("SELECT id, title FROM reminders WHERE user_id = ? AND status = 'sent' AND sent_at >= ?")) {
+      if (q.startsWith("SELECT id, title FROM ai_reminders WHERE user_id = ? AND status = 'sent' AND sent_at >= ?")) {
         const [userId, sinceUtc] = params;
         const rows = state.reminders
           .filter(r => r.user_id === userId && r.status === 'sent' && r.sent_at >= sinceUtc)
@@ -242,7 +242,7 @@ function createFakeRemindersDb({ users = [{ id: 1, phone: '15550001111' }] } = {
         return [rows];
       }
 
-      if (q.startsWith("UPDATE reminders SET status = 'pending', remind_at = ?, sent_at = NULL")) {
+      if (q.startsWith("UPDATE ai_reminders SET status = 'pending', remind_at = ?, sent_at = NULL")) {
         const [nextUtc, id, userId] = params;
         const r = state.reminders.find(x => x.id === Number(id) && x.user_id === userId);
         if (!r) return [{ affectedRows: 0 }];
@@ -255,7 +255,7 @@ function createFakeRemindersDb({ users = [{ id: 1, phone: '15550001111' }] } = {
         return [{ affectedRows: 1 }];
       }
 
-      if (q.startsWith("UPDATE reminders SET status = 'cancelled', claim_token = NULL WHERE id = ? AND user_id = ?")) {
+      if (q.startsWith("UPDATE ai_reminders SET status = 'cancelled', claim_token = NULL WHERE id = ? AND user_id = ?")) {
         const [id, userId] = params;
         const r = state.reminders.find(x => x.id === Number(id) && x.user_id === userId);
         if (!r) return [{ affectedRows: 0 }];
@@ -554,7 +554,7 @@ test('Mode & RBAC isolation for reminders tool and migration 037 idempotency', a
   assert.match(guestRes.error, /Access Denied/i);
 
   const migrationSql = fs.readFileSync(path.resolve('migrations/037_reminders.sql'), 'utf8');
-  assert.match(migrationSql, /CREATE TABLE IF NOT EXISTS `reminders`/);
+  assert.match(migrationSql, /CREATE TABLE IF NOT EXISTS `ai_reminders`/);
   const noComments = migrationSql.replace(/^\s*--.*$/gm, '');
   assert.doesNotMatch(noComments, /\b(DROP|TRUNCATE|DELETE FROM)\b/i);
 });

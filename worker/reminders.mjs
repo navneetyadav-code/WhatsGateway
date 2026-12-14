@@ -214,7 +214,7 @@ export async function createReminder(db, {
   }
 
   const [res] = await db.execute(
-    `INSERT INTO reminders
+    `INSERT INTO ai_reminders
      (user_id, conversation_id, recipient_phone, title, message, remind_at, timezone, repeat_rule, status)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
     [
@@ -245,7 +245,7 @@ export async function cancelReminderByIdOrRef(db, userId, { reminderId = null, r
 
   if (reminderId) {
     const [res] = await db.execute(
-      `UPDATE reminders
+      `UPDATE ai_reminders
        SET status = 'cancelled', claim_token = NULL
        WHERE id = ? AND user_id = ? AND status IN ('pending', 'snoozed')`,
       [Number(reminderId), userId]
@@ -263,7 +263,7 @@ export async function cancelReminderByIdOrRef(db, userId, { reminderId = null, r
 
   const [matches] = await db.execute(
     `SELECT id, title, remind_at, timezone
-     FROM reminders
+     FROM ai_reminders
      WHERE user_id = ? AND status IN ('pending', 'snoozed') AND LOWER(title) LIKE ?
      ORDER BY remind_at ASC
      LIMIT 5`,
@@ -276,7 +276,7 @@ export async function cancelReminderByIdOrRef(db, userId, { reminderId = null, r
 
   const target = matches[0];
   const [upd] = await db.execute(
-    `UPDATE reminders
+    `UPDATE ai_reminders
      SET status = 'cancelled', claim_token = NULL
      WHERE id = ? AND user_id = ? AND status IN ('pending', 'snoozed')`,
     [target.id, userId]
@@ -307,7 +307,7 @@ export async function snoozeReminder(db, userId, { reminderId = null, minutes = 
   if (reminderId) {
     const [rows] = await db.execute(
       `SELECT id, title, timezone, status
-       FROM reminders
+       FROM ai_reminders
        WHERE id = ? AND user_id = ? AND status IN ('sent', 'pending', 'snoozed')
        LIMIT 1`,
       [Number(reminderId), userId]
@@ -317,7 +317,7 @@ export async function snoozeReminder(db, userId, { reminderId = null, minutes = 
     const sixHoursAgoUtc = toMysqlUtcDatetime(nowMs - 6 * 60 * 60 * 1000);
     const [rows] = await db.execute(
       `SELECT id, title, timezone, status
-       FROM reminders
+       FROM ai_reminders
        WHERE user_id = ? AND status = 'sent' AND sent_at >= ?
        ORDER BY sent_at DESC, id DESC
        LIMIT 1`,
@@ -335,7 +335,7 @@ export async function snoozeReminder(db, userId, { reminderId = null, minutes = 
   const tz = target.timezone || DEFAULT_TIMEZONE;
 
   const [upd] = await db.execute(
-    `UPDATE reminders
+    `UPDATE ai_reminders
      SET status = 'pending',
          remind_at = ?,
          sent_at = NULL,
@@ -404,7 +404,7 @@ export async function processDueReminders({
   let recovered = 0;
   try {
     const [recRes] = await db.execute(
-      `UPDATE reminders
+      `UPDATE ai_reminders
        SET status = 'pending', claim_token = NULL, claimed_at = NULL
        WHERE status = 'processing' AND sent_at IS NULL AND claimed_at < ?`,
       [staleBeforeUtc]
@@ -416,7 +416,7 @@ export async function processDueReminders({
 
   // 2. Fetch candidate due reminders
   const [dueRows] = await db.execute(
-    `SELECT * FROM reminders
+    `SELECT * FROM ai_reminders
      WHERE status = 'pending' AND remind_at <= ?
      ORDER BY remind_at ASC
      LIMIT 20`,
@@ -435,7 +435,7 @@ export async function processDueReminders({
   for (const row of dueRows) {
     const claimToken = `${instanceId || 'worker'}-${crypto.randomUUID()}`;
     const [claimRes] = await db.execute(
-      `UPDATE reminders
+      `UPDATE ai_reminders
        SET status = 'processing', claim_token = ?, claimed_at = ?
        WHERE id = ? AND status = 'pending' AND sent_at IS NULL`,
       [claimToken, nowUtc, row.id]
@@ -449,7 +449,7 @@ export async function processDueReminders({
     const scheduledMs = fromMysqlUtcDatetime(row.remind_at);
     if (Number.isFinite(scheduledMs) && (nowMs - scheduledMs) > MISSED_EXPIRE_MS) {
       await db.execute(
-        `UPDATE reminders
+        `UPDATE ai_reminders
          SET status = 'expired', claim_token = NULL, error_message = ?
          WHERE id = ? AND claim_token = ?`,
         ['Missed by more than 24 hours during downtime', row.id, claimToken]
@@ -461,7 +461,7 @@ export async function processDueReminders({
     const phone = normalizePhoneDigits(row.recipient_phone) || await resolveOwnerPhone(db, row.user_id);
     if (!phone) {
       await db.execute(
-        `UPDATE reminders
+        `UPDATE ai_reminders
          SET status = 'failed', claim_token = NULL, error_message = ?
          WHERE id = ? AND claim_token = ?`,
         ['No owner WhatsApp phone configured', row.id, claimToken]
@@ -486,7 +486,7 @@ export async function processDueReminders({
     );
 
     await db.execute(
-      `UPDATE reminders
+      `UPDATE ai_reminders
        SET status = 'sent', sent_at = ?, claim_token = NULL
        WHERE id = ? AND claim_token = ?`,
       [nowUtc, row.id, claimToken]
@@ -559,7 +559,7 @@ export async function handleReminderChatCommand({
   if (/^(cancel|dismiss|stop reminder|cancel reminder)$/i.test(lower)) {
     const thirtyMinsAgoUtc = toMysqlUtcDatetime(nowMs - 30 * 60 * 1000);
     const [recentSent] = await db.execute(
-      `SELECT id, title FROM reminders
+      `SELECT id, title FROM ai_reminders
        WHERE user_id = ? AND status = 'sent' AND sent_at >= ?
        ORDER BY sent_at DESC, id DESC LIMIT 1`,
       [userId, thirtyMinsAgoUtc]
@@ -567,7 +567,7 @@ export async function handleReminderChatCommand({
     if (recentSent && recentSent.length > 0) {
       const target = recentSent[0];
       await db.execute(
-        `UPDATE reminders SET status = 'cancelled', claim_token = NULL WHERE id = ? AND user_id = ?`,
+        `UPDATE ai_reminders SET status = 'cancelled', claim_token = NULL WHERE id = ? AND user_id = ?`,
         [target.id, userId]
       );
       return {

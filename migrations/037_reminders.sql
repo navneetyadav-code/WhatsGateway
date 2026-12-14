@@ -1,8 +1,8 @@
 -- 037_reminders.sql
--- Idempotent reminders table for Personal Assistant reminders (Phase 1+)
--- Numbered 037 to avoid colliding with any rolled-back 034-036 entries in schema_migrations.
+-- Idempotent ai_reminders table for Personal Assistant reminders (Phase 1+)
+-- Uses ai_reminders to avoid colliding with any legacy reminders table on TiDB.
 
-CREATE TABLE IF NOT EXISTS `reminders` (
+CREATE TABLE IF NOT EXISTS `ai_reminders` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `user_id` bigint(20) unsigned NOT NULL,
   `conversation_id` bigint(20) unsigned NULL DEFAULT NULL,
@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS `reminders` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
-  KEY `idx_reminders_due` (`status`, `remind_at`),
-  KEY `idx_reminders_user_status` (`user_id`, `status`, `remind_at`),
-  KEY `idx_reminders_claim` (`claim_token`)
+  KEY `idx_ai_reminders_due` (`status`, `remind_at`),
+  KEY `idx_ai_reminders_user_status` (`user_id`, `status`, `remind_at`),
+  KEY `idx_ai_reminders_claim` (`claim_token`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

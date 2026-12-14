@@ -124,14 +124,14 @@ export const remindersTool = {
       let row = null;
       if (reminderId) {
         const [rows] = await db.execute(
-          `SELECT id, title, remind_at, timezone FROM reminders
+          `SELECT id, title, remind_at, timezone FROM ai_reminders
            WHERE id = ? AND user_id = ? AND status IN ('pending', 'snoozed') LIMIT 1`,
           [reminderId, userId]
         );
         row = rows?.[0] || null;
       } else {
         const [rows] = await db.execute(
-          `SELECT id, title, remind_at, timezone FROM reminders
+          `SELECT id, title, remind_at, timezone FROM ai_reminders
            WHERE user_id = ? AND status IN ('pending', 'snoozed') AND LOWER(title) LIKE ?
            ORDER BY remind_at ASC LIMIT 1`,
           [userId, `%${reference.toLowerCase()}%`]
