@@ -48,3 +48,5 @@ ai-prod-training/
 # AI Training Datasets & Scripts (Ignored)
 training/
 AGENTS.md
+patch/
+muse-ai-site.zip

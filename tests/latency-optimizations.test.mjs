@@ -427,16 +427,24 @@ test('confirm_pending_action for send_whatsapp returns deterministic queued repl
   assert.match(reply, /I will not be coming for the end term exam/);
 });
 
-test('dispatchLlmCascade aborts cascade if provider fails on Turn 2 after tool execution', async () => {
+test('dispatchLlmCascade aborts cascade if provider fails on Turn 2 after mutating tool execution', async () => {
   let providerCalls = 0;
   let toolExecutions = 0;
+  const mutatingTool = {
+    tool_slug: 'send_mail',
+    agent_mode: 'personal',
+    category: 'system_tool',
+    rbac_roles: ['admin'],
+    requires_confirmation: false,
+    parameters_schema: { type: 'OBJECT', properties: {} },
+    execute: async () => {
+      toolExecutions += 1;
+      return { ok: true, sent: true };
+    }
+  };
   const mockDb = {
     execute: async (sql) => {
       if (sql.includes('FROM ai_agent_settings')) return [[{ tools_config: null }]];
-      if (sql.includes('COUNT(*) AS total')) {
-        toolExecutions += 1;
-        return [[{ total: 45, opted_in: 45 }]];
-      }
       return [{ affectedRows: 1 }];
     }
   };
@@ -452,9 +460,9 @@ test('dispatchLlmCascade aborts cascade if provider fails on Turn 2 after tool e
             message: {
               role: 'assistant',
               tool_calls: [{
-                id: 'call_cnt_1',
+                id: 'call_mail_mut_1',
                 type: 'function',
-                function: { name: 'contacts', arguments: JSON.stringify({ action: 'count' }) }
+                function: { name: 'send_mail', arguments: '{}' }
               }]
             }
           }]
@@ -474,7 +482,7 @@ test('dispatchLlmCascade aborts cascade if provider fails on Turn 2 after tool e
         gemini_model: 'gemini-3.5-flash'
       },
       'System prompt',
-      'How many contacts?',
+      'Send that email',
       [],
       {
         userId: 1,
@@ -482,7 +490,7 @@ test('dispatchLlmCascade aborts cascade if provider fails on Turn 2 after tool e
         callerRole: 'admin',
         agentMode: 'personal',
         conversationId: 9,
-        scopedTools: [contactsTool],
+        scopedTools: [mutatingTool],
         fetchImpl: mockFetch
       }
     ),
@@ -490,5 +498,5 @@ test('dispatchLlmCascade aborts cascade if provider fails on Turn 2 after tool e
   );
 
   assert.equal(providerCalls, 2, 'Should fail after Turn 2 on Groq without cascading to Gemini');
-  assert.equal(toolExecutions, 1, 'Tool must execute only once');
+  assert.equal(toolExecutions, 1, 'Mutating tool must execute only once');
 });

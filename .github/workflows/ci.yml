@@ -116,7 +116,7 @@ jobs:
             tests/system-tools-registry.test.mjs \
             tests/latency-optimizations.test.mjs \
             tests/intent-router-scoring.test.mjs \
-            tests/confirm-pending-release.test.mjs
+            tests/confirm-pending-release.test.mjs \
             tests/whatsapp-formatter.test.mjs \
             tests/auth-state-resilience.test.mjs \
             tests/message-status-tracking.test.mjs \
