@@ -1,0 +1,207 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  OPT_OUT_COMMANDS,
+  OPT_IN_COMMANDS,
+  OPT_OUT_CONFIRMATION_TEXT,
+  OPT_IN_CONFIRMATION_TEXT,
+  ADMIN_OPT_OUT_DENIED_TEXT,
+  parseAdminPhones,
+  isPhoneMatch,
+  isOwnerOrAdminNumber,
+  selfHealAdminSuppression,
+  processInboundOptCommand,
+} from '../worker/opt-out.mjs';
+
+function createMockDb({
+  users = {},
+  aiSettings = {},
+  suppressions = [],
+} = {}) {
+  const state = {
+    suppressions: [...suppressions],
+    contactsUpdates: [],
+    queueCancellations: [],
+  };
+
+  const db = {
+    state,
+    async execute(sql, params = []) {
+      const q = String(sql).trim();
+      if (q.startsWith('SELECT phone FROM users')) {
+        const phone = users[params[0]] ?? null;
+        return [phone ? [{ phone }] : []];
+      }
+      if (q.startsWith('SELECT tools_config FROM ai_agent_settings')) {
+        const tools_config = aiSettings[params[0]] ?? null;
+        return [tools_config !== null ? [{ tools_config }] : []];
+      }
+      if (q.startsWith('INSERT INTO recipient_suppressions')) {
+        const [userId, phone, normalizedPhone] = params;
+        const exists = state.suppressions.find(
+          (r) => r.user_id === userId && r.normalized_phone === normalizedPhone
+        );
+        if (!exists) {
+          state.suppressions.push({ user_id: userId, phone, normalized_phone: normalizedPhone });
+        }
+        return [{ affectedRows: 1 }];
+      }
+      if (q.startsWith('DELETE FROM recipient_suppressions')) {
+        const [userId, normalizedPhone, phone] = params;
+        const before = state.suppressions.length;
+        state.suppressions = state.suppressions.filter(
+          (r) =>
+            !(
+              r.user_id === userId &&
+              (r.normalized_phone === normalizedPhone || r.phone === phone)
+            )
+        );
+        return [{ affectedRows: before - state.suppressions.length }];
+      }
+      if (q.startsWith('UPDATE contacts SET opt_in')) {
+        state.contactsUpdates.push({ sql: q, params });
+        return [{ affectedRows: 1 }];
+      }
+      if (q.startsWith('UPDATE message_queue')) {
+        state.queueCancellations.push(params);
+        return [{ affectedRows: 0 }];
+      }
+      return [[]];
+    },
+  };
+
+  return db;
+}
+
+test('OPT_OUT_COMMANDS and OPT_IN_COMMANDS contain only /stop and /start', () => {
+  assert.deepEqual(OPT_OUT_COMMANDS, ['/stop']);
+  assert.deepEqual(OPT_IN_COMMANDS, ['/start']);
+});
+
+test('Plain words cancel, stop, start, unsubscribe, optout have NO opt-out/opt-in effect', async () => {
+  const db = createMockDb();
+  for (const word of ['Cancel', 'cancel', 'stop', 'start', 'unsubscribe', 'optout', 'opt out', 'quit']) {
+    let sent = null;
+    const res = await processInboundOptCommand({
+      db,
+      userId: 1,
+      remoteJid: '919800000001@s.whatsapp.net',
+      senderPhone: '919800000001',
+      rawText: word,
+      isOwnNumber: false,
+      sendConfirmation: async (msg) => {
+        sent = msg;
+      },
+    });
+    assert.equal(res.handled, false, `"${word}" must not be handled as opt command`);
+    assert.equal(res.action, 'none');
+    assert.equal(sent, null);
+    assert.equal(db.state.suppressions.length, 0);
+  }
+});
+
+test('/STOP and /Stop opt out a normal user and send fixed confirmation with allowSuppressed=true', async () => {
+  for (const cmd of ['/STOP', '/Stop', ' /stop ']) {
+    const db = createMockDb();
+    const sent = [];
+    const res = await processInboundOptCommand({
+      db,
+      userId: 1,
+      remoteJid: '919800000002@s.whatsapp.net',
+      senderPhone: '919800000002',
+      rawText: cmd,
+      isOwnNumber: false,
+      sendConfirmation: async (msg, opts) => {
+        sent.push({ msg, opts });
+      },
+    });
+    assert.equal(res.handled, true);
+    assert.equal(res.action, 'opt_out');
+    assert.equal(db.state.suppressions.length, 1);
+    assert.equal(db.state.suppressions[0].normalized_phone, '919800000002');
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].msg, OPT_OUT_CONFIRMATION_TEXT);
+    assert.equal(sent[0].opts.allowSuppressed, true);
+  }
+});
+
+test('/start from suppressed user removes suppression and sends fixed confirmation', async () => {
+  const db = createMockDb({
+    suppressions: [{ user_id: 1, phone: '919800000003', normalized_phone: '919800000003' }],
+  });
+  const sent = [];
+  const res = await processInboundOptCommand({
+    db,
+    userId: 1,
+    remoteJid: '919800000003@s.whatsapp.net',
+    senderPhone: '919800000003',
+    rawText: '/Start',
+    isOwnNumber: false,
+    sendConfirmation: async (msg, opts) => {
+      sent.push({ msg, opts });
+    },
+  });
+  assert.equal(res.handled, true);
+  assert.equal(res.action, 'opt_in');
+  assert.equal(db.state.suppressions.length, 0);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].msg, OPT_IN_CONFIRMATION_TEXT);
+});
+
+test('admin_phones in ai_agent_settings.tools_config is matched (including country-code variants) and never suppressed', async () => {
+  const db = createMockDb({
+    aiSettings: {
+      1: JSON.stringify({ admin_phones: ['+91 95072 86092'] }),
+    },
+  });
+
+  assert.deepEqual(parseAdminPhones({ admin_phones: ['+91 95072 86092'] }), ['919507286092']);
+  assert.equal(isPhoneMatch('+919507286092', '9507286092'), true);
+
+  const isAdmin = await isOwnerOrAdminNumber({
+    db,
+    userId: 1,
+    sessionPhone: '910000000000',
+    senderPhone: '919507286092',
+  });
+  assert.equal(isAdmin, true);
+
+  const sent = [];
+  const res = await processInboundOptCommand({
+    db,
+    userId: 1,
+    remoteJid: '919507286092@s.whatsapp.net',
+    senderPhone: '919507286092',
+    rawText: '/stop',
+    isOwnNumber: isAdmin,
+    sendConfirmation: async (msg, opts) => {
+      sent.push({ msg, opts });
+    },
+  });
+  assert.equal(res.handled, true);
+  assert.equal(res.action, 'admin_exempt');
+  assert.equal(db.state.suppressions.length, 0);
+  assert.equal(sent[0].msg, ADMIN_OPT_OUT_DENIED_TEXT);
+});
+
+test('Pre-existing suppression row for an admin number is self-healed automatically', async () => {
+  const db = createMockDb({
+    suppressions: [{ user_id: 1, phone: '919507286092', normalized_phone: '919507286092' }],
+  });
+  const healed = await selfHealAdminSuppression({
+    db,
+    userId: 1,
+    senderPhone: '919507286092',
+  });
+  assert.equal(healed, true);
+  assert.equal(db.state.suppressions.length, 0);
+});
+
+test('worker/server.mjs narrows suppression bypass strictly to internal opt_out_confirmation', () => {
+  const serverSource = fs.readFileSync(path.resolve('worker/server.mjs'), 'utf8');
+  assert.match(serverSource, /payload\?\.source === 'opt_out_confirmation'/);
+  assert.match(serverSource, /payload\?\.allow_suppressed_confirmation === true/);
+  assert.match(serverSource, /message\.api_key_id === null \|\| message\.api_key_id === undefined/);
+});

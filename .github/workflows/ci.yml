@@ -120,7 +120,8 @@ jobs:
             tests/whatsapp-formatter.test.mjs \
             tests/auth-state-resilience.test.mjs \
             tests/message-status-tracking.test.mjs \
-            tests/rag-retrieval-pagination.test.mjs
+            tests/rag-retrieval-pagination.test.mjs \
+            tests/opt-out-commands.test.mjs
 
   docker-ci:
     name: Docker & Compose Build Check

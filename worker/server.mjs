@@ -40,6 +40,13 @@ import { UniversalToolsRegistry } from './tools-engine.mjs';
 import { decryptCredential, signWebhookPayload } from './crypto-helper.mjs';
 import { normalizeVoiceConfig, transcribeAudio } from './voice-transcriber.mjs';
 import {
+  OPT_OUT_COMMANDS,
+  OPT_IN_COMMANDS,
+  isOwnerOrAdminNumber,
+  selfHealAdminSuppression,
+  processInboundOptCommand
+} from './opt-out.mjs';
+import {
   restoreSessionFromDb,
   clearSessionFromDb,
   clearAuthState,
@@ -1272,11 +1279,12 @@ async function queueBotReply(userId, remoteJid, senderPhone, body, convId, sessi
 
   // 2. Enqueue outbound bot/AI reply into message_queue with priority 10
   const queuePayload = JSON.stringify({
-    source: 'ai_assistant',
+    source: options.allowSuppressedConfirmation ? 'opt_out_confirmation' : 'ai_assistant',
     conversation_id: convId || null,
     session_uuid: sessionUuid || null,
     chat_message_id: chatMessageId,
-    type: 'text'
+    type: 'text',
+    ...(options.allowSuppressedConfirmation ? { allow_suppressed_confirmation: true } : {})
   });
 
   const normalizedPhone = senderPhone || String(remoteJid).replace(/@.*$/, '');
@@ -1750,71 +1758,62 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
 
           // 5. Inbound Consent / Opt-Out & Opt-In keyword processing
           const rawText = (norm.body || '').trim().toLowerCase();
-          const OPT_OUT_KEYWORDS = ['stop', 'unsubscribe', 'opt out', 'optout', 'cancel', 'quit', 'arretez', 'alto'];
-          const OPT_IN_KEYWORDS = ['start', 'unstop', 'subscribe', 'commencer'];
+          const OPT_OUT_KEYWORDS = OPT_OUT_COMMANDS;
+          const OPT_IN_KEYWORDS = OPT_IN_COMMANDS;
 
-          // Owner exemption: the account owner saying "cancel"/"stop" is
-          // discarding a pending draft, not opting out of his own messages.
-          let isOwnNumber = false;
+          const isGroupMessage = String(msg.key.remoteJid || '').endsWith('@g.us');
+          const optSenderPhone = (isGroupMessage && msg.key.participant)
+            ? await resolveJidToPhone(userId, msg.key.participant, session)
+            : senderPhone;
+
+          const envAdminPhonesList = Number(userId) === 1 && process.env.ADMIN_WHITELIST_PHONES
+            ? process.env.ADMIN_WHITELIST_PHONES.split(',').map(s => s.trim()).filter(Boolean)
+            : [];
+
+          // Owner/admin exemption: checks session.phone, users.phone, and ai_agent_settings.tools_config.admin_phones
+          const isOwnNumber = await isOwnerOrAdminNumber({
+            db,
+            userId,
+            sessionPhone: session.phone,
+            senderPhone: optSenderPhone,
+            envAdminPhones: envAdminPhonesList
+          });
+
+          // Self-heal: if an owner/admin number has a stale suppression row, delete it automatically
+          if (isOwnNumber) {
+            await selfHealAdminSuppression({ db, logger, userId, senderPhone: optSenderPhone });
+          }
+
           if (OPT_OUT_KEYWORDS.includes(rawText) || OPT_IN_KEYWORDS.includes(rawText)) {
-            const ownDigits = String(session.phone || '').replace(/[^\d]/g, '');
-            const senderClean = String(senderPhone || '').replace(/[^\d]/g, '');
-            isOwnNumber = Boolean(ownDigits && senderClean && ownDigits === senderClean);
-            if (!isOwnNumber && senderClean) {
-              try {
-                const [ownRows] = await db.execute('SELECT phone FROM users WHERE id = ? LIMIT 1', [userId]);
-                const userDigits = String(ownRows?.[0]?.phone || '').replace(/[^\d]/g, '');
-                isOwnNumber = Boolean(userDigits && userDigits === senderClean);
-              } catch (_) {}
-            }
-          }
-
-          if (!isOwnNumber && OPT_OUT_KEYWORDS.includes(rawText)) {
-            const senderDigits = senderPhone;
-            if (senderDigits) {
-              try {
-                await db.execute(
-                  `INSERT INTO recipient_suppressions (user_id, phone, normalized_phone, reason, source)
-                   VALUES (?, ?, ?, 'opt_out', 'inbound_stop')
-                   ON DUPLICATE KEY UPDATE reason = VALUES(reason), source = VALUES(source)`,
-                  [userId, senderDigits, senderDigits]
-                );
-                await db.execute(
-                  'UPDATE contacts SET opt_in = 0 WHERE user_id = ? AND (phone = ? OR normalized_phone = ?)',
-                  [userId, senderDigits, senderDigits]
-                );
-                await db.execute(
-                  `UPDATE message_queue
-                   SET status = 'cancelled', error_message = 'Recipient opted out via inbound keyword'
-                   WHERE user_id = ? AND status = 'queued' AND (recipient = ? OR normalized_recipient = ?)`,
-                  [userId, senderDigits, senderDigits]
-                );
-                logger.info({ userId, phone: senderDigits }, 'Processed inbound opt-out command');
-              } catch (err) {
-                logger.error({ err: err.message, userId }, 'Failed to record inbound opt-out');
+            const optResult = await processInboundOptCommand({
+              db,
+              logger,
+              userId,
+              remoteJid: msg.key.remoteJid,
+              senderPhone: optSenderPhone,
+              rawText,
+              isOwnNumber,
+              sendConfirmation: async (replyText, { allowSuppressed } = {}) => {
+                try {
+                  await queueBotReply(
+                    userId,
+                    msg.key.remoteJid,
+                    optSenderPhone,
+                    replyText,
+                    conversationId,
+                    currentSessionUuid,
+                    'AI Assistant',
+                    { allowSuppressedConfirmation: Boolean(allowSuppressed) }
+                  );
+                } catch (replyErr) {
+                  logger.warn({ replyErr: replyErr.message, userId }, 'Failed to queue opt-out/opt-in confirmation reply');
+                }
               }
-            }
-            continue; // Do NOT evaluate chatbot rules on opt-out commands
-          }
-
-          if (!isOwnNumber && OPT_IN_KEYWORDS.includes(rawText)) {
-            const senderDigits = senderPhone;
-            if (senderDigits) {
-              try {
-                await db.execute(
-                  'DELETE FROM recipient_suppressions WHERE user_id = ? AND (normalized_phone = ? OR phone = ?)',
-                  [userId, senderDigits, senderDigits]
-                );
-                await db.execute(
-                  'UPDATE contacts SET opt_in = 1 WHERE user_id = ? AND (phone = ? OR normalized_phone = ?)',
-                  [userId, senderDigits, senderDigits]
-                );
-                logger.info({ userId, phone: senderDigits }, 'Processed inbound opt-in command');
-              } catch (err) {
-                logger.error({ err: err.message, userId }, 'Failed to record inbound opt-in');
+            });
+            if (optResult.handled) {
+              if (optResult.action === 'opt_out') {
+                logger.info({ userId, phone: optSenderPhone }, 'Processed inbound opt-out command');
               }
-            }
-            if (!isWakeupTrigger(rawText)) {
               continue;
             }
           }
@@ -2741,7 +2740,13 @@ async function sendQueuedMessage(message) {
   }
 
   // 3. Final dispatch boundary consent / suppression check
-  const isSuppressed = await isRecipientSuppressedInDb(message.user_id, recipient.normalizedTo);
+  const allowSuppressedConfirmation =
+    (message.api_key_id === null || message.api_key_id === undefined) &&
+    payload?.source === 'opt_out_confirmation' &&
+    payload?.allow_suppressed_confirmation === true;
+  const isSuppressed = allowSuppressedConfirmation
+    ? false
+    : await isRecipientSuppressedInDb(message.user_id, recipient.normalizedTo);
   if (isSuppressed) {
     logger.warn({ userId: message.user_id, recipient: recipient.normalizedTo }, 'Recipient is suppressed or opted out; cancelling message.');
     await markMessageFailed(message, 'Recipient opted out or suppressed.', recipient.normalizedTo);
