@@ -12,9 +12,12 @@ export function deriveEmailSubject(body, explicitSubject = '') {
     .trim();
   if (!cleanBody) return 'Message from Assistant';
 
-  // Take first non-empty line, then its first sentence
-  const firstLine = cleanBody.split('\n').map((l) => l.trim()).find(Boolean) || '';
-  const firstSentence = firstLine.split(/(?<=[.!?])\s+/)[0] || firstLine;
+  // Pick the first meaningful non-salutation line, then its first sentence
+  const lines = cleanBody.split('\n').map((l) => l.replace(/^[-*•#>\s]+/, '').trim()).filter(Boolean);
+  const isPureSalutation = (line) =>
+    /^(?:hi|hello|hey|dear|greetings|respected)\b[^.!?]{0,40}[,:]?$/i.test(line);
+  const meaningfulLine = lines.find((line) => !isPureSalutation(line)) || lines[0] || '';
+  const firstSentence = meaningfulLine.split(/(?<=[.!?])\s+/)[0] || meaningfulLine;
   const stripped = firstSentence.replace(/[.!?\s]+$/, '').trim();
   if (!stripped) return 'Message from Assistant';
 
@@ -90,6 +93,9 @@ export const sendMailTool = {
     const prepared = { ...args, to, subject, body };
     return { preparedArgs: prepared, draftPreview: prepared };
   },
-  execute: async (args, ctx) =>
-    sendViaEmailConnectors(ctx?.userId, ctx?.db, args, ctx?.interpolateVariables)
+  execute: async (args = {}, ctx) => {
+    const body = String(args.body || '').trim();
+    const subject = deriveEmailSubject(body, args.subject);
+    return sendViaEmailConnectors(ctx?.userId, ctx?.db, { ...args, subject }, ctx?.interpolateVariables);
+  }
 };

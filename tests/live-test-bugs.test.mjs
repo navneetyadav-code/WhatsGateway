@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { sendMailTool, deriveEmailSubject } from '../worker/system-tools/send-mail.mjs';
 import { buildSendMailToolDefinition } from '../worker/email-connector.mjs';
 import { sendWhatsappTool } from '../worker/system-tools/send-whatsapp.mjs';
-import { formatDirectToolReply } from '../worker/llm-dispatcher.mjs';
+import { contactsTool } from '../worker/system-tools/contacts.mjs';
+import { dispatchLlmCascade, formatDirectToolReply } from '../worker/llm-dispatcher.mjs';
 import { UniversalToolsRegistry } from '../worker/tools-engine.mjs';
 import {
   CLARIFICATION_TOOL_SLUG,
@@ -42,7 +45,7 @@ function createAmbiguousDb({ contacts = [], pendingActions = [] } = {}) {
       }
       if (q.startsWith('UPDATE ai_pending_actions') && q.includes('SET status = "executed"')) {
         const [id, userId] = params;
-        const target = state.pendingActions.find((a) => a.id === id && a.user_id === userId);
+        const target = state.pendingActions.find((a) => a.id === id && a.user_id === userId && a.status === 'pending');
         if (target) target.status = 'executed';
         return [{ affectedRows: target ? 1 : 0 }];
       }
@@ -94,6 +97,10 @@ test('Bug 1: send_mail makes subject optional, auto-generates subject from body,
     deriveEmailSubject('This is a live test of our email system. Please confirm receipt.'),
     'This is a live test of our email system'
   );
+  assert.equal(
+    deriveEmailSubject('Hi John,\n\nThis is a live test of our email system. Please confirm receipt.'),
+    'This is a live test of our email system'
+  );
   assert.equal(deriveEmailSubject('   '), 'Message from Assistant');
 
   const prep = await sendMailTool.prepare({
@@ -113,6 +120,13 @@ test('Bug 1: send_mail makes subject optional, auto-generates subject from body,
     prompt: sendMailTool.confirmation_prompt,
   });
   assert.match(direct, /\*Subject:\* This is a live test of the gateway/);
+
+  // sendMailTool.execute also derives subject if omitted (does not fail with missing subject error)
+  const execNoSubject = await sendMailTool.execute(
+    { to: 'user@example.com', body: 'This is a live test.' },
+    { userId: 1, db: { execute: async () => [[]] } }
+  );
+  assert.doesNotMatch(execNoSubject.error || '', /subject.*required/i);
 
   // send_whatsapp also instructs message polish
   assert.match(sendWhatsappTool.description, /Polish the message text/i);
@@ -146,6 +160,50 @@ test('Bug 2: Ambiguous contact produces exactly one clean deterministic clarific
   assert.match(directReply, /2\. Shivam/);
   assert.match(directReply, /Shivam Kumar/);
   assert.match(directReply, /Shivam Verma/);
+
+  // tools-engine.mjs must remain metadata-driven with zero hardcoded tool-name lists
+  const toolsEngineSrc = fs.readFileSync(path.resolve('worker/tools-engine.mjs'), 'utf8');
+  assert.doesNotMatch(toolsEngineSrc, /send_whatsapp/);
+  assert.doesNotMatch(toolsEngineSrc, /clarify_whatsapp_recipient/);
+
+  // Even if LLM batches a read-only contacts call + send_whatsapp in one turn,
+  // dispatchLlmCascade must return the single deterministic clarification in 1 LLM call
+  let llmCalls = 0;
+  const mockFetch = async () => {
+    llmCalls += 1;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [{
+          content: {
+            role: 'model',
+            parts: [
+              { functionCall: { name: 'contacts', args: { action: 'search', query: 'Shivam' } } },
+              { functionCall: { name: 'send_whatsapp', args: { recipient_name: 'Shivam', message: 'You are a very good boy.' } } },
+            ],
+          },
+        }],
+      }),
+    };
+  };
+  const cascadeReply = await dispatchLlmCascade(
+    { provider_priority: 'gemini', gemini_api_key: 'test-key-123', gemini_model: 'gemini-3.5-flash' },
+    'System prompt',
+    'Send message to Shivam that he is very good boy',
+    [],
+    {
+      userId: 1,
+      db,
+      callerRole: 'admin',
+      agentMode: 'personal',
+      conversationId: 55,
+      scopedTools: [contactsTool, sendWhatsappTool],
+      fetchImpl: mockFetch,
+    }
+  );
+  assert.equal(llmCalls, 1);
+  assert.equal((cascadeReply.match(/Multiple contacts match/g) || []).length, 1);
 });
 
 test('Bug 3: Ordinal reply ("The first one", "dusra", name, suffix) stages draft deterministically; unparseable re-asks', async () => {
@@ -155,7 +213,10 @@ test('Bug 3: Ordinal reply ("The first one", "dusra", name, suffix) stages draft
   ];
 
   assert.equal(resolveCandidateReply('The first one', candidates)?.contact_id, 10);
+  assert.equal(resolveCandidateReply('1st one', candidates)?.contact_id, 10);
+  assert.equal(resolveCandidateReply('number 2', candidates)?.contact_id, 11);
   assert.equal(resolveCandidateReply('dusra', candidates)?.contact_id, 11);
+  assert.equal(resolveCandidateReply('dusra wala', candidates)?.contact_id, 11);
   assert.equal(resolveCandidateReply('Shivam Verma', candidates)?.contact_id, 11);
   assert.equal(resolveCandidateReply('0101', candidates)?.contact_id, 10);
   assert.equal(resolveCandidateReply('maybe later', candidates), null);
@@ -184,12 +245,37 @@ test('Bug 3: Ordinal reply ("The first one", "dusra", name, suffix) stages draft
     ],
   });
 
+  // RBAC isolation: non-admin caller must NOT consume clarification
+  const guestBlocked = await handlePendingClarificationOrHelp({
+    db,
+    userId: 1,
+    conversationId: 55,
+    activeAgentMode: 'personal',
+    callerRole: 'guest',
+    pendingAction: db.state.pendingActions[0],
+    consolidatedText: 'The first one',
+  });
+  assert.equal(guestBlocked.handled, false);
+
+  // Expiry guard: expired clarification must NOT be resolved
+  const expiredBlocked = await handlePendingClarificationOrHelp({
+    db,
+    userId: 1,
+    conversationId: 55,
+    activeAgentMode: 'personal',
+    callerRole: 'admin',
+    pendingAction: { ...db.state.pendingActions[0], expires_at: new Date(Date.now() - 60_000).toISOString() },
+    consolidatedText: 'The first one',
+  });
+  assert.equal(expiredBlocked.handled, false);
+
   // Mode isolation: support mode must NOT consume personal clarification
   const wrongMode = await handlePendingClarificationOrHelp({
     db,
     userId: 1,
     conversationId: 55,
     activeAgentMode: 'support',
+    callerRole: 'admin',
     pendingAction: db.state.pendingActions[0],
     consolidatedText: 'The first one',
   });
@@ -223,12 +309,26 @@ test('Bug 3: Ordinal reply ("The first one", "dusra", name, suffix) stages draft
   assert.equal(db.state.pendingActions[1].tool_slug, 'send_whatsapp');
   assert.equal(db.state.pendingActions[1].status, 'pending');
 
-  // Pending draft receiving "?" gets a short status reminder, not silence
+  // Pending draft receiving "?" gets a short status reminder, not silence (and respects mode/tools)
+  const wrongModeHelp = await handlePendingClarificationOrHelp({
+    db,
+    userId: 1,
+    conversationId: 55,
+    activeAgentMode: 'support',
+    callerRole: 'admin',
+    allUserTools: [],
+    pendingAction: db.state.pendingActions[1],
+    consolidatedText: '?',
+  });
+  assert.equal(wrongModeHelp.handled, false);
+
   const helpRes = await handlePendingClarificationOrHelp({
     db,
     userId: 1,
     conversationId: 55,
     activeAgentMode: 'personal',
+    callerRole: 'admin',
+    allUserTools: [sendWhatsappTool],
     pendingAction: db.state.pendingActions[1],
     consolidatedText: '?',
   });

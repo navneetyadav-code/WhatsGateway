@@ -681,6 +681,18 @@ function formatActionPreview(tool, args) {
   return `${name} (${details})`;
 }
 
+async function cancelPendingActionsForSlugs(db, userId, conversationId, slugs = []) {
+  const unique = Array.from(new Set(slugs.filter(Boolean)));
+  if (unique.length === 0) return;
+  const placeholders = unique.map(() => '?').join(', ');
+  await db.execute(
+    `UPDATE ai_pending_actions
+     SET status = 'cancelled', updated_at = NOW()
+     WHERE user_id = ? AND conversation_id = ? AND tool_slug IN (${placeholders}) AND status = 'pending'`,
+    [userId, conversationId || 0, ...unique]
+  );
+}
+
 export function normalizeToolAgentMode(mode) {
   return String(mode || '').trim().toLowerCase() === 'personal' ? 'personal' : 'support';
 }
@@ -960,27 +972,28 @@ export class UniversalToolsRegistry {
           return errPayload;
         }
         if (prep?.ambiguous && Array.isArray(prep.candidates) && prep.candidates.length > 1) {
+          const clarSlug = prep.clarification_tool_slug || tool.clarification_tool_slug || 'clarify_pending_action';
+          const boundMode = context.agentMode
+            ? normalizeToolAgentMode(context.agentMode)
+            : (tool.agent_mode ? normalizeToolAgentMode(tool.agent_mode) : null);
           const clarActionCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
           const clarExpiresAt = new Date(Date.now() + 15 * 60 * 1000);
           try {
-            await db.execute(
-              `UPDATE ai_pending_actions
-               SET status = 'cancelled', updated_at = NOW()
-               WHERE user_id = ? AND conversation_id = ? AND tool_slug IN ('send_whatsapp', 'clarify_whatsapp_recipient') AND status = 'pending'`,
-              [userId, context.conversationId || 0]
-            );
+            await cancelPendingActionsForSlugs(db, userId, context.conversationId, [tool.tool_slug, clarSlug]);
             await db.execute(
               `INSERT INTO ai_pending_actions
                (user_id, conversation_id, action_code, tool_slug, tool_arguments, preview_summary, status, expires_at)
-               VALUES (?, ?, ?, 'clarify_whatsapp_recipient', ?, ?, 'pending', ?)`,
+               VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)`,
               [
                 userId,
                 context.conversationId || 0,
                 clarActionCode,
+                clarSlug,
                 JSON.stringify({
                   raw_name: prep.raw_name,
                   message: prep.message_text,
-                  agent_mode: context.agentMode || null,
+                  target_tool_slug: tool.tool_slug,
+                  agent_mode: boundMode,
                   candidates: prep.candidates
                 }),
                 prep.error || `Select recipient for "${prep.raw_name}"`,
@@ -1012,11 +1025,11 @@ export class UniversalToolsRegistry {
       const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 min expiry
       try {
         if (tool.supersedes_pending_action) {
-          await db.execute(
-            `UPDATE ai_pending_actions
-             SET status = 'cancelled', updated_at = NOW()
-             WHERE user_id = ? AND conversation_id = ? AND tool_slug = ? AND status = 'pending'`,
-            [userId, context.conversationId || 0, tool.tool_slug]
+          await cancelPendingActionsForSlugs(
+            db,
+            userId,
+            context.conversationId,
+            [tool.tool_slug, tool.clarification_tool_slug]
           );
         }
         await db.execute(

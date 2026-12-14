@@ -99,15 +99,20 @@ async function executeToolWithAcl(fnName, fnArgs, userTools, toolsContext) {
   return fenced;
 }
 
+export function formatAmbiguousCandidatesMessage(rawName, candidates = [], header = null) {
+  const lines = candidates.map((c, idx) => `${idx + 1}. ${c.name} (${c.phone_masked})`);
+  const prefix =
+    header ||
+    `Multiple contacts match "${rawName || 'that name'}". Reply with the number or name:`;
+  return `${prefix}\n${lines.join('\n')}`;
+}
+
 export function formatDirectToolReply(result) {
   if (!result || !result.skip_followup_llm) {
     return null;
   }
   if (result.ambiguous && Array.isArray(result.candidates) && result.candidates.length > 0) {
-    const lines = result.candidates.map((c, idx) => `${idx + 1}. ${c.name} (${c.phone_masked})`);
-    return scrubSecrets(
-      `Multiple contacts match "${result.raw_name || 'that name'}". Reply with the number or name:\n${lines.join('\n')}`
-    );
+    return scrubSecrets(formatAmbiguousCandidatesMessage(result.raw_name, result.candidates));
   }
   if (result.staged && result.requires_confirmation && result.action_code) {
     const summary = String(result.summary || '').trim();
@@ -234,13 +239,13 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
 
     if (functionCalls.length > 0 && scopedCtx) {
       const functionResponseParts = [];
-      let singleDirectReply = null;
+      const directReplies = [];
       for (const call of functionCalls) {
         const fnName = call.functionCall.name;
         const fnArgs = call.functionCall.args || {};
         const structuredResponse = await executeToolWithAcl(fnName, fnArgs, userTools, scopedCtx);
-        if (functionCalls.length === 1 && structuredResponse?.__directConfirmationReply) {
-          singleDirectReply = structuredResponse.__directConfirmationReply;
+        if (structuredResponse?.__directConfirmationReply) {
+          directReplies.push(structuredResponse.__directConfirmationReply);
         }
 
         const respPart = {
@@ -255,8 +260,8 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
         functionResponseParts.push(respPart);
       }
 
-      if (singleDirectReply) {
-        return singleDirectReply;
+      if (directReplies.length === 1) {
+        return directReplies[0];
       }
 
       contents.push(candidate.content);
@@ -385,7 +390,7 @@ async function callOpenAiCompatible({
     messages.push(assistantMsg);
 
     if (assistantMsg.tool_calls && assistantMsg.tool_calls.length > 0 && scopedCtx) {
-      let singleDirectReply = null;
+      const directReplies = [];
       for (const tCall of assistantMsg.tool_calls) {
         const fnName = tCall.function.name;
         let fnArgs = {};
@@ -394,8 +399,8 @@ async function callOpenAiCompatible({
         } catch (_) {}
 
         const structuredResult = await executeToolWithAcl(fnName, fnArgs, userTools, scopedCtx);
-        if (assistantMsg.tool_calls.length === 1 && structuredResult?.__directConfirmationReply) {
-          singleDirectReply = structuredResult.__directConfirmationReply;
+        if (structuredResult?.__directConfirmationReply) {
+          directReplies.push(structuredResult.__directConfirmationReply);
         }
         messages.push({
           role: 'tool',
@@ -404,8 +409,8 @@ async function callOpenAiCompatible({
           content: JSON.stringify(structuredResult)
         });
       }
-      if (singleDirectReply) {
-        return singleDirectReply;
+      if (directReplies.length === 1) {
+        return directReplies[0];
       }
     } else {
       const text = (assistantMsg.content || '').trim();

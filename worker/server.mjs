@@ -2227,6 +2227,8 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                               userId,
                               conversationId: conv.id,
                               activeAgentMode,
+                              callerRole,
+                              allUserTools,
                               pendingAction,
                               consolidatedText
                             });
