@@ -129,3 +129,18 @@ export async function shouldSkipQueuePacing(db, message, payload, normalizedReci
     return false;
   }
 }
+
+/**
+ * Unwrap disappearing-message (ephemeralMessage) wrappers, depth-capped.
+ * Wrapped audio/text otherwise misclassifies as empty text and voice notes
+ * never reach transcription. View-once wrappers are deliberately NOT
+ * unwrapped: transcribing/persisting those defeats sender expectation and
+ * needs an explicit opt-in decision.
+ */
+export function unwrapEphemeralContent(message) {
+  let content = message || {};
+  for (let depth = 0; depth < 5 && content.ephemeralMessage?.message; depth++) {
+    content = content.ephemeralMessage.message;
+  }
+  return content;
+}

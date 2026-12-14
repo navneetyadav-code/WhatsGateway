@@ -28,7 +28,7 @@ import {
   detectJailbreakOrInjection
 } from './ai-agent.mjs';
 import { globalDebouncer, resolveDebounceOptions } from './chat-debouncer.mjs';
-import { loadInboundAiContext, shouldSkipQueuePacing } from './inbound-context.mjs';
+import { loadInboundAiContext, shouldSkipQueuePacing, unwrapEphemeralContent } from './inbound-context.mjs';
 import { globalGreetingCache } from './chat-greeting-cache.mjs';
 import { generateSessionUuid, resolveActiveSession, closeSession, isWakeupTrigger, isTopicResetTrigger } from './chat-session-manager.mjs';
 import { ChatMemoryEngine } from './chat-memory.mjs';
@@ -1412,7 +1412,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
   let caption = null;
   let mediaInfo = null;
 
-  const content = msg.message || {};
+  const content = unwrapEphemeralContent(msg.message);
 
   if (content.conversation) {
     messageType = 'text';
@@ -1943,7 +1943,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
           if (norm.messageType === 'audio' && !feedbackHandled && isAiActive) {
             const voiceConfig = normalizeVoiceConfig(toolsConfig?.voice_stt);
             if (voiceConfig.enabled) {
-              const audioMsg = msg.message?.audioMessage || msg.message?.ephemeralMessage?.message?.audioMessage || {};
+              const audioMsg = unwrapEphemeralContent(msg.message)?.audioMessage || norm.payload?.media || {};
               const reportedSeconds = audioMsg.seconds ?? null;
               if (reportedSeconds !== null && Number(reportedSeconds) > voiceConfig.maxSeconds) {
                 logger.warn({ userId, senderPhone, seconds: reportedSeconds, maxSeconds: voiceConfig.maxSeconds }, 'Voice note exceeds maxSeconds limit; skipping download');
@@ -3133,32 +3133,48 @@ async function sendWebhook(userId, payload) {
 
 async function markMessageSent(message, result, normalizedTo) {
   const response = JSON.stringify({ ok: true, messageId: result?.key?.id || null, normalizedTo });
-  await db.execute(
+  // Monotonic guard: provider_message_id is persisted before sending, so a
+  // delivered/read receipt can land while this send is still in flight.
+  // Never downgrade it back to 'sent', and never null-wipe the provider ID.
+  const [updateResult] = await db.execute(
     `UPDATE message_queue
-     SET status = 'sent', normalized_recipient = ?, sent_at = NOW(), provider_message_id = ?,
+     SET status = 'sent', normalized_recipient = ?, sent_at = NOW(),
+         provider_message_id = COALESCE(?, provider_message_id),
          provider_response = ?, error_message = NULL, locked_at = NULL, locked_by = NULL
-     WHERE id = ?`,
+     WHERE id = ? AND status IN ('queued', 'processing')`,
     [normalizedTo, result?.key?.id || null, response, message.id]
   );
-  await db.execute(
-    `INSERT INTO message_logs (user_id, recipient, message_preview, status, provider_response)
-     VALUES (?, ?, ?, 'sent', ?)`,
-    [message.user_id, normalizedTo, String(message.body).slice(0, 255), response]
-  );
-  await sendWebhook(message.user_id, {
-    event_id: `evt_sent_${message.id}`,
-    event: 'message.sent',
-    message_id: message.id,
-    to: normalizedTo,
-    provider_message_id: result?.key?.id || null
-  });
+  if (!updateResult?.affectedRows) {
+    // Already sent/delivered/read (or cancelled/failed): fill gaps only.
+    await db.execute(
+      `UPDATE message_queue
+       SET provider_message_id = COALESCE(provider_message_id, ?),
+           sent_at = COALESCE(sent_at, NOW()),
+           normalized_recipient = COALESCE(normalized_recipient, ?)
+       WHERE id = ? AND status IN ('sent', 'delivered', 'read')`,
+      [result?.key?.id || null, normalizedTo, message.id]
+    ).catch(() => {});
+  } else {
+    await db.execute(
+      `INSERT INTO message_logs (user_id, recipient, message_preview, status, provider_response)
+       VALUES (?, ?, ?, 'sent', ?)`,
+      [message.user_id, normalizedTo, String(message.body).slice(0, 255), response]
+    );
+    await sendWebhook(message.user_id, {
+      event_id: `evt_sent_${message.id}`,
+      event: 'message.sent',
+      message_id: message.id,
+      to: normalizedTo,
+      provider_message_id: result?.key?.id || null
+    });
+  }
 
   // Link WhatsApp provider message ID to native chat_messages for live delivery & read receipts
   try {
     const payload = message.payload ? (typeof message.payload === 'string' ? JSON.parse(message.payload) : message.payload) : null;
     if (payload?.chat_message_id && result?.key?.id) {
       await db.execute(
-        'UPDATE chat_messages SET wa_message_id = ?, status = "sent" WHERE id = ? AND user_id = ?',
+        'UPDATE chat_messages SET wa_message_id = ?, status = CASE WHEN status IN ("delivered", "read") THEN status ELSE "sent" END WHERE id = ? AND user_id = ?',
         [result.key.id, payload.chat_message_id, message.user_id]
       );
     }
