@@ -1,5 +1,8 @@
 import crypto from 'node:crypto';
 import { BOT_SUPERIOR_PRIORITY } from './queue-priority.mjs';
+import { sendWhatsappTool } from './system-tools/send-whatsapp.mjs';
+import { formatAmbiguousCandidatesMessage } from './pending-clarification.mjs';
+import { formatDirectToolReply } from './llm-dispatcher.mjs';
 
 export const DEFAULT_TIMEZONE = 'Asia/Calcutta';
 export const MISSED_EXPIRE_MS = 24 * 60 * 60 * 1000;
@@ -414,7 +417,9 @@ export async function createReminder(db, {
   message = null,
   remindAtUtc,
   timezone = DEFAULT_TIMEZONE,
-  repeatRule = null
+  repeatRule = null,
+  actionType = null,
+  actionPayload = null
 }) {
   const cleanTitle = String(title || '').trim().slice(0, 255);
   if (!cleanTitle) {
@@ -426,10 +431,14 @@ export async function createReminder(db, {
     return { error: 'Originating WhatsApp recipient is required to deliver reminders.' };
   }
 
+  const serializedActionPayload = actionPayload
+    ? (typeof actionPayload === 'string' ? actionPayload : JSON.stringify(actionPayload))
+    : null;
+
   const [res] = await db.execute(
     `INSERT INTO ai_reminders
-     (user_id, conversation_id, recipient_phone, recipient_jid, title, message, remind_at, timezone, repeat_rule, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+     (user_id, conversation_id, recipient_phone, recipient_jid, title, message, remind_at, timezone, repeat_rule, action_type, action_payload, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
     [
       userId,
       conversationId || null,
@@ -439,7 +448,9 @@ export async function createReminder(db, {
       message ? String(message).trim() : null,
       remindAtUtc,
       timezone || DEFAULT_TIMEZONE,
-      repeatRule ? String(repeatRule).trim().slice(0, 64) : null
+      repeatRule ? String(repeatRule).trim().slice(0, 64) : null,
+      actionType ? String(actionType).trim().slice(0, 32) : null,
+      serializedActionPayload
     ]
   );
 
@@ -449,7 +460,8 @@ export async function createReminder(db, {
     remindAtUtc,
     timezone: timezone || DEFAULT_TIMEZONE,
     recipientJid: jid,
-    recipientPhone: phone
+    recipientPhone: phone,
+    actionType: actionType || null
   };
 }
 
@@ -770,6 +782,116 @@ export async function snoozeReminder(db, userId, { reminderId = null, minutes = 
 }
 
 /**
+ * Stages a send_whatsapp draft (or contact clarification) in ai_pending_actions when an
+ * action-linked reminder fires. NEVER auto-sends to the contact; 100% LLM-free.
+ */
+export async function stageActionReminderOnFire(db, row, nowMs = Date.now()) {
+  const baseHeader = (() => {
+    const scheduledMs = fromMysqlUtcDatetime(row.remind_at);
+    const tz = row.timezone || DEFAULT_TIMEZONE;
+    const isDelayed = Number.isFinite(scheduledMs) && (nowMs - scheduledMs) > DELAYED_NOTE_MS;
+    const lines = [
+      isDelayed ? '⏰ *Reminder (Delayed)*' : '⏰ *Reminder*',
+      `*${row.title}*`
+    ];
+    if (isDelayed) {
+      lines.push(`_Scheduled for ${formatDateTimeIST(scheduledMs, tz)}_`);
+    }
+    return lines.join('\n');
+  })();
+
+  let payload = {};
+  try {
+    payload = typeof row.action_payload === 'string'
+      ? JSON.parse(row.action_payload || '{}')
+      : (row.action_payload || {});
+  } catch {
+    payload = {};
+  }
+
+  if (row.action_type !== 'send_whatsapp') {
+    return formatFiredReminderText(row, nowMs);
+  }
+
+  const convId = row.conversation_id || 0;
+  const prep = await sendWhatsappTool.prepare(payload, {
+    userId: row.user_id,
+    db,
+    agentMode: 'personal',
+    callerRole: 'admin',
+    conversationId: convId
+  });
+
+  if (prep?.ambiguous && Array.isArray(prep.candidates) && prep.candidates.length > 1) {
+    const clarCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    const expiresAt = new Date(nowMs + 15 * 60 * 1000);
+    await db.execute(
+      `UPDATE ai_pending_actions
+       SET status = 'cancelled', updated_at = NOW()
+       WHERE user_id = ? AND conversation_id = ? AND tool_slug IN ('send_whatsapp', 'clarify_whatsapp_recipient') AND status = 'pending'`,
+      [row.user_id, convId]
+    );
+    await db.execute(
+      `INSERT INTO ai_pending_actions
+       (user_id, conversation_id, action_code, tool_slug, tool_arguments, preview_summary, status, expires_at)
+       VALUES (?, ?, ?, 'clarify_whatsapp_recipient', ?, ?, 'pending', ?)`,
+      [
+        row.user_id,
+        convId,
+        clarCode,
+        JSON.stringify({
+          raw_name: prep.raw_name,
+          message: prep.message_text,
+          agent_mode: 'personal',
+          candidates: prep.candidates
+        }),
+        prep.error || `Select recipient for "${prep.raw_name}"`,
+        expiresAt
+      ]
+    );
+    return `${baseHeader}\n\n${formatAmbiguousCandidatesMessage(prep.raw_name, prep.candidates)}`;
+  }
+
+  if (prep?.error || !prep?.preparedArgs) {
+    return `${baseHeader}\n\n⚠️ Could not stage WhatsApp draft: ${prep?.error || 'Invalid action payload.'}`;
+  }
+
+  const actionCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+  const expiresAt = new Date(nowMs + 15 * 60 * 1000);
+  await db.execute(
+    `UPDATE ai_pending_actions
+     SET status = 'cancelled', updated_at = NOW()
+     WHERE user_id = ? AND conversation_id = ? AND tool_slug = 'send_whatsapp' AND status = 'pending'`,
+    [row.user_id, convId]
+  );
+  await db.execute(
+    `INSERT INTO ai_pending_actions
+     (user_id, conversation_id, action_code, tool_slug, tool_arguments, preview_summary, status, expires_at)
+     VALUES (?, ?, ?, 'send_whatsapp', ?, ?, 'pending', ?)`,
+    [
+      row.user_id,
+      convId,
+      actionCode,
+      JSON.stringify(prep.preparedArgs),
+      prep.previewSummary,
+      expiresAt
+    ]
+  );
+
+  const draftText = formatDirectToolReply({
+    staged: true,
+    requires_confirmation: true,
+    action_code: actionCode,
+    summary: prep.previewSummary,
+    draft: prep.draftPreview,
+    skip_followup_llm: true,
+    prompt: sendWhatsappTool.confirmation_prompt
+  });
+
+  return `${baseHeader}\n\n${draftText || `${prep.previewSummary}\n\n${sendWhatsappTool.confirmation_prompt}`}`;
+}
+
+/**
  * Formats the outbound WhatsApp text for a fired reminder.
  */
 export function formatFiredReminderText(reminder, nowMs = Date.now()) {
@@ -875,7 +997,9 @@ export async function processDueReminders({
             message: row.message || null,
             remindAtUtc: nextOcc.utcDatetime,
             timezone: row.timezone || DEFAULT_TIMEZONE,
-            repeatRule: row.repeat_rule
+            repeatRule: row.repeat_rule,
+            actionType: row.action_type || null,
+            actionPayload: row.action_payload || null
           });
         }
       }
@@ -915,7 +1039,9 @@ export async function processDueReminders({
       continue;
     }
 
-    const body = formatFiredReminderText(row, nowMs);
+    const body = row.action_type
+      ? await stageActionReminderOnFire(db, row, nowMs)
+      : formatFiredReminderText(row, nowMs);
     const payload = JSON.stringify({
       source: 'reminder',
       reminder_id: row.id,
@@ -949,7 +1075,9 @@ export async function processDueReminders({
           message: row.message || null,
           remindAtUtc: nextOcc.utcDatetime,
           timezone: row.timezone || DEFAULT_TIMEZONE,
-          repeatRule: row.repeat_rule
+          repeatRule: row.repeat_rule,
+          actionType: row.action_type || null,
+          actionPayload: row.action_payload || null
         });
       }
     }
