@@ -555,6 +555,7 @@ export const remindersTool = {
         const actLine = created.actionType === 'send_whatsapp' ? '\n📱 Action: will stage WhatsApp draft for your approval at fire time' : '';
         return {
           success: true,
+          skip_followup_llm: true,
           reminder_id: created.id,
           title: created.title,
           remind_at_utc: created.remindAtUtc,
@@ -568,6 +569,7 @@ export const remindersTool = {
 
       return {
         success: true,
+        skip_followup_llm: true,
         created_count: createdList.length,
         reminders: createdList.map((c) => ({
           reminder_id: c.id,
@@ -590,6 +592,7 @@ export const remindersTool = {
       if (res.error) return { error: res.error };
       return {
         success: true,
+        skip_followup_llm: true,
         count: res.reminders.length,
         reminders: res.reminders,
         message: formatRemindersListText(res.reminders)
@@ -610,6 +613,7 @@ export const remindersTool = {
       if (res.error) return { error: res.error };
       return {
         success: true,
+        skip_followup_llm: true,
         reminder_id: res.reminderId,
         title: res.title,
         remind_at_ist: res.formattedIst,
@@ -626,6 +630,7 @@ export const remindersTool = {
       if (res.error) return { error: res.error };
       return {
         success: true,
+        skip_followup_llm: true,
         reminder_id: res.reminderId,
         message: `🛑 *Repeating Series Stopped*\n"${res.title || `#${res.reminderId}`}" has been cancelled.`
       };
@@ -637,6 +642,7 @@ export const remindersTool = {
         if (res.error) return { error: res.error };
         return {
           success: true,
+          skip_followup_llm: true,
           reminder_id: res.reminderId,
           cancelled_count: res.cancelledCount,
           message: `🗑️ *Reminder #${res.number} Cancelled*\n"${res.title}" (${res.formattedIst}) has been cancelled.`
@@ -650,6 +656,7 @@ export const remindersTool = {
       if (res.error) return { error: res.error };
       return {
         success: true,
+        skip_followup_llm: true,
         reminder_id: res.reminderId,
         cancelled_count: res.cancelledCount,
         message: `🗑️ *Reminder Cancelled*\n"${res.title || `#${res.reminderId}`}" has been cancelled.`
@@ -666,6 +673,7 @@ export const remindersTool = {
       if (res.error) return { error: res.error };
       return {
         success: true,
+        skip_followup_llm: true,
         reminder_id: res.reminderId,
         remind_at_ist: res.formattedIst,
         message: `😴 *Snoozed*\n"${res.title}" rescheduled for ${res.formattedIst}.`

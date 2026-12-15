@@ -121,6 +121,10 @@ async function executeToolWithAcl(fnName, fnArgs, userTools, toolsContext) {
       value: directConfirmationReply,
       enumerable: false
     });
+    Object.defineProperty(fenced, '__directReplyKind', {
+      value: directReplyKind(rawResult),
+      enumerable: false
+    });
   }
   if (dedupeKey && toolsContext?.__toolCallCache) {
     toolsContext.__toolCallCache.set(dedupeKey, fenced);
@@ -252,6 +256,44 @@ export function combineDirectToolReplies(replies) {
 }
 
 /**
+ * 'awaiting' direct replies (staged draft, ambiguity pick) own the turn:
+ * the user must answer Yes/Cancel or pick a candidate next.
+ * 'completed' direct replies (reminder set, sent, queued, cancelled) are
+ * final text for that request only — other requests in the same message
+ * still need handling (Round 17 live fail: reminder + joke + number in one
+ * message, only the reminder was answered).
+ */
+export function directReplyKind(result) {
+  if (!result || typeof result !== 'object') return null;
+  if ((result.staged && result.requires_confirmation) || result.ambiguous) return 'awaiting';
+  return 'completed';
+}
+
+export const COMPLETENESS_CHECK =
+  'COMPLETENESS CHECK: The tool result above is already final and will be shown to the user verbatim — do not repeat, rephrase, or re-confirm it, and do not call the same tool again for it. Re-read the user\'s original message: if it contained any OTHER request that has not been handled yet, handle it now (call tools if needed) and reply with ONLY the remaining part(s), in the user\'s language. If every request is already covered, reply with exactly: NONE';
+
+/** Merge a completeness-continuation reply under the verbatim direct reply. */
+export function mergeCompletenessReply(directReply, extraText) {
+  const extra = String(extraText || '').trim();
+  if (!extra || /^none\.?$/i.test(extra)) return directReply;
+  if (directReply.includes(extra)) return directReply;
+  return `${directReply}\n\n${extra}`;
+}
+
+/**
+ * Decide whether a combined direct reply needs one completeness
+ * continuation turn before it reaches the user.
+ */
+export function needsCompletenessCheck(combinedReply, kinds, alreadyChecked) {
+  if (!combinedReply || alreadyChecked) return false;
+  if (!Array.isArray(kinds) || kinds.length === 0 || kinds.some(k => k !== 'completed')) return false;
+  // Long formatted digests/summaries own the turn; re-checking them risks
+  // mangling and they are effectively always single-request.
+  if (combinedReply.length > 600) return false;
+  return true;
+}
+
+/**
  * Call Google Gemini API with Autonomous Multi-Turn Function Calling Support
  */
 async function callGemini(apiKey, model, systemPrompt, userMessage, temperature = 0.4, maxTokens = 500, conversationHistory = [], toolsContext = null) {
@@ -272,6 +314,8 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
 
   let lastToolResult = null;
   let fakeDraftRetried = false;
+  let directPrefix = null;
+  let completenessChecked = false;
   try {
     while (turn < maxTurns) {
     turn++;
@@ -340,12 +384,14 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
     if (functionCalls.length > 0 && scopedCtx) {
       const functionResponseParts = [];
       const directReplies = [];
+      const directKinds = [];
       for (const call of functionCalls) {
         const fnName = call.functionCall.name;
         const fnArgs = call.functionCall.args || {};
         const structuredResponse = await executeToolWithAcl(fnName, fnArgs, userTools, scopedCtx);
         lastToolResult = structuredResponse;
         directReplies.push(structuredResponse?.__directConfirmationReply || null);
+        directKinds.push(structuredResponse?.__directReplyKind || null);
 
         const respPart = {
           functionResponse: {
@@ -361,7 +407,17 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
 
       const combinedDirectReply = combineDirectToolReplies(directReplies);
       if (combinedDirectReply) {
-        return combinedDirectReply;
+        if (needsCompletenessCheck(combinedDirectReply, directKinds, completenessChecked) && turn < maxTurns) {
+          completenessChecked = true;
+          directPrefix = directPrefix ? mergeCompletenessReply(directPrefix, combinedDirectReply) : combinedDirectReply;
+          contents.push(candidate.content);
+          contents.push({
+            role: 'user',
+            parts: [...functionResponseParts, { text: COMPLETENESS_CHECK }]
+          });
+          continue;
+        }
+        return directPrefix ? mergeCompletenessReply(directPrefix, combinedDirectReply) : combinedDirectReply;
       }
 
       contents.push(candidate.content);
@@ -390,9 +446,10 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
       }
       if (verdict.action !== 'pass') {
         console.warn(`[LLM Dispatcher] Fake-draft guard (${verdict.claim.reason}): replacing unbacked claim with honest fallback.`);
-        return FAKE_DRAFT_FALLBACK;
+        return directPrefix || FAKE_DRAFT_FALLBACK;
       }
-      return scrubSecrets(text);
+      const cleanText = scrubSecrets(text);
+      return directPrefix ? mergeCompletenessReply(directPrefix, cleanText) : cleanText;
     }
   }
 
@@ -443,6 +500,8 @@ async function callOpenAiCompatible({
 
   let lastToolResult = null;
   let fakeDraftRetried = false;
+  let directPrefix = null;
+  let completenessChecked = false;
   try {
     while (turn < maxTurns) {
     turn++;
@@ -519,6 +578,7 @@ async function callOpenAiCompatible({
 
     if (assistantMsg.tool_calls && assistantMsg.tool_calls.length > 0 && scopedCtx) {
       const directReplies = [];
+      const directKinds = [];
       for (const tCall of assistantMsg.tool_calls) {
         const fnName = tCall.function.name;
         let fnArgs = {};
@@ -529,6 +589,7 @@ async function callOpenAiCompatible({
         const structuredResult = await executeToolWithAcl(fnName, fnArgs, userTools, scopedCtx);
         lastToolResult = structuredResult;
         directReplies.push(structuredResult?.__directConfirmationReply || null);
+        directKinds.push(structuredResult?.__directReplyKind || null);
         messages.push({
           role: 'tool',
           tool_call_id: tCall.id,
@@ -538,7 +599,13 @@ async function callOpenAiCompatible({
       }
       const combinedDirectReply = combineDirectToolReplies(directReplies);
       if (combinedDirectReply) {
-        return combinedDirectReply;
+        if (needsCompletenessCheck(combinedDirectReply, directKinds, completenessChecked) && turn < maxTurns) {
+          completenessChecked = true;
+          directPrefix = directPrefix ? mergeCompletenessReply(directPrefix, combinedDirectReply) : combinedDirectReply;
+          messages.push({ role: 'user', content: COMPLETENESS_CHECK });
+          continue;
+        }
+        return directPrefix ? mergeCompletenessReply(directPrefix, combinedDirectReply) : combinedDirectReply;
       }
     } else {
       const text = (assistantMsg.content || '').trim();
@@ -559,9 +626,10 @@ async function callOpenAiCompatible({
       }
       if (verdict.action !== 'pass') {
         console.warn(`[LLM Dispatcher] Fake-draft guard (${verdict.claim.reason}): replacing unbacked claim with honest fallback.`);
-        return FAKE_DRAFT_FALLBACK;
+        return directPrefix || FAKE_DRAFT_FALLBACK;
       }
-      return scrubSecrets(text);
+      const cleanText = scrubSecrets(text);
+      return directPrefix ? mergeCompletenessReply(directPrefix, cleanText) : cleanText;
     }
   }
 
