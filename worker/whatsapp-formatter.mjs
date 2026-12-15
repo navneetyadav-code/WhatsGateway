@@ -277,6 +277,11 @@ export function formatForWhatsApp(rawText) {
     return `*${clean}*`;
   });
 
+  // 7b. Plain numeric multiplication (2*3, 3 *4) -> × so the '*' is not
+  // mistaken for a bold delimiter and deleted/rendered as bold by WhatsApp.
+  // Digit-before + digit/'('-after only: *bold*, **bold**, *5 stars*, 2**3 untouched.
+  text = text.replace(/(\d(?:[.,]\d+)?)(\s*)\*(\s*)(?=\d|\()/g, '$1$2\u00d7$3');
+
   // 8. Convert Markdown bold (**text** / __text__) -> *text*
   //    and strikethrough (~~text~~) -> ~text~
   text = text.replace(/\*\*([^*\n]+?)\*\*/g, '*$1*');

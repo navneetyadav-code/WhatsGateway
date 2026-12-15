@@ -120,180 +120,87 @@
             <table class="w-full text-left border-collapse whitespace-nowrap">
                 <thead>
                     <tr class="bg-slate-50/70 text-[10px] font-bold text-slate-400 uppercase tracking-widest border-b border-slate-100 font-mono">
-                        <th class="px-4 sm:px-5 py-3">Key</th>
-                        <th class="px-4 sm:px-5 py-3">Status</th>
-                        <th class="px-4 sm:px-5 py-3">Scopes</th>
-                        <th class="px-4 sm:px-5 py-3">Expires</th>
-                        <th class="px-4 sm:px-5 py-3">Rate Limits</th>
-                        <th class="px-4 sm:px-5 py-3">IP Allowlist</th>
-                        <th class="px-4 sm:px-5 py-3">Delivery</th>
-                        <th class="px-4 sm:px-5 py-3 text-right">Actions</th>
+                        <th class="px-4 py-3 w-14">S.No</th>
+                        <th class="px-4 py-3">Key</th>
+                        <th class="px-4 py-3">Scopes / Status</th>
+                        <th class="px-4 py-3">Expires</th>
+                        <th class="px-4 py-3 text-right">Actions</th>
                     </tr>
                 </thead>
                 <tbody id="apiKeysTableBody" class="divide-y divide-slate-100">
-                    <?php foreach ($apiKeys as $key): ?>
-                        <tr class="key-row hover:bg-slate-50/70 transition-colors" data-name="<?= e(strtolower($key['name'])) ?>" data-prefix="<?= e(strtolower($key['key_prefix'])) ?>" data-status="<?= e($key['status']) ?>">
-                            <td class="px-4 sm:px-5 py-3">
+                    <?php foreach ($apiKeys as $idx => $key):
+                        $isRevoked = !empty($key['revoked_at']) || $key['status'] !== 'active';
+                        $isExpired = !empty($key['expires_at']) && strtotime((string) $key['expires_at'] . ' UTC') <= time();
+                        $isActiveKey = !$isRevoked && !$isExpired;
+                        $statusLabel = $isExpired ? 'Expired' : (!empty($key['revoked_at']) ? 'Revoked' : ucfirst((string) $key['status']));
+                        $scopesText = (($key['scopes'] ?? '*') === '*') ? 'all (*)' : (string) $key['scopes'];
+                        $modalPayload = [
+                            'id' => (int) $key['id'],
+                            'name' => (string) $key['name'],
+                            'key_prefix' => (string) $key['key_prefix'],
+                            'status' => (string) $key['status'],
+                            'status_label' => $statusLabel,
+                            'is_active' => $isActiveKey,
+                            'is_revoked' => !empty($key['revoked_at']),
+                            'scopes' => $scopesText,
+                            'expires_label' => !empty($key['expires_at']) ? date('M j, Y', strtotime((string) $key['expires_at'])) : 'Never',
+                            'rate_per_minute' => (int) $key['rate_per_minute'],
+                            'rate_per_hour' => (int) $key['rate_per_hour'],
+                            'rate_per_day' => (int) $key['rate_per_day'],
+                            'ip_allowlist' => (string) ($key['ip_allowlist'] ?? ''),
+                            'allow_humanize' => !empty($key['allow_humanize']),
+                        ];
+                    ?>
+                        <tr id="keyRow-<?= (int) $key['id'] ?>" class="key-row hover:bg-slate-50/70 transition-colors" data-id="<?= (int) $key['id'] ?>" data-name="<?= e(strtolower($key['name'])) ?>" data-prefix="<?= e(strtolower($key['key_prefix'])) ?>" data-status="<?= e($key['status']) ?>">
+                            <td class="key-sno px-4 py-3 text-xs font-mono text-slate-500"><?= $idx + 1 ?></td>
+                            <td class="px-4 py-3">
                                 <div class="text-[13px] font-semibold text-slate-900"><?= e($key['name']) ?></div>
                                 <div class="text-[11px] font-mono text-slate-500 mt-0.5 flex items-center gap-1.5">
                                     <span><?= e($key['key_prefix']) ?>••••</span>
-                                    <button type="button" onclick="copyPrefix('<?= e($key['key_prefix']) ?>', this)" class="text-slate-400 hover:text-slate-600 transition-colors" title="Copy prefix">
-                                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+                                    <button type="button" onclick="copyPrefix('<?= e($key['key_prefix']) ?>', this)" class="text-slate-400 hover:text-slate-600 transition-colors cursor-pointer" title="Copy prefix">
+                                        <i data-lucide="copy" class="w-3 h-3"></i>
                                     </button>
-                                    <?php if (!empty($key['created_at'])): ?>
-                                        <span class="text-slate-300">&bull;</span>
-                                        <span class="font-sans text-[10px] text-slate-400"><?= date('M j, Y', strtotime($key['created_at'])) ?></span>
-                                    <?php endif; ?>
                                 </div>
                             </td>
-                            <td class="px-4 sm:px-5 py-3">
-                                <?php
-                                $isRevoked = !empty($key['revoked_at']) || $key['status'] !== 'active';
-                                $isExpired = !empty($key['expires_at']) && strtotime((string) $key['expires_at'] . ' UTC') <= time();
-                                $statusLabel = $isExpired ? 'Expired' : (!empty($key['revoked_at']) ? 'Revoked' : ucfirst((string) $key['status']));
-                                $statusBadge = (!$isRevoked && !$isExpired)
-                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
-                                    : 'bg-slate-100 text-slate-600 border-slate-200';
-                                $statusDot = (!$isRevoked && !$isExpired) ? 'bg-emerald-500' : 'bg-slate-400';
-                                ?>
-                                <span class="px-2 py-0.5 text-[10px] font-semibold rounded-md border inline-flex items-center gap-1.5 <?= e($statusBadge) ?>">
-                                    <span class="w-1.5 h-1.5 rounded-full <?= e($statusDot) ?>"></span>
-                                    <?= e($statusLabel) ?>
-                                </span>
-                            </td>
-                            <td class="px-4 sm:px-5 py-3">
-                                <span class="px-2 py-0.5 text-[10px] font-mono font-semibold bg-slate-100 text-slate-700 rounded border border-slate-200/80">
-                                    <?= e(($key['scopes'] ?? '*') === '*' ? 'all (*)' : (string) $key['scopes']) ?>
-                                </span>
-                            </td>
-                            <td class="px-4 sm:px-5 py-3 text-[11px] font-mono text-slate-500">
-                                <?php if (!empty($key['expires_at'])): ?>
-                                    <?= e(date('M j, Y', strtotime((string) $key['expires_at']))) ?>
+                            <td class="key-scope-cell px-4 py-3">
+                                <?php if ($isActiveKey): ?>
+                                    <span class="px-2 py-0.5 text-[11px] font-mono font-semibold bg-emerald-50 text-emerald-700 rounded-md border border-emerald-200/80 inline-flex items-center gap-1.5">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                                        <?= e($scopesText) ?>
+                                    </span>
                                 <?php else: ?>
-                                    <span class="text-slate-400">Never</span>
+                                    <span class="px-2 py-0.5 text-[10px] font-semibold rounded-md border inline-flex items-center gap-1.5 bg-slate-100 text-slate-600 border-slate-200">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
+                                        <?= e($statusLabel) ?>
+                                    </span>
                                 <?php endif; ?>
                             </td>
-                            <td class="px-4 sm:px-5 py-3">
-                                <div class="flex items-center gap-1 text-[11px] text-slate-600 font-mono tabular-nums">
-                                    <span class="bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200/70"><?= (int) $key['rate_per_minute'] ?>/m</span>
-                                    <span class="bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200/70"><?= (int) $key['rate_per_hour'] ?>/h</span>
-                                    <span class="bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200/70 text-slate-500"><?= (int) $key['rate_per_day'] ?>/d</span>
-                                </div>
+                            <td class="px-4 py-3 text-[11px] font-mono text-slate-500">
+                                <?= e($modalPayload['expires_label']) ?>
                             </td>
-                            <td class="px-4 sm:px-5 py-3">
-                                <?php if (!empty($key['ip_allowlist'])): ?>
-                                    <span class="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-50 text-blue-700 text-[11px] font-semibold rounded-md border border-blue-100">Restricted</span>
-                                <?php else: ?>
-                                    <span class="text-[11px] text-slate-400 font-mono">Any IP</span>
-                                <?php endif; ?>
-                            </td>
-                            <td class="px-4 sm:px-5 py-3">
-                                <?php if (!empty($key['allow_humanize'])): ?>
-                                    <span class="text-[11px] font-medium text-emerald-700">Humanized</span>
-                                <?php else: ?>
-                                    <span class="text-[11px] text-slate-400">Direct</span>
-                                <?php endif; ?>
-                            </td>
-                            <td class="px-4 sm:px-5 py-3 text-right">
-                                <div class="flex items-center justify-end gap-1.5">
-                                    <button type="button" onclick="toggleConfigDrawer(<?= (int) $key['id'] ?>)" class="px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 transition-colors cursor-pointer">
-                                        Edit
-                                    </button>
-
-                                    <?php if (empty($key['revoked_at'])): ?>
-                                        <form method="post" action="<?= e(base_url('index.php?page=api-key-status')) ?>" class="inline-block">
-                                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                                            <input type="hidden" name="id" value="<?= (int) $key['id'] ?>">
-                                            <input type="hidden" name="status" value="<?= e($key['status'] === 'active' ? 'disabled' : 'active') ?>">
-                                            <button type="submit" class="px-2.5 py-1 text-[11px] font-semibold <?= $key['status'] === 'active' ? 'text-amber-700 hover:bg-amber-50 border-amber-200' : 'text-emerald-700 hover:bg-emerald-50 border-emerald-200' ?> bg-white border rounded-md transition-colors cursor-pointer">
-                                                <?= e($key['status'] === 'active' ? 'Disable' : 'Enable') ?>
-                                            </button>
-                                        </form>
-                                    <?php endif; ?>
-
-                                    <?php if ($key['status'] === 'active' && empty($key['revoked_at'])): ?>
-                                        <form method="post" action="<?= e(base_url('index.php?page=api-key-revoke')) ?>" class="inline-block" onsubmit="return confirm('Revoke API key \'<?= e(addslashes($key['name'])) ?>\'? This immediately invalidates it.');">
-                                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                                            <input type="hidden" name="id" value="<?= (int) $key['id'] ?>">
-                                            <button type="submit" class="px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 bg-white border border-rose-200 rounded-md transition-colors cursor-pointer">
-                                                Revoke
-                                            </button>
-                                        </form>
-                                    <?php endif; ?>
-
-                                    <form method="post" action="<?= e(base_url('index.php?page=api-key-delete')) ?>" class="inline-block" onsubmit="return confirm('Permanently delete API key \'<?= e(addslashes($key['name'])) ?>\'?');">
-                                        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                                        <input type="hidden" name="id" value="<?= (int) $key['id'] ?>">
-                                        <button type="submit" class="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors cursor-pointer" title="Delete API Key" aria-label="Delete API Key">
-                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
-                                        </button>
-                                    </form>
-                                </div>
-                            </td>
-                        </tr>
-
-                        <!-- Inline Configuration Drawer -->
-                        <tr id="settings-<?= (int) $key['id'] ?>" class="hidden bg-slate-50/70 border-b border-slate-200/70 whitespace-normal">
-                            <td colspan="8" class="p-4 sm:p-5">
-                                <form method="post" action="<?= e(base_url('index.php?page=api-key-limits')) ?>" class="space-y-4 max-w-3xl">
-                                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                                    <input type="hidden" name="id" value="<?= (int) $key['id'] ?>">
-
-                                    <div class="flex items-center justify-between pb-2 border-b border-slate-200/70">
-                                        <span class="text-[12px] font-bold text-slate-900">Edit <?= e($key['name']) ?></span>
-                                        <button type="button" onclick="toggleConfigDrawer(<?= (int) $key['id'] ?>)" class="text-[11px] text-slate-400 hover:text-slate-600 cursor-pointer">Close</button>
-                                    </div>
-
-                                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                                        <label class="block">
-                                            <span class="block text-[11px] font-semibold text-slate-700 mb-1">Per Minute (max 300)</span>
-                                            <input name="rate_per_minute" type="number" min="1" max="300" value="<?= (int) $key['rate_per_minute'] ?>" class="block w-full px-3 py-1.5 text-[12px] border border-slate-200 rounded-lg bg-white font-mono tabular-nums">
-                                        </label>
-                                        <label class="block">
-                                            <span class="block text-[11px] font-semibold text-slate-700 mb-1">Per Hour (max 5,000)</span>
-                                            <input name="rate_per_hour" type="number" min="1" max="5000" value="<?= (int) $key['rate_per_hour'] ?>" class="block w-full px-3 py-1.5 text-[12px] border border-slate-200 rounded-lg bg-white font-mono tabular-nums">
-                                        </label>
-                                        <label class="block">
-                                            <span class="block text-[11px] font-semibold text-slate-700 mb-1">Per Day (max 50,000)</span>
-                                            <input name="rate_per_day" type="number" min="1" max="50000" value="<?= (int) $key['rate_per_day'] ?>" class="block w-full px-3 py-1.5 text-[12px] border border-slate-200 rounded-lg bg-white font-mono tabular-nums">
-                                        </label>
-                                    </div>
-
-                                    <label class="block">
-                                        <span class="block text-[11px] font-semibold text-slate-700 mb-1">IP Allowlist <span class="text-slate-400 font-normal">(comma-separated, blank = any)</span></span>
-                                        <input name="ip_allowlist" value="<?= e($key['ip_allowlist'] ?? '') ?>" placeholder="192.168.1.1, 10.0.0.0/24" class="block w-full px-3 py-1.5 text-[12px] border border-slate-200 rounded-lg bg-white font-mono">
-                                    </label>
-
-                                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-                                        <label class="flex items-center gap-2 cursor-pointer select-none">
-                                            <input type="checkbox" name="allow_humanize" value="1" <?= empty($key['allow_humanize']) ? '' : 'checked' ?> class="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
-                                            <span class="text-[12px] font-medium text-slate-700">Humanized delivery</span>
-                                        </label>
-
-                                        <div class="flex items-center gap-2">
-                                            <button type="button" onclick="toggleConfigDrawer(<?= (int) $key['id'] ?>)" class="px-3 py-1.5 text-[12px] font-semibold text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer">Cancel</button>
-                                            <button type="submit" class="px-4 py-1.5 text-[12px] font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg cursor-pointer">Save</button>
-                                        </div>
-                                    </div>
-                                </form>
+                            <td class="px-4 py-3 text-right">
+                                <button type="button" class="key-manage-btn inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer" data-key='<?= e(json_encode($modalPayload, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP)) ?>' onclick="openApiKeyActionModal(JSON.parse(this.dataset.key))">
+                                    <i data-lucide="sliders-horizontal" class="w-3 h-3 text-slate-500"></i>
+                                    <span>Manage</span>
+                                </button>
                             </td>
                         </tr>
                     <?php endforeach; ?>
 
                     <?php if (!$apiKeys): ?>
                         <tr id="emptyTableRow" class="whitespace-normal">
-                            <td colspan="6" class="px-5 py-12 text-center">
+                            <td colspan="5" class="px-5 py-12 text-center">
                                 <p class="text-[13px] font-semibold text-slate-900">No API keys yet</p>
                                 <p class="text-[12px] text-slate-500 mt-1 mb-4">Create a Bearer token to authenticate REST API requests.</p>
                                 <button type="button" onclick="openCreateModal()" class="px-4 py-2 text-[12px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-subtle transition-all inline-flex items-center gap-1.5 cursor-pointer">
-                                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path></svg>
+                                    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
                                     <span>Create API Key</span>
                                 </button>
                             </td>
                         </tr>
                     <?php endif; ?>
                     <tr id="noSearchResultsRow" class="hidden whitespace-normal">
-                        <td colspan="6" class="px-5 py-8 text-center text-[12px] text-slate-500">
+                        <td colspan="5" class="px-5 py-8 text-center text-[12px] text-slate-500">
                             No API keys match your filter.
                         </td>
                     </tr>
@@ -301,6 +208,106 @@
             </table>
         </div>
     </section>
+
+    <!-- Compact Action Popup Modal -->
+    <div id="apiKeyActionModal" class="fixed inset-0 z-50 hidden opacity-0 transition-opacity duration-150" role="dialog" aria-modal="true" aria-labelledby="akModalName">
+        <div class="fixed inset-0 bg-slate-900/45 backdrop-blur-[1px]" onclick="closeApiKeyActionModal()"></div>
+        <div class="fixed inset-0 z-10 flex items-center justify-center p-4">
+            <div id="apiKeyActionPanel" class="w-full max-w-md rounded-xl bg-white border border-slate-200 shadow-2xl overflow-hidden transform scale-95 opacity-0 transition-all duration-150 ease-out">
+                <!-- Header -->
+                <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <h3 id="akModalName" class="text-sm font-semibold text-slate-900 truncate"></h3>
+                        <span id="akModalStatusBadge" class="px-2 py-0.5 rounded text-[10px] font-semibold border shrink-0"></span>
+                    </div>
+                    <button type="button" onclick="closeApiKeyActionModal()" class="text-slate-400 hover:text-slate-700 p-1 rounded-md hover:bg-slate-100 transition-colors cursor-pointer" aria-label="Close">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                    </button>
+                </div>
+
+                <!-- Structured 3-Column Metadata Strip -->
+                <div class="grid grid-cols-3 divide-x divide-slate-200 border-b border-slate-200 bg-slate-50/70 text-[11px]">
+                    <div class="px-3.5 py-2 min-w-0">
+                        <span class="block text-[10px] font-medium uppercase tracking-wider text-slate-400">Prefix</span>
+                        <span id="akModalPrefix" class="font-mono font-semibold text-slate-800 truncate block mt-0.5"></span>
+                    </div>
+                    <div class="px-3.5 py-2 min-w-0">
+                        <span class="block text-[10px] font-medium uppercase tracking-wider text-slate-400">Scopes</span>
+                        <span id="akModalScopes" class="font-mono font-semibold text-slate-800 truncate block mt-0.5"></span>
+                    </div>
+                    <div class="px-3.5 py-2 min-w-0">
+                        <span class="block text-[10px] font-medium uppercase tracking-wider text-slate-400">Expires</span>
+                        <span id="akModalExpires" class="font-mono font-semibold text-slate-800 truncate block mt-0.5"></span>
+                    </div>
+                </div>
+
+                <!-- Edit Limits Form -->
+                <form id="akLimitsForm" method="post" action="<?= e(base_url('index.php?page=api-key-limits')) ?>" onsubmit="submitApiKeyLimits(event)" class="p-5 space-y-3.5">
+                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                    <input type="hidden" name="id" id="akModalLimitsId" value="">
+
+                    <div class="grid grid-cols-3 gap-2.5">
+                        <label class="block">
+                            <span class="block text-[11px] font-medium text-slate-600 mb-1">Per Min</span>
+                            <input name="rate_per_minute" id="akModalRateMin" type="number" min="1" max="300" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white font-mono">
+                        </label>
+                        <label class="block">
+                            <span class="block text-[11px] font-medium text-slate-600 mb-1">Per Hour</span>
+                            <input name="rate_per_hour" id="akModalRateHour" type="number" min="1" max="5000" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white font-mono">
+                        </label>
+                        <label class="block">
+                            <span class="block text-[11px] font-medium text-slate-600 mb-1">Per Day</span>
+                            <input name="rate_per_day" id="akModalRateDay" type="number" min="1" max="50000" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white font-mono">
+                        </label>
+                    </div>
+
+                    <label class="block">
+                        <span class="block text-[11px] font-medium text-slate-600 mb-1">IP Allowlist <span class="text-slate-400 font-normal">(blank = any)</span></span>
+                        <input name="ip_allowlist" id="akModalIpAllowlist" placeholder="192.168.1.1, 10.0.0.0/24" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white font-mono">
+                    </label>
+
+                    <div class="flex items-center justify-between pt-1">
+                        <label class="flex items-center gap-2 cursor-pointer select-none">
+                            <input type="checkbox" name="allow_humanize" id="akModalHumanize" value="1" class="w-3.5 h-3.5 rounded border-slate-300 text-slate-900">
+                            <span class="text-xs font-medium text-slate-700">Humanized delivery</span>
+                        </label>
+                        <button type="submit" class="px-3.5 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md transition-colors cursor-pointer">
+                            Save Changes
+                        </button>
+                    </div>
+                </form>
+
+                <!-- Footer: Status / Revoke / Delete Actions -->
+                <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                        <form id="akStatusForm" method="post" action="<?= e(base_url('index.php?page=api-key-status')) ?>" class="inline">
+                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                            <input type="hidden" name="id" id="akStatusId" value="">
+                            <input type="hidden" name="status" id="akStatusValue" value="">
+                            <button type="submit" id="akStatusBtn" class="px-2.5 py-1.5 text-xs font-medium rounded-md border bg-white transition-colors cursor-pointer"></button>
+                        </form>
+
+                        <form id="akRevokeForm" method="post" action="<?= e(base_url('index.php?page=api-key-revoke')) ?>" class="inline">
+                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                            <input type="hidden" name="id" id="akRevokeId" value="">
+                            <button type="button" id="akRevokeBtn" onclick="confirmInlineAction(this, 'akRevokeForm', 'Confirm Revoke?')" class="px-2.5 py-1.5 text-xs font-medium text-amber-700 border border-amber-200 bg-white hover:bg-amber-50 rounded-md transition-colors cursor-pointer">
+                                Revoke
+                            </button>
+                        </form>
+                    </div>
+
+                    <form id="akDeleteForm" method="post" action="<?= e(base_url('index.php?page=api-key-delete')) ?>" class="inline">
+                        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                        <input type="hidden" name="id" id="akDeleteId" value="">
+                        <button type="button" id="akDeleteBtn" onclick="confirmInlineAction(this, 'akDeleteForm', 'Confirm Delete?')" class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-rose-700 border border-rose-200 bg-white hover:bg-rose-50 rounded-md transition-colors cursor-pointer">
+                            <i data-lucide="trash-2" class="w-3 h-3"></i>
+                            <span>Delete</span>
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
 
     <!-- Single-Step Create API Key Modal -->
     <div id="createKeyModal" class="fixed inset-0 z-50 overflow-y-auto hidden" aria-labelledby="modal-title" role="dialog" aria-modal="true">
@@ -456,9 +463,212 @@
             return true;
         }
 
-        function toggleConfigDrawer(id) {
-            const row = document.getElementById('settings-' + id);
-            if (row) row.classList.toggle('hidden');
+        let activeKeyPayload = null;
+
+        async function postKeyAction(url, formEl) {
+            const body = new URLSearchParams(new FormData(formEl));
+            const res = await fetch(url, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/x-www-form-urlencoded',
+                    'X-Requested-With': 'XMLHttpRequest'
+                },
+                body: body.toString(),
+                credentials: 'same-origin'
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || data.ok === false) {
+                throw new Error(data.error || 'Request failed');
+            }
+            return data;
+        }
+
+        function refreshKeyRowDom(updated) {
+            const row = document.getElementById('keyRow-' + updated.id);
+            if (!row) return;
+            row.dataset.status = updated.status;
+
+            const btn = row.querySelector('.key-manage-btn');
+            if (btn) btn.dataset.key = JSON.stringify(updated);
+
+            const scopeCell = row.querySelector('.key-scope-cell');
+            if (scopeCell) {
+                if (updated.is_active) {
+                    scopeCell.innerHTML = `
+                        <span class="px-2 py-0.5 text-[11px] font-mono font-semibold bg-emerald-50 text-emerald-700 rounded-md border border-emerald-200/80 inline-flex items-center gap-1.5">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                            ${escapeKeyHtml(updated.scopes)}
+                        </span>`;
+                } else {
+                    scopeCell.innerHTML = `
+                        <span class="px-2 py-0.5 text-[10px] font-semibold rounded-md border inline-flex items-center gap-1.5 bg-slate-100 text-slate-600 border-slate-200">
+                            <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
+                            ${escapeKeyHtml(updated.status_label)}
+                        </span>`;
+                }
+            }
+            filterKeyRows();
+        }
+
+        function escapeKeyHtml(str) {
+            return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+
+        async function submitApiKeyLimits(event) {
+            event.preventDefault();
+            const form = event.target;
+            const saveBtn = form.querySelector('button[type="submit"]');
+            if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = 'Saving...'; }
+            try {
+                const res = await postKeyAction(form.action, form);
+                if (activeKeyPayload) {
+                    activeKeyPayload.rate_per_minute = Number(document.getElementById('akModalRateMin').value || 60);
+                    activeKeyPayload.rate_per_hour = Number(document.getElementById('akModalRateHour').value || 1000);
+                    activeKeyPayload.rate_per_day = Number(document.getElementById('akModalRateDay').value || 10000);
+                    activeKeyPayload.ip_allowlist = document.getElementById('akModalIpAllowlist').value || '';
+                    activeKeyPayload.allow_humanize = document.getElementById('akModalHumanize').checked;
+                    refreshKeyRowDom(activeKeyPayload);
+                }
+                closeApiKeyActionModal();
+                if (typeof showToast === 'function') showToast(res.message || 'API key limits updated.', 'success');
+            } catch (err) {
+                if (typeof showToast === 'function') showToast(err.message, 'error');
+            } finally {
+                if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = 'Save Changes'; }
+            }
+        }
+
+        function openApiKeyActionModal(data) {
+            if (!data) return;
+            activeKeyPayload = Object.assign({}, data);
+            const modal = document.getElementById('apiKeyActionModal');
+            const panel = document.getElementById('apiKeyActionPanel');
+            if (!modal || !panel) return;
+
+            document.getElementById('akModalName').textContent = data.name || 'API Key';
+            document.getElementById('akModalPrefix').textContent = (data.key_prefix || '') + '••••';
+            document.getElementById('akModalScopes').textContent = data.scopes || 'all (*)';
+            document.getElementById('akModalExpires').textContent = data.expires_label || 'Never';
+
+            const badge = document.getElementById('akModalStatusBadge');
+            badge.textContent = data.status_label || 'Active';
+            badge.className = 'px-2 py-0.5 rounded text-[10px] font-semibold border shrink-0 ' + (
+                data.is_active ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200'
+            );
+
+            document.getElementById('akModalLimitsId').value = data.id;
+            document.getElementById('akModalRateMin').value = data.rate_per_minute;
+            document.getElementById('akModalRateHour').value = data.rate_per_hour;
+            document.getElementById('akModalRateDay').value = data.rate_per_day;
+            document.getElementById('akModalIpAllowlist').value = data.ip_allowlist || '';
+            document.getElementById('akModalHumanize').checked = !!data.allow_humanize;
+
+            const statusForm = document.getElementById('akStatusForm');
+            const statusBtn = document.getElementById('akStatusBtn');
+            if (data.is_revoked) {
+                statusForm.classList.add('hidden');
+            } else {
+                statusForm.classList.remove('hidden');
+                document.getElementById('akStatusId').value = data.id;
+                const willDisable = (data.status === 'active');
+                document.getElementById('akStatusValue').value = willDisable ? 'disabled' : 'active';
+                statusBtn.textContent = willDisable ? 'Disable' : 'Enable';
+                statusBtn.className = 'px-2.5 py-1.5 text-xs font-medium rounded-md border bg-white transition-colors cursor-pointer ' + (
+                    willDisable ? 'text-slate-700 border-slate-300 hover:bg-slate-100' : 'text-emerald-700 border-emerald-200 hover:bg-emerald-50'
+                );
+                statusForm.onsubmit = async (e) => {
+                    e.preventDefault();
+                    statusBtn.disabled = true;
+                    try {
+                        await postKeyAction(statusForm.action, statusForm);
+                        const nextStatus = document.getElementById('akStatusValue').value;
+                        activeKeyPayload.status = nextStatus;
+                        activeKeyPayload.is_active = (nextStatus === 'active');
+                        activeKeyPayload.status_label = nextStatus === 'active' ? 'Active' : 'Disabled';
+                        refreshKeyRowDom(activeKeyPayload);
+                        closeApiKeyActionModal();
+                        if (typeof showToast === 'function') showToast(`API key ${nextStatus === 'active' ? 'enabled' : 'disabled'}.`, 'success');
+                    } catch (err) {
+                        if (typeof showToast === 'function') showToast(err.message, 'error');
+                    } finally {
+                        statusBtn.disabled = false;
+                    }
+                };
+            }
+
+            const revokeForm = document.getElementById('akRevokeForm');
+            const revokeBtn = document.getElementById('akRevokeBtn');
+            revokeBtn.dataset.armed = '0';
+            revokeBtn.textContent = 'Revoke';
+            if (data.status === 'active' && !data.is_revoked) {
+                revokeForm.classList.remove('hidden');
+                document.getElementById('akRevokeId').value = data.id;
+            } else {
+                revokeForm.classList.add('hidden');
+            }
+
+            const deleteBtn = document.getElementById('akDeleteBtn');
+            deleteBtn.dataset.armed = '0';
+            deleteBtn.innerHTML = '<i data-lucide="trash-2" class="w-3 h-3"></i><span>Delete</span>';
+            document.getElementById('akDeleteId').value = data.id;
+
+            modal.classList.remove('hidden');
+            requestAnimationFrame(() => {
+                modal.classList.remove('opacity-0');
+                panel.classList.remove('scale-95', 'opacity-0');
+                panel.classList.add('scale-100', 'opacity-100');
+            });
+            if (window.refreshLucideIcons) window.refreshLucideIcons(modal);
+        }
+
+        function closeApiKeyActionModal() {
+            const modal = document.getElementById('apiKeyActionModal');
+            const panel = document.getElementById('apiKeyActionPanel');
+            if (!modal || !panel) return;
+            modal.classList.add('opacity-0');
+            panel.classList.remove('scale-100', 'opacity-100');
+            panel.classList.add('scale-95', 'opacity-0');
+            setTimeout(() => { modal.classList.add('hidden'); }, 150);
+        }
+
+        async function confirmInlineAction(btn, formId, armedLabel) {
+            if (btn.dataset.armed !== '1') {
+                btn.dataset.armed = '1';
+                btn.textContent = armedLabel;
+                setTimeout(() => {
+                    if (btn.dataset.armed === '1') {
+                        btn.dataset.armed = '0';
+                        btn.textContent = formId === 'akRevokeForm' ? 'Revoke' : 'Delete';
+                    }
+                }, 3000);
+                return;
+            }
+
+            const form = document.getElementById(formId);
+            if (!form) return;
+            btn.disabled = true;
+            try {
+                const res = await postKeyAction(form.action, form);
+                if (formId === 'akRevokeForm' && activeKeyPayload) {
+                    activeKeyPayload.status = 'revoked';
+                    activeKeyPayload.is_active = false;
+                    activeKeyPayload.is_revoked = true;
+                    activeKeyPayload.status_label = 'Revoked';
+                    refreshKeyRowDom(activeKeyPayload);
+                } else if (formId === 'akDeleteForm' && activeKeyPayload) {
+                    const row = document.getElementById('keyRow-' + activeKeyPayload.id);
+                    if (row) row.remove();
+                    document.querySelectorAll('#apiKeysTableBody .key-row .key-sno').forEach((cell, i) => {
+                        cell.textContent = String(i + 1);
+                    });
+                }
+                closeApiKeyActionModal();
+                if (typeof showToast === 'function') showToast(res.message || 'Updated.', 'success');
+            } catch (err) {
+                if (typeof showToast === 'function') showToast(err.message, 'error');
+            } finally {
+                btn.disabled = false;
+            }
         }
 
         function copyTokenToClipboard(inputId, button) {
@@ -527,6 +737,8 @@
             if (e.key === 'Escape') {
                 const modal = document.getElementById('createKeyModal');
                 if (modal && !modal.classList.contains('hidden')) closeCreateModal();
+                const actionModal = document.getElementById('apiKeyActionModal');
+                if (actionModal && !actionModal.classList.contains('hidden')) closeApiKeyActionModal();
             }
         });
     </script>

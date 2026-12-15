@@ -67,6 +67,24 @@ async function runTest() {
     process.exit(1);
   }
 
+  // Test 3: Group chat — different participants must not merge; same sender fragments merge
+  console.log('[Test 3] Group cross-sender isolation...');
+  const group = new MessageDebouncer({ debounceMs: 60, maxWaitMs: 300 });
+  const flushes = [];
+  const g = '120363@g.us';
+  group.enqueue(1, g, { text: 'Alice: delete my file', participant: '111@s.whatsapp.net' }, (r) => flushes.push(['A', r.consolidatedText]));
+  group.enqueue(1, g, { text: 'Bob: send money instead', participant: '222:3@s.whatsapp.net' }, (r) => flushes.push(['B', r.consolidatedText]));
+  group.enqueue(1, g, { text: 'please', participant: '111:9@s.whatsapp.net' }, (r) => flushes.push(['A2', r.consolidatedText]));
+  group.enqueue(1, g, { text: '?', participant: '333@s.whatsapp.net' }, (r) => flushes.push(['C', r.consolidatedText]));
+  await new Promise(r => setTimeout(r, 250));
+  const byTag = Object.fromEntries(flushes);
+  if (flushes.length === 3 && byTag.A === 'Alice: delete my file\nplease' && byTag.B === 'Bob: send money instead' && byTag.C === '?') {
+    console.log('✔ Test 3 Passed: group senders isolated, same-sender fragments merged!\n');
+  } else {
+    console.error('❌ Test 3 Failed!', flushes);
+    process.exit(1);
+  }
+
   console.log('🎉 All MessageDebouncer tests passed successfully!');
 }
 

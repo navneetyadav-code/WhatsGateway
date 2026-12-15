@@ -12,10 +12,15 @@ import {
   restoreSessionFromDb,
   backupSessionToDb,
   clearAuthState,
-  validateLocalAuthDir
+  validateLocalAuthDir,
+  syncKeyFileToDb,
+  deleteKeyFileFromDb,
+  clearSessionFromDb,
+  wrapAuthStateWithDbSync
 } from '../worker/auth-state-sync.mjs';
 
 const serverSource = readFileSync(new URL('../worker/server.mjs', import.meta.url), 'utf8');
+const sessionHelpersSource = readFileSync(new URL('../worker/session-helpers.mjs', import.meta.url), 'utf8');
 const schemaSql = readFileSync(new URL('../schema.sql', import.meta.url), 'utf8');
 const prodSchemaSql = readFileSync(new URL('../prod/schema_production.sql', import.meta.url), 'utf8');
 
@@ -203,8 +208,8 @@ test('Issue #42: clearAuthState only clears DB when clearDb is explicitly true',
   }
 });
 
-test('Issue #42: worker/server.mjs enforces fail-closed lease, loggedOut-only DB clear, QR guard, and auth-gated startup', () => {
-  assert.match(serverSource, /failing closed to prevent split-brain session[\s\S]*?return false;/);
+test('Issue #42: worker/server.mjs and worker/session-helpers.mjs enforce fail-closed lease, loggedOut-only DB clear, QR guard, and auth-gated startup', () => {
+  assert.match(sessionHelpersSource, /failing closed to prevent split-brain session[\s\S]*?return false;/);
   assert.match(serverSource, /const shouldClearDb = isLoggedOut;/);
   assert.match(serverSource, /if \(isQrExpired\)[\s\S]*?validateLocalAuthDir\(authDir\)[\s\S]*?if \(!local\.registered\)/);
   assert.match(serverSource, /startSession\(req\.params\.userId,\s*\{\s*restart,\s*resetAuth:\s*false\s*\},\s*false\)/);
@@ -305,4 +310,69 @@ test('Residual Gap 2: PHP Crypto::decryptStrict throws RuntimeException on key m
   `;
   const out = execFileSync('php', ['-r', phpCode], { encoding: 'utf8' });
   assert.equal(out.trim(), 'THREW_STRICT');
+});
+
+test('auth write race: concurrent sync/delete/clear land in invocation order, no rollback/resurrection', async () => {
+  const prevKey = process.env.APP_KEY;
+  process.env.APP_KEY = 'test-race-key-32-bytes-secret!!';
+  try {
+    // Mock DB whose FIRST write is parked until released: without
+    // serialization the later writes land first and the parked (older)
+    // write then overwrites/resurrects them.
+    const rows = new Map();
+    let releaseFirst; let firstParked = false;
+    const gate = new Promise((r) => { releaseFirst = r; });
+    const db = {
+      async execute(sql, params = []) {
+        const q = sql.trim();
+        if (q.startsWith('SELECT storage_driver')) return [[{ storage_driver: 'database_encrypted' }]];
+        if (!firstParked && (q.startsWith('INSERT') || q.startsWith('DELETE'))) {
+          firstParked = true;
+          await gate;
+        }
+        if (q.startsWith('INSERT INTO whatsapp_auth_keys')) {
+          rows.set(params[1], params[2]);
+          return [{ affectedRows: 1 }];
+        }
+        if (q.startsWith('DELETE FROM whatsapp_auth_keys WHERE user_id = ? AND key_id')) {
+          rows.delete(params[1]);
+          return [{ affectedRows: 1 }];
+        }
+        if (q.startsWith('DELETE FROM whatsapp_auth_keys')) {
+          rows.clear();
+          return [{ affectedRows: 1 }];
+        }
+        return [[]];
+      }
+    };
+    const uid = 4242;
+    // OLD sync parked; NEW sync + delete of another key + clear race behind it.
+    const p1 = syncKeyFileToDb(uid, 'creds.json', JSON.stringify({ v: 'OLD' }), db, null);
+    const p2 = syncKeyFileToDb(uid, 'creds.json', JSON.stringify({ v: 'NEW' }), db, null);
+    const p3 = syncKeyFileToDb(uid, 'pre-key-1.json', JSON.stringify({ v: 1 }), db, null);
+    const p4 = deleteKeyFileFromDb(uid, 'pre-key-1.json', db, null);
+    await new Promise((r) => setTimeout(r, 30));
+    releaseFirst();
+    await Promise.all([p1, p2, p3, p4]);
+    assert.equal(JSON.parse(decryptCredentialStrict(rows.get('creds.json'))).v, 'NEW', 'newer creds must win');
+    assert.equal(rows.has('pre-key-1.json'), false, 'deleted key must not be resurrected');
+
+    // keys.set snapshot order: v1 then v2 fired back-to-back, v2 must win.
+    const state = { creds: { v: 1 }, keys: { set: async () => {} } };
+    const { saveCreds } = wrapAuthStateWithDbSync(uid, '/tmp', state, async () => {}, db, null);
+    const s1 = saveCreds();
+    state.creds = { v: 2 };
+    const s2 = saveCreds();
+    await Promise.all([s1, s2]);
+    assert.equal(JSON.parse(decryptCredentialStrict(rows.get('creds.json'))).v, 2);
+
+    // Clear queued after a sync must not be undone by that sync.
+    const c1 = syncKeyFileToDb(uid, 'creds.json', JSON.stringify({ v: 3 }), db, null);
+    const c2 = clearSessionFromDb(uid, db, null);
+    await Promise.all([c1, c2]);
+    assert.equal(rows.size, 0, 'clear must be final');
+  } finally {
+    if (prevKey === undefined) delete process.env.APP_KEY;
+    else process.env.APP_KEY = prevKey;
+  }
 });

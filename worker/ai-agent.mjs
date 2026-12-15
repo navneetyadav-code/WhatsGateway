@@ -3,7 +3,7 @@ import { buildPersonalPrompt } from './engine-personal.mjs';
 import { dispatchLlmCascade } from './llm-dispatcher.mjs';
 import { formatForWhatsApp } from './whatsapp-formatter.mjs';
 import { sanitizeInput, detectJailbreakOrInjection, scrubSecrets, verifyCallerRole, validateToolAcl } from './ai-security.mjs';
-import { tokenize, buildTfVector, cosineSimilarity, denseCosineSimilarity, scoreKnowledgeChunks } from './lib/vector-search.mjs';
+import { tokenize, buildTfVector, cosineSimilarity, denseCosineSimilarity, fetchAndScoreKnowledgeChunks } from './lib/vector-search.mjs';
 
 export {
   buildSupportPrompt,
@@ -32,11 +32,7 @@ export {
  */
 export async function retrieveRelevantKnowledge(db, userId, queryText, topK = 3, threshold = 0.15) {
   try {
-    const [rows] = await db.execute(
-      'SELECT id, title, content, embedding, embedding_model FROM ai_knowledge_chunks WHERE user_id = ? AND is_active = 1 LIMIT 200',
-      [userId]
-    );
-    return scoreKnowledgeChunks(rows, queryText, topK, threshold);
+    return await fetchAndScoreKnowledgeChunks(db, userId, queryText, topK, threshold);
   } catch (err) {
     console.error('[AI Agent RAG] Retrieval error:', err.message);
     return [];
@@ -61,7 +57,7 @@ export function detectFrustrationAndEscalation(text) {
     'talk to human', 'speak to human', 'human agent', 'real human', 'need a human', 'want a human', 'human support',
     'talk to a person', 'speak to a person', 'real person', 'actual person', 'need a person', 'live person',
     'talk to agent', 'speak to agent', 'connect to agent', 'connect me to an agent', 'live agent', 'human representative',
-    'support team', 'customer service representative', 'customer care',
+    'customer service representative',
     'talk to someone', 'speak to someone', 'talk to operator', 'speak to operator',
     'transfer to human', 'call transfer', 'transfer me', 'talk to manager', 'speak to manager',
     'insaan se baat', 'kisi se baat', 'baat karao', 'call lagao', 'phone pe baat'
@@ -76,9 +72,12 @@ export function detectFrustrationAndEscalation(text) {
   }
 
   // 2. High severity complaint / fraud / legal keywords
+  // Threat/complaint intent only: bare 'court'/'lawyer'/'fir'/'police'
+  // appear in benign questions ("court hearing date?") and must not pause the bot.
   const SEVERE_KEYWORDS = [
-    'fraud', 'scam', 'cheater', 'stolen', 'police', 'lawyer', 'consumer court',
-    'sue', 'court', 'chargeback', 'loot', 'chor', 'fir', 'fake service', 'worst company'
+    'fraud', 'scam', 'cheater', 'stolen', 'consumer court', 'chargeback',
+    'loot liya', 'chor hai', 'fake service', 'worst company',
+    'police complaint', 'fir karunga', 'fir karungi', 'court jaunga', 'lawyer bhejunga', 'sue you', 'legal action'
   ];
   for (const kw of SEVERE_KEYWORDS) {
     const regex = new RegExp(`\\b${kw}\\b`, 'i');

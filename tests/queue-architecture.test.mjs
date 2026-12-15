@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const workerSource = readFileSync(new URL('../worker/server.mjs', import.meta.url), 'utf8');
+const workerSource = readFileSync(new URL('../worker/server.mjs', import.meta.url), 'utf8')
+  + '\n'
+  + readFileSync(new URL('../worker/queue-sender.mjs', import.meta.url), 'utf8');
 const messageQueuePhp = readFileSync(new URL('../src/lib/MessageQueue.php', import.meta.url), 'utf8');
 const forgotPasswordPhp = readFileSync(new URL('../src/pages/forgot-password.php', import.meta.url), 'utf8');
 const sendApiPhp = readFileSync(new URL('../public/api/send.php', import.meta.url), 'utf8');

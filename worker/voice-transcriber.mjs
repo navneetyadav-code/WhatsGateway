@@ -167,7 +167,9 @@ export function resolveProviderTarget(voiceConfig, aiSettings, env = process.env
       if (
         parsedTarget.protocol !== parsedOperator.protocol ||
         normalizeHost(parsedTarget.hostname) !== normalizeHost(parsedOperator.hostname) ||
-        effectivePort(parsedTarget) !== effectivePort(parsedOperator)
+        effectivePort(parsedTarget) !== effectivePort(parsedOperator) ||
+        parsedTarget.pathname !== parsedOperator.pathname ||
+        parsedTarget.search !== ''
       ) {
         return {
           ok: false,
@@ -233,7 +235,7 @@ async function runMultipartAdapter({ buffer, audioFormat, language, target, time
       redirect: 'error',
       signal: controller.signal
     });
-    const rawBody = await response.text();
+    const rawBody = (await response.text()).slice(0, 1024 * 1024);
     let parsed = null;
     try {
       parsed = JSON.parse(rawBody);
@@ -247,7 +249,7 @@ async function runMultipartAdapter({ buffer, audioFormat, language, target, time
       return { ok: false, code, error: detail };
     }
 
-    const text = String(parsed?.text ?? rawBody ?? '').trim();
+    const text = String(parsed?.text ?? rawBody ?? '').trim().slice(0, 32000);
     if (!text) {
       return { ok: false, code: 'EMPTY_TRANSCRIPT', error: 'Transcription succeeded but returned empty text.' };
     }
@@ -267,7 +269,7 @@ async function runMultipartAdapter({ buffer, audioFormat, language, target, time
 }
 
 async function runGeminiAdapter({ buffer, audioFormat, language, target, timeoutMs, fetchImpl }) {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(target.model)}:generateContent?key=${encodeURIComponent(target.apiKey)}`;
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(target.model)}:generateContent`;
   const instruction = language
     ? `Transcribe this audio verbatim in ${language}. Return only the spoken words without commentary or formatting.`
     : 'Transcribe this audio verbatim in its original spoken language. Return only the spoken words without commentary or formatting.';
@@ -277,7 +279,8 @@ async function runGeminiAdapter({ buffer, audioFormat, language, target, timeout
   try {
     const response = await fetchImpl(endpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': target.apiKey },
+      redirect: 'error',
       body: JSON.stringify({
         contents: [{
           parts: [
@@ -300,7 +303,8 @@ async function runGeminiAdapter({ buffer, audioFormat, language, target, timeout
     const text = (data?.candidates?.[0]?.content?.parts || [])
       .map((p) => p?.text || '')
       .join(' ')
-      .trim();
+      .trim()
+      .slice(0, 32000);
 
     if (!text) {
       return { ok: false, code: 'EMPTY_TRANSCRIPT', error: 'Gemini returned empty transcript.' };
@@ -321,10 +325,11 @@ async function runLocalCliAdapter({ buffer, audioFormat, language, target, timeo
   await writeFile(tempPath, buffer);
   try {
     const args = ['-f', tempPath, '--no-timestamps'];
-    if (target.model) {
+    // Reject flag-injection via tenant-configured model/language values.
+    if (target.model && /^[\w.\-/]+$/.test(target.model) && !target.model.startsWith('-')) {
       args.push('-m', target.model);
     }
-    if (language) {
+    if (language && /^[a-zA-Z-]{2,12}$/.test(language)) {
       args.push('-l', language);
     }
     const { stdout } = await execFileAsync(target.binaryPath, args, {
@@ -369,7 +374,7 @@ export async function transcribeAudio({
   if (buffer.length > cfg.maxBytes) {
     return { ok: false, code: 'FILE_TOO_LARGE', error: `Audio exceeds ${cfg.maxBytes} bytes limit.`, durationMs: Date.now() - startedAt };
   }
-  if (seconds !== null && Number(seconds) > cfg.maxSeconds) {
+  if (seconds !== null && seconds !== undefined && (!Number.isFinite(Number(seconds)) || Number(seconds) < 0 || Number(seconds) > cfg.maxSeconds)) {
     return { ok: false, code: 'DURATION_TOO_LONG', error: `Audio exceeds ${cfg.maxSeconds}s limit.`, durationMs: Date.now() - startedAt };
   }
 

@@ -140,3 +140,39 @@ export function scoreKnowledgeChunks(rows, queryText, topK = 3, threshold = 0.15
   return scored.slice(0, topK);
 }
 
+
+const RAG_PAGE_SIZE = 500;
+const RAG_MAX_CHUNKS = 10000;
+
+/**
+ * Retrieve top-K over ALL active chunks via keyset pagination.
+ * The old single unordered `LIMIT 200` silently dropped every chunk past an
+ * arbitrary 200 (in practice the newest), so relevant knowledge never
+ * reached scoring. Scores are per-chunk independent, so scoring each page
+ * and merging page top-Ks is exact. Past RAG_MAX_CHUNKS truncation is
+ * logged explicitly instead of silent.
+ */
+export async function fetchAndScoreKnowledgeChunks(db, userId, queryText, topK = 3, threshold = 0.15) {
+  const merged = [];
+  let lastId = 0;
+  let scanned = 0;
+  for (;;) {
+    const [rows] = await db.execute(
+      // Page size is a code constant, inlined: LIMIT placeholders are
+      // unreliable under MySQL prepared statements.
+      `SELECT id, title, content FROM ai_knowledge_chunks WHERE user_id = ? AND is_active = 1 AND id > ? ORDER BY id ASC LIMIT ${RAG_PAGE_SIZE}`,
+      [userId, lastId]
+    );
+    if (!rows || rows.length === 0) break;
+    scanned += rows.length;
+    merged.push(...scoreKnowledgeChunks(rows, queryText, topK, threshold));
+    lastId = rows[rows.length - 1].id;
+    if (rows.length < RAG_PAGE_SIZE) break;
+    if (scanned >= RAG_MAX_CHUNKS) {
+      console.warn(`[RAG] Knowledge base for user ${userId} exceeds ${RAG_MAX_CHUNKS} active chunks; retrieval truncated at id ${lastId}. A FULLTEXT/vector index is needed at this size.`);
+      break;
+    }
+  }
+  merged.sort((a, b) => (b.score - a.score) || (a.id - b.id));
+  return merged.slice(0, topK);
+}

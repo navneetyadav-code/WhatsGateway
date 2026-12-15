@@ -134,14 +134,17 @@ if ($page === 'api-key-revoke' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
     revoke_api_key((int) $user['id'], (int) ($_POST['id'] ?? 0));
-    flash('success', 'API key revoked.');
-    redirect_to('index.php?page=api-keys');
+    respond_action(true, 'API key revoked.', 'index.php?page=api-keys');
 }
 
 if ($page === 'api-key-status' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
-    update_api_key_status((int) $user['id'], (int) ($_POST['id'] ?? 0), (string) ($_POST['status'] ?? 'disabled'));
+    $newStatus = (string) ($_POST['status'] ?? 'disabled');
+    update_api_key_status((int) $user['id'], (int) ($_POST['id'] ?? 0), $newStatus);
+    if (index_is_ajax()) {
+        json_response(['ok' => true, 'status' => $newStatus, 'message' => 'API key status updated.']);
+    }
     redirect_to('index.php?page=api-keys');
 }
 
@@ -149,23 +152,21 @@ if ($page === 'api-key-limits' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
     update_api_key_limits((int) $user['id'], (int) ($_POST['id'] ?? 0), $_POST);
-    flash('success', 'API key limits updated.');
-    redirect_to('index.php?page=api-keys');
+    respond_action(true, 'API key limits updated.', 'index.php?page=api-keys');
 }
 
 if ($page === 'api-key-delete' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
     delete_api_key((int) $user['id'], (int) ($_POST['id'] ?? 0));
-    flash('success', 'API key deleted.');
-    redirect_to('index.php?page=api-keys');
+    respond_action(true, 'API key deleted.', 'index.php?page=api-keys');
 }
 
 if ($page === 'message-retry' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
     retry_message((int) $user['id'], (int) ($_POST['id'] ?? 0));
-    redirect_to('index.php?page=queue');
+    respond_action(true, 'Message re-queued for retry.', 'index.php?page=queue', ['status' => 'queued']);
 }
 
 if ($page === 'message-send' && $_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -302,7 +303,7 @@ if ($page === 'message-cancel' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
     cancel_message((int) $user['id'], (int) ($_POST['id'] ?? 0));
-    redirect_to('index.php?page=queue');
+    respond_action(true, 'Message cancelled.', 'index.php?page=queue', ['status' => 'cancelled']);
 }
 
 if ($page === 'contact-create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -802,14 +803,21 @@ if ($page === 'custom-tool-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $toolSlug = preg_replace('/[^a-z0-9_]/', '_', $rawSlug);
     $displayName = trim((string) ($_POST['display_name'] ?? ''));
     $category = trim((string) ($_POST['category'] ?? 'rest_api'));
-    if (!in_array($category, ['rest_api', 'shared_env_api', 'webhook', 'builtin'], true)) {
+    if (!in_array($category, ['rest_api', 'shared_env_api', 'webhook'], true)) {
+        if ($category === 'builtin') {
+            $errMsg = 'Built-in tools have been removed; use rest_api, shared_env_api, or webhook.';
+            if (index_is_ajax()) {
+                json_response(['ok' => false, 'error' => $errMsg], 400);
+            }
+            flash('error', $errMsg);
+            redirect_to('index.php?page=tools');
+        }
         $category = 'rest_api';
     }
     $description = trim((string) ($_POST['description'] ?? ''));
 
     if ($toolSlug === '' || $displayName === '' || $description === '') {
-        flash('error', 'Tool identifier, display title, and AI prompt description are required.');
-        redirect_to('index.php?page=tools');
+        respond_action(false, 'Tool identifier, display title, and AI prompt description are required.', 'index.php?page=tools', [], 422);
     }
 
     // Compile parameters schema from builder inputs or JSON
@@ -899,11 +907,6 @@ if ($page === 'custom-tool-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             'target_url' => trim((string) ($_POST['webhook_url'] ?? '')),
             'timeout_ms' => max(1000, min(30000, (int) ($_POST['webhook_timeout_ms'] ?? 5000)))
         ];
-    } else {
-        // Builtin
-        $executionConfig = [
-            'handler' => $toolSlug
-        ];
     }
 
     // SEC-01: Validate target URLs against SSRF before persisting to database
@@ -948,14 +951,25 @@ if ($page === 'custom-tool-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $rbacRoles = isset($_POST['roles']) && is_array($_POST['roles']) ? $_POST['roles'] : ['guest', 'customer', 'admin'];
     $isActive = isset($_POST['is_active']) ? 1 : 0;
 
+    if (is_reserved_system_tool_slug($toolSlug)) {
+        $errMsg = "Tool slug '{$toolSlug}' is reserved for a system tool.";
+        if (index_is_ajax()) {
+            json_response(['ok' => false, 'error' => $errMsg], 422);
+        }
+        flash('error', $errMsg);
+        redirect_to('index.php?page=tools');
+    }
+
     if (!is_tool_definition_allowed_for_mode($category, $executionConfig, $toolSlug, $agentMode)) {
-        $errMsg = "Built-in tool '{$toolSlug}' is not permitted in {$agentMode} mode.";
+        $errMsg = "Tool '{$toolSlug}' is not permitted in {$agentMode} mode.";
         if (index_is_ajax()) {
             json_response(['ok' => false, 'error' => $errMsg], 403);
         }
         flash('error', $errMsg);
         redirect_to('index.php?page=tools');
     }
+
+    $isAjax = index_is_ajax();
 
     if ($toolId > 0) {
         $stmt = $pdo->prepare(
@@ -974,7 +988,9 @@ if ($page === 'custom-tool-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $agentMode
         ]);
         $flashMsg = 'Custom Tool "' . $displayName . '" updated successfully.';
-        flash('success', $flashMsg);
+        if (!$isAjax) {
+            flash('success', $flashMsg);
+        }
     } else {
         $stmt = $pdo->prepare(
             'INSERT INTO ai_custom_tools 
@@ -997,10 +1013,10 @@ if ($page === 'custom-tool-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $isActive
         ]);
         $flashMsg = 'Custom Tool "' . $displayName . '" registered and active.';
-        flash('success', $flashMsg);
+        if (!$isAjax) {
+            flash('success', $flashMsg);
+        }
     }
-
-    $isAjax = index_is_ajax();
 
     if ($isAjax) {
         $fetchStmt = $pdo->prepare('SELECT * FROM ai_custom_tools WHERE tool_slug = ? AND user_id = ? AND agent_mode = ? LIMIT 1');
@@ -1323,9 +1339,8 @@ if ($page === 'app-store-install' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         json_encode($chosenPreset['rbac_roles'])
     ]);
 
-    flash('success', 'Tool "' . $chosenPreset['title'] . '" installed and activated successfully!');
     $returnTo = !empty($_POST['return_to']) ? (string) $_POST['return_to'] : 'index.php?page=app-store';
-    redirect_to($returnTo);
+    respond_action(true, 'Tool "' . $chosenPreset['title'] . '" installed and activated successfully!', $returnTo);
 }
 
 if ($page === 'app-store-uninstall' && $_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -1338,9 +1353,8 @@ if ($page === 'app-store-uninstall' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $stmt = $pdo->prepare('DELETE FROM ai_custom_tools WHERE user_id = ? AND tool_slug = ?');
     $stmt->execute([$userId, $toolSlug]);
 
-    flash('success', 'Tool uninstalled from your dashboard.');
     $returnTo = !empty($_POST['return_to']) ? (string) $_POST['return_to'] : 'index.php?page=app-store';
-    redirect_to($returnTo);
+    respond_action(true, 'Tool uninstalled from your dashboard.', $returnTo);
 }
 
 if ($page === 'ai-tools-config-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {

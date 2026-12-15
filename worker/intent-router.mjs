@@ -134,6 +134,7 @@ export async function detectIntents(text, context = {}) {
  */
 export const SYSTEM_CONFIRM_TOOL = {
   tool_slug: 'confirm_pending_action',
+  agent_mode: 'personal',
   display_name: '✅ Confirm Pending Action',
   category: 'system_action',
   description: 'Confirms and executes a pending action that was staged and is awaiting user approval.',
@@ -151,33 +152,9 @@ export const SYSTEM_CONFIRM_TOOL = {
   is_active: true
 };
 
-/**
- * System tool declaration for cancel_pending_action
- */
-
-/**
- * System tool declaration for inspect_recent_actions
- */
-export const SYSTEM_INSPECT_TOOL = {
-  tool_slug: 'inspect_recent_actions',
-  display_name: '🔍 Inspect Recent Actions',
-  category: 'system_action',
-  description: 'Inspect verified recent executed actions and their exact parameters from this conversation history (e.g. to recall what email was drafted or sent, review recently executed tool arguments, or verify action parameters).',
-  parameters_schema: {
-    type: 'OBJECT',
-    properties: {
-      limit: {
-        type: 'INTEGER',
-        description: 'Number of recent executed actions to retrieve (1 to 5, default 2).'
-      }
-    }
-  },
-  rbac_roles: ['admin'],
-  is_active: true
-};
-
 export const SYSTEM_CANCEL_TOOL = {
   tool_slug: 'cancel_pending_action',
+  agent_mode: 'personal',
   display_name: '❌ Cancel Pending Action',
   category: 'system_action',
   description: 'Cancels and discards a pending action that was staged and is awaiting user approval.',
@@ -210,12 +187,8 @@ export function composeSkillsAndTools(intents = [], allTools = [], isPersonalMod
   const activeTools = Array.isArray(allTools)
     ? allTools.filter(t => {
         if (!t || t.is_active === 0 || t.is_active === false) return false;
+        if (t.category === 'builtin') return false;
         if (t.agent_mode && String(t.agent_mode).toLowerCase() !== targetMode) return false;
-        if (t.category === 'builtin') {
-          const handler = String(t.execution_config?.handler || t.tool_slug || '').toLowerCase();
-          if (handler === 'escalate_to_human' && targetMode !== 'support') return false;
-          if (handler === 'notify_owner' && targetMode !== 'personal') return false;
-        }
         return true;
       })
     : [];
@@ -246,18 +219,45 @@ export function composeSkillsAndTools(intents = [], allTools = [], isPersonalMod
   if (isOwnerCaller && context?.pendingAction) {
     const pa = context.pendingAction;
     candidateTools = [SYSTEM_CONFIRM_TOOL, SYSTEM_CANCEL_TOOL, ...candidateTools];
-    skillDirectives.push(
-      `PENDING ACTION APPROVAL (${pa.action_code}):\n` +
-      `• A previous action is awaiting approval, preview:\n` +
-      `${fenceUntrustedData('pending_action_preview', pa.preview_summary, 800)}\n` +
-      `• If approved (e.g. user says "yes", "confirm", "proceed", "send", "bhej do"), call confirm_pending_action with action_code="${pa.action_code}".\n` +
-      `• If cancelled (e.g. user says "no", "cancel", "stop", "mat bhejo"), call cancel_pending_action with action_code="${pa.action_code}".`
-    );
-  }
-
-  // Action Audit Inspection Tool: Only expose to owner/admin callers
-  if (isOwnerCaller && !candidateTools.some(t => t.tool_slug === 'inspect_recent_actions')) {
-    candidateTools.push(SYSTEM_INSPECT_TOOL);
+    if (pa.tool_slug === 'send_mail' && pa.tool_arguments) {
+      let draftArgs = {};
+      try {
+        draftArgs = typeof pa.tool_arguments === 'string' ? JSON.parse(pa.tool_arguments) : (pa.tool_arguments || {});
+      } catch {
+        draftArgs = {};
+      }
+      skillDirectives.push(
+        `PENDING EMAIL DRAFT (${pa.action_code}):\n` +
+        `• Full current email draft awaiting owner approval:\n` +
+        `${fenceUntrustedData('pending_email_draft', JSON.stringify(draftArgs, null, 2), 4000)}\n` +
+        `• If approved (e.g. user says "yes", "ok", "confirm", "proceed", "send", "bhej do", "looks good"), call confirm_pending_action with action_code="${pa.action_code}".\n` +
+        `• If the user asks to edit or change any field (e.g. "no, change subject to ...", "change recipient", "edit body"), call send_mail again with ALL unchanged fields preserved verbatim from the draft above and ONLY the requested change(s) applied — NEVER rewrite or cut off unchanged parts of the message.\n` +
+        `• If cancelled (e.g. user says "no", "cancel", "stop", "mat bhejo", "discard"), call cancel_pending_action with action_code="${pa.action_code}".`
+      );
+    } else if (pa.tool_slug === 'send_whatsapp' && pa.tool_arguments) {
+      let draftArgs = {};
+      try {
+        draftArgs = typeof pa.tool_arguments === 'string' ? JSON.parse(pa.tool_arguments) : (pa.tool_arguments || {});
+      } catch {
+        draftArgs = {};
+      }
+      skillDirectives.push(
+        `PENDING WHATSAPP DRAFT (${pa.action_code}):\n` +
+        `• Full current WhatsApp draft awaiting owner approval:\n` +
+        `${fenceUntrustedData('pending_whatsapp_draft', JSON.stringify({ recipient_name: draftArgs.recipient_name, phone_masked: draftArgs.masked_phone, message: draftArgs.message }, null, 2), 2000)}\n` +
+        `• If approved (e.g. user says "yes", "ok", "confirm", "send", "yes send", "yes send him", "bhej do"), call confirm_pending_action with action_code="${pa.action_code}". Do NOT call send_whatsapp again for approval.\n` +
+        `• Only call send_whatsapp again if the user asks to edit the recipient or message text.\n` +
+        `• If cancelled (e.g. user says "no", "cancel", "stop", "mat bhejo", "discard"), call cancel_pending_action with action_code="${pa.action_code}".`
+      );
+    } else {
+      skillDirectives.push(
+        `PENDING ACTION APPROVAL (${pa.action_code}):\n` +
+        `• A previous action is awaiting approval, preview:\n` +
+        `${fenceUntrustedData('pending_action_preview', pa.preview_summary, 800)}\n` +
+        `• If approved (e.g. user says "yes", "confirm", "proceed", "send", "bhej do"), call confirm_pending_action with action_code="${pa.action_code}".\n` +
+        `• If cancelled (e.g. user says "no", "cancel", "stop", "mat bhejo"), call cancel_pending_action with action_code="${pa.action_code}".`
+      );
+    }
   }
 
   return {

@@ -86,6 +86,7 @@ test('Batch 2B: strict TLS verification enforced with zero insecure fallbacks', 
   const testSmtpPhp = readFileSync(resolve(ROOT, 'public/api/credentials/test-smtp.php'), 'utf8');
   const saveSmtpPhp = readFileSync(resolve(ROOT, 'public/api/credentials/save-smtp.php'), 'utf8');
   const toolsEngineMjs = readFileSync(resolve(ROOT, 'worker/tools-engine.mjs'), 'utf8');
+  const emailConnectorMjs = readFileSync(resolve(ROOT, 'worker/email-connector.mjs'), 'utf8');
 
   assert.match(testSmtpPhp, /'verify_peer'\s*=>\s*true/);
   assert.match(testSmtpPhp, /'verify_peer_name'\s*=>\s*true/);
@@ -94,8 +95,8 @@ test('Batch 2B: strict TLS verification enforced with zero insecure fallbacks', 
   assert.match(testSmtpPhp, /assert_safe_smtp_target\(/);
   assert.match(saveSmtpPhp, /assert_safe_smtp_target\(/);
 
-  assert.doesNotMatch(toolsEngineMjs, /rejectUnauthorized:\s*false/);
-  assert.match(toolsEngineMjs, /rejectUnauthorized:\s*true/);
+  assert.doesNotMatch(emailConnectorMjs, /rejectUnauthorized:\s*false/);
+  assert.match(emailConnectorMjs, /rejectUnauthorized:\s*true/);
   assert.match(toolsEngineMjs, /redirect:\s*'manual'/);
 });
 
@@ -124,6 +125,7 @@ test('Batch 2B: worker safeFetch blocks HTTP redirect to cloud metadata SSRF tar
   try {
     const tools = [{
       tool_slug: 'redirect_probe',
+      agent_mode: 'personal',
       display_name: 'Redirect Probe',
       category: 'rest_api',
       rbac_roles: ['admin'],

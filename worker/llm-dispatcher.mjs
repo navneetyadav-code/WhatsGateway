@@ -10,18 +10,34 @@ import { UniversalToolsRegistry } from './tools-engine.mjs';
 import { scrubSecrets, validateToolAcl } from './ai-security.mjs';
 import { truncateToolOutput, userAiBudget } from './prompt-guard.mjs';
 import { assertSafeWebhookUrl } from './ssrf-validator.mjs';
+import {
+  classifyProviderError,
+  globalKeyCooldowns,
+  recordProviderKeyUsage
+} from './provider-keys.mjs';
 
-function sanitizeJsonSchemaForOpenAi(schema) {
+export function sanitizeJsonSchemaForOpenAi(schema, isOptionalProp = false) {
   if (!schema || typeof schema !== 'object') {
     return { type: 'object', properties: {} };
   }
+  const requiredSet = Array.isArray(schema.required) ? new Set(schema.required) : null;
   const clean = Array.isArray(schema) ? [] : {};
   for (const [k, v] of Object.entries(schema)) {
     if (k === 'type' && typeof v === 'string') {
       const lower = v.toLowerCase();
-      clean[k] = ['string', 'number', 'integer', 'boolean', 'array', 'object', 'null'].includes(lower) ? lower : 'string';
+      const mapped = ['string', 'number', 'integer', 'boolean', 'array', 'object', 'null'].includes(lower) ? lower : 'string';
+      clean[k] = (isOptionalProp && ['string', 'number', 'integer', 'boolean'].includes(mapped))
+        ? [mapped, 'null']
+        : mapped;
+    } else if (k === 'properties' && v && typeof v === 'object' && !Array.isArray(v)) {
+      const props = {};
+      for (const [propName, propSchema] of Object.entries(v)) {
+        const optional = requiredSet ? !requiredSet.has(propName) : true;
+        props[propName] = sanitizeJsonSchemaForOpenAi(propSchema, optional);
+      }
+      clean[k] = props;
     } else if (v && typeof v === 'object') {
-      clean[k] = sanitizeJsonSchemaForOpenAi(v);
+      clean[k] = sanitizeJsonSchemaForOpenAi(v, false);
     } else {
       clean[k] = v;
     }
@@ -57,6 +73,18 @@ async function loadToolDeclarations(toolsContext, providerLabel) {
  * Execute a single tool call after checking caller ACL.
  */
 async function executeToolWithAcl(fnName, fnArgs, userTools, toolsContext) {
+  // Dedupe identical tool calls within one dispatch turn: a model (or
+  // injected tool output) repeating the same mutating call must not
+  // execute it twice. Confirm/cancel are exempt (state-changing by design).
+  const dedupeKey = (fnName === 'confirm_pending_action' || fnName === 'cancel_pending_action')
+    ? null
+    : `${fnName}:${JSON.stringify(fnArgs || {})}`;
+  if (dedupeKey && toolsContext) {
+    if (!toolsContext.__toolCallCache) toolsContext.__toolCallCache = new Map();
+    if (toolsContext.__toolCallCache.has(dedupeKey)) {
+      return toolsContext.__toolCallCache.get(dedupeKey);
+    }
+  }
   const toolObj = Array.isArray(userTools) ? userTools.find(t => t.tool_slug === fnName) || null : null;
   const aclCheck = validateToolAcl(fnName, toolsContext.callerRole || 'guest', toolObj);
   if (!aclCheck.allowed) {
@@ -66,17 +94,118 @@ async function executeToolWithAcl(fnName, fnArgs, userTools, toolsContext) {
   if (!budget.allowed) {
     return { error: 'Per-user tool call budget exceeded. Please try again shortly.' };
   }
+  // Only mutating executions block cascade retry: a read-only lookup
+  // (e.g. contacts search) followed by a provider timeout must still
+  // fall through to the next provider, not die silently.
+  if (toolsContext?.__turnTracker && !toolObj?.read_only) {
+    toolsContext.__turnTracker.executedCount += 1;
+  }
   const rawResult = await UniversalToolsRegistry.executeTool(fnName, fnArgs, userTools, toolsContext);
-  return truncateToolOutput(rawResult, 8000);
+  const fenced = truncateToolOutput(rawResult, 8000);
+  if (fenced && typeof fenced === 'object') {
+    Object.defineProperty(fenced, '__rawToolResult', {
+      value: rawResult,
+      enumerable: false
+    });
+  }
+  const directConfirmationReply = formatDirectToolReply(rawResult);
+  if (directConfirmationReply && fenced && typeof fenced === 'object') {
+    Object.defineProperty(fenced, '__directConfirmationReply', {
+      value: directConfirmationReply,
+      enumerable: false
+    });
+  }
+  if (dedupeKey && toolsContext?.__toolCallCache) {
+    toolsContext.__toolCallCache.set(dedupeKey, fenced);
+  }
+  return fenced;
 }
+
+export function formatDirectToolReply(result) {
+  if (!result || !result.skip_followup_llm) {
+    return null;
+  }
+  if (result.ambiguous && Array.isArray(result.candidates) && result.candidates.length > 0) {
+    const lines = result.candidates.map((c, idx) => `${idx + 1}. ${c.name} (${c.phone_masked})`);
+    return scrubSecrets(
+      `Multiple contacts match "${result.raw_name || 'that name'}". Reply with the number or name:\n${lines.join('\n')}`
+    );
+  }
+  if (result.staged && result.requires_confirmation && result.action_code) {
+    const summary = String(result.summary || '').trim();
+    const draft = result.draft && typeof result.draft === 'object' ? result.draft : null;
+    const prompt = String(
+      result.prompt ||
+      'Reply *Yes* / *Send* to confirm, or *Cancel* to discard.'
+    ).trim();
+
+    let bodyBlock = summary;
+    if (draft && draft.to !== undefined && draft.subject !== undefined) {
+      bodyBlock = `📧 *Email Draft*\n• *To:* ${draft.to}\n• *Subject:* ${draft.subject}\n\n${String(draft.body || '').slice(0, 1500)}`;
+    } else if (draft && draft.recipient_name !== undefined && draft.message !== undefined) {
+      const phoneLine = draft.phone_masked ? `\n• *Phone:* ${draft.phone_masked}` : '';
+      const optOutLine = /opted out/i.test(summary) ? '\n⚠️ _Note: This contact has opted out._' : '';
+      bodyBlock = `📱 *WhatsApp Draft*\n• *To:* ${draft.recipient_name}${phoneLine}${optOutLine}\n\n*Message:*\n${draft.message}`;
+    }
+
+    return scrubSecrets(`${bodyBlock}\n\n${prompt}`);
+  }
+
+  if (result.ok && result.queued) {
+    const toLine = result.recipient_name
+      ? `${result.recipient_name}${result.phone_masked ? ` (${result.phone_masked})` : ''}`
+      : (result.phone_masked || 'Recipient');
+    const msgBlock = result.message ? `\n• *Message:* ${result.message}` : '';
+    return scrubSecrets(`⏳ *WhatsApp Queued*\n• *To:* ${toLine}${msgBlock}`);
+  }
+
+  if (result.ok && result.sent && result.to && result.subject) {
+    return scrubSecrets(`✅ *Email Sent*\n• *To:* ${result.to}\n• *Subject:* ${result.subject}`);
+  }
+
+  if (result.success && result.message) {
+    return scrubSecrets(String(result.message));
+  }
+
+  if (result.cancelled) {
+    return scrubSecrets(`🗑️ *Cancelled*\n${String(result.message || 'Pending action discarded.')}`);
+  }
+
+  return null;
+}
+
+export function formatAfterToolFallbackReply(toolResult) {
+  const raw = toolResult?.__rawToolResult || toolResult;
+  if (!raw || typeof raw !== 'object') {
+    return '✅ Done.';
+  }
+  const direct = formatDirectToolReply({ ...raw, skip_followup_llm: true });
+  if (direct) return direct;
+  if (raw.error) {
+    return scrubSecrets(`⚠️ ${String(raw.error)}`);
+  }
+  if (raw.message) {
+    return scrubSecrets(String(raw.message));
+  }
+  if (raw.staged && raw.summary) {
+    const prompt = String(raw.prompt || 'Reply *Yes* to confirm, or *Cancel* to discard.').trim();
+    return scrubSecrets(`${String(raw.summary).trim()}\n\n${prompt}`);
+  }
+  return '✅ Done.';
+}
+
+export { formatDirectToolReply as formatStagedConfirmationReply };
 
 /**
  * Call Google Gemini API with Autonomous Multi-Turn Function Calling Support
  */
 async function callGemini(apiKey, model, systemPrompt, userMessage, temperature = 0.4, maxTokens = 500, conversationHistory = [], toolsContext = null) {
+  const fetchImpl = toolsContext?.fetchImpl || fetch;
+  const turnTracker = { executedCount: 0 };
+  const scopedCtx = toolsContext ? { ...toolsContext, __turnTracker: turnTracker } : null;
   const modelName = (model && String(model).trim()) || process.env.DEFAULT_GEMINI_MODEL || 'gemini-3.5-flash';
   const contents = ChatMemoryEngine.buildGeminiContents(systemPrompt, conversationHistory, userMessage);
-  const { userTools, declarations: toolDeclarations } = await loadToolDeclarations(toolsContext, 'Gemini');
+  const { userTools, declarations: toolDeclarations } = await loadToolDeclarations(scopedCtx, 'Gemini');
 
   const maxTurns = 4;
   let turn = 0;
@@ -86,7 +215,9 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
     : [];
   const candidateModels = Array.from(new Set([modelName, ...fallbackList]));
 
-  while (turn < maxTurns) {
+  let lastToolResult = null;
+  try {
+    while (turn < maxTurns) {
     turn++;
     const payload = {
       contents,
@@ -109,13 +240,13 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
 
     let response;
     let attempts = 0;
-    let lastErrText = '';
+    let lastErr = null;
     while (attempts < candidateModels.length) {
       const activeModel = candidateModels[attempts];
       const activeUrl = `https://generativelanguage.googleapis.com/v1beta/models/${activeModel}:generateContent?key=${apiKey}`;
 
       try {
-        response = await fetch(activeUrl, {
+        response = await fetchImpl(activeUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
@@ -125,18 +256,20 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
         if (response.ok) break;
 
         const errText = await response.text();
-        lastErrText = errText;
+        lastErr = new Error(`Gemini API error status ${response.status}: ${errText.slice(0, 200)}`);
+        lastErr.status = response.status;
+        lastErr.retryAfter = response.headers?.get?.('retry-after') || null;
         console.warn(`[LLM Dispatcher] Gemini model ${activeModel} failed (status ${response.status}): ${errText.slice(0, 200)}. Cascading...`);
         attempts++;
       } catch (fetchErr) {
-        lastErrText = fetchErr.message;
+        lastErr = fetchErr;
         console.warn(`[LLM Dispatcher] Gemini network error for ${activeModel}: ${fetchErr.message}. Cascading...`);
         attempts++;
       }
     }
 
     if (!response || !response.ok) {
-      throw new Error(`Gemini API error across all models: ${lastErrText}`);
+      throw lastErr || new Error('Gemini API error across all models');
     }
 
     const data = await response.json();
@@ -148,12 +281,17 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
     const parts = candidate.content.parts || [];
     const functionCalls = parts.filter(p => p.functionCall);
 
-    if (functionCalls.length > 0 && toolsContext) {
+    if (functionCalls.length > 0 && scopedCtx) {
       const functionResponseParts = [];
+      let singleDirectReply = null;
       for (const call of functionCalls) {
         const fnName = call.functionCall.name;
         const fnArgs = call.functionCall.args || {};
-        const structuredResponse = await executeToolWithAcl(fnName, fnArgs, userTools, toolsContext);
+        const structuredResponse = await executeToolWithAcl(fnName, fnArgs, userTools, scopedCtx);
+        lastToolResult = structuredResponse;
+        if (functionCalls.length === 1 && structuredResponse?.__directConfirmationReply) {
+          singleDirectReply = structuredResponse.__directConfirmationReply;
+        }
 
         const respPart = {
           functionResponse: {
@@ -165,6 +303,10 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
           respPart.functionResponse.id = call.functionCall.id || call.id;
         }
         functionResponseParts.push(respPart);
+      }
+
+      if (singleDirectReply) {
+        return singleDirectReply;
       }
 
       contents.push(candidate.content);
@@ -183,6 +325,13 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
   }
 
   throw new Error('Gemini function calling loop exceeded max turns without generating text');
+  } catch (err) {
+    if (turnTracker.executedCount > 0) {
+      err.afterToolExecution = true;
+      err.lastToolResult = lastToolResult;
+    }
+    throw err;
+  }
 }
 
 /**
@@ -203,8 +352,10 @@ async function callOpenAiCompatible({
   fallbackWithoutToolsOnRejection = false,
   fetchImpl = fetch
 }) {
+  const turnTracker = { executedCount: 0 };
+  const scopedCtx = toolsContext ? { ...toolsContext, __turnTracker: turnTracker } : null;
   const messages = ChatMemoryEngine.buildOpenAiMessages(systemPrompt, conversationHistory, userMessage);
-  const { userTools, declarations } = await loadToolDeclarations(toolsContext, providerLabel);
+  const { userTools, declarations } = await loadToolDeclarations(scopedCtx, providerLabel);
   const openAiTools = declarations.map(decl => ({
     type: 'function',
     function: {
@@ -218,7 +369,9 @@ async function callOpenAiCompatible({
   let turn = 0;
   let allowTools = openAiTools.length > 0;
 
-  while (turn < maxTurns) {
+  let lastToolResult = null;
+  try {
+    while (turn < maxTurns) {
     turn++;
     const payload = {
       model: modelName,
@@ -267,13 +420,19 @@ async function callOpenAiCompatible({
           throw new Error(`${providerLabel} error (${response.status}): redirects are not allowed for AI endpoints`);
         }
       } else {
-        throw new Error(`${providerLabel} error (${response.status}): ${errPeek}`);
+        const httpErr = new Error(`${providerLabel} error (${response.status}): ${errPeek}`);
+        httpErr.status = response.status;
+        httpErr.retryAfter = response.headers?.get?.('retry-after') || null;
+        throw httpErr;
       }
     }
 
     if (!response.ok) {
       const errText = await response.text();
-      throw new Error(`${providerLabel} error (${response.status}): ${errText}`);
+      const httpErr = new Error(`${providerLabel} error (${response.status}): ${errText}`);
+      httpErr.status = response.status;
+      httpErr.retryAfter = response.headers?.get?.('retry-after') || null;
+      throw httpErr;
     }
 
     const data = await response.json();
@@ -285,7 +444,8 @@ async function callOpenAiCompatible({
     const assistantMsg = choice.message;
     messages.push(assistantMsg);
 
-    if (assistantMsg.tool_calls && assistantMsg.tool_calls.length > 0 && toolsContext) {
+    if (assistantMsg.tool_calls && assistantMsg.tool_calls.length > 0 && scopedCtx) {
+      let singleDirectReply = null;
       for (const tCall of assistantMsg.tool_calls) {
         const fnName = tCall.function.name;
         let fnArgs = {};
@@ -293,13 +453,20 @@ async function callOpenAiCompatible({
           fnArgs = JSON.parse(tCall.function.arguments || '{}');
         } catch (_) {}
 
-        const structuredResult = await executeToolWithAcl(fnName, fnArgs, userTools, toolsContext);
+        const structuredResult = await executeToolWithAcl(fnName, fnArgs, userTools, scopedCtx);
+        lastToolResult = structuredResult;
+        if (assistantMsg.tool_calls.length === 1 && structuredResult?.__directConfirmationReply) {
+          singleDirectReply = structuredResult.__directConfirmationReply;
+        }
         messages.push({
           role: 'tool',
           tool_call_id: tCall.id,
           name: fnName,
           content: JSON.stringify(structuredResult)
         });
+      }
+      if (singleDirectReply) {
+        return singleDirectReply;
       }
     } else {
       const text = (assistantMsg.content || '').trim();
@@ -311,6 +478,13 @@ async function callOpenAiCompatible({
   }
 
   throw new Error(`${providerLabel} function calling loop exceeded max turns`);
+  } catch (err) {
+    if (turnTracker.executedCount > 0) {
+      err.afterToolExecution = true;
+      err.lastToolResult = lastToolResult;
+    }
+    throw err;
+  }
 }
 
 async function callGroq(apiKey, model, systemPrompt, userMessage, temperature = 0.4, maxTokens = 500, conversationHistory = [], toolsContext = null) {
@@ -325,7 +499,8 @@ async function callGroq(apiKey, model, systemPrompt, userMessage, temperature = 
     maxTokens,
     conversationHistory,
     toolsContext,
-    fallbackWithoutToolsOnRejection: false
+    fallbackWithoutToolsOnRejection: false,
+    fetchImpl: toolsContext?.fetchImpl || fetch
   });
 }
 
@@ -352,8 +527,34 @@ export async function callCustomApi(apiKey, model, endpoint, systemPrompt, userM
   });
 }
 
+function resolveProviderKeyEntries(settings, prov) {
+  const configured = settings?.provider_keys?.[prov];
+  if (Array.isArray(configured) && configured.length > 0) {
+    return configured;
+  }
+  if (prov === 'gemini' && settings?.gemini_api_key) {
+    return [{ id: null, provider: 'gemini', label: 'Primary', priority: 1, apiKey: settings.gemini_api_key, model: settings.gemini_model || null }];
+  }
+  if (prov === 'groq' && settings?.groq_api_key) {
+    return [{ id: null, provider: 'groq', label: 'Primary', priority: 1, apiKey: settings.groq_api_key, model: settings.groq_model || null }];
+  }
+  const customKey = settings?.custom_api_key || settings?.openrouter_api_key;
+  if (prov === 'custom' && customKey) {
+    return [{
+      id: null,
+      provider: 'custom',
+      label: 'Primary',
+      priority: 1,
+      apiKey: customKey,
+      model: settings.custom_model || settings.openrouter_model || null,
+      endpoint: settings.custom_endpoint || null,
+    }];
+  }
+  return [];
+}
+
 /**
- * Multi-Provider Cascade Dispatcher
+ * Multi-Provider Cascade Dispatcher with Per-Provider Key Rotation & Cooldown
  */
 export async function dispatchLlmCascade(settings, systemPrompt, customerMessage, conversationHistory = [], toolsContext = null) {
   if (toolsContext?.userId) {
@@ -373,51 +574,82 @@ export async function dispatchLlmCascade(settings, systemPrompt, customerMessage
     providers.push('custom', 'gemini', 'groq');
   }
 
+  const cooldownTracker = toolsContext?.keyCooldownTracker || globalKeyCooldowns;
   let lastError = null;
+
   for (const prov of providers) {
-    try {
-      if (prov === 'gemini' && settings.gemini_api_key) {
-        return await callGemini(
-          settings.gemini_api_key,
-          settings.gemini_model,
-          systemPrompt,
-          customerMessage,
-          settings.temperature,
-          settings.max_tokens,
-          conversationHistory,
-          toolsContext
+    const entries = resolveProviderKeyEntries(settings, prov);
+    if (entries.length === 0) continue;
+
+    for (const keyEntry of entries) {
+      if (cooldownTracker.isCooledDown(keyEntry)) {
+        console.info(`[LLM Dispatcher] Skipping cooled-down ${prov} key (${keyEntry.label || 'Key'}, priority=${keyEntry.priority ?? '?'})`);
+        continue;
+      }
+
+      try {
+        let reply;
+        if (prov === 'gemini') {
+          reply = await callGemini(
+            keyEntry.apiKey,
+            keyEntry.model || settings.gemini_model,
+            systemPrompt,
+            customerMessage,
+            settings.temperature,
+            settings.max_tokens,
+            conversationHistory,
+            toolsContext
+          );
+        } else if (prov === 'groq') {
+          reply = await callGroq(
+            keyEntry.apiKey,
+            keyEntry.model || settings.groq_model,
+            systemPrompt,
+            customerMessage,
+            settings.temperature,
+            settings.max_tokens,
+            conversationHistory,
+            toolsContext
+          );
+        } else {
+          reply = await callCustomApi(
+            keyEntry.apiKey,
+            keyEntry.model || settings.custom_model || settings.openrouter_model,
+            keyEntry.endpoint || settings.custom_endpoint,
+            systemPrompt,
+            customerMessage,
+            settings.temperature,
+            settings.max_tokens,
+            conversationHistory,
+            toolsContext,
+            toolsContext?.fetchImpl || fetch
+          );
+        }
+
+        cooldownTracker.clear(keyEntry);
+        await recordProviderKeyUsage({ db: toolsContext?.db, keyEntry, ok: true });
+        return reply;
+      } catch (err) {
+        const errDetail = err.cause?.message ? `${err.message} (${err.cause.message})` : err.message;
+        if (err?.afterToolExecution) {
+          console.warn(`[LLM Dispatcher] Provider '${prov}' failed after tool execution (${errDetail}); returning deterministic tool result instead of fallback error.`);
+          return formatAfterToolFallbackReply(err.lastToolResult);
+        }
+
+        const errClass = classifyProviderError(err);
+        lastError = err;
+
+        if (errClass.isRequestError) {
+          console.warn(`[LLM Dispatcher] Provider '${prov}' returned 400 request error (${errDetail}); skipping remaining keys for '${prov}'.`);
+          break;
+        }
+
+        const cooldownMs = cooldownTracker.markFailed(keyEntry, err);
+        await recordProviderKeyUsage({ db: toolsContext?.db, keyEntry, ok: false, err });
+        console.warn(
+          `[LLM Dispatcher] Provider '${prov}' key (${keyEntry.label || 'Key'}, priority=${keyEntry.priority ?? '?'}) failed (${errDetail}); cooled down for ${Math.round(cooldownMs / 1000)}s and rotating...`
         );
       }
-      if (prov === 'groq' && settings.groq_api_key) {
-        return await callGroq(
-          settings.groq_api_key,
-          settings.groq_model,
-          systemPrompt,
-          customerMessage,
-          settings.temperature,
-          settings.max_tokens,
-          conversationHistory,
-          toolsContext
-        );
-      }
-      const customKey = settings.custom_api_key || settings.openrouter_api_key;
-      if (prov === 'custom' && customKey) {
-        return await callCustomApi(
-          customKey,
-          settings.custom_model || settings.openrouter_model,
-          settings.custom_endpoint,
-          systemPrompt,
-          customerMessage,
-          settings.temperature,
-          settings.max_tokens,
-          conversationHistory,
-          toolsContext
-        );
-      }
-    } catch (err) {
-      const errDetail = err.cause?.message ? `${err.message} (${err.cause.message})` : err.message;
-      console.warn(`[LLM Dispatcher] Provider '${prov}' failed: ${errDetail}. Cascading to next provider...`);
-      lastError = err;
     }
   }
 

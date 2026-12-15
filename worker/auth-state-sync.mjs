@@ -10,6 +10,22 @@ import { basename, join } from 'path';
 import { BufferJSON } from '@whiskeysockets/baileys';
 import { encryptCredential, decryptCredentialStrict, CredentialDecryptError } from './crypto-helper.mjs';
 
+// Per-user write serialization: Baileys fires creds.update / keys.set
+// fire-and-forget and the DB pool runs writes concurrently, so unordered
+// upserts could land an older snapshot after a newer one (session rollback)
+// or resurrect a deleted/cleared key. Every DB writer below enqueues here;
+// enqueue order = invocation order. (Cross-process overlap during a rolling
+// deploy is NOT covered — that needs a DB version/fencing column.)
+const _authWriteChains = new Map();
+function enqueueAuthWrite(uid, fn) {
+  const prev = _authWriteChains.get(uid) || Promise.resolve();
+  const run = prev.then(fn, fn);
+  const tail = run.catch(() => {});
+  _authWriteChains.set(uid, tail);
+  tail.then(() => { if (_authWriteChains.get(uid) === tail) _authWriteChains.delete(uid); });
+  return run;
+}
+
 /**
  * Resolves the configured storage driver for a user ('database_encrypted' | 'persistent_disk').
  */
@@ -247,7 +263,7 @@ export async function restoreSessionFromDb(userId, authDir, db, logger) {
  * Upserts a single auth key file content into MySQL with AES-256-GCM encryption.
  * Skips write if driver is 'persistent_disk'.
  */
-export async function syncKeyFileToDb(userId, keyId, content, db, logger, skipDriverCheck = false) {
+async function syncKeyFileToDbInternal(userId, keyId, content, db, logger, skipDriverCheck = false) {
   if (!keyId || typeof content !== 'string') return false;
   const uid = Number(userId);
 
@@ -276,7 +292,7 @@ export async function syncKeyFileToDb(userId, keyId, content, db, logger, skipDr
 /**
  * Deletes a single auth key file from MySQL.
  */
-export async function deleteKeyFileFromDb(userId, keyId, db, logger) {
+async function deleteKeyFileFromDbInternal(userId, keyId, db, logger) {
   if (!keyId) return;
   const uid = Number(userId);
   try {
@@ -292,7 +308,7 @@ export async function deleteKeyFileFromDb(userId, keyId, db, logger) {
 /**
  * Completely clears all stored auth keys for a user from MySQL (used on logout or driver switch).
  */
-export async function clearSessionFromDb(userId, db, logger) {
+async function clearSessionFromDbInternal(userId, db, logger) {
   const uid = Number(userId);
   try {
     const [result] = await db.execute(
@@ -308,7 +324,7 @@ export async function clearSessionFromDb(userId, db, logger) {
 /**
  * Scans the local session directory and encrypts all .json auth files into MySQL.
  */
-export async function backupSessionToDb(userId, authDir, db, logger) {
+async function backupSessionToDbInternal(userId, authDir, db, logger) {
   const uid = Number(userId);
   if (!existsSync(authDir)) return 0;
 
@@ -332,7 +348,7 @@ export async function backupSessionToDb(userId, authDir, db, logger) {
         batch.map(async (file) => {
           const content = await readFile(join(authDir, file), 'utf8').catch(() => null);
           if (!content) return false;
-          return await syncKeyFileToDb(uid, file, content, db, logger, true);
+          return await syncKeyFileToDbInternal(uid, file, content, db, logger, true);
         })
       );
       for (const r of results) {
@@ -348,47 +364,68 @@ export async function backupSessionToDb(userId, authDir, db, logger) {
   }
 }
 
+export function syncKeyFileToDb(userId, keyId, content, db, logger, skipDriverCheck = false) {
+  return enqueueAuthWrite(Number(userId), () => syncKeyFileToDbInternal(userId, keyId, content, db, logger, skipDriverCheck));
+}
+
+export function deleteKeyFileFromDb(userId, keyId, db, logger) {
+  return enqueueAuthWrite(Number(userId), () => deleteKeyFileFromDbInternal(userId, keyId, db, logger));
+}
+
+export function clearSessionFromDb(userId, db, logger) {
+  return enqueueAuthWrite(Number(userId), () => clearSessionFromDbInternal(userId, db, logger));
+}
+
+export function backupSessionToDb(userId, authDir, db, logger) {
+  // Files are read inside the chain slot, so a backup queued behind a
+  // keys.set reads the post-update files, not a stale snapshot.
+  return enqueueAuthWrite(Number(userId), () => backupSessionToDbInternal(userId, authDir, db, logger));
+}
+
 /**
  * Wraps Baileys auth state saveCreds and keys.set to automatically mirror all updates into MySQL if encrypted DB driver is enabled.
  */
 export function wrapAuthStateWithDbSync(userId, authDir, state, saveCreds, db, logger) {
   const uid = Number(userId);
 
-  const wrappedSaveCreds = async () => {
-    await saveCreds();
-    try {
-      if (state.creds) {
-        const serialized = JSON.stringify(state.creds, BufferJSON.replacer);
-        await syncKeyFileToDb(uid, 'creds.json', serialized, db, logger);
+  const wrappedSaveCreds = () => {
+    // Snapshot synchronously at invocation so chain order matches call order
+    // even though state.creds keeps mutating.
+    const serialized = state.creds ? JSON.stringify(state.creds, BufferJSON.replacer) : null;
+    return enqueueAuthWrite(uid, async () => {
+      await saveCreds();
+      try {
+        if (serialized) {
+          await syncKeyFileToDbInternal(uid, 'creds.json', serialized, db, logger);
+        }
+      } catch (err) {
+        logger?.warn?.({ err: err.message, userId: uid }, 'Non-fatal error syncing creds.json to DB');
       }
-    } catch (err) {
-      logger?.warn?.({ err: err.message, userId: uid }, 'Non-fatal error syncing creds.json to DB');
-    }
+    });
   };
 
   const originalKeysSet = state.keys.set;
-  state.keys.set = async (data) => {
-    await originalKeysSet(data);
-    try {
-      const tasks = [];
-      for (const category in data) {
-        for (const id in data[category]) {
-          const value = data[category][id];
-          const keyId = `${category}-${id}.json`.replace(/\//g, '__').replace(/:/g, '-');
-          if (value) {
-            const serialized = JSON.stringify(value, BufferJSON.replacer);
-            tasks.push(syncKeyFileToDb(uid, keyId, serialized, db, logger));
-          } else {
-            tasks.push(deleteKeyFileFromDb(uid, keyId, db, logger));
-          }
-        }
+  state.keys.set = (data) => {
+    // Serialize values at invocation; writes run sequentially in chain order.
+    const entries = [];
+    for (const category in data) {
+      for (const id in data[category]) {
+        const value = data[category][id];
+        const keyId = `${category}-${id}.json`.replace(/\//g, '__').replace(/:/g, '-');
+        entries.push({ keyId, serialized: value ? JSON.stringify(value, BufferJSON.replacer) : null });
       }
-      if (tasks.length > 0) {
-        await Promise.all(tasks);
-      }
-    } catch (err) {
-      logger?.warn?.({ err: err.message, userId: uid }, 'Non-fatal error syncing keys to DB');
     }
+    return enqueueAuthWrite(uid, async () => {
+      await originalKeysSet(data);
+      try {
+        for (const { keyId, serialized } of entries) {
+          if (serialized) await syncKeyFileToDbInternal(uid, keyId, serialized, db, logger);
+          else await deleteKeyFileFromDbInternal(uid, keyId, db, logger);
+        }
+      } catch (err) {
+        logger?.warn?.({ err: err.message, userId: uid }, 'Non-fatal error syncing keys to DB');
+      }
+    });
   };
 
   return { state, saveCreds: wrappedSaveCreds };

@@ -130,7 +130,8 @@ export function decryptCredential(data) {
   try {
     return decryptCredentialStrict(data);
   } catch {
-    return data; // Return original on error for non-auth legacy callers
+    // Never hand ciphertext to callers as if it were the secret.
+    return '';
   }
 }
 

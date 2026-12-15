@@ -45,14 +45,8 @@ AI-Prod Traning/
 AI-Prod-Training/
 ai-prod-training/
 
-# AI Training Datasets & Exports
-training/output/
-training/data/
-training/datasets/
-training/*.jsonl
-training/*.json
-training/*.csv
-!training/
-!training/*.php
-!training/*.sh
-!training/README.md
+# AI Training Datasets & Scripts (Ignored)
+training/
+AGENTS.md
+patch/
+muse-ai-site.zip

@@ -16,7 +16,7 @@ $keysStmt = $pdo->prepare(
     'SELECT id, provider, label, api_key, model, endpoint, priority, is_active, status, fail_count, last_used_at, last_error, updated_at
      FROM ai_provider_keys
      WHERE user_id = ?
-     ORDER BY provider ASC, priority ASC, id ASC'
+     ORDER BY priority ASC, id ASC'
 );
 $keysStmt->execute([$userId]);
 $allKeys = $keysStmt->fetchAll(PDO::FETCH_ASSOC);
@@ -42,9 +42,9 @@ foreach ($allKeys as &$k) {
 }
 unset($k);
 
-// 2. Fetch User Isolated SMTP Credentials
+// 2. Fetch User Isolated Email Connectors (SMTP & HTTP API)
 $smtpStmt = $pdo->prepare(
-    'SELECT id, label, host, port, encryption, username, password, from_email, from_name, priority, is_active, status, fail_count, last_used_at, last_error, updated_at
+    'SELECT id, label, transport, host, port, encryption, username, password, http_config, from_email, from_name, priority, is_active, status, fail_count, last_used_at, last_error, updated_at
      FROM user_smtp_credentials
      WHERE user_id = ?
      ORDER BY priority ASC, id ASC'
@@ -53,6 +53,13 @@ $smtpStmt->execute([$userId]);
 $smtpServers = $smtpStmt->fetchAll(PDO::FETCH_ASSOC);
 foreach ($smtpServers as &$s) {
     $s['password'] = '';
+    $s['transport'] = !empty($s['transport']) ? (string) $s['transport'] : 'smtp';
+    if (!empty($s['http_config'])) {
+        $decodedHttp = json_decode((string) $s['http_config'], true);
+        $s['http_config'] = is_array($decodedHttp) ? mask_execution_config_secrets($decodedHttp) : null;
+    } else {
+        $s['http_config'] = null;
+    }
 }
 unset($s);
 

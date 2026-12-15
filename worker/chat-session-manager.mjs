@@ -105,18 +105,20 @@ export async function resolveActiveSession(db, userId, senderPhone, senderName =
            awaiting_feedback = 0,
            consecutive_bot_replies = 0,
            is_auto_closed = 0,
-           resolution_remark = NULL,
-           bot_paused = 0
+           resolution_remark = NULL
        WHERE id = ?`,
       [sessionUuid, senderName, messagePreview.slice(0, 200), conv.id]
     );
+    if (isWakeup && conv.bot_paused) {
+      await db.execute('UPDATE chat_conversations SET bot_paused = 0 WHERE id = ?', [conv.id]);
+    }
 
     return {
       conversationId: conv.id,
       sessionUuid,
       isNewSession: true,
       status: 'open',
-      botPaused: false,
+      botPaused: Boolean(conv.bot_paused) && !isWakeup, // preserve human pause; only /start clears
       wokeUp: isWakeup
     };
   }

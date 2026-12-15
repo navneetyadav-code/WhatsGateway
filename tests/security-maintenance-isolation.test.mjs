@@ -34,16 +34,8 @@ test('Audit 2: scripts/backup_and_clean.php enforces strict CLI-only execution g
   );
 });
 
-test('Audit 3: Root backup_and_clean.php enforces strict CLI-only execution gate', () => {
-  assert.equal(existsSync(ROOT_BACKUP), true, 'root backup_and_clean.php must exist');
-
-  const content = readFileSync(ROOT_BACKUP, 'utf8');
-
-  assert.match(
-    content,
-    /if\s*\(\s*PHP_SAPI\s*!==\s*['"]cli['"]\s*\)\s*\{\s*http_response_code\(404\);\s*exit;\s*\}/,
-    'root backup_and_clean.php must reject non-CLI requests with HTTP 404'
-  );
+test('Audit 3: Root backup_and_clean.php is completely removed from web root', () => {
+  assert.equal(existsSync(ROOT_BACKUP), false, 'root backup_and_clean.php must be deleted');
 });
 
 // ============================================================================

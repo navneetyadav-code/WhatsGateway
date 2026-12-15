@@ -90,7 +90,7 @@ $preparedAiKeys = array_map(static function (array $k): array {
             </button>
             <button type="button" onclick="openAddSmtpModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg shadow-subtle transition-all active:scale-[0.98] cursor-pointer touch-manipulation">
                 <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
-                <span>Add SMTP</span>
+                <span>Add Email</span>
             </button>
         </div>
     </div>
@@ -101,7 +101,7 @@ $preparedAiKeys = array_map(static function (array $k): array {
             <button type="button" onclick="switchMainTab('ai')" id="mainTabBtn-ai" class="main-tab-btn active pb-2.5 text-slate-900 border-b-2 border-slate-900 flex items-center gap-2 cursor-pointer font-bold">
                 <svg class="w-4 h-4 text-slate-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"/></svg>
                 <span>AI Provider Keys</span>
-                <span class="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-100 text-slate-600 border border-slate-200 font-mono"><?= $totalAiKeys ?></span>
+                <span id="aiTabCount" class="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-100 text-slate-600 border border-slate-200 font-mono"><?= $totalAiKeys ?></span>
             </button>
             <button type="button" onclick="switchMainTab('voice')" id="mainTabBtn-voice" class="main-tab-btn pb-2.5 text-slate-500 hover:text-slate-800 border-b-2 border-transparent flex items-center gap-2 cursor-pointer font-medium transition-colors whitespace-nowrap">
                 <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"/></svg>
@@ -110,8 +110,8 @@ $preparedAiKeys = array_map(static function (array $k): array {
             </button>
             <button type="button" onclick="switchMainTab('smtp')" id="mainTabBtn-smtp" class="main-tab-btn pb-2.5 text-slate-500 hover:text-slate-800 border-b-2 border-transparent flex items-center gap-2 cursor-pointer font-medium transition-colors whitespace-nowrap">
                 <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
-                <span>SMTP Outbound Relays</span>
-                <span class="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-100 text-slate-600 border border-slate-200 font-mono"><?= $totalSmtp ?></span>
+                <span>Email Connectors</span>
+                <span id="smtpTabCount" class="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-100 text-slate-600 border border-slate-200 font-mono"><?= $totalSmtp ?></span>
             </button>
         </nav>
 
@@ -251,60 +251,72 @@ $preparedAiKeys = array_map(static function (array $k): array {
             </div>
 
             <!-- Desktop Table View (hidden sm:block) -->
-            <div class="hidden sm:block bg-white rounded-xl border border-slate-200 shadow-2xs overflow-x-auto">
+            <div class="hidden sm:block bg-white rounded-xl border border-slate-200 shadow-2xs">
                 <div>
-                    <table class="w-full min-w-[760px] text-left text-xs text-slate-600 table-fixed">
+                    <table class="w-full text-left text-xs text-slate-600 table-fixed">
                         <colgroup>
-                            <col class="w-[28%]">
-                            <col class="w-[22%]">
-                            <col class="w-[22%]">
-                            <col class="w-[10%]">
-                            <col class="w-[9%]">
+                            <col style="width: 110px;">
+                            <col class="w-[32%]">
+                            <col class="w-[16%]">
+                            <col class="w-[30%]">
                             <col style="width: 110px;">
                         </colgroup>
                         <thead class="bg-slate-50/80 text-[10px] uppercase font-bold text-slate-400 border-b border-slate-200 tracking-wider">
                             <tr>
-                                <th class="px-4 py-3">Provider &amp; Label</th>
-                                <th class="px-4 py-3">API Key</th>
-                                <th class="px-4 py-3">Model &amp; Endpoint</th>
-                                <th class="px-4 py-3">Priority</th>
-                                <th class="px-4 py-3">Status</th>
-                                <th class="px-4 py-3 text-right" style="width: 110px;">Actions</th>
+                                <th class="px-4 py-3">S.No</th>
+                                <th class="px-4 py-3">Name</th>
+                                <th class="px-4 py-3">Provider</th>
+                                <th class="px-4 py-3">Model</th>
+                                <th class="px-4 py-3 text-right" style="width: 110px;">Action</th>
                             </tr>
                         </thead>
-                        <tbody class="divide-y divide-slate-100 font-normal">
+                        <tbody id="aiKeysTableBody" class="divide-y divide-slate-100 font-normal">
                             <?php foreach ($preparedAiKeys as $idx => $item): ?>
                                 <?php
                                 $k = $item['row'];
                                 $prov = $item['prov'];
                                 $badgeClass = $item['badgeClass'];
                                 $provLabel = $item['provLabel'];
-                                $maskedKey = $item['maskedKey'];
                                 ?>
-                                <tr class="hover:bg-slate-50/60 transition-colors">
-                                    <!-- Provider & Label -->
-                                    <td class="px-4 py-3.5 align-middle">
-                                        <div class="flex items-center gap-2.5">
-                                            <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase border <?= $badgeClass ?> shrink-0">
-                                                <?= e($provLabel) ?>
+                                <tr draggable="true" data-key-id="<?= (int) $k['id'] ?>" class="ai-key-row hover:bg-slate-50/60 transition-colors">
+                                    <!-- S.No (Draggable Priority Order) -->
+                                    <td class="px-4 py-3.5 align-middle whitespace-nowrap">
+                                        <div class="flex items-center gap-1.5">
+                                            <span class="ai-drag-handle cursor-grab active:cursor-grabbing text-slate-300 hover:text-slate-600 shrink-0 select-none" title="Drag to reorder">
+                                                <i data-lucide="grip-vertical" class="w-4 h-4"></i>
                                             </span>
-                                            <div class="min-w-0">
-                                                <span class="font-bold text-slate-900 block truncate" title="<?= e($k['label']) ?>"><?= e($k['label']) ?></span>
-                                                <span class="text-[10px] text-slate-400 block">
-                                                    <?= !empty($k['last_used_at']) ? 'Used ' . e(date('M j, H:i', strtotime($k['last_used_at']))) : 'Never used' ?>
-                                                </span>
-                                            </div>
+                                            <span class="ai-key-priority-cell font-mono text-[11px] font-bold text-slate-700">
+                                                #<?= e((string) $k['priority']) ?><?php if ((int) $k['priority'] === 1): ?><span class="text-[9px] font-semibold text-emerald-600 bg-emerald-50 px-1 py-0.2 rounded border border-emerald-200 ml-1">Primary</span><?php endif; ?>
+                                            </span>
                                         </div>
                                     </td>
 
-                                    <!-- Masked Key + Copy -->
+                                    <!-- Name & Status -->
                                     <td class="px-4 py-3.5 align-middle">
-                                        <div class="inline-flex items-center gap-1.5 px-2 py-1 rounded bg-slate-50 border border-slate-200/80 font-mono text-[11px] text-slate-700 max-w-full">
-                                            <span class="truncate"><?= e($maskedKey) ?></span>
-                                            <button type="button" onclick="revealAndCopyKey(<?= (int) $k['id'] ?>, this)" class="text-slate-400 hover:text-slate-700 p-0.5 rounded cursor-pointer shrink-0" title="Reveal &amp; Copy Key">
-                                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
-                                            </button>
+                                        <div class="min-w-0">
+                                            <div class="flex items-center gap-1.5 min-w-0">
+                                                <span class="font-bold text-slate-900 truncate" title="<?= e($k['label']) ?>"><?= e($k['label']) ?></span>
+                                                <?php if ((int) $k['is_active'] === 0): ?>
+                                                    <span class="w-1.5 h-1.5 rounded-full bg-slate-300 shrink-0" title="Paused"></span>
+                                                <?php elseif ($k['status'] === 'rate_limited'): ?>
+                                                    <span class="px-1 py-0.2 rounded text-[9px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 shrink-0">429</span>
+                                                <?php elseif ($k['status'] === 'error'): ?>
+                                                    <span class="px-1 py-0.2 rounded text-[9px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 shrink-0" title="<?= e($k['last_error'] ?? '') ?>">Err</span>
+                                                <?php else: ?>
+                                                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" title="Active"></span>
+                                                <?php endif; ?>
+                                            </div>
+                                            <span class="text-[10px] text-slate-400 block">
+                                                <?= !empty($k['last_used_at']) ? 'Used ' . e(date('M j, H:i', strtotime($k['last_used_at']))) : 'Never used' ?>
+                                            </span>
                                         </div>
+                                    </td>
+
+                                    <!-- Provider -->
+                                    <td class="px-4 py-3.5 align-middle whitespace-nowrap">
+                                        <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase border <?= $badgeClass ?>">
+                                            <?= e($provLabel) ?>
+                                        </span>
                                     </td>
 
                                     <!-- Model & Endpoint -->
@@ -319,37 +331,6 @@ $preparedAiKeys = array_map(static function (array $k): array {
                                                 </span>
                                             <?php endif; ?>
                                         </div>
-                                    </td>
-
-                                    <!-- Priority -->
-                                    <td class="px-4 py-3.5 align-middle">
-                                        <span class="font-mono text-[11px] font-bold text-slate-700">
-                                            #<?= e((string)$k['priority']) ?>
-                                            <?php if ((int)$k['priority'] === 1): ?>
-                                                <span class="text-[9px] font-semibold text-emerald-600 bg-emerald-50 px-1 py-0.2 rounded border border-emerald-200 ml-1">Primary</span>
-                                            <?php endif; ?>
-                                        </span>
-                                    </td>
-
-                                    <!-- Status -->
-                                    <td class="px-4 py-3.5 align-middle whitespace-nowrap">
-                                        <?php if ((int)$k['is_active'] === 0): ?>
-                                            <span class="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400">
-                                                <span class="w-1.5 h-1.5 rounded-full bg-slate-300"></span> Paused
-                                            </span>
-                                        <?php elseif ($k['status'] === 'rate_limited'): ?>
-                                            <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                                                <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> 429
-                                            </span>
-                                        <?php elseif ($k['status'] === 'error'): ?>
-                                            <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200" title="<?= e($k['last_error'] ?? '') ?>">
-                                                <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span> Error
-                                            </span>
-                                        <?php else: ?>
-                                            <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
-                                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Active
-                                            </span>
-                                        <?php endif; ?>
                                     </td>
 
                                     <!-- Actions Dropdown -->
@@ -500,76 +481,86 @@ $preparedAiKeys = array_map(static function (array $k): array {
             </div>
 
             <!-- Desktop Table View (hidden sm:block) -->
-            <div class="hidden sm:block bg-white rounded-xl border border-slate-200 shadow-2xs overflow-x-auto">
+            <div class="hidden sm:block bg-white rounded-xl border border-slate-200 shadow-2xs">
                 <div>
-                    <table class="w-full min-w-[760px] text-left text-xs text-slate-600 table-fixed">
+                    <table class="w-full text-left text-xs text-slate-600 table-fixed">
                         <colgroup>
-                            <col class="w-[25%]">
-                            <col class="w-[22%]">
-                            <col class="w-[23%]">
-                            <col class="w-[11%]">
-                            <col class="w-[9%]">
+                            <col style="width: 110px;">
+                            <col class="w-[30%]">
+                            <col class="w-[14%]">
+                            <col class="w-[34%]">
                             <col style="width: 110px;">
                         </colgroup>
                         <thead class="bg-slate-50/80 text-[10px] uppercase font-bold text-slate-400 border-b border-slate-200 tracking-wider">
                             <tr>
-                                <th class="px-4 py-3">Server Label</th>
-                                <th class="px-4 py-3">Host &amp; Port</th>
-                                <th class="px-4 py-3">From Address</th>
-                                <th class="px-4 py-3">Priority</th>
-                                <th class="px-4 py-3">Status</th>
-                                <th class="px-4 py-3 text-right" style="width: 110px;">Actions</th>
+                                <th class="px-4 py-3">S.No</th>
+                                <th class="px-4 py-3">Name</th>
+                                <th class="px-4 py-3">Transport</th>
+                                <th class="px-4 py-3">Endpoint &amp; From</th>
+                                <th class="px-4 py-3 text-right" style="width: 110px;">Action</th>
                             </tr>
                         </thead>
-                        <tbody class="divide-y divide-slate-100 font-normal">
+                        <tbody id="smtpTableBody" class="divide-y divide-slate-100 font-normal">
                             <?php foreach ($smtpServers as $idx => $s): ?>
-                                <tr class="hover:bg-slate-50/60 transition-colors">
-                                    <!-- Label -->
-                                    <td class="px-4 py-3.5 font-bold text-slate-900 align-middle truncate" title="<?= e($s['label']) ?>">
-                                        <?= e($s['label']) ?>
-                                    </td>
-
-                                    <!-- Host & Encryption -->
-                                    <td class="px-4 py-3.5 font-mono text-[11px] text-slate-800 align-middle">
-                                        <div class="flex items-center gap-1.5 flex-wrap">
-                                            <span><?= e($s['host']) ?>:<?= e((string)$s['port']) ?></span>
-                                            <span class="text-[9px] uppercase font-bold text-purple-700 bg-purple-50 px-1 py-0.2 rounded border border-purple-200"><?= e(strtoupper($s['encryption'])) ?></span>
+                                <tr draggable="true" data-smtp-id="<?= (int) $s['id'] ?>" class="smtp-row hover:bg-slate-50/60 transition-colors">
+                                    <!-- S.No (Draggable Priority Order) -->
+                                    <td class="px-4 py-3.5 align-middle whitespace-nowrap">
+                                        <div class="flex items-center gap-1.5">
+                                            <span class="cursor-grab active:cursor-grabbing text-slate-300 hover:text-slate-600 shrink-0 select-none" title="Drag to reorder">
+                                                <i data-lucide="grip-vertical" class="w-4 h-4"></i>
+                                            </span>
+                                            <span class="smtp-priority-cell font-mono text-[11px] font-bold text-slate-700">
+                                                #<?= e((string) $s['priority']) ?><?php if ((int) $s['priority'] === 1): ?><span class="text-[9px] font-semibold text-emerald-600 bg-emerald-50 px-1 py-0.2 rounded border border-emerald-200 ml-1">Primary</span><?php endif; ?>
+                                            </span>
                                         </div>
                                     </td>
 
-                                    <!-- From Address -->
-                                    <td class="px-4 py-3.5 align-middle min-w-0">
-                                        <span class="font-medium text-slate-800 block truncate" title="<?= e($s['from_email']) ?>"><?= e($s['from_email']) ?></span>
-                                        <span class="text-[10px] text-slate-400 block truncate"><?= e($s['from_name']) ?></span>
+                                    <!-- Name & Status -->
+                                    <td class="px-4 py-3.5 align-middle">
+                                        <div class="min-w-0">
+                                            <div class="flex items-center gap-1.5 min-w-0">
+                                                <span class="font-bold text-slate-900 truncate" title="<?= e($s['label']) ?>"><?= e($s['label']) ?></span>
+                                                <?php if ((int) $s['is_active'] === 0): ?>
+                                                    <span class="w-1.5 h-1.5 rounded-full bg-slate-300 shrink-0" title="Paused"></span>
+                                                <?php elseif ($s['status'] === 'auth_failed'): ?>
+                                                    <span class="px-1 py-0.2 rounded text-[9px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 shrink-0" title="<?= e($s['last_error'] ?? '') ?>">Auth Err</span>
+                                                <?php elseif ($s['status'] === 'connection_failed'): ?>
+                                                    <span class="px-1 py-0.2 rounded text-[9px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 shrink-0" title="<?= e($s['last_error'] ?? '') ?>">Conn Err</span>
+                                                <?php else: ?>
+                                                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" title="Active"></span>
+                                                <?php endif; ?>
+                                            </div>
+                                            <span class="text-[10px] text-slate-400 block">
+                                                <?= !empty($s['last_used_at']) ? 'Used ' . e(date('M j, H:i', strtotime($s['last_used_at']))) : 'Never used' ?>
+                                            </span>
+                                        </div>
                                     </td>
 
-                                    <!-- Priority -->
-                                    <td class="px-4 py-3.5 font-mono text-[11px] font-bold text-slate-700 align-middle">
-                                        #<?= e((string)$s['priority']) ?>
-                                        <?php if ($idx === 0): ?>
-                                            <span class="text-[9px] font-semibold text-purple-700 bg-purple-50 px-1 py-0.2 rounded border border-purple-200 ml-1">Default Outbound</span>
-                                        <?php endif; ?>
-                                    </td>
-
-                                    <!-- Status -->
+                                    <!-- Transport -->
                                     <td class="px-4 py-3.5 align-middle whitespace-nowrap">
-                                        <?php if ((int)$s['is_active'] === 0): ?>
-                                            <span class="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400">
-                                                <span class="w-1.5 h-1.5 rounded-full bg-slate-300"></span> Paused
-                                            </span>
-                                        <?php elseif ($s['status'] === 'auth_failed'): ?>
-                                            <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200">
-                                                <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span> Auth Failed
-                                            </span>
-                                        <?php elseif ($s['status'] === 'connection_failed'): ?>
-                                            <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                                                <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> Conn Failed
-                                            </span>
+                                        <?php if (($s['transport'] ?? 'smtp') === 'http_api'): ?>
+                                            <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase border bg-indigo-50 text-indigo-700 border-indigo-200">HTTP API</span>
                                         <?php else: ?>
-                                            <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
-                                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span> Connected
-                                            </span>
+                                            <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase border bg-purple-50 text-purple-700 border-purple-200">SMTP (<?= e(strtoupper($s['encryption'])) ?>)</span>
                                         <?php endif; ?>
+                                    </td>
+
+                                    <!-- Endpoint & From -->
+                                    <td class="px-4 py-3.5 align-middle">
+                                        <div class="flex flex-col gap-0.5 min-w-0">
+                                            <?php if (($s['transport'] ?? 'smtp') === 'http_api'): ?>
+                                                <span class="font-mono text-[11px] font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded border border-slate-200/60 truncate max-w-full" title="<?= e($s['http_config']['url'] ?? $s['host']) ?>">
+                                                    <?= e($s['http_config']['url'] ?? $s['host']) ?>
+                                                </span>
+                                            <?php else: ?>
+                                                <span class="font-mono text-[11px] font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded border border-slate-200/60 w-fit truncate max-w-full">
+                                                    <?= e($s['host']) ?>:<?= e((string) $s['port']) ?>
+                                                </span>
+                                            <?php endif; ?>
+                                            <span class="text-[10px] text-slate-500 truncate max-w-full" title="<?= e($s['from_email']) ?>">
+                                                <?= e($s['from_name']) ?> &lt;<?= e($s['from_email']) ?>&gt;
+                                            </span>
+                                        </div>
                                     </td>
 
                                     <!-- Actions Dropdown -->
@@ -787,7 +778,7 @@ $preparedAiKeys = array_map(static function (array $k): array {
                     <span id="keyOptionalNotice" class="text-[10px] text-slate-400 hidden">(Unchanged if blank)</span>
                 </div>
                 <div class="relative">
-                    <input type="password" id="keyString" name="api_key" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" placeholder="AIzaSy... or gsk_..." class="w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 rounded-lg border border-slate-200 px-3 py-2 pr-9 bg-white font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
+                    <input type="text" id="keyString" name="api_key" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="AIzaSy... or gsk_..." class="secret-mask w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 rounded-lg border border-slate-200 px-3 py-2 pr-9 bg-white font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
                     <button type="button" onclick="togglePasswordVisibility('keyString')" class="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-700 cursor-pointer" aria-label="Toggle visibility">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                     </button>
@@ -842,54 +833,102 @@ $preparedAiKeys = array_map(static function (array $k): array {
 
         <form id="smtpForm" onsubmit="handleSaveSmtp(event)" autocomplete="off" class="p-4 sm:p-5 space-y-3.5 overflow-y-auto flex-1">
             <input type="hidden" id="smtpRecordId" name="id" value="">
+            <input type="hidden" id="emailTransport" name="transport" value="smtp">
+
+            <!-- Transport Switcher: SMTP vs Email API (cURL) -->
+            <div class="grid grid-cols-2 gap-2 p-1 rounded-lg bg-slate-100 border border-slate-200">
+                <button type="button" id="btnTransportSmtp" onclick="switchEmailTransport('smtp')" class="py-1.5 text-xs font-semibold rounded-md bg-white text-slate-900 shadow-2xs transition-all cursor-pointer">
+                    SMTP Server
+                </button>
+                <button type="button" id="btnTransportHttpApi" onclick="switchEmailTransport('http_api')" class="py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900 transition-all cursor-pointer">
+                    Email API (cURL)
+                </button>
+            </div>
 
             <div>
                 <label class="block text-[11px] font-semibold text-slate-700 mb-1">Label</label>
-                <input type="text" id="smtpLabel" name="label" required autocomplete="off" data-lpignore="true" placeholder="Google Workspace" class="w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 rounded-lg border border-slate-200 px-3 py-2 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
+                <input type="text" id="smtpLabel" name="label" required autocomplete="off" data-lpignore="true" placeholder="e.g. Google Workspace or Resend API" class="w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 rounded-lg border border-slate-200 px-3 py-2 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
             </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div class="sm:col-span-2">
-                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">Host</label>
-                    <input type="text" id="smtpHost" name="host" required autocomplete="off" data-lpignore="true" placeholder="smtp.gmail.com" class="w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 rounded-lg border border-slate-200 px-3 py-2 bg-white font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
-                </div>
-                <div>
-                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">Port</label>
-                    <input type="number" id="smtpPort" name="port" value="587" required autocomplete="off" class="w-full text-[12px] rounded-lg border border-slate-200 px-3 py-2 bg-white font-mono tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
-                </div>
-            </div>
-
-            <div class="grid grid-cols-2 gap-3">
-                <div>
-                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">Encryption</label>
-                    <select id="smtpEncryption" name="encryption" class="w-full text-[12px] rounded-lg border border-slate-200 px-3 py-2 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 cursor-pointer">
-                        <option value="tls">TLS (587)</option>
-                        <option value="ssl">SSL (465)</option>
-                        <option value="none">None (25)</option>
-                    </select>
-                </div>
-                <div>
-                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">Priority</label>
-                    <input type="number" id="smtpPriority" name="priority" value="1" min="1" max="99" autocomplete="off" class="w-full text-[12px] rounded-lg border border-slate-200 px-3 py-2 bg-white font-mono tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
-                </div>
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">Username</label>
-                    <input type="text" id="smtpUsername" name="username" required autocomplete="off" data-lpignore="true" placeholder="user@domain.com" class="w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 rounded-lg border border-slate-200 px-3 py-2 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
-                </div>
-                <div>
-                    <div class="flex items-center justify-between mb-1">
-                        <label class="block text-[11px] font-semibold text-slate-700">Password</label>
-                        <span id="smtpOptionalNotice" class="text-[10px] text-slate-400 hidden">(Unchanged)</span>
+            <!-- SMTP Fields -->
+            <div id="emailSmtpFields" class="space-y-3.5">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="sm:col-span-2">
+                        <label class="block text-[11px] font-semibold text-slate-700 mb-1">Host</label>
+                        <input type="text" id="smtpHost" name="host" required autocomplete="off" data-lpignore="true" placeholder="smtp.gmail.com" class="w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 rounded-lg border border-slate-200 px-3 py-2 bg-white font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
                     </div>
-                    <div class="relative">
-                        <input type="password" id="smtpPassword" name="password" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" placeholder="App password" class="w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 rounded-lg border border-slate-200 px-3 py-2 pr-9 bg-white font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
-                        <button type="button" onclick="togglePasswordVisibility('smtpPassword')" class="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-700 cursor-pointer" aria-label="Toggle visibility">
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+                    <div>
+                        <label class="block text-[11px] font-semibold text-slate-700 mb-1">Port</label>
+                        <input type="number" id="smtpPort" name="port" value="587" required autocomplete="off" class="w-full text-[12px] rounded-lg border border-slate-200 px-3 py-2 bg-white font-mono tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-[11px] font-semibold text-slate-700 mb-1">Encryption</label>
+                        <select id="smtpEncryption" name="encryption" class="w-full text-[12px] rounded-lg border border-slate-200 px-3 py-2 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 cursor-pointer">
+                            <option value="tls">TLS (587)</option>
+                            <option value="ssl">SSL (465)</option>
+                            <option value="none">None (25)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-semibold text-slate-700 mb-1">Priority</label>
+                        <input type="number" id="smtpPriority" name="priority" value="1" min="1" max="99" autocomplete="off" class="w-full text-[12px] rounded-lg border border-slate-200 px-3 py-2 bg-white font-mono tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-[11px] font-semibold text-slate-700 mb-1">Username</label>
+                        <input type="text" id="smtpUsername" name="username" required autocomplete="off" data-lpignore="true" placeholder="user@domain.com" class="w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 rounded-lg border border-slate-200 px-3 py-2 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
+                    </div>
+                    <div>
+                        <div class="flex items-center justify-between mb-1">
+                            <label class="block text-[11px] font-semibold text-slate-700">Password</label>
+                            <span id="smtpOptionalNotice" class="text-[10px] text-slate-400 hidden">(Unchanged)</span>
+                        </div>
+                        <div class="relative">
+                            <input type="text" id="smtpPassword" name="password" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="App password" class="secret-mask w-full text-[12px] placeholder:text-[11px] placeholder:text-slate-400 rounded-lg border border-slate-200 px-3 py-2 pr-9 bg-white font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
+                            <button type="button" onclick="togglePasswordVisibility('smtpPassword')" class="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-700 cursor-pointer" aria-label="Toggle visibility">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- HTTP Email API (cURL) Fields -->
+            <div id="emailHttpApiFields" class="hidden space-y-3">
+                <div class="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <label class="text-[11px] font-semibold text-slate-700">Paste Provider cURL (Resend, Brevo, SendGrid, etc.)</label>
+                        <button type="button" id="btnParseEmailCurl" onclick="parseEmailCurl()" class="px-2.5 py-1 rounded text-[11px] font-semibold bg-slate-900 hover:bg-slate-800 text-white transition-colors cursor-pointer">
+                            Parse cURL
                         </button>
                     </div>
+                    <textarea id="emailCurlInput" rows="3" autocomplete="off" placeholder="curl -X POST https://api.resend.com/emails -H 'Authorization: Bearer re_...' -d '{...}'" class="w-full text-[11px] font-mono rounded-md border border-slate-300 px-2.5 py-1.5 bg-white text-slate-800 resize-y"></textarea>
+                </div>
+
+                <div>
+                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">Endpoint URL (HTTPS)</label>
+                    <input type="url" id="emailHttpUrl" autocomplete="off" data-lpignore="true" placeholder="https://api.resend.com/emails" class="w-full text-[12px] font-mono rounded-lg border border-slate-200 px-3 py-2 bg-white text-slate-900">
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div class="sm:col-span-1">
+                        <label class="block text-[11px] font-semibold text-slate-700 mb-1">Auth Header</label>
+                        <input type="text" id="emailHttpAuthName" value="Authorization" autocomplete="off" class="w-full text-[12px] font-mono rounded-lg border border-slate-200 px-3 py-2 bg-white text-slate-900">
+                    </div>
+                    <div class="sm:col-span-2">
+                        <label class="block text-[11px] font-semibold text-slate-700 mb-1">API Key / Header Value</label>
+                        <input type="text" id="emailHttpAuthValue" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Bearer re_... or xkeysib-..." class="secret-mask w-full text-[12px] font-mono rounded-lg border border-slate-200 px-3 py-2 bg-white text-slate-900">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">JSON Body Template <span class="text-slate-400 font-normal">({from}, {to}, {subject}, {text}, {html})</span></label>
+                    <textarea id="emailHttpBodyTemplate" rows="3" autocomplete="off" placeholder='{"from":"{from}","to":"{to}","subject":"{subject}","text":"{text}"}' class="w-full text-[11px] font-mono rounded-lg border border-slate-200 px-3 py-2 bg-white text-slate-900 resize-y"></textarea>
                 </div>
             </div>
 
@@ -915,7 +954,7 @@ $preparedAiKeys = array_map(static function (array $k): array {
 
             <div class="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-3 border-t border-slate-100">
                 <button type="button" onclick="closeSmtpModal()" class="px-3.5 py-2 rounded-lg text-[12px] font-semibold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer text-center">Cancel</button>
-                <button type="submit" id="btnSaveSmtp" class="px-4 py-2 rounded-lg text-[12px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-subtle transition-all active:scale-[0.98] cursor-pointer">Save SMTP</button>
+                <button type="submit" id="btnSaveSmtp" class="px-4 py-2 rounded-lg text-[12px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-subtle transition-all active:scale-[0.98] cursor-pointer">Save Email</button>
             </div>
         </form>
     </div>
@@ -945,6 +984,40 @@ $preparedAiKeys = array_map(static function (array $k): array {
     </div>
 </div>
 
+<!-- 4. In-Page Delete Confirmation Modal -->
+<div id="credConfirmModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+    <div class="cred-modal-card bg-white rounded-xl sm:rounded-2xl border border-slate-200 shadow-2xl max-w-sm w-full overflow-hidden">
+        <div class="p-4 sm:p-5 space-y-3">
+            <div class="flex items-start gap-3">
+                <div class="w-9 h-9 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-center shrink-0 text-rose-600">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                </div>
+                <div class="min-w-0">
+                    <h3 class="text-[13px] font-bold text-slate-900">Confirm Removal</h3>
+                    <p id="credConfirmMessage" class="text-[12px] text-slate-600 mt-1 leading-relaxed"></p>
+                </div>
+            </div>
+            <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button type="button" id="credConfirmCancel" class="px-3.5 py-1.5 rounded-lg text-[12px] font-semibold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer">Cancel</button>
+                <button type="button" id="credConfirmOk" class="px-3.5 py-1.5 rounded-lg text-[12px] font-bold bg-rose-600 hover:bg-rose-700 text-white shadow-subtle transition-all active:scale-[0.98] cursor-pointer">Delete</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+@keyframes wgCredFadeSlide {
+    from { opacity: 0; transform: translateY(4px) scale(0.995); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.wg-panel-enter {
+    animation: wgCredFadeSlide 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.cred-modal-card {
+    animation: wgCredFadeSlide 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+</style>
+
 <!-- ================= JAVASCRIPT CONTROLLERS ================= -->
 <script>
     window.AiCredentialsConfig = {
@@ -964,12 +1037,15 @@ $preparedAiKeys = array_map(static function (array $k): array {
         },
         urls: {
             saveAiKey: <?= json_encode(base_url('api/credentials/save-ai-key.php')) ?>,
+            reorderAiKeys: <?= json_encode(base_url('api/credentials/reorder-ai-keys.php')) ?>,
             revealCredential: <?= json_encode(base_url('api/credentials/reveal.php')) ?>,
             testAiKey: <?= json_encode(base_url('api/credentials/test-ai-key.php')) ?>,
             toggleAiKey: <?= json_encode(base_url('api/credentials/toggle-ai-key.php')) ?>,
             deleteAiKey: <?= json_encode(base_url('api/credentials/delete-ai-key.php')) ?>,
             saveVoiceStt: <?= json_encode(base_url('api/credentials/save-voice-stt.php')) ?>,
             saveSmtp: <?= json_encode(base_url('api/credentials/save-smtp.php')) ?>,
+            reorderSmtp: <?= json_encode(base_url('api/credentials/reorder-smtp.php')) ?>,
+            parseEmailCurl: <?= json_encode(base_url('api/credentials/parse-email-curl.php')) ?>,
             testSmtp: <?= json_encode(base_url('api/credentials/test-smtp.php')) ?>,
             toggleSmtp: <?= json_encode(base_url('api/credentials/toggle-smtp.php')) ?>,
             deleteSmtp: <?= json_encode(base_url('api/credentials/delete-smtp.php')) ?>

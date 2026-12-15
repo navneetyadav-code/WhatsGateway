@@ -45,6 +45,16 @@ export class ChatResolutionEngine {
 
     const clean = text.trim();
 
+    // Questions and follow-ups are not resolutions ("is it fixed?",
+    // "thanks but one more thing"). Closing here loses the customer's
+    // actual next question into a fresh session.
+    if (clean.includes('?')) {
+      return { isResolved: false, confidence: 0, remark: null };
+    }
+    if (/\b(but|one more|another|also|not yet|wait|actually|lekin|aur ek)\b/i.test(clean)) {
+      return { isResolved: false, confidence: 0, remark: null };
+    }
+
     // Check for negative unresolved blockers first (e.g. "thanks but it's not working")
     for (const blocker of this.UNRESOLVED_PATTERNS) {
       if (blocker.test(clean)) {
@@ -54,8 +64,8 @@ export class ChatResolutionEngine {
 
     // Must have at least 1 prior bot message in history for resolution to make sense
     const hasPriorBotTurn = historyTurns.some(t => t.senderType === 'bot' || t.senderType === 'agent');
-    if (!hasPriorBotTurn && clean.length > 25) {
-      // First turn cannot be resolved unless it's a very brief standalone closing
+    if (!hasPriorBotTurn) {
+      // No prior bot/agent turn: nothing was resolved yet, even a bare "thanks".
       return { isResolved: false, confidence: 0, remark: null };
     }
 

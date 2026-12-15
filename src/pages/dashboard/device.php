@@ -147,11 +147,6 @@
                 </div>
             </div>
             
-            <?php $needsDeviceReauth = !has_recent_reauth($_SESSION) && !empty($user['password_hash']); ?>
-            <div id="deviceReauthBox" class="<?= $needsDeviceReauth ? '' : 'hidden' ?> px-5 py-3 bg-amber-50/70 border-t border-amber-200/80 flex flex-col sm:flex-row sm:items-center gap-2">
-                <label for="deviceReauthPassword" class="text-[11px] font-semibold text-amber-900 shrink-0">Confirm Password to Pair:</label>
-                <input id="deviceReauthPassword" type="password" autocomplete="current-password" placeholder="Enter account password" class="px-2.5 py-1.5 text-[12px] border border-amber-300 rounded-lg bg-white text-slate-900 w-full sm:w-56">
-            </div>
             <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center gap-2 mt-auto" id="deviceActions">
                 <?php if ($isOwner || $allowNewDevices): ?>
                 <button id="connectBtn" type="button" data-session-action="start" class="<?= $deviceConnected ? 'hidden' : '' ?> px-3.5 py-2 text-[12px] font-semibold text-white bg-slate-900 rounded-lg shadow-subtle hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-slate-900 transition-all flex items-center gap-2 btn-tactile active:scale-[0.98]">
@@ -282,4 +277,46 @@
 
     <!-- Footer Spacer -->
     <div class="h-8"></div>
+
+    <!-- Narrow Animated Re-Auth Popup Modal -->
+    <div id="deviceReauthModal" class="fixed inset-0 z-50 hidden opacity-0 transition-opacity duration-150" role="dialog" aria-modal="true" aria-labelledby="deviceReauthTitle">
+        <div class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]" data-reauth-close></div>
+        <div class="fixed inset-0 z-10 flex items-center justify-center p-4">
+            <div id="deviceReauthPanel" class="w-full max-w-sm rounded-xl bg-white border border-slate-200 shadow-2xl p-5 transform scale-95 opacity-0 transition-all duration-150 ease-out">
+                <div class="flex items-start justify-between gap-3">
+                    <div class="flex items-center gap-2.5">
+                        <span class="w-9 h-9 rounded-lg bg-slate-900 text-white flex items-center justify-center shrink-0">
+                            <i data-lucide="shield-check" class="w-4 h-4"></i>
+                        </span>
+                        <div>
+                            <h3 id="deviceReauthTitle" class="text-sm font-semibold text-slate-900">Confirm Account Password</h3>
+                            <p class="text-[11px] text-slate-500 mt-0.5">Verify your password to link a WhatsApp device.</p>
+                        </div>
+                    </div>
+                    <button type="button" data-reauth-close class="text-slate-400 hover:text-slate-700 p-1 rounded-md hover:bg-slate-100 transition-colors cursor-pointer" aria-label="Close">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                    </button>
+                </div>
+
+                <form id="deviceReauthForm" class="mt-4 space-y-3">
+                    <div>
+                        <label for="deviceReauthPassword" class="block text-[11px] font-medium text-slate-700 mb-1">Account Password</label>
+                        <input id="deviceReauthPassword" type="password" autocomplete="current-password" required placeholder="Enter current password"
+                            class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900 transition-all">
+                    </div>
+
+                    <div id="deviceReauthError" class="hidden rounded-md bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] font-medium text-rose-700"></div>
+
+                    <div class="pt-1 flex items-center justify-end gap-2">
+                        <button type="button" data-reauth-close class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer">
+                            Cancel
+                        </button>
+                        <button type="submit" id="deviceReauthSubmitBtn" class="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition-colors cursor-pointer">
+                            Confirm &amp; Pair
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
 

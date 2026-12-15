@@ -405,10 +405,7 @@ if ($category === 'rest_api') {
     ]);
 } else {
     json_response([
-        'ok' => true,
-        'status' => 200,
-        'latency_ms' => 5,
-        'message' => 'Built-in handler simulated successfully.',
-        'data' => $args
-    ]);
+        'ok' => false,
+        'error' => 'Built-in tools have been removed; only rest_api, shared_env_api, and webhook tools are supported.'
+    ], 400);
 }

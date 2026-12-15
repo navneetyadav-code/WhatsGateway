@@ -176,9 +176,33 @@ function verify_api_csrf(): void
     exit;
 }
 
+function is_ajax_request(): bool
+{
+    if (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower((string) $_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest') {
+        return true;
+    }
+    $accept = strtolower((string) ($_SERVER['HTTP_ACCEPT'] ?? ''));
+    return str_contains($accept, 'application/json');
+}
+
 function flash(string $type, string $message): void
 {
+    if (is_ajax_request()) {
+        return;
+    }
     $_SESSION['flash'][] = ['type' => $type, 'message' => $message];
+}
+
+function respond_action(bool $ok, string $message, string $redirectUrl, array $extra = [], int $status = 200): never
+{
+    if (is_ajax_request()) {
+        $payload = array_merge(['ok' => $ok], $ok ? ['message' => $message] : ['error' => $message], $extra);
+        json_response($payload, $status);
+    }
+    if ($message !== '') {
+        flash($ok ? 'success' : 'error', $message);
+    }
+    redirect_to($redirectUrl);
 }
 
 function flashes(): array

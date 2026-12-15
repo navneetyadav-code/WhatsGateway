@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const workerSource = readFileSync(new URL('../worker/server.mjs', import.meta.url), 'utf8');
+const workerSource = readFileSync(new URL('../worker/server.mjs', import.meta.url), 'utf8')
+  + '\n'
+  + readFileSync(new URL('../worker/session-helpers.mjs', import.meta.url), 'utf8');
 
 // ============================================================================
 // PART 1: Codebase Contract & Static Safeguard Verification

@@ -27,8 +27,12 @@ export class MessageDebouncer {
    * @param {string} remoteJid
    * @returns {string}
    */
-  getKey(userId, remoteJid) {
-    return `${userId}:${remoteJid}`;
+  getKey(userId, remoteJid, participant = '') {
+    // Group chats share one remoteJid across senders: key by participant too,
+    // otherwise different people's fragments merge into one prompt/callback.
+    // Strip device suffix (123:4@...) so one sender's devices share a buffer.
+    const sender = String(participant || '').replace(/:\d+(?=@)/, '');
+    return sender ? `${userId}:${remoteJid}:${sender}` : `${userId}:${remoteJid}`;
   }
 
   /**
@@ -49,10 +53,12 @@ export class MessageDebouncer {
    * @param {Object} item - Message packet ({ text, norm, msg, session, senderPhone })
    * @param {Function} onFlush - Callback invoked with consolidated message batch
    */
-  enqueue(userId, remoteJid, item, onFlush) {
-    const key = this.getKey(userId, remoteJid);
+  enqueue(userId, remoteJid, item, onFlush, options = {}) {
+    const key = this.getKey(userId, remoteJid, item?.participant ?? item?.msg?.key?.participant ?? '');
     const text = (item.text || '').trim();
     const now = Date.now();
+    const effectiveDebounceMs = Math.max(Number(options?.debounceMs ?? this.debounceMs) || this.debounceMs, 0);
+    const effectiveMaxWaitMs = Math.max(Number(options?.maxWaitMs ?? this.maxWaitMs) || this.maxWaitMs, effectiveDebounceMs);
 
     let entry = this.buffers.get(key);
 
@@ -74,19 +80,20 @@ export class MessageDebouncer {
       }
 
       // Reset sliding timer
-      entry.timer = setTimeout(() => this.flush(key), this.debounceMs);
+      entry.timer = setTimeout(() => this.flush(key), entry.debounceMs);
     } else {
       // New buffer entry
       entry = {
         items: [item],
         firstAt: now,
         onFlush,
+        debounceMs: effectiveDebounceMs,
         timer: null,
         hardTimer: null
       };
 
-      entry.timer = setTimeout(() => this.flush(key), this.debounceMs);
-      entry.hardTimer = setTimeout(() => this.flush(key), this.maxWaitMs);
+      entry.timer = setTimeout(() => this.flush(key), effectiveDebounceMs);
+      entry.hardTimer = setTimeout(() => this.flush(key), effectiveMaxWaitMs);
       this.buffers.set(key, entry);
     }
   }
@@ -117,12 +124,16 @@ export class MessageDebouncer {
     const primary = items[items.length - 1];
 
     try {
-      return entry.onFlush({
+      const res = entry.onFlush({
         consolidatedText,
         itemCount: items.length,
         items,
         primaryItem: primary
       });
+      if (res && typeof res.catch === 'function') {
+        res.catch((err) => console.error(`[MessageDebouncer] Error in onFlush for ${key}:`, err));
+      }
+      return res;
     } catch (err) {
       console.error(`[MessageDebouncer] Error in onFlush for ${key}:`, err);
     }
@@ -155,8 +166,8 @@ export class MessageDebouncer {
    * @param {string|number} userId
    * @param {string} remoteJid
    */
-  cancel(userId, remoteJid) {
-    const key = this.getKey(userId, remoteJid);
+  cancel(userId, remoteJid, participant = '') {
+    const key = this.getKey(userId, remoteJid, participant);
     const entry = this.buffers.get(key);
     if (entry) {
       clearTimeout(entry.timer);
@@ -171,13 +182,34 @@ export class MessageDebouncer {
    * @param {string} remoteJid
    * @returns {boolean}
    */
-  hasPending(userId, remoteJid) {
-    return this.buffers.has(this.getKey(userId, remoteJid));
+  hasPending(userId, remoteJid, participant = '') {
+    return this.buffers.has(this.getKey(userId, remoteJid, participant));
   }
 }
 
+export function getDebounceTimingConfig(env = process.env) {
+  return {
+    defaultDebounceMs: Math.max(Number(env.INBOUND_DEBOUNCE_MS || 2500) || 2500, 50),
+    defaultMaxWaitMs: Math.max(Number(env.INBOUND_MAX_WAIT_MS || 6000) || 6000, 100),
+    ownerDebounceMs: Math.max(Number(env.OWNER_DEBOUNCE_MS || 800) || 800, 50),
+    ownerMaxWaitMs: Math.max(Number(env.OWNER_MAX_WAIT_MS || 1500) || 1500, 100)
+  };
+}
+
+export function resolveDebounceOptions({ isPersonalMode = false, isAdminCaller = false } = {}, env = process.env) {
+  const cfg = getDebounceTimingConfig(env);
+  if (isPersonalMode && isAdminCaller) {
+    return { debounceMs: cfg.ownerDebounceMs, maxWaitMs: cfg.ownerMaxWaitMs };
+  }
+  return { debounceMs: cfg.defaultDebounceMs, maxWaitMs: cfg.defaultMaxWaitMs };
+}
+
 // Global debouncer instance
-export const globalDebouncer = new MessageDebouncer({ debounceMs: 2500, maxWaitMs: 6000 });
+const _defaultTiming = getDebounceTimingConfig();
+export const globalDebouncer = new MessageDebouncer({
+  debounceMs: _defaultTiming.defaultDebounceMs,
+  maxWaitMs: _defaultTiming.defaultMaxWaitMs
+});
 
 
 // Alias export for backwards/flexible compatibility

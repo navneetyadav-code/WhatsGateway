@@ -7,42 +7,38 @@ declare(strict_types=1);
  */
 ?>
 
-<!-- Page Header -->
-<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
-    <div class="flex items-center gap-2.5">
-        <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">WhatsApp Groups</h1>
-        <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200" id="groupsCountBadge"><?= count($groups) ?></span>
+<!-- Single Compact Toolbar (title comes from top navbar) -->
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3.5 mb-4 border-b border-slate-200">
+    <div class="flex items-center gap-2 flex-1 min-w-0">
+        <div class="relative w-full sm:w-72">
+            <span class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
+                <i data-lucide="search" class="w-3.5 h-3.5"></i>
+            </span>
+            <input type="text" id="groupSearchInput" autocomplete="off" data-lpignore="true" oninput="filterGroups(this.value)" placeholder="Search group name or ID..." class="block w-full pl-8 pr-3 py-1.5 text-xs placeholder:text-slate-400 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900 bg-white transition-all text-slate-800">
+        </div>
+
+        <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200 shrink-0" id="groupsCountBadge"><?= count($groups) ?></span>
+
+        <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium bg-white border border-slate-200 text-slate-600 shrink-0">
+            <span class="w-1.5 h-1.5 rounded-full <?= $deviceConnected ? 'bg-emerald-500' : 'bg-slate-400' ?>"></span>
+            <span><?= $deviceConnected ? ($deviceSleeping ? 'Standby' : 'Online') : 'Offline' ?></span>
+        </span>
     </div>
 
-    <div class="flex flex-wrap items-center gap-2">
-        <a href="<?= e(base_url('index.php?page=message')) ?>" class="px-3.5 py-2 text-[12px] font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg shadow-subtle hover:bg-slate-50 hover:text-slate-900 transition-all inline-flex items-center gap-1.5 btn-tactile touch-manipulation">
-            <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
+    <div class="flex items-center gap-2 shrink-0">
+        <a href="<?= e(base_url('index.php?page=message')) ?>" class="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors inline-flex items-center gap-1.5">
+            <i data-lucide="pen-line" class="w-3.5 h-3.5 text-slate-500"></i>
             <span>Compose</span>
         </a>
-        <button type="button" id="refreshGroupsBtn" onclick="refreshGroupsList(true)" class="px-4 py-2 text-[12px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-subtle focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-600 transition-all inline-flex items-center gap-1.5 btn-tactile active:scale-[0.98] touch-manipulation cursor-pointer">
-            <svg id="refreshSpinner" class="w-3.5 h-3.5 text-emerald-100" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+        <button type="button" id="refreshGroupsBtn" onclick="refreshGroupsList(true)" class="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md transition-colors inline-flex items-center gap-1.5 cursor-pointer">
+            <i id="refreshSpinner" data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
             <span>Sync</span>
         </button>
     </div>
 </div>
 
-<!-- Search & Status Bar -->
-<div class="bg-white rounded-xl border border-slate-200/80 shadow-subtle p-3 mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-    <div class="relative w-full sm:w-80">
-        <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
-        </div>
-        <input type="text" id="groupSearchInput" autocomplete="off" data-lpignore="true" oninput="filterGroups(this.value)" placeholder="Search group name or ID..." class="block w-full pl-8 pr-3 py-1.5 text-[12px] placeholder:text-[11px] placeholder:text-slate-400 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-slate-50/50 focus:bg-white transition-all text-slate-800">
-    </div>
-
-    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-50 border border-slate-200/80 text-slate-700 self-start sm:self-auto shrink-0">
-        <span class="w-1.5 h-1.5 rounded-full <?= $deviceConnected ? 'bg-emerald-500' : 'bg-slate-400' ?>"></span>
-        <span><?= $deviceConnected ? ($deviceSleeping ? 'Standby' : 'Online') : 'Offline' ?></span>
-    </span>
-</div>
-
 <!-- Groups Grid -->
-<div id="groupsListContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 mb-8">
+<div id="groupsListContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 mb-6">
     <?php if (empty($groups)): ?>
         <div class="col-span-full bg-white rounded-xl border border-dashed border-slate-300 p-8 text-center" id="emptyGroupsPlaceholder">
             <p class="text-[13px] font-semibold text-slate-900">No groups synced</p>

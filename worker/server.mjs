@@ -27,7 +27,8 @@ import {
   sanitizeInput,
   detectJailbreakOrInjection
 } from './ai-agent.mjs';
-import { globalDebouncer } from './chat-debouncer.mjs';
+import { globalDebouncer, resolveDebounceOptions } from './chat-debouncer.mjs';
+import { loadInboundAiContext, shouldSkipQueuePacing, unwrapEphemeralContent } from './inbound-context.mjs';
 import { globalGreetingCache } from './chat-greeting-cache.mjs';
 import { generateSessionUuid, resolveActiveSession, closeSession, isWakeupTrigger, isTopicResetTrigger } from './chat-session-manager.mjs';
 import { ChatMemoryEngine } from './chat-memory.mjs';
@@ -35,9 +36,48 @@ import { ChatFactMemory } from './chat-fact-memory.mjs';
 import { ChatPresenceManager } from './chat-presence.mjs';
 import { ChatResolutionEngine } from './chat-resolution.mjs';
 import { detectIntents, composeSkillsAndTools, getRelevantTrainingExamples } from './intent-router.mjs';
-import { UniversalToolsRegistry, NOTIFY_OWNER_TOOL_DEF } from './tools-engine.mjs';
+import { UniversalToolsRegistry } from './tools-engine.mjs';
 import { decryptCredential, signWebhookPayload } from './crypto-helper.mjs';
 import { normalizeVoiceConfig, transcribeAudio } from './voice-transcriber.mjs';
+import {
+  OPT_OUT_COMMANDS,
+  OPT_IN_COMMANDS,
+  handleInboundOptAndSelfHeal
+} from './opt-out.mjs';
+import { handlePendingClarificationOrHelp } from './pending-clarification.mjs';
+import { handleReminderChatCommand, startReminderScheduler } from './reminders.mjs';
+import { BOT_SUPERIOR_PRIORITY, CAMPAIGN_NORMAL_PRIORITY } from './queue-priority.mjs';
+import {
+  loadEnv,
+  safeErrorMessage as formatSafeErrorMessage,
+  resolveDefaultCountryCode,
+  isMissingSleepingColumnError,
+  zonedParts,
+  zonedTimeToUtc,
+  parseEmojiPool,
+  normalizeRecipient as normalizeRecipientWithCountryCode
+} from './server-utils.mjs';
+import {
+  safelyCleanupAttachment as cleanupAttachmentWithDeps,
+  cleanupExpiredLeases as cleanupExpiredLeasesWithDeps,
+  claimNextMessage as claimNextMessageWithDeps,
+  releaseMessageToQueue as releaseMessageToQueueWithDeps
+} from './queue-sender.mjs';
+import {
+  publicSession,
+  getSessionFromMap,
+  updateSessionRecordWithDeps,
+  destroySocketWithDeps,
+  waitForSessionConnection,
+  acquireSessionLease as acquireSessionLeaseWithDeps,
+  releaseSessionLease as releaseSessionLeaseWithDeps,
+  acquireSessionLeaseWithRetry as acquireSessionLeaseWithRetryWithDeps
+} from './session-helpers.mjs';
+import { mapBaileysStatus, isEnumTruncationError } from './status-update.mjs';
+import { ProviderFallbackTracker, PROVIDER_FAILURE_FALLBACK_TEXT } from './provider-fallback.mjs';
+import { buildOrderedProviderKeys } from './provider-keys.mjs';
+
+const providerFallbackTracker = new ProviderFallbackTracker();
 import {
   restoreSessionFromDb,
   clearSessionFromDb,
@@ -63,27 +103,7 @@ const SECRET_VALUES = ['DB_PASSWORD', 'WORKER_TOKEN', 'SYSTEM_API_SECRET', 'SMTP
   .map((name) => process.env[name])
   .filter((value) => typeof value === 'string' && value.length > 0);
 
-function safeErrorMessage(error) {
-  let message = String(error?.message || 'Unknown database error');
-  for (const secret of SECRET_VALUES) message = message.split(secret).join('[redacted]');
-  return message.replace(/(password|passwd|token|secret)=([^\s;]+)/ig, '$1=[redacted]');
-}
-
-const ISO_TO_DIAL = {
-  in: '91', us: '1', ca: '1', gb: '44', uk: '44', au: '61',
-  ae: '971', pk: '92', bd: '880', ng: '234', br: '55', id: '62',
-  ph: '63', my: '60', sg: '65', sa: '966', de: '49', fr: '33',
-  es: '34', it: '39', ru: '7', za: '27', ke: '254', eg: '20'
-};
-
-function resolveDefaultCountryCode(val) {
-  const raw = String(val || process.env.DEFAULT_COUNTRY_CODE || '').trim().toLowerCase();
-  if (ISO_TO_DIAL[raw]) {
-    return ISO_TO_DIAL[raw];
-  }
-  const digits = raw.replace(/\D/g, '');
-  return digits || (process.env.DEFAULT_COUNTRY_CODE ? String(process.env.DEFAULT_COUNTRY_CODE).replace(/\D/g, '') : '1');
-}
+const safeErrorMessage = (error) => formatSafeErrorMessage(error, SECRET_VALUES);
 
 const DEFAULT_COUNTRY_CODE = resolveDefaultCountryCode(process.env.DEFAULT_COUNTRY_CODE || '1');
 const WORKER_ID = `worker-${process.pid}-${Date.now()}`;
@@ -120,11 +140,6 @@ const sessions = new Map();
 const activeUserRunners = new Map();
 let supportsSleepingColumn = true;
 
-function isMissingSleepingColumnError(error) {
-  return error?.code === 'ER_BAD_FIELD_ERROR'
-    && typeof error?.sqlMessage === 'string'
-    && error.sqlMessage.includes('sleeping');
-}
 const logger = pino({ level: process.env.LOG_LEVEL || 'warn' });
 
 const PLACEHOLDER_WORKER_TOKENS = new Set([
@@ -326,25 +341,6 @@ const db = mysql.createPool({
 const app = express();
 app.use(express.json({ limit: '1mb' }));
 
-function loadEnv(path) {
-  if (!existsSync(path)) {
-    return;
-  }
-
-  const lines = readFileSync(path, 'utf8').split(/\r?\n/);
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#') || !trimmed.includes('=')) {
-      continue;
-    }
-
-    const [key, ...rest] = trimmed.split('=');
-    if (!process.env[key]) {
-      process.env[key] = rest.join('=').trim().replace(/^["']|["']$/g, '');
-    }
-  }
-}
-
 process.on('uncaughtException', (error) => {
   logger.error({ error_class: error?.name || 'Error', error_code: error?.code || null, error_message: safeErrorMessage(error) }, 'Uncaught worker exception');
 });
@@ -374,195 +370,20 @@ app.use((req, res, next) => {
   next();
 });
 
-function emptySession(userId) {
-  return {
-    userId,
-    state: 'idle',
-    sleeping: false,
-    autoSleepEnabled: true,
-    autoSleepTimeoutSeconds: 60,
-    activeOperations: 0,
-    lastActivityAt: Date.now(),
-    qr: null,
-    hasQr: false,
-    pairingCode: null,
-    phone: null,
-    pushName: null,
-    error: null,
-    sock: null,
-    starting: null,
-    reconnectTimer: null,
-    badSessionRetries: 0
-  };
-}
+const updateSessionRecord = (userId, session) => updateSessionRecordWithDeps(
+  {
+    db,
+    logger,
+    getSupportsSleepingColumn: () => supportsSleepingColumn,
+    setSupportsSleepingColumn: (val) => { supportsSleepingColumn = val; }
+  },
+  userId,
+  session
+);
 
-function publicSession(session) {
-  return {
-    userId: session.userId,
-    state: session.state,
-    sleeping: Boolean(session.sleeping),
-    auto_sleep_enabled: session.autoSleepEnabled !== false,
-    auto_sleep_timeout_seconds: Number(session.autoSleepTimeoutSeconds) || 60,
-    last_activity_at: session.lastActivityAt || Date.now(),
-    qr: session.qr,
-    hasQr: Boolean(session.qr),
-    pairingCode: session.pairingCode || null,
-    phone: session.phone,
-    pushName: session.pushName,
-      profilePicture: session.profilePicture,
-    error: session.error
-  };
-}
+const getSession = (userId) => getSessionFromMap(sessions, userId);
 
-function zonedParts(date, timeZone) {
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23'
-  });
-
-  const parts = {};
-  for (const part of formatter.formatToParts(date)) {
-    if (part.type !== 'literal') {
-      parts[part.type] = Number(part.value);
-    }
-  }
-
-  return {
-    year: parts.year,
-    month: parts.month,
-    day: parts.day,
-    hour: parts.hour,
-    minute: parts.minute,
-    second: parts.second
-  };
-}
-
-function zonedTimeToUtc({ year, month, day, hour, minute, second }, timeZone) {
-  const approx = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
-  const observed = zonedParts(approx, timeZone);
-  const observedUtc = Date.UTC(
-    observed.year,
-    observed.month - 1,
-    observed.day,
-    observed.hour,
-    observed.minute,
-    observed.second
-  );
-  const targetUtc = Date.UTC(year, month - 1, day, hour, minute, second);
-  return new Date(approx.getTime() + (targetUtc - observedUtc));
-}
-
-function parseEmojiPool(rawValue) {
-  if (!rawValue) {
-    return [];
-  }
-
-  if (Array.isArray(rawValue)) {
-    return rawValue.filter((item) => typeof item === 'string' && item.trim() !== '').map((item) => item.trim());
-  }
-
-  if (typeof rawValue === 'string') {
-    try {
-      const parsed = JSON.parse(rawValue);
-      return parseEmojiPool(parsed);
-    } catch {
-      return rawValue.split(/[\r\n,]+/).map((item) => item.trim()).filter(Boolean);
-    }
-  }
-
-  return [];
-}
-
-async function updateSessionRecord(userId, session) {
-  const includeSleeping = supportsSleepingColumn;
-  const sets = [
-    'status = ?',
-    ...(includeSleeping ? ['sleeping = ?'] : []),
-    'phone = ?',
-    'push_name = ?',
-    "connected_at = IF(? = 'connected', NOW(), connected_at)",
-    "disconnected_at = IF(? IN ('disconnected', 'error', 'idle'), NOW(), disconnected_at)",
-    'last_error = ?'
-  ];
-  const params = [
-    session.state,
-    ...(includeSleeping ? [Number(Boolean(session.sleeping))] : []),
-    session.phone,
-    session.pushName,
-    session.state,
-    session.state,
-    session.error,
-    userId
-  ];
-
-  try {
-    await db.execute(
-      `UPDATE whatsapp_sessions SET ${sets.join(', ')} WHERE user_id = ?`,
-      params
-    );
-  } catch (error) {
-    if (includeSleeping && isMissingSleepingColumnError(error)) {
-      supportsSleepingColumn = false;
-      await updateSessionRecord(userId, session);
-      return;
-    }
-    logger.warn({ error, userId }, 'Could not update session record');
-  }
-}
-
-function getSession(userId) {
-  if (!sessions.has(userId)) {
-    sessions.set(userId, emptySession(userId));
-  }
-
-  return sessions.get(userId);
-}
-
-function normalizeRecipient(value) {
-  const raw = String(value || '').trim();
-  if (!raw) {
-    return { jid: '', normalizedTo: '', isGroup: false, isLid: false };
-  }
-
-  if (raw.endsWith('@g.us')) {
-    return { jid: raw, normalizedTo: raw, isGroup: true, isLid: false };
-  }
-
-  if (raw.endsWith('@lid')) {
-    const normalizedTo = raw.replace('@lid', '');
-    return { jid: raw, normalizedTo, isGroup: false, isLid: true };
-  }
-
-  if (raw.endsWith('@s.whatsapp.net')) {
-    const normalizedTo = raw.replace('@s.whatsapp.net', '');
-    return { jid: raw, normalizedTo, isGroup: false, isLid: false };
-  }
-
-  let digits = raw.replace(/[^\d]/g, '');
-  if (digits.startsWith('00')) {
-    digits = digits.slice(2);
-  }
-
-  if (digits.length === 11 && digits.startsWith('0') && DEFAULT_COUNTRY_CODE) {
-    digits = `${DEFAULT_COUNTRY_CODE}${digits.slice(1)}`;
-  }
-
-  if (digits.length === 10 && DEFAULT_COUNTRY_CODE) {
-    digits = `${DEFAULT_COUNTRY_CODE}${digits}`;
-  }
-
-  if (digits.length < 8 || digits.length > 15) {
-    return { jid: '', normalizedTo: digits, isGroup: false };
-  }
-
-  return { jid: `${digits}@s.whatsapp.net`, normalizedTo: digits, isGroup: false };
-}
+const normalizeRecipient = (value) => normalizeRecipientWithCountryCode(value, DEFAULT_COUNTRY_CODE);
 
 function generateDeterministicMessageId(queueId) {
   if (!queueId) {
@@ -580,6 +401,10 @@ function generateDeterministicMessageId(queueId) {
 async function resolveJidToPhone(userId, jid, session = null) {
   if (!jid) return '';
   const rawJid = String(jid).trim();
+
+  if (rawJid === 'status@broadcast' || rawJid.endsWith('@newsletter') || rawJid.endsWith('@broadcast')) {
+    return '';
+  }
 
   // 1. Group chat
   if (rawJid.endsWith('@g.us')) {
@@ -789,128 +614,14 @@ async function recordWebhookDelivery(webhook, payload, status, error, attempt) {
   }
 }
 
-function destroySocket(session) {
-  if (session?.userId) {
-    activeUserRunners.delete(String(session.userId));
-  }
-  if (!session) return;
-  if (session.reconnectTimer) {
-    clearTimeout(session.reconnectTimer);
-    session.reconnectTimer = null;
-  }
-  if (session.sock) {
-    try {
-      session.sock.ev.removeAllListeners();
-      session.sock.ws?.close?.();
-      session.sock.end?.();
-    } catch (_) {}
-    session.sock = null;
-  }
-  if (session.leaseHeartbeat) {
-    clearInterval(session.leaseHeartbeat);
-    session.leaseHeartbeat = null;
-  }
-  if (session.userId) {
-    releaseSessionLease(session.userId, WORKER_ID).catch(() => {});
-  }
-}
-
-/**
- * DIST-01: Await socket connection readiness with a bounded timeout
- * Prevents premature failure and 45-second queue punting when auto-waking sessions.
- */
-async function waitForSessionConnection(session, timeoutMs = 6000) {
-  if (session.state === 'connected' && session.sock) {
-    return true;
-  }
-  if (session.state !== 'connecting') {
-    return false;
-  }
-
-  return new Promise((resolve) => {
-    let settled = false;
-    const intervalMs = 150;
-    let elapsed = 0;
-
-    const timer = setInterval(() => {
-      elapsed += intervalMs;
-      if (session.state === 'connected' && session.sock) {
-        finish(true);
-      } else if (session.state !== 'connecting' || elapsed >= timeoutMs) {
-        finish(session.state === 'connected');
-      }
-    }, intervalMs);
-
-    function finish(result) {
-      if (!settled) {
-        settled = true;
-        clearInterval(timer);
-        resolve(result);
-      }
-    }
-  });
-}
-
-/**
- * DIST-02: Acquire or renew atomic session lease in MySQL.
- * Prevents multiple worker instances from running concurrent Baileys sockets for the same user.
- */
-async function acquireSessionLease(userId, workerId, leaseSeconds = 30) {
-  try {
-    const [result] = await db.execute(
-      `UPDATE whatsapp_sessions
-       SET locked_by = ?,
-           lease_expires_at = DATE_ADD(NOW(), INTERVAL ? SECOND)
-       WHERE user_id = ?
-         AND (locked_by IS NULL OR locked_by = ? OR lease_expires_at IS NULL OR lease_expires_at < NOW())`,
-      [workerId, leaseSeconds, userId, workerId]
-    );
-    if (result.affectedRows > 0) {
-      return true;
-    }
-    const [rows] = await db.execute(
-      `SELECT locked_by, lease_expires_at FROM whatsapp_sessions WHERE user_id = ? LIMIT 1`,
-      [userId]
-    );
-    if (rows && rows[0] && rows[0].locked_by && rows[0].locked_by !== workerId) {
-      logger.warn({ userId, heldBy: rows[0].locked_by, expiresAt: rows[0].lease_expires_at }, 'Another worker holds active session lease');
-      return false;
-    }
-    return false;
-  } catch (err) {
-    logger.error({ err: err.message, userId }, 'Error checking session lease; failing closed to prevent split-brain session');
-    return false;
-  }
-}
-
-async function releaseSessionLease(userId, workerId) {
-  try {
-    await db.execute(
-      `UPDATE whatsapp_sessions
-       SET locked_by = NULL, lease_expires_at = NULL
-       WHERE user_id = ? AND locked_by = ?`,
-      [userId, workerId]
-    );
-  } catch (err) {
-    logger.warn({ err: err.message, userId }, 'Failed to release session lease');
-  }
-}
-
-/**
- * Retries session lease acquisition with backoff.
- * Smooths rolling deployments on Render where the terminating container hands over to the new container.
- */
-async function acquireSessionLeaseWithRetry(userId, workerId, leaseSeconds = 30, retries = 13, delayMs = 2500) {
-  for (let i = 0; i <= retries; i++) {
-    const acquired = await acquireSessionLease(userId, workerId, leaseSeconds);
-    if (acquired) return true;
-    if (i < retries) {
-      logger.info({ userId, attempt: i + 1, retries }, 'Session lease held by replica; waiting for handover...');
-      await new Promise(r => setTimeout(r, delayMs));
-    }
-  }
-  return false;
-}
+const acquireSessionLease = (userId, workerId, leaseSeconds = 30) =>
+  acquireSessionLeaseWithDeps(userId, workerId, leaseSeconds, { db, logger });
+const releaseSessionLease = (userId, workerId) =>
+  releaseSessionLeaseWithDeps(userId, workerId, { db, logger });
+const acquireSessionLeaseWithRetry = (userId, workerId, leaseSeconds = 30, retries = 13, delayMs = 2500) =>
+  acquireSessionLeaseWithRetryWithDeps(userId, workerId, leaseSeconds, retries, delayMs, { db, logger });
+const destroySocket = (session) =>
+  destroySocketWithDeps({ activeUserRunners, releaseLease: releaseSessionLease, workerId: WORKER_ID }, session);
 
 async function startSession(userId, forceOrOptions = false, waitForReady = true) {
   const { restart, resetAuth } = typeof forceOrOptions === 'object' && forceOrOptions !== null
@@ -1267,22 +978,23 @@ async function queueBotReply(userId, remoteJid, senderPhone, body, convId, sessi
 
   // 2. Enqueue outbound bot/AI reply into message_queue with priority 10
   const queuePayload = JSON.stringify({
-    source: 'ai_assistant',
+    source: options.allowSuppressedConfirmation ? 'opt_out_confirmation' : 'ai_assistant',
     conversation_id: convId || null,
     session_uuid: sessionUuid || null,
     chat_message_id: chatMessageId,
-    type: 'text'
+    type: 'text',
+    ...(options.allowSuppressedConfirmation ? { allow_suppressed_confirmation: true } : {})
   });
 
   const normalizedPhone = senderPhone || String(remoteJid).replace(/@.*$/, '');
   const [queueInsert] = await db.execute(
     `INSERT INTO message_queue (user_id, api_key_id, recipient, normalized_recipient, message_type, body, payload, priority, status)
-     VALUES (?, NULL, ?, ?, 'text', ?, ?, 10, 'queued')`,
-    [userId, remoteJid, normalizedPhone, textBody, queuePayload]
+     VALUES (?, NULL, ?, ?, 'text', ?, ?, ?, 'queued')`,
+    [userId, remoteJid, normalizedPhone, textBody, queuePayload, BOT_SUPERIOR_PRIORITY]
   );
 
   triggerUserQueue(String(userId));
-  logger.info({ userId, convId, chatMessageId, queueId: queueInsert.insertId }, 'Queued autonomous bot reply (priority 10)');
+  logger.info({ userId, convId, chatMessageId, queueId: queueInsert.insertId }, `Queued autonomous bot reply (priority ${BOT_SUPERIOR_PRIORITY})`);
   return { chatMessageId, queueId: queueInsert.insertId };
 }
 
@@ -1326,7 +1038,6 @@ async function handleMessageStatusUpdate(userId, providerMessageId, newStatus, t
   }
 
   // 2. Monotonic state order: queued -> processing -> sent -> delivered -> read
-  // Never downgrade a read message to delivered
   if (msg.status === 'read') {
     return;
   }
@@ -1335,22 +1046,38 @@ async function handleMessageStatusUpdate(userId, providerMessageId, newStatus, t
   }
 
   if (newStatus === 'delivered') {
-    const [res] = await db.execute(
-      `UPDATE message_queue
-       SET status = 'delivered',
-           delivered_at = COALESCE(delivered_at, NOW())
-       WHERE id = ? AND status IN ('queued', 'processing', 'sent')`,
-      [msg.id]
-    );
+    if (msg.delivered_at) return;
+    let res;
+    try {
+      [res] = await db.execute(
+        `UPDATE message_queue
+         SET status = 'delivered',
+             delivered_at = COALESCE(delivered_at, NOW())
+         WHERE id = ? AND status IN ('queued', 'processing', 'sent')`,
+        [msg.id]
+      );
+    } catch (err) {
+      if (!isEnumTruncationError(err)) throw err;
+      [res] = await db.execute(
+        `UPDATE message_queue
+         SET delivered_at = COALESCE(delivered_at, NOW())
+         WHERE id = ? AND delivered_at IS NULL AND status IN ('queued', 'processing', 'sent')`,
+        [msg.id]
+      );
+    }
 
     if (res.affectedRows > 0) {
-      await db.execute(
-        `UPDATE message_logs
-         SET status = 'delivered'
-         WHERE user_id = ? AND recipient = ? AND status IN ('queued', 'sent')
-         ORDER BY id DESC LIMIT 1`,
-        [userId, msg.normalized_recipient || msg.recipient]
-      );
+      try {
+        await db.execute(
+          `UPDATE message_logs
+           SET status = 'delivered'
+           WHERE user_id = ? AND recipient = ? AND status IN ('queued', 'sent')
+           ORDER BY id DESC LIMIT 1`,
+          [userId, msg.normalized_recipient || msg.recipient]
+        );
+      } catch (err) {
+        if (!isEnumTruncationError(err)) throw err;
+      }
 
       await enqueueWebhookEvent(userId, 'message.delivered', {
         message_id: msg.id,
@@ -1361,23 +1088,40 @@ async function handleMessageStatusUpdate(userId, providerMessageId, newStatus, t
       }, msg.id);
     }
   } else if (newStatus === 'read') {
-    const [res] = await db.execute(
-      `UPDATE message_queue
-       SET status = 'read',
-           read_at = COALESCE(read_at, NOW()),
-           delivered_at = COALESCE(delivered_at, NOW())
-       WHERE id = ? AND status IN ('queued', 'processing', 'sent', 'delivered')`,
-      [msg.id]
-    );
+    if (msg.read_at) return;
+    let res;
+    try {
+      [res] = await db.execute(
+        `UPDATE message_queue
+         SET status = 'read',
+             read_at = COALESCE(read_at, NOW()),
+             delivered_at = COALESCE(delivered_at, NOW())
+         WHERE id = ? AND status IN ('queued', 'processing', 'sent', 'delivered')`,
+        [msg.id]
+      );
+    } catch (err) {
+      if (!isEnumTruncationError(err)) throw err;
+      [res] = await db.execute(
+        `UPDATE message_queue
+         SET read_at = COALESCE(read_at, NOW()),
+             delivered_at = COALESCE(delivered_at, NOW())
+         WHERE id = ? AND read_at IS NULL AND status IN ('queued', 'processing', 'sent', 'delivered')`,
+        [msg.id]
+      );
+    }
 
     if (res.affectedRows > 0) {
-      await db.execute(
-        `UPDATE message_logs
-         SET status = 'read'
-         WHERE user_id = ? AND recipient = ? AND status IN ('queued', 'sent', 'delivered')
-         ORDER BY id DESC LIMIT 1`,
-        [userId, msg.normalized_recipient || msg.recipient]
-      );
+      try {
+        await db.execute(
+          `UPDATE message_logs
+           SET status = 'read'
+           WHERE user_id = ? AND recipient = ? AND status IN ('queued', 'sent', 'delivered')
+           ORDER BY id DESC LIMIT 1`,
+          [userId, msg.normalized_recipient || msg.recipient]
+        );
+      } catch (err) {
+        if (!isEnumTruncationError(err)) throw err;
+      }
 
       await enqueueWebhookEvent(userId, 'message.read', {
         message_id: msg.id,
@@ -1407,7 +1151,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
   let caption = null;
   let mediaInfo = null;
 
-  const content = msg.message || {};
+  const content = unwrapEphemeralContent(msg.message);
 
   if (content.conversation) {
     messageType = 'text';
@@ -1515,7 +1259,8 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
         session.lastActivityAt = Date.now();
 
         for (const msg of m.messages) {
-          if (!msg.message || msg.key.remoteJid === 'status@broadcast') continue;
+          const remoteJid = String(msg.key?.remoteJid || '');
+          if (!msg.message || !remoteJid || remoteJid === 'status@broadcast' || remoteJid.endsWith('@newsletter') || remoteJid.endsWith('@broadcast')) continue;
 
           // 0. Sync outgoing messages sent from the physical phone app
           if (msg.key.fromMe) {
@@ -1744,57 +1489,52 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
 
           // 5. Inbound Consent / Opt-Out & Opt-In keyword processing
           const rawText = (norm.body || '').trim().toLowerCase();
-          const OPT_OUT_KEYWORDS = ['stop', 'unsubscribe', 'opt out', 'optout', 'cancel', 'quit', 'arretez', 'alto'];
-          const OPT_IN_KEYWORDS = ['start', 'unstop', 'subscribe', 'commencer'];
+          const OPT_OUT_KEYWORDS = OPT_OUT_COMMANDS;
+          const OPT_IN_KEYWORDS = OPT_IN_COMMANDS;
 
-          if (OPT_OUT_KEYWORDS.includes(rawText)) {
-            const senderDigits = senderPhone;
-            if (senderDigits) {
+          const isGroupMessage = String(msg.key.remoteJid || '').endsWith('@g.us');
+          const optSenderPhone = (isGroupMessage && msg.key.participant)
+            ? await resolveJidToPhone(userId, msg.key.participant, session)
+            : senderPhone;
+
+          const envAdminPhonesList = Number(userId) === 1 && process.env.ADMIN_WHITELIST_PHONES
+            ? process.env.ADMIN_WHITELIST_PHONES.split(',').map(s => s.trim()).filter(Boolean)
+            : [];
+
+          // Gated opt-out/opt-in & lazy admin self-heal:
+          // - Normal messages only run 1 indexed recipient_suppressions lookup (0 users/ai_agent_settings queries).
+          // - Only /stop, /start, or an existing suppression row triggers full owner/admin verification.
+          const optResult = await handleInboundOptAndSelfHeal({
+            db,
+            logger,
+            userId,
+            sessionPhone: session.phone,
+            remoteJid: msg.key.remoteJid,
+            senderPhone: optSenderPhone,
+            rawText,
+            envAdminPhones: envAdminPhonesList,
+            sendConfirmation: async (replyText, { allowSuppressed } = {}) => {
               try {
-                await db.execute(
-                  `INSERT INTO recipient_suppressions (user_id, phone, normalized_phone, reason, source)
-                   VALUES (?, ?, ?, 'opt_out', 'inbound_stop')
-                   ON DUPLICATE KEY UPDATE reason = VALUES(reason), source = VALUES(source)`,
-                  [userId, senderDigits, senderDigits]
+                await queueBotReply(
+                  userId,
+                  msg.key.remoteJid,
+                  optSenderPhone,
+                  replyText,
+                  conversationId,
+                  currentSessionUuid,
+                  'AI Assistant',
+                  { allowSuppressedConfirmation: Boolean(allowSuppressed) }
                 );
-                await db.execute(
-                  'UPDATE contacts SET opt_in = 0 WHERE user_id = ? AND (phone = ? OR normalized_phone = ?)',
-                  [userId, senderDigits, senderDigits]
-                );
-                await db.execute(
-                  `UPDATE message_queue
-                   SET status = 'cancelled', error_message = 'Recipient opted out via inbound keyword'
-                   WHERE user_id = ? AND status = 'queued' AND (recipient = ? OR normalized_recipient = ?)`,
-                  [userId, senderDigits, senderDigits]
-                );
-                logger.info({ userId, phone: senderDigits }, 'Processed inbound opt-out command');
-              } catch (err) {
-                logger.error({ err: err.message, userId }, 'Failed to record inbound opt-out');
+              } catch (replyErr) {
+                logger.warn({ replyErr: replyErr.message, userId }, 'Failed to queue opt-out/opt-in confirmation reply');
               }
             }
-            continue; // Do NOT evaluate chatbot rules on opt-out commands
-          }
-
-          if (OPT_IN_KEYWORDS.includes(rawText)) {
-            const senderDigits = senderPhone;
-            if (senderDigits) {
-              try {
-                await db.execute(
-                  'DELETE FROM recipient_suppressions WHERE user_id = ? AND (normalized_phone = ? OR phone = ?)',
-                  [userId, senderDigits, senderDigits]
-                );
-                await db.execute(
-                  'UPDATE contacts SET opt_in = 1 WHERE user_id = ? AND (phone = ? OR normalized_phone = ?)',
-                  [userId, senderDigits, senderDigits]
-                );
-                logger.info({ userId, phone: senderDigits }, 'Processed inbound opt-in command');
-              } catch (err) {
-                logger.error({ err: err.message, userId }, 'Failed to record inbound opt-in');
-              }
+          });
+          if (optResult.handled) {
+            if (optResult.action === 'opt_out') {
+              logger.info({ userId, phone: optSenderPhone }, 'Processed inbound opt-out command');
             }
-            if (!isWakeupTrigger(rawText)) {
-              continue;
-            }
+            continue;
           }
 
           // Pre-fetch or auto-provision AI agent settings directly from DB (no silent support-mode fallback override)
@@ -1840,47 +1580,39 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
             ? Number(aiSettings.enabled ?? 1) === 1
             : (Number(aiSettings.enabled ?? 1) === 1 && Number(aiSettings.auto_reply_enabled ?? 1) === 1);
 
-          // Fetch user-isolated keys from ai_provider_keys table
+          // Fetch user-isolated keys from ai_provider_keys table (priority ASC) + last-resort legacy/env keys
+          const canUseGlobalAiFallback = process.env.ALLOW_GLOBAL_AI_FALLBACK === 'true' || Number(userId) === 1;
+          let providerKeyRows = [];
           try {
             const [pKeys] = await db.execute(
-              'SELECT provider, api_key, model, endpoint FROM ai_provider_keys WHERE user_id = ? AND is_active = 1 ORDER BY priority ASC, id ASC',
+              'SELECT id, provider, label, api_key, model, endpoint, priority FROM ai_provider_keys WHERE user_id = ? AND is_active = 1 ORDER BY priority ASC, id ASC',
               [userId]
             );
-            if (pKeys && pKeys.length > 0) {
-              for (const pk of pKeys) {
-                const prov = (pk.provider || '').toLowerCase();
-                const decryptedKey = decryptCredential(pk.api_key);
-                if (prov === 'gemini' && !aiSettings.gemini_api_key && decryptedKey) {
-                  aiSettings.gemini_api_key = decryptedKey;
-                  if (pk.model) aiSettings.gemini_model = pk.model;
-                } else if (prov === 'groq' && !aiSettings.groq_api_key && decryptedKey) {
-                  aiSettings.groq_api_key = decryptedKey;
-                  if (pk.model) aiSettings.groq_model = pk.model;
-                } else if ((prov === 'custom' || prov === 'openrouter') && !aiSettings.custom_api_key && decryptedKey) {
-                  aiSettings.custom_api_key = decryptedKey;
-                  if (pk.model) aiSettings.custom_model = pk.model;
-                  if (pk.endpoint) aiSettings.custom_endpoint = pk.endpoint;
-                }
-              }
-            }
+            if (Array.isArray(pKeys)) providerKeyRows = pKeys;
           } catch (kErr) {
             logger.warn({ err: kErr.message }, '[Worker] Failed to query ai_provider_keys fallback');
           }
 
-          // SEC-10: Restrict shared server AI credentials.
-          // In multi-tenant environments, standard users must not consume the host server's AI quota.
-          // Only the instance admin/owner (userId === 1) or deployments explicitly opting in via ALLOW_GLOBAL_AI_FALLBACK may use global keys.
-          const canUseGlobalAiFallback = process.env.ALLOW_GLOBAL_AI_FALLBACK === 'true' || Number(userId) === 1;
-          if (canUseGlobalAiFallback && !aiSettings.gemini_api_key && process.env.GEMINI_API_KEY) {
-            aiSettings.gemini_api_key = process.env.GEMINI_API_KEY;
+          aiSettings.provider_keys = buildOrderedProviderKeys({
+            rows: providerKeyRows,
+            aiSettings,
+            envKeys: process.env,
+            canUseGlobalAiFallback,
+          });
+
+          // Keep top-priority key populated on legacy fields for presence checks
+          if (aiSettings.provider_keys.gemini[0]) {
+            aiSettings.gemini_api_key = aiSettings.provider_keys.gemini[0].apiKey;
+            if (aiSettings.provider_keys.gemini[0].model) aiSettings.gemini_model = aiSettings.provider_keys.gemini[0].model;
           }
-          if (canUseGlobalAiFallback && !aiSettings.groq_api_key && process.env.GROQ_API_KEY) {
-            aiSettings.groq_api_key = process.env.GROQ_API_KEY;
+          if (aiSettings.provider_keys.groq[0]) {
+            aiSettings.groq_api_key = aiSettings.provider_keys.groq[0].apiKey;
+            if (aiSettings.provider_keys.groq[0].model) aiSettings.groq_model = aiSettings.provider_keys.groq[0].model;
           }
-          if (canUseGlobalAiFallback && !aiSettings.custom_api_key && (process.env.CUSTOM_API_KEY || process.env.OPENROUTER_API_KEY)) {
-            aiSettings.custom_api_key = process.env.CUSTOM_API_KEY || process.env.OPENROUTER_API_KEY;
-            if (process.env.CUSTOM_MODEL) aiSettings.custom_model = process.env.CUSTOM_MODEL;
-            if (process.env.CUSTOM_ENDPOINT) aiSettings.custom_endpoint = process.env.CUSTOM_ENDPOINT;
+          if (aiSettings.provider_keys.custom[0]) {
+            aiSettings.custom_api_key = aiSettings.provider_keys.custom[0].apiKey;
+            if (aiSettings.provider_keys.custom[0].model) aiSettings.custom_model = aiSettings.provider_keys.custom[0].model;
+            if (aiSettings.provider_keys.custom[0].endpoint) aiSettings.custom_endpoint = aiSettings.provider_keys.custom[0].endpoint;
           }
           const ownerName = (aiSettings?.owner_name || '').trim() || 'the owner';
 
@@ -1921,7 +1653,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
           if (norm.messageType === 'audio' && !feedbackHandled && isAiActive) {
             const voiceConfig = normalizeVoiceConfig(toolsConfig?.voice_stt);
             if (voiceConfig.enabled) {
-              const audioMsg = msg.message?.audioMessage || msg.message?.ephemeralMessage?.message?.audioMessage || {};
+              const audioMsg = unwrapEphemeralContent(msg.message)?.audioMessage || norm.payload?.media || {};
               const reportedSeconds = audioMsg.seconds ?? null;
               if (reportedSeconds !== null && Number(reportedSeconds) > voiceConfig.maxSeconds) {
                 logger.warn({ userId, senderPhone, seconds: reportedSeconds, maxSeconds: voiceConfig.maxSeconds }, 'Voice note exceeds maxSeconds limit; skipping download');
@@ -2086,8 +1818,9 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                     const conv = convCheck[0];
                     if (conv.status === 'open' && conv.bot_paused !== 1 && Number(conv.consecutive_bot_replies || 0) < 8) {
                       
-                      // Step A: Dispatch to 2.5s sliding debouncer to consolidate rapid fragmented messages
+                      // Step A: Dispatch to sliding debouncer (fast-path for owner in Personal mode)
                       globalDebouncer.enqueue(userId, msg.key.remoteJid, {
+                        participant: msg.key.participant || '',
                         text: rawInboundText,
                         norm,
                         msg,
@@ -2147,23 +1880,6 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
 
                           let replyText = null;
                           try {
-                            // Check for active pending draft in this conversation (for 2-phase confirmation routing)
-                            let pendingAction = null;
-                            try {
-                              const [actionRows] = await db.execute(
-                                `SELECT id, action_code, tool_slug, preview_summary, status
-                                 FROM ai_pending_actions
-                                 WHERE user_id = ? AND conversation_id = ? AND status = 'pending' AND expires_at > NOW()
-                                 ORDER BY id DESC LIMIT 1`,
-                                [userId, conv.id]
-                              );
-                              if (actionRows && actionRows.length > 0) {
-                                pendingAction = actionRows[0];
-                              }
-                            } catch (actionErr) {
-                              console.warn('[Server] Failed to query pending actions:', actionErr.message);
-                            }
-
                             // AI Security Guard: Input sanitization & anti-injection shield
                             consolidatedText = sanitizeInput(consolidatedText);
                             const injectionCheck = detectJailbreakOrInjection(consolidatedText);
@@ -2185,30 +1901,105 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                               return;
                             }
 
-                            // Dynamic Intent Routing & Adaptive Tool Composition
-                            const activeAgentMode = isPersonalMode ? 'personal' : 'support';
+                            // Parallelize independent user_id-scoped DB reads
+                            const callerRolePromise = (async () => {
+                              let callerRole = 'guest';
+                              if (isAdminCaller) {
+                                callerRole = 'admin';
+                              } else {
+                                const last10 = cleanPhone.length >= 10 ? cleanPhone.slice(-10) : null;
+                                const suffixClause = last10 !== null
+                                  ? ' OR (CHAR_LENGTH(normalized_phone) >= 10 AND RIGHT(normalized_phone, 10) = ?)'
+                                  : '';
+                                const suffixParams = last10 !== null ? [last10] : [];
+                                const [custRows] = await db.execute(
+                                  `SELECT id FROM contacts WHERE user_id = ? AND (phone = ? OR normalized_phone = ?${suffixClause}) LIMIT 1`,
+                                  [userId, senderPhone, senderPhone, ...suffixParams]
+                                );
+                                if (custRows && custRows.length > 0) {
+                                  callerRole = 'customer';
+                                }
+                              }
+                              return callerRole;
+                            })();
+
+                            const {
+                              activeAgentMode,
+                              pendingAction,
+                              allUserTools,
+                              relevantChunks,
+                              userFacts,
+                              relevantTrainingExamples,
+                              callerRole
+                            } = await loadInboundAiContext({
+                              db,
+                              userId,
+                              conversationId: conv.id,
+                              senderPhone,
+                              consolidatedText,
+                              isPersonalMode,
+                              isAdminCaller,
+                              loadUserTools: UniversalToolsRegistry.loadUserTools,
+                              retrieveRelevantKnowledge,
+                              loadUserFacts: ChatFactMemory.loadUserFacts,
+                              getRelevantTrainingExamples,
+                              resolveCallerRole: () => callerRolePromise
+                            });
+
+                            const earlyToolsContext = {
+                              db,
+                              userId,
+                              conversationId: conv.id,
+                              callerPhone: senderPhone,
+                              callerJid: msg.key.remoteJid,
+                              callerName: conv.contact_name || msg.pushName || 'User',
+                              callerRole,
+                              isAdminCaller,
+                              agentMode: activeAgentMode,
+                              ownerName: (aiSettings.owner_name || '').trim() || 'the owner',
+                              ownerNotifyPhones: adminPhones,
+                              triggerQueue: triggerUserQueue,
+                              sessionUuid: activeSessionUuid,
+                              toolsConfig
+                            };
+
+                            const pendingClarification = await handlePendingClarificationOrHelp({
+                              db,
+                              userId,
+                              conversationId: conv.id,
+                              activeAgentMode,
+                              pendingAction,
+                              consolidatedText,
+                              tools: allUserTools,
+                              toolsContext: earlyToolsContext
+                            });
+
+                            if (pendingClarification.handled && pendingClarification.replyText) {
+                              replyText = pendingClarification.replyText;
+                            } else {
+                              const reminderCmd = await handleReminderChatCommand({
+                                db,
+                                userId,
+                                conversationId: conv.id,
+                                activeAgentMode,
+                                isAdminCaller,
+                                pendingAction,
+                                consolidatedText,
+                                callerJid: msg.key.remoteJid,
+                                callerPhone: senderPhone
+                              });
+                              if (reminderCmd.handled && reminderCmd.replyText) {
+                                replyText = reminderCmd.replyText;
+                              } else {
                             const detectedIntents = await detectIntents(consolidatedText, { pendingAction });
-                            const allUserTools = await UniversalToolsRegistry.loadUserTools(userId, db, activeAgentMode);
                             const { activeIntents, filteredTools, skillDirectives } = composeSkillsAndTools(detectedIntents, allUserTools, isPersonalMode, {
                               pendingAction,
                               agentMode: activeAgentMode,
-                              callerRole: isAdminCaller ? 'admin' : 'guest',
+                              callerRole,
                               userMessage: consolidatedText,
                               ownerName: aiSettings.owner_name || '',
                               ownerEmail: aiSettings.owner_email || ''
                             });
-                            if (isPersonalMode && !isAdminCaller && !filteredTools.some(t => t.tool_slug === 'notify_owner')) {
-                              filteredTools.push(NOTIFY_OWNER_TOOL_DEF);
-                            }
-
-                            // In Personal Assistant mode, business customer support knowledge base retrieval is strictly banned/disabled!
-                            const relevantChunks = isPersonalMode ? [] : await retrieveRelevantKnowledge(db, userId, consolidatedText, 3, 0.15);
-                            const userFacts = isPersonalMode
-                              ? await ChatFactMemory.loadUserFacts(db, userId, senderPhone, consolidatedText, { contactOnly: !isAdminCaller })
-                              : { factsText: '' };
-                            const relevantTrainingExamples = (!isPersonalMode || isAdminCaller)
-                              ? await getRelevantTrainingExamples(db, userId, consolidatedText, 2)
-                              : [];
                             const currentDateTime = new Date().toLocaleString('en-US', {
                               timeZone: process.env.APP_TIMEZONE || 'UTC',
                               dateStyle: 'full',
@@ -2247,29 +2038,12 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                               }
                             );
 
-                            let callerRole = 'guest';
-                            if (isAdminCaller) {
-                              callerRole = 'admin';
-                            } else {
-                              const last10 = cleanPhone.length >= 10 ? cleanPhone.slice(-10) : null;
-                              const suffixClause = last10 !== null
-                                ? ' OR (CHAR_LENGTH(normalized_phone) >= 10 AND RIGHT(normalized_phone, 10) = ?)'
-                                : '';
-                              const suffixParams = last10 !== null ? [last10] : [];
-                              const [custRows] = await db.execute(
-                                `SELECT id FROM contacts WHERE user_id = ? AND (phone = ? OR normalized_phone = ?${suffixClause}) LIMIT 1`,
-                                [userId, senderPhone, senderPhone, ...suffixParams]
-                              );
-                              if (custRows && custRows.length > 0) {
-                                callerRole = 'customer';
-                              }
-                            }
-
                             const toolsContext = {
                               db,
                               userId,
                               conversationId: conv.id,
                               callerPhone: senderPhone,
+                              callerJid: msg.key.remoteJid,
                               callerName: contactName,
                               callerRole,
                               isAdminCaller,
@@ -2280,12 +2054,15 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                                 const jid = String(targetPhone).includes('@') ? String(targetPhone) : `${String(targetPhone).replace(/[^\d]/g, '')}@s.whatsapp.net`;
                                 await sock.sendMessage(jid, { text });
                               },
+                              triggerQueue: triggerUserQueue,
                               sessionUuid: activeSessionUuid,
                               toolsConfig,
                               scopedTools: filteredTools
                             };
 
                             replyText = await generateAiReply(aiSettings, systemPrompt, userMessage, historyTurns, toolsContext);
+                              }
+                            }
                           } finally {
                             await stopTyping();
                           }
@@ -2305,8 +2082,24 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                           }
                         } catch (debouncedErr) {
                           logger.error({ debouncedErr: debouncedErr.message, userId }, 'Error executing debounced AI reply');
+                          if (providerFallbackTracker.shouldSend(userId, conv.id)) {
+                            try {
+                              await queueBotReply(
+                                userId,
+                                msg.key.remoteJid,
+                                senderPhone,
+                                PROVIDER_FAILURE_FALLBACK_TEXT,
+                                conv.id,
+                                conv.session_uuid || null,
+                                'AI Assistant',
+                                { incrementConsecutive: false }
+                              );
+                            } catch (fbErr) {
+                              logger.warn({ fbErr: fbErr.message, userId }, 'Failed to queue provider failure fallback reply');
+                            }
+                          }
                         }
-                      });
+                      }, resolveDebounceOptions({ isPersonalMode, isAdminCaller }));
 
                       aiHandled = true;
                     }
@@ -2369,8 +2162,8 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
 
             const payload = JSON.stringify({ source: 'chatbot', rule_id: matchedRule.id, type: 'text' });
             await db.execute(
-              `INSERT INTO message_queue (user_id, api_key_id, recipient, message_type, body, payload, priority) VALUES (?, NULL, ?, 'text', ?, ?, 5)`,
-              [userId, msg.key.remoteJid, matchedRule.reply_text, payload]
+              `INSERT INTO message_queue (user_id, api_key_id, recipient, message_type, body, payload, priority) VALUES (?, NULL, ?, 'text', ?, ?, ?)`,
+              [userId, msg.key.remoteJid, matchedRule.reply_text, payload, CAMPAIGN_NORMAL_PRIORITY]
             );
           }
         }
@@ -2389,10 +2182,9 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
           if (!providerMessageId) continue;
 
           // Baileys WAMessageStatus: 3 = DELIVERY_ACK, 4 = READ, 5 = PLAYED
-          if (status === 3 || status === 'DELIVERY_ACK') {
-            await handleMessageStatusUpdate(userId, providerMessageId, 'delivered', item.update?.messageTimestamp);
-          } else if (status === 4 || status === 5 || status === 'READ' || status === 'PLAYED') {
-            await handleMessageStatusUpdate(userId, providerMessageId, 'read', item.update?.messageTimestamp);
+          const mappedStatus = mapBaileysStatus(status);
+          if (mappedStatus) {
+            await handleMessageStatusUpdate(userId, providerMessageId, mappedStatus, item.update?.messageTimestamp);
           }
         }
       } catch (err) {
@@ -2438,179 +2230,10 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
   return session;
 }
 
-async function safelyCleanupAttachment(message, payload) {
-  try {
-    const attachment = payload?.attachment;
-    if (!attachment?.is_temp || !attachment.path) {
-      return;
-    }
-
-    const attachmentPath = resolve(attachment.path);
-    if (!existsSync(attachmentPath)) {
-      return;
-    }
-
-    const filename = basename(attachmentPath);
-
-    // 1. If part of an active campaign, retain media until campaign finishes or cancels
-    if (payload?.campaign_id) {
-      const [campRows] = await db.execute(
-        `SELECT status FROM campaigns WHERE id = ? LIMIT 1`,
-        [payload.campaign_id]
-      );
-      if (campRows[0] && ['queued', 'processing', 'running'].includes(campRows[0].status)) {
-        return;
-      }
-    }
-
-    // 2. Check if any other queued or processing messages still reference this attachment
-    const [activeRows] = await db.execute(
-      `SELECT id FROM message_queue
-       WHERE id != ?
-         AND status IN ('queued', 'processing')
-         AND (payload LIKE ? OR payload LIKE ?)
-       LIMIT 1`,
-      [message.id, `%${filename}%`, `%${attachment.path.replace(/\\/g, '\\\\')}%`]
-    );
-    if (activeRows.length > 0) {
-      return;
-    }
-
-    // 3. Decrement or check media_assets record reference count
-    try {
-      const [assetRows] = await db.execute(
-        `SELECT id, reference_count FROM media_assets
-         WHERE file_path = ? OR storage_key = ? OR file_path LIKE ?
-         LIMIT 1`,
-        [attachment.path, filename, `%${filename}`]
-      );
-      if (assetRows.length > 0) {
-        const asset = assetRows[0];
-        if (asset.reference_count > 1) {
-          await db.execute(
-            `UPDATE media_assets SET reference_count = reference_count - 1 WHERE id = ?`,
-            [asset.id]
-          );
-          return;
-        }
-        await db.execute(`DELETE FROM media_assets WHERE id = ?`, [asset.id]);
-      }
-    } catch (_) {}
-
-    // No active references left: safely delete file
-    await rm(attachmentPath, { force: true });
-    logger.info({ path: attachmentPath }, 'Ephemeral media cleaned up safely.');
-  } catch (err) {
-    logger.warn({ err: err.message }, 'Failed during safe media cleanup');
-  }
-}
-
-async function cleanupExpiredLeases() {
-  try {
-    await db.execute(
-      `UPDATE message_queue
-       SET status = 'failed', locked_at = NULL, locked_by = NULL,
-           error_message = COALESCE(error_message, 'Worker lease expired after the final delivery attempt.')
-       WHERE status = 'processing'
-         AND (locked_at IS NULL OR locked_at < DATE_SUB(NOW(), INTERVAL 5 MINUTE))
-         AND attempts >= max_attempts`
-    );
-
-    // Expired leases that were in-flight with an assigned provider_message_id
-    // are rescheduled with a 15-second reconciliation window instead of being blindly resent
-    await db.execute(
-      `UPDATE message_queue
-       SET status = 'queued', locked_at = NULL, locked_by = NULL,
-           available_at = DATE_ADD(NOW(), INTERVAL 15 SECOND),
-           error_message = 'Worker lease expired while in-flight; marked as uncertain for reconciliation.'
-       WHERE status = 'processing'
-         AND (locked_at IS NULL OR locked_at < DATE_SUB(NOW(), INTERVAL 5 MINUTE))
-         AND provider_message_id IS NOT NULL
-         AND attempts < max_attempts`
-    );
-
-    const [expiredRows] = await db.execute(
-      `UPDATE message_queue
-       SET status = 'queued', locked_at = NULL, locked_by = NULL,
-           error_message = COALESCE(error_message, 'Worker lease expired; message returned to the retry queue.')
-       WHERE status = 'processing'
-         AND (locked_at IS NULL OR locked_at < DATE_SUB(NOW(), INTERVAL 5 MINUTE))
-         AND provider_message_id IS NULL
-         AND attempts < max_attempts`
-    );
-    if (expiredRows.affectedRows > 0) {
-      logger.warn({ count: expiredRows.affectedRows }, 'Expired worker leases returned to the retry queue');
-    }
-  } catch (err) {
-    logger.warn({ err: err.message }, 'Failed during expired worker lease cleanup');
-  }
-}
-
-async function claimNextMessage(userId = null) {
-  await cleanupExpiredLeases();
-
-  // Atomic transaction claim with FOR UPDATE SKIP LOCKED
-  const conn = await db.getConnection();
-  try {
-    await conn.beginTransaction();
-
-    const userClause = (userId !== null && userId !== undefined) ? 'AND user_id = ?' : '';
-    const queryParams = (userId !== null && userId !== undefined) ? [userId] : [];
-
-    const [rows] = await conn.execute(
-      `SELECT * FROM message_queue
-       WHERE status = 'queued'
-         AND available_at <= NOW()
-         ${userClause}
-       ORDER BY priority DESC, available_at ASC, id ASC
-       LIMIT 1
-       FOR UPDATE SKIP LOCKED`,
-      queryParams
-    );
-
-    if (!rows || rows.length === 0) {
-      await conn.commit();
-      return null;
-    }
-
-    const message = rows[0];
-
-    await conn.execute(
-      `UPDATE message_queue
-       SET status = 'processing',
-           locked_at = NOW(),
-           locked_by = ?,
-           attempts = attempts + 1
-       WHERE id = ?`,
-      [WORKER_ID, message.id]
-    );
-
-    await conn.commit();
-
-    message.status = 'processing';
-    message.locked_by = WORKER_ID;
-    message.locked_at = new Date();
-    message.attempts = (Number(message.attempts) || 0) + 1;
-
-    return message;
-  } catch (error) {
-    try {
-      await conn.rollback();
-    } catch (_) {}
-    throw error;
-  } finally {
-    conn.release();
-  }
-}
-
-async function releaseMessageToQueue(message) {
-  await db.execute(
-    `UPDATE message_queue
-     SET status = 'queued', locked_at = NULL, locked_by = NULL
-     WHERE id = ?`,
-    [message.id]
-  );
-}
+const safelyCleanupAttachment = (message, payload) => cleanupAttachmentWithDeps({ db, logger }, message, payload);
+const cleanupExpiredLeases = () => cleanupExpiredLeasesWithDeps({ db, logger });
+const claimNextMessage = (userId = null) => claimNextMessageWithDeps({ db, logger, workerId: WORKER_ID }, userId);
+const releaseMessageToQueue = (message) => releaseMessageToQueueWithDeps({ db }, message);
 
 async function sendQueuedMessage(message) {
   let payload = {};
@@ -2707,7 +2330,8 @@ async function sendQueuedMessage(message) {
       }
       if (campRows[0].status === 'paused') {
         logger.info({ messageId: message.id, campaignId: payload.campaign_id }, 'Campaign is paused; deferring message send.');
-        await db.execute('UPDATE message_queue SET status = "queued", locked_at = NULL, locked_by = NULL, available_at = DATE_ADD(NOW(), INTERVAL 30 SECOND) WHERE id = ?', [message.id]);
+        // Do not burn delivery attempts while campaign is paused.
+        await db.execute('UPDATE message_queue SET status = "queued", attempts = GREATEST(attempts - 1, 0), locked_at = NULL, locked_by = NULL, available_at = DATE_ADD(NOW(), INTERVAL 30 SECOND) WHERE id = ?', [message.id]);
         return;
       }
     }
@@ -2721,14 +2345,23 @@ async function sendQueuedMessage(message) {
   }
 
   // 3. Final dispatch boundary consent / suppression check
-  const isSuppressed = await isRecipientSuppressedInDb(message.user_id, recipient.normalizedTo);
+  const allowSuppressedConfirmation =
+    (message.api_key_id === null || message.api_key_id === undefined) &&
+    payload?.source === 'opt_out_confirmation' &&
+    payload?.allow_suppressed_confirmation === true;
+  const isSuppressed = allowSuppressedConfirmation
+    ? false
+    : await isRecipientSuppressedInDb(message.user_id, recipient.normalizedTo);
   if (isSuppressed) {
     logger.warn({ userId: message.user_id, recipient: recipient.normalizedTo }, 'Recipient is suppressed or opted out; cancelling message.');
     await markMessageFailed(message, 'Recipient opted out or suppressed.', recipient.normalizedTo);
     return;
   }
 
-  await new Promise((resolve) => setTimeout(resolve, SEND_DELAY_MS));
+  const skipPacing = await shouldSkipQueuePacing(db, message, payload, recipient.normalizedTo);
+  if (!skipPacing) {
+    await new Promise((resolve) => setTimeout(resolve, SEND_DELAY_MS));
+  }
 
   if (!recipient.isGroup && !recipient.isLid && typeof session.sock.onWhatsApp === 'function') {
     const verified = await verifyRecipientLookup(session.sock, recipient.jid, recipient.normalizedTo);
@@ -2811,6 +2444,21 @@ async function sendQueuedMessage(message) {
     'SELECT status, provider_message_id, delivered_at, read_at FROM message_queue WHERE id = ? LIMIT 1',
     [message.id]
   );
+  if (currentQueueStatus[0] && currentQueueStatus[0].status === 'cancelled') {
+    logger.info({ messageId: message.id }, 'Message was cancelled during pacing/humanize delay; aborting send.');
+    return;
+  }
+  if (payload?.campaign_id) {
+    const [campNow] = await db.execute('SELECT status FROM campaigns WHERE id = ? LIMIT 1', [payload.campaign_id]);
+    if (campNow?.[0]?.status === 'cancelled') {
+      await db.execute('UPDATE message_queue SET status = "cancelled", error_message = "Campaign was cancelled" WHERE id = ?', [message.id]);
+      return;
+    }
+    if (campNow?.[0]?.status === 'paused') {
+      await db.execute('UPDATE message_queue SET status = "queued", attempts = GREATEST(attempts - 1, 0), locked_at = NULL, locked_by = NULL, available_at = DATE_ADD(NOW(), INTERVAL 30 SECOND) WHERE id = ?', [message.id]);
+      return;
+    }
+  }
   if (currentQueueStatus[0] && ['sent', 'delivered', 'read'].includes(currentQueueStatus[0].status)) {
     logger.info({ messageId: message.id, status: currentQueueStatus[0].status }, 'Message already confirmed via async receipt reconciliation; skipping redundant resend.');
     return;
@@ -3053,7 +2701,7 @@ async function processWebhookQueueOnce() {
         const placeholders = jobIds.map(() => '?').join(',');
         await conn.execute(
           `UPDATE webhook_queue
-           SET status = 'processing', locked_at = NOW(), locked_by = ?
+           SET status = 'processing', locked_at = NOW(), locked_by = ?, attempts = attempts + 1
            WHERE id IN (${placeholders})`,
           [WORKER_ID, ...jobIds]
         );
@@ -3095,31 +2743,48 @@ async function sendWebhook(userId, payload) {
 
 async function markMessageSent(message, result, normalizedTo) {
   const response = JSON.stringify({ ok: true, messageId: result?.key?.id || null, normalizedTo });
-  await db.execute(
+  // Monotonic guard: provider_message_id is persisted before sending, so a
+  // delivered/read receipt can land while this send is still in flight.
+  // Never downgrade it back to 'sent', and never null-wipe the provider ID.
+  const [updateResult] = await db.execute(
     `UPDATE message_queue
-     SET status = 'sent', normalized_recipient = ?, sent_at = NOW(), provider_message_id = ?,
+     SET status = 'sent', normalized_recipient = ?, sent_at = NOW(),
+         provider_message_id = COALESCE(?, provider_message_id),
          provider_response = ?, error_message = NULL, locked_at = NULL, locked_by = NULL
-     WHERE id = ?`,
+     WHERE id = ? AND status IN ('queued', 'processing')`,
     [normalizedTo, result?.key?.id || null, response, message.id]
   );
-  await db.execute(
-    `INSERT INTO message_logs (user_id, recipient, message_preview, status, provider_response)
-     VALUES (?, ?, ?, 'sent', ?)`,
-    [message.user_id, normalizedTo, String(message.body).slice(0, 255), response]
-  );
-  await sendWebhook(message.user_id, {
-    event: 'message.sent',
-    message_id: message.id,
-    to: normalizedTo,
-    provider_message_id: result?.key?.id || null
-  });
+  if (!updateResult?.affectedRows) {
+    // Already sent/delivered/read (or cancelled/failed): fill gaps only.
+    await db.execute(
+      `UPDATE message_queue
+       SET provider_message_id = COALESCE(provider_message_id, ?),
+           sent_at = COALESCE(sent_at, NOW()),
+           normalized_recipient = COALESCE(normalized_recipient, ?)
+       WHERE id = ? AND status IN ('sent', 'delivered', 'read')`,
+      [result?.key?.id || null, normalizedTo, message.id]
+    ).catch(() => {});
+  } else {
+    await db.execute(
+      `INSERT INTO message_logs (user_id, recipient, message_preview, status, provider_response)
+       VALUES (?, ?, ?, 'sent', ?)`,
+      [message.user_id, normalizedTo, String(message.body).slice(0, 255), response]
+    );
+    await sendWebhook(message.user_id, {
+      event_id: `evt_sent_${message.id}`,
+      event: 'message.sent',
+      message_id: message.id,
+      to: normalizedTo,
+      provider_message_id: result?.key?.id || null
+    });
+  }
 
   // Link WhatsApp provider message ID to native chat_messages for live delivery & read receipts
   try {
     const payload = message.payload ? (typeof message.payload === 'string' ? JSON.parse(message.payload) : message.payload) : null;
     if (payload?.chat_message_id && result?.key?.id) {
       await db.execute(
-        'UPDATE chat_messages SET wa_message_id = ?, status = "sent" WHERE id = ? AND user_id = ?',
+        'UPDATE chat_messages SET wa_message_id = ?, status = CASE WHEN status IN ("delivered", "read") THEN status ELSE "sent" END WHERE id = ? AND user_id = ?',
         [result.key.id, payload.chat_message_id, message.user_id]
       );
     }
@@ -3139,8 +2804,7 @@ async function markMessageFailed(message, error, normalizedTo = null, isUncertai
   const isPermanent = errString.includes('not registered') ||
     errString.includes('Invalid recipient') ||
     errString.includes('opted out') ||
-    errString.includes('missing from storage') ||
-    errString.includes('invalid');
+    errString.includes('missing from storage');
   const finalFail = isPermanent || attempts >= maxAttempts;
   const nextStatus = finalFail ? 'failed' : 'queued';
   const baseDelay = Math.min(300, 5 * Math.pow(2, Math.max(0, attempts - 1)));
@@ -3166,6 +2830,7 @@ async function markMessageFailed(message, error, normalizedTo = null, isUncertai
       [message.user_id, normalizedTo || message.recipient, String(message.body).slice(0, 255), error]
     );
     await sendWebhook(message.user_id, {
+      event_id: `evt_failed_${message.id}`,
       event: 'message.failed',
       message_id: message.id,
       to: normalizedTo || message.recipient,
@@ -3866,8 +3531,8 @@ app.post('/sessions/:userId/send', async (req, res) => {
     const payload = JSON.stringify({ source: 'direct_send', type: 'text' });
     const [insertResult] = await db.execute(
       `INSERT INTO message_queue (user_id, api_key_id, recipient, normalized_recipient, message_type, body, payload, priority, status)
-       VALUES (?, NULL, ?, ?, 'text', ?, ?, 10, 'queued')`,
-      [req.params.userId, recipient.jid, recipient.normalizedTo, message, payload]
+       VALUES (?, NULL, ?, ?, 'text', ?, ?, ?, 'queued')`,
+      [req.params.userId, recipient.jid, recipient.normalizedTo, message, payload, BOT_SUPERIOR_PRIORITY]
     );
     const queueId = insertResult.insertId;
 
@@ -3927,17 +3592,22 @@ async function startWorker() {
     logger.warn({ err: err.message }, 'Failed to pre-load sessions from database on worker startup');
   }
 
+  let reminderScheduler = null;
   const server = app.listen(PORT, '127.0.0.1', () => {
     console.info(`[worker] listener=http://127.0.0.1:${PORT} health_route=GET /health database=ready`);
     // Adaptive queue polling loop (legacy compatibility: setInterval(processQueueOnce, QUEUE_POLL_MS))
     scheduleNextQueuePoll(0);
     setInterval(processWebhookQueueOnce, QUEUE_POLL_MS);
+    reminderScheduler = startReminderScheduler({ db, triggerUserQueue, logger });
   });
   attachClientErrorDiagnostics(server, logger);
 
   // DIST-04: Graceful shutdown hook - flush in-flight debouncer, back up sessions, and release leases before exit
   const handleGracefulShutdown = async (signal) => {
     logger.info({ signal }, 'Received termination signal, starting graceful shutdown...');
+    try {
+      reminderScheduler?.stop();
+    } catch (e) {}
     try {
       await globalDebouncer.flushAll();
     } catch (e) {}

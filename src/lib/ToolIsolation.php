@@ -61,34 +61,145 @@ function resolve_user_active_agent_mode(int $userId, ?PDO $pdo = null): string
 }
 
 /**
- * Determine whether a built-in handler is permitted in the given assistant mode.
+ * Validate whether a tool definition (create/update/import) is allowed in the target mode.
+ * Built-in tools have been removed; only external tool categories are permitted.
  */
-function is_builtin_handler_allowed_for_mode(string $handler, string $agentMode): bool
+function reserved_system_tool_slugs(): array
 {
-    $mode = normalize_tool_agent_mode($agentMode);
-    $cleanHandler = strtolower(trim($handler));
+    return ['send_mail', 'memory', 'send_whatsapp', 'contacts', 'reminders', 'confirm_pending_action', 'cancel_pending_action'];
+}
 
-    // Support-only built-ins
-    if ($cleanHandler === 'escalate_to_human') {
-        return $mode === 'support';
-    }
-
-    // Personal-only built-ins
-    if ($cleanHandler === 'notify_owner') {
-        return $mode === 'personal';
-    }
-
-    return true;
+function is_reserved_system_tool_slug(string $toolSlug): bool
+{
+    return in_array(strtolower(trim($toolSlug)), reserved_system_tool_slugs(), true);
 }
 
 /**
- * Validate whether a tool definition (create/update/import) is allowed in the target mode.
+ * Authoritative PHP read-only metadata mirror for toggleable system tools.
+ * Security attributes (agent_mode, rbac_roles, requires_confirmation) are never editable from UI/API.
  */
+function system_tools_catalog(): array
+{
+    return [
+        'send_whatsapp' => [
+            'tool_slug' => 'send_whatsapp',
+            'display_name' => 'Send WhatsApp Message',
+            'description' => 'Sends a WhatsApp text message to a saved contact by name or phone number.',
+            'agent_mode' => 'personal',
+            'rbac_roles' => ['admin'],
+            'confirmation_mode' => 'always',
+            'requires_connector' => false,
+        ],
+        'memory' => [
+            'tool_slug' => 'memory',
+            'display_name' => 'Personal Memory',
+            'description' => 'Saves, searches, and deletes private facts and notes in your personal memory.',
+            'agent_mode' => 'personal',
+            'rbac_roles' => ['admin'],
+            'confirmation_mode' => 'delete_only',
+            'requires_connector' => false,
+        ],
+        'send_mail' => [
+            'tool_slug' => 'send_mail',
+            'display_name' => 'Send Email',
+            'description' => 'Drafts and sends emails via your configured SMTP or HTTP Email connectors.',
+            'agent_mode' => 'personal',
+            'rbac_roles' => ['admin'],
+            'confirmation_mode' => 'always',
+            'requires_connector' => true,
+        ],
+        'contacts' => [
+            'tool_slug' => 'contacts',
+            'display_name' => 'Contacts Directory',
+            'description' => 'Read-only search, list, lookup, and count over your saved contacts.',
+            'agent_mode' => 'personal',
+            'rbac_roles' => ['admin'],
+            'confirmation_mode' => 'none',
+            'requires_connector' => false,
+        ],
+        'reminders' => [
+            'tool_slug' => 'reminders',
+            'display_name' => 'Reminders',
+            'description' => 'Creates, snoozes, and cancels scheduled personal WhatsApp reminders in IST.',
+            'agent_mode' => 'personal',
+            'rbac_roles' => ['admin'],
+            'confirmation_mode' => 'create_and_cancel',
+            'requires_connector' => false,
+        ],
+    ];
+}
+
+function is_system_tool_enabled_in_config(?string $rawToolsConfig, string $toolSlug): bool
+{
+    $catalog = system_tools_catalog();
+    if (!isset($catalog[$toolSlug])) {
+        return false;
+    }
+    if ($rawToolsConfig === null || trim($rawToolsConfig) === '') {
+        return true;
+    }
+    $decoded = json_decode($rawToolsConfig, true);
+    if (json_last_error() !== JSON_ERROR_NONE || !is_array($decoded) || array_is_list($decoded)) {
+        return false;
+    }
+    if (!array_key_exists('system_tools', $decoded)) {
+        return true;
+    }
+    if (!is_array($decoded['system_tools'])) {
+        return false;
+    }
+    if (!array_key_exists($toolSlug, $decoded['system_tools'])) {
+        return true;
+    }
+    return (bool) $decoded['system_tools'][$toolSlug];
+}
+
+function merge_system_tool_toggle_into_config(?string $rawToolsConfig, string $toolSlug, bool $enabled): array
+{
+    $catalog = system_tools_catalog();
+    $slug = strtolower(trim($toolSlug));
+    if (!isset($catalog[$slug])) {
+        return ['ok' => false, 'error' => 'Unknown system tool slug.'];
+    }
+
+    $decoded = [];
+    if ($rawToolsConfig !== null && trim($rawToolsConfig) !== '') {
+        $decoded = json_decode($rawToolsConfig, true);
+        if (json_last_error() !== JSON_ERROR_NONE || !is_array($decoded) || (count($decoded) > 0 && array_is_list($decoded))) {
+            return ['ok' => false, 'error' => 'Existing tools_config JSON is malformed; refusing to overwrite.'];
+        }
+    }
+
+    $systemTools = [];
+    if (isset($decoded['system_tools'])) {
+        if (!is_array($decoded['system_tools'])) {
+            return ['ok' => false, 'error' => 'Existing tools_config.system_tools is malformed; refusing to overwrite.'];
+        }
+        foreach ($decoded['system_tools'] as $k => $v) {
+            if (isset($catalog[$k])) {
+                $systemTools[$k] = (bool) $v;
+            }
+        }
+    }
+
+    $systemTools[$slug] = $enabled;
+    $decoded['system_tools'] = $systemTools;
+
+    $json = json_encode($decoded, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    if ($json === false) {
+        return ['ok' => false, 'error' => 'Failed to encode tools_config JSON.'];
+    }
+
+    return ['ok' => true, 'tools_config' => $decoded, 'json' => $json];
+}
+
 function is_tool_definition_allowed_for_mode(string $category, array $executionConfig, string $toolSlug, string $agentMode): bool
 {
     if ($category === 'builtin') {
-        $handler = (string) ($executionConfig['handler'] ?? $toolSlug);
-        return is_builtin_handler_allowed_for_mode($handler, $agentMode);
+        return false;
+    }
+    if (is_reserved_system_tool_slug($toolSlug)) {
+        return false;
     }
     return true;
 }

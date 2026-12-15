@@ -1,0 +1,299 @@
+/**
+ * Deterministic Pending Clarification & Draft Help Handler
+ * --------------------------------------------------------
+ * Resolves ordinal/name/phone-suffix replies when multiple contacts matched a
+ * send_whatsapp request, and handles "?" status reminders on pending drafts.
+ */
+
+import crypto from 'node:crypto';
+import { formatDirectToolReply } from './llm-dispatcher.mjs';
+import { sendWhatsappTool } from './system-tools/send-whatsapp.mjs';
+import { UniversalToolsRegistry } from './tools-engine.mjs';
+
+export const CLARIFICATION_TOOL_SLUG = 'clarify_whatsapp_recipient';
+
+const ORDINAL_MAP = new Map([
+  ['1', 1], ['1st', 1], ['first', 1], ['first one', 1], ['the first one', 1], ['pehla', 1], ['pahla', 1], ['pehle', 1],
+  ['2', 2], ['2nd', 2], ['second', 2], ['second one', 2], ['the second one', 2], ['dusra', 2], ['doosra', 2], ['dusre', 2],
+  ['3', 3], ['3rd', 3], ['third', 3], ['third one', 3], ['the third one', 3], ['teesra', 3], ['tisra', 3],
+  ['4', 4], ['4th', 4], ['fourth', 4], ['fourth one', 4], ['the fourth one', 4], ['chautha', 4],
+  ['5', 5], ['5th', 5], ['fifth', 5], ['fifth one', 5], ['the fifth one', 5], ['panchwa', 5],
+  ['6', 6], ['6th', 6], ['sixth', 6], ['sixth one', 6], ['the sixth one', 6],
+  ['7', 7], ['7th', 7], ['seventh', 7], ['seventh one', 7], ['the seventh one', 7],
+  ['8', 8], ['8th', 8], ['eighth', 8], ['eighth one', 8], ['the eighth one', 8],
+  ['9', 9], ['9th', 9], ['ninth', 9], ['ninth one', 9], ['the ninth one', 9],
+  ['10', 10], ['10th', 10], ['tenth', 10], ['tenth one', 10], ['the tenth one', 10],
+]);
+
+export function formatAmbiguousCandidatesMessage(rawName, candidates = [], header = null) {
+  const lines = candidates.map((c, idx) => `${idx + 1}. ${c.name} (${c.phone_masked})`);
+  const prefix =
+    header ||
+    `Multiple contacts match "${rawName || 'that name'}". Reply with the number or name:`;
+  return `${prefix}\n${lines.join('\n')}`;
+}
+
+/**
+ * Resolves a user's clarification reply against staged contact candidates.
+ * Supports: "1", "the first one", "1st", "dusra", exact/unique name, or 4+ digit phone suffix.
+ */
+export function resolveCandidateReply(text, candidates = []) {
+  if (!text || !Array.isArray(candidates) || candidates.length === 0) return null;
+
+  const cleaned = String(text)
+    .trim()
+    .toLowerCase()
+    .replace(/^[#.\s]+|[.!?\s]+$/g, '')
+    .replace(/^option\s+/i, '');
+
+  if (ORDINAL_MAP.has(cleaned)) {
+    const idx = ORDINAL_MAP.get(cleaned) - 1;
+    return candidates[idx] || null;
+  }
+
+  // Exact numeric index
+  if (/^\d{1,2}$/.test(cleaned)) {
+    const idx = Number(cleaned) - 1;
+    return candidates[idx] || null;
+  }
+
+  // Phone suffix (4+ digits)
+  const digits = cleaned.replace(/\D/g, '');
+  if (digits.length >= 4) {
+    const digitMatches = candidates.filter((c) =>
+      String(c.phone_digits || '').endsWith(digits)
+    );
+    if (digitMatches.length === 1) {
+      return digitMatches[0];
+    }
+  }
+
+  // Exact case-insensitive name match
+  const exactMatches = candidates.filter(
+    (c) => String(c.name || '').trim().toLowerCase() === cleaned
+  );
+  if (exactMatches.length === 1) {
+    return exactMatches[0];
+  }
+
+  // Unique substring match
+  if (cleaned.length >= 2) {
+    const subMatches = candidates.filter((c) =>
+      String(c.name || '').trim().toLowerCase().includes(cleaned)
+    );
+    if (subMatches.length === 1) {
+      return subMatches[0];
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Deterministic confirmation / cancellation reply matchers for staged pending actions.
+ */
+export function isPendingConfirmReply(text) {
+  const lower = String(text || '').trim().toLowerCase().replace(/[.!?]+$/g, '').trim();
+  return /^(yes|y|yep|yeah|yup|ok|okay|sure|confirm|send|send it|do it|go ahead|proceed|haan|ha|han|ji|kar do|bhej do|theek hai|thik hai)$/i.test(lower);
+}
+
+export function isPendingCancelReply(text) {
+  const lower = String(text || '').trim().toLowerCase().replace(/[.!?]+$/g, '').trim();
+  return /^(cancel|no|n|nope|discard|abort|stop|mat bhejo|mat karo|rehndo|rehne do|nahi|nhi)$/i.test(lower);
+}
+
+/**
+ * Handles pending contact clarification replies, "?" status reminders, and
+ * deterministic Yes/Cancel confirmation for any staged ai_pending_actions draft (zero LLM calls).
+ * Returns `{ handled: boolean, replyText?: string }`.
+ */
+export async function handlePendingClarificationOrHelp({
+  db,
+  userId,
+  conversationId,
+  activeAgentMode,
+  pendingAction,
+  consolidatedText,
+  tools = null,
+  toolsContext = null,
+}) {
+  if (!pendingAction || pendingAction.status !== 'pending') {
+    return { handled: false };
+  }
+
+  const trimmed = String(consolidatedText || '').trim();
+
+  // 1. Pending contact clarification ("The first one", "1", "dusra", name, phone suffix, or cancel)
+  if (pendingAction.tool_slug === CLARIFICATION_TOOL_SLUG) {
+    let args = {};
+    try {
+      args = typeof pendingAction.tool_arguments === 'string'
+        ? JSON.parse(pendingAction.tool_arguments || '{}')
+        : (pendingAction.tool_arguments || {});
+    } catch {
+      args = {};
+    }
+
+    // Mode isolation: only handle clarification in the same agent_mode that staged it
+    if (args.agent_mode && activeAgentMode && args.agent_mode !== activeAgentMode) {
+      return { handled: false };
+    }
+
+    const candidates = Array.isArray(args.candidates) ? args.candidates : [];
+    const lower = trimmed.toLowerCase().replace(/[.!?]+$/g, '');
+
+    if (/^(cancel|no|discard|abort|stop|mat bhejo)$/i.test(lower)) {
+      await db.execute(
+        "UPDATE ai_pending_actions SET status = 'cancelled', updated_at = NOW() WHERE id = ? AND user_id = ?",
+        [pendingAction.id, userId]
+      );
+      return {
+        handled: true,
+        replyText: '🗑️ *Cancelled*\nPending contact selection discarded.',
+      };
+    }
+
+    const chosen = resolveCandidateReply(trimmed, candidates);
+    if (!chosen) {
+      return {
+        handled: true,
+        replyText: formatAmbiguousCandidatesMessage(
+          args.raw_name,
+          candidates,
+          'Please reply with the number (1-' + candidates.length + '), contact name, or "Cancel":'
+        ),
+      };
+    }
+
+    try {
+      const chosenPhone = String(chosen.phone_digits || chosen.phone || '').trim();
+      const prep = await sendWhatsappTool.prepare(
+        {
+          phone: chosenPhone,
+          recipient_name: chosen.name,
+          message: args.message || '',
+        },
+        {
+          userId,
+          db,
+          agentMode: activeAgentMode,
+          conversationId,
+        }
+      );
+
+      if (prep?.error) {
+        return { handled: true, replyText: prep.error };
+      }
+
+      // Mark clarification confirmed (valid in ai_pending_actions.status ENUM)
+      await db.execute(
+        "UPDATE ai_pending_actions SET status = 'confirmed', updated_at = NOW() WHERE id = ? AND user_id = ?",
+        [pendingAction.id, userId]
+      );
+
+      const actionCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+      const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+      await db.execute(
+        `UPDATE ai_pending_actions
+         SET status = 'cancelled', updated_at = NOW()
+         WHERE user_id = ? AND conversation_id = ? AND tool_slug = 'send_whatsapp' AND status = 'pending'`,
+        [userId, conversationId]
+      );
+      await db.execute(
+        `INSERT INTO ai_pending_actions
+         (user_id, conversation_id, action_code, tool_slug, tool_arguments, preview_summary, status, expires_at)
+         VALUES (?, ?, ?, 'send_whatsapp', ?, ?, 'pending', ?)`,
+        [
+          userId,
+          conversationId,
+          actionCode,
+          JSON.stringify(prep.preparedArgs),
+          prep.previewSummary,
+          expiresAt,
+        ]
+      );
+
+      const stageResult = {
+        staged: true,
+        requires_confirmation: true,
+        action_code: actionCode,
+        summary: prep.previewSummary,
+        draft: prep.draftPreview,
+        skip_followup_llm: true,
+        prompt: sendWhatsappTool.confirmation_prompt,
+      };
+
+      const directReply = formatDirectToolReply(stageResult);
+      return {
+        handled: true,
+        replyText: directReply || `${prep.previewSummary}\n\n${sendWhatsappTool.confirmation_prompt}`,
+      };
+    } catch (err) {
+      console.warn('[PendingClarification] Failed to stage selected contact:', err.message);
+      return {
+        handled: true,
+        replyText: formatAmbiguousCandidatesMessage(
+          args.raw_name,
+          candidates,
+          'Could not prepare that selection. Please reply with the number (1-' + candidates.length + '), contact name, or "Cancel":'
+        ),
+      };
+    }
+  }
+
+  // 2. Pending draft receiving "?" gets a short status reminder instead of silence
+  if (trimmed === '?') {
+    const summary = String(pendingAction.preview_summary || 'A draft is awaiting your confirmation.').trim();
+    return {
+      handled: true,
+      replyText: `⏳ *Pending Draft*\n${summary}\n\nReply *Yes* / *Send* to confirm, or *Cancel* to discard.`,
+    };
+  }
+
+  // 3. Deterministic Yes/Cancel on any staged pending action (zero LLM calls, immune to provider failure)
+  if (pendingAction.action_code && Array.isArray(tools) && toolsContext) {
+    const execCtx = {
+      ...toolsContext,
+      db,
+      userId,
+      conversationId,
+      agentMode: activeAgentMode || toolsContext.agentMode || null,
+    };
+
+    if (isPendingConfirmReply(trimmed)) {
+      const execRes = await UniversalToolsRegistry.executeTool(
+        'confirm_pending_action',
+        { action_code: pendingAction.action_code },
+        tools,
+        execCtx
+      );
+      if (execRes?.error) {
+        return { handled: true, replyText: String(execRes.error) };
+      }
+      const formatted = formatDirectToolReply({ ...execRes, skip_followup_llm: true });
+      return {
+        handled: true,
+        replyText: formatted || String(execRes?.message || '✅ Confirmed and executed.'),
+      };
+    }
+
+    if (isPendingCancelReply(trimmed)) {
+      const execRes = await UniversalToolsRegistry.executeTool(
+        'cancel_pending_action',
+        { action_code: pendingAction.action_code },
+        tools,
+        execCtx
+      );
+      if (execRes?.error) {
+        return { handled: true, replyText: String(execRes.error) };
+      }
+      const formatted = formatDirectToolReply({ ...execRes, skip_followup_llm: true });
+      return {
+        handled: true,
+        replyText: formatted || '🗑️ *Cancelled*\nPending action has been discarded safely.',
+      };
+    }
+  }
+
+  return { handled: false };
+}
