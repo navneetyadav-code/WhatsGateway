@@ -11,7 +11,7 @@ import path from 'node:path';
  */
 
 test('SEC-10: worker/server.mjs and worker/provider-keys.mjs gate environment AI keys behind canUseGlobalAiFallback', () => {
-  const serverPath = path.resolve('worker/server.mjs');
+  const serverPath = path.resolve('worker/inbound-handler.mjs');
   const serverSource = fs.readFileSync(serverPath, 'utf8');
   const providerKeysPath = path.resolve('worker/provider-keys.mjs');
   const providerKeysSource = fs.readFileSync(providerKeysPath, 'utf8');

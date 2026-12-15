@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const workerSource = readFileSync(new URL('../worker/server.mjs', import.meta.url), 'utf8');
+const workerSource = [
+  'server.mjs', 'outbound-queue.mjs', 'inbound-handler.mjs', 'baileys-helpers.mjs', 'http-routes.mjs'
+].map((f) => readFileSync(new URL(`../worker/${f}`, import.meta.url), 'utf8')).join('\n');
 const statusUpdateSource = readFileSync(new URL('../worker/status-update.mjs', import.meta.url), 'utf8');
 
 // ============================================================================
@@ -54,7 +56,7 @@ test('Audit 1.1.C: processQueueOnce dispatches tenants in parallel and /queue/no
   );
   assert.match(
     workerSource,
-    /app\.post\('\/queue\/notify'[\s\S]*?triggerUserQueue\(String\(userId\)\)/,
+    /app\.post\('\/queue\/notify'[\s\S]*?wakeQueuePoller\(/,
     '/queue/notify must immediately wake the specific tenant runner'
   );
 });

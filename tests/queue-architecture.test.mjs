@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const workerSource = readFileSync(new URL('../worker/server.mjs', import.meta.url), 'utf8')
+const workerSource = [
+  'server.mjs', 'outbound-queue.mjs', 'queue-sender.mjs'
+].map((f) => readFileSync(new URL(`../worker/${f}`, import.meta.url), 'utf8')).join('\n');
   + '\n'
   + readFileSync(new URL('../worker/queue-sender.mjs', import.meta.url), 'utf8');
 const messageQueuePhp = readFileSync(new URL('../src/lib/MessageQueue.php', import.meta.url), 'utf8');

@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const workerSource = readFileSync(new URL('../worker/server.mjs', import.meta.url), 'utf8');
+const workerSource = [
+  'server.mjs', 'baileys-helpers.mjs', 'outbound-queue.mjs', 'http-routes.mjs', 'inbound-handler.mjs'
+].map((f) => readFileSync(new URL(`../worker/${f}`, import.meta.url), 'utf8')).join('\n');
 const migration3Sql = readFileSync(new URL('../migrations/003_consent_and_message_store.sql', import.meta.url), 'utf8');
 
 test('Phase 2.1: Direct send endpoint routes through centralized message_queue with priority 10', () => {

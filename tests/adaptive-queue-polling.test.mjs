@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const workerSource = readFileSync(new URL('../worker/server.mjs', import.meta.url), 'utf8');
+const workerSource = [
+  'server.mjs', 'outbound-queue.mjs', 'http-routes.mjs'
+].map((f) => readFileSync(new URL(`../worker/${f}`, import.meta.url), 'utf8')).join('\n');
 
 // ============================================================================
 // PART 1: Codebase Contract & Static Safeguards Verification
@@ -23,10 +25,10 @@ test('Contract: Adaptive polling constants are defined with correct defaults', (
     'QUEUE_POLL_IDLE_MS must default to 5000ms'
   );
 
-  // currentQueuePollMs initializes to QUEUE_POLL_IDLE_MS
+  // currentQueuePollMs initializes to queuePollIdleMs (5000ms)
   assert.match(
     workerSource,
-    /let currentQueuePollMs\s*=\s*QUEUE_POLL_IDLE_MS;/,
+    /let currentQueuePollMs\s*=\s*queuePollIdleMs;/,
     'currentQueuePollMs must initialize to idle interval (5000ms)'
   );
 });
@@ -54,7 +56,7 @@ test('Contract: scheduleNextQueuePoll handles dynamic delays and timer managemen
 test('Contract: processQueueOnce switches dynamically between active (1s) and idle (5s)', () => {
   assert.match(
     workerSource,
-    /if\s*\(hasPending\s*\|\|\s*activeUserRunners\.size\s*>\s*0\)\s*\{\s*currentQueuePollMs\s*=\s*QUEUE_POLL_ACTIVE_MS;\s*\/\/ 1000ms\s*\}\s*else\s*\{\s*currentQueuePollMs\s*=\s*QUEUE_POLL_IDLE_MS;\s*\/\/ 5000ms\s*\}/,
+    /if\s*\(hasPending\s*\|\|\s*activeUserRunners\.size\s*>\s*0\)\s*\{\s*currentQueuePollMs\s*=\s*queuePollActiveMs;\s*\}\s*else\s*\{\s*currentQueuePollMs\s*=\s*queuePollIdleMs;\s*\}/,
     'processQueueOnce must toggle currentQueuePollMs between 1s (active) and 5s (idle)'
   );
 });
@@ -62,8 +64,13 @@ test('Contract: processQueueOnce switches dynamically between active (1s) and id
 test('Contract: POST /queue/notify resets polling interval to active (1s) and wakes immediately (0ms)', () => {
   assert.match(
     workerSource,
-    /app\.post\('\/queue\/notify',\s*\(req,\s*res\)\s*=>\s*\{[\s\S]*?currentQueuePollMs\s*=\s*QUEUE_POLL_ACTIVE_MS;\s*scheduleNextQueuePoll\(0\);/s,
-    'POST /queue/notify must set currentQueuePollMs to active rate and trigger scheduleNextQueuePoll(0)'
+    /app\.post\('\/queue\/notify',\s*\(req,\s*res\)\s*=>\s*\{[\s\S]*?wakeQueuePoller\(/s,
+    'POST /queue/notify must invoke wakeQueuePoller'
+  );
+  assert.match(
+    workerSource,
+    /function wakeQueuePoller\([\s\S]*?currentQueuePollMs\s*=\s*queuePollActiveMs;\s*scheduleNextQueuePoll\(0\);/s,
+    'wakeQueuePoller must set currentQueuePollMs to active rate and trigger scheduleNextQueuePoll(0)'
   );
 });
 
@@ -138,7 +145,7 @@ test('Safety Invariant: Polling frequency does not compromise WhatsApp 2.5s sess
   // Ensure polling does not send messages directly without entering runUserQueue with delay
   assert.match(
     workerSource,
-    /await new Promise\(\(resolve\)\s*=>\s*setTimeout\(resolve,\s*SEND_DELAY_MS\)\);/,
+    /await new Promise\(\(resolve\)\s*=>\s*setTimeout\(resolve,\s*sendDelayMs\)\);/,
     'Each message dispatch must still wait 2.5 seconds regardless of 1s queue poll rate'
   );
 });

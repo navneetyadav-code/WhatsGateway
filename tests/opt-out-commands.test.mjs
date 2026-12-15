@@ -256,7 +256,7 @@ test('Normal non-keyword message from suppressed admin self-heals automatically'
 });
 
 test('worker/server.mjs narrows suppression bypass strictly to internal opt_out_confirmation', () => {
-  const serverSource = fs.readFileSync(path.resolve('worker/server.mjs'), 'utf8');
+  const serverSource = fs.readFileSync(path.resolve('worker/outbound-queue.mjs'), 'utf8');
   assert.match(serverSource, /payload\?\.source === 'opt_out_confirmation'/);
   assert.match(serverSource, /payload\?\.allow_suppressed_confirmation === true/);
   assert.match(serverSource, /message\.api_key_id === null \|\| message\.api_key_id === undefined/);

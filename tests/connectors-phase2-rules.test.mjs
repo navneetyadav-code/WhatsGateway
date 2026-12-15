@@ -410,7 +410,7 @@ test('Connectors Phase 2 Global LLM-First Rules: Hinglish/slang variants auto-ge
   }
 
   // Global LLM-first routing check: server.mjs gates regex interceptors behind !hasConfiguredLlm
-  const serverSrc = readFileSync(new URL('../worker/server.mjs', import.meta.url), 'utf8');
+  const serverSrc = readFileSync(new URL('../worker/inbound-handler.mjs', import.meta.url), 'utf8');
   assert.match(serverSrc, /if\s*\(\s*!hasConfiguredLlm\s*\)/);
   assert.match(serverSrc, /gmailDisconnectedCue/);
 

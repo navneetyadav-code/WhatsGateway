@@ -11,7 +11,7 @@ function runPhp(code) {
 }
 
 test('Batch 2A: worker/server.mjs does not escalate external callers to admin in personal mode', () => {
-  const serverSource = readFileSync(resolve(ROOT, 'worker/server.mjs'), 'utf8');
+  const serverSource = readFileSync(resolve(ROOT, 'worker/inbound-handler.mjs'), 'utf8');
   assert.doesNotMatch(
     serverSource,
     /if\s*\(\s*isAdminCaller\s*\|\|\s*isPersonalMode\s*\)/,

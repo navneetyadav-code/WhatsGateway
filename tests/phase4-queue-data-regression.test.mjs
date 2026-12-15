@@ -130,7 +130,8 @@ test('Flaw 37 & 38: PHP/Node tool catalog parity and single SSRF validator in se
   }
 
   const serverSrc = readFileSync(new URL('../worker/server.mjs', import.meta.url), 'utf8');
-  assert.match(serverSrc, /from '\.\/ssrf-validator\.mjs'/);
+  const webhookSrc = readFileSync(new URL('../worker/webhook-dispatcher.mjs', import.meta.url), 'utf8');
+  assert.match(webhookSrc, /from '\.\/ssrf-validator\.mjs'/);
   assert.doesNotMatch(serverSrc, /^function isPrivateIp\(/m);
 });
 

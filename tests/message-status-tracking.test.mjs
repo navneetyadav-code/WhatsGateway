@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { unwrapEphemeralContent } from '../worker/inbound-context.mjs';
 
-const workerSource = readFileSync(new URL('../worker/server.mjs', import.meta.url), 'utf8');
+const workerSource = [
+  'server.mjs', 'inbound-handler.mjs', 'outbound-queue.mjs'
+].map((f) => readFileSync(new URL(`../worker/${f}`, import.meta.url), 'utf8')).join('\n');
 const initialMigrationSql = readFileSync(new URL('../migrations/001_initial_schema.sql', import.meta.url), 'utf8');
 const canonicalSchemaSql = readFileSync(new URL('../schema.sql', import.meta.url), 'utf8');
 

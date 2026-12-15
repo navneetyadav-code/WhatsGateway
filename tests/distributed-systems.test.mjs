@@ -14,7 +14,9 @@ import { MessageDebouncer } from '../worker/chat-debouncer.mjs';
  * - DIST-04: Chat debouncer crash & shutdown resilience via flushAll() and termination handlers
  */
 
-const serverSource = fs.readFileSync(path.resolve('worker/server.mjs'), 'utf8')
+const serverSource = [
+  'worker/server.mjs', 'worker/outbound-queue.mjs', 'worker/webhook-dispatcher.mjs', 'worker/http-routes.mjs'
+].map((f) => fs.readFileSync(path.resolve(f), 'utf8')).join('\n')
   + '\n'
   + fs.readFileSync(path.resolve('worker/session-helpers.mjs'), 'utf8');
 
@@ -182,23 +184,24 @@ test('DIST-02: Distributed lease state machine simulation', () => {
 // DIST-03: Webhook Head-of-Line Blocking Elimination
 // =============================================================================
 
-test('DIST-03: worker/server.mjs eliminates global webhook lock and uses concurrent pool', () => {
+test('DIST-03: worker/webhook-dispatcher.mjs eliminates global webhook lock and uses concurrent pool', () => {
+  const webhookSource = fs.readFileSync(new URL('../worker/webhook-dispatcher.mjs', import.meta.url), 'utf8');
   assert.equal(
-    serverSource.includes('let webhookQueueBusy = false;'),
+    webhookSource.includes('let webhookQueueBusy = false;'),
     false,
-    'worker/server.mjs must NOT contain the serial webhookQueueBusy single-lock'
+    'worker/webhook-dispatcher.mjs must NOT contain the serial webhookQueueBusy single-lock'
   );
 
   assert.equal(
-    serverSource.includes('const MAX_CONCURRENT_WEBHOOKS = 10;'),
+    webhookSource.includes('const MAX_CONCURRENT_WEBHOOKS = 10;'),
     true,
-    'worker/server.mjs must define MAX_CONCURRENT_WEBHOOKS pool'
+    'worker/webhook-dispatcher.mjs must define MAX_CONCURRENT_WEBHOOKS pool'
   );
 
   assert.equal(
-    /LIMIT\s+(?:\?|\$\{availableSlots\})/.test(serverSource),
+    /LIMIT\s+(?:\?|\$\{availableSlots\})/.test(webhookSource),
     true,
-    'worker/server.mjs must fetch batch of jobs with bounded LIMIT instead of LIMIT 1'
+    'worker/webhook-dispatcher.mjs must fetch batch of jobs with bounded LIMIT instead of LIMIT 1'
   );
 });
 

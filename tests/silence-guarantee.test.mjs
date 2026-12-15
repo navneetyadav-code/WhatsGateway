@@ -45,7 +45,7 @@ test('forced fallback (owner personal chat) is never suppressed by cooldown', ()
 });
 
 test('sentViaToolCallback is declared in debounced-callback scope, not inside the LLM else-branch', async () => {
-  const src = await readFile(new URL('../worker/server.mjs', import.meta.url), 'utf8');
+  const src = await readFile(new URL('../worker/inbound-handler.mjs', import.meta.url), 'utf8');
   const decls = [...src.matchAll(/let sentViaToolCallback/g)];
   assert.equal(decls.length, 1, 'exactly one declaration');
   const declIdx = decls[0].index;
@@ -63,7 +63,7 @@ test('sentViaToolCallback is declared in debounced-callback scope, not inside th
 });
 
 test('empty/error fallback paths force-send for personal admin owner', async () => {
-  const src = await readFile(new URL('../worker/server.mjs', import.meta.url), 'utf8');
+  const src = await readFile(new URL('../worker/inbound-handler.mjs', import.meta.url), 'utf8');
   const forced = [...src.matchAll(/providerFallbackTracker\.shouldSend\(userId, conv\.id, Date\.now\(\), \{ force: isPersonalMode && isAdminCaller \}\)/g)];
   assert.equal(forced.length, 2, 'both empty-reply and error paths force for owner');
 });

@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const workerSource = readFileSync(new URL('../worker/server.mjs', import.meta.url), 'utf8')
+const workerSource = [
+  'server.mjs', 'outbound-queue.mjs', 'http-routes.mjs', 'session-helpers.mjs'
+].map((f) => readFileSync(new URL(`../worker/${f}`, import.meta.url), 'utf8')).join('\n');
   + '\n'
   + readFileSync(new URL('../worker/session-helpers.mjs', import.meta.url), 'utf8');
 
@@ -22,7 +24,7 @@ test('Safeguard 1: One independent queue runner per user_id', () => {
 test('Safeguard 2: Maintain a 2.5-second delay between messages from the same session', () => {
   // SEND_DELAY_MS defaults to 2500ms
   assert.match(workerSource, /const SEND_DELAY_MS\s*=\s*Number\(process\.env\.SEND_DELAY_MS\s*\|\|\s*2500\);/, 'SEND_DELAY_MS must default to 2500ms');
-  assert.match(workerSource, /await new Promise\(\(resolve\)\s*=>\s*setTimeout\(resolve,\s*SEND_DELAY_MS\)\);/, 'sendQueuedMessage must pause for SEND_DELAY_MS before dispatching');
+  assert.match(workerSource, /await new Promise\(\(resolve\)\s*=>\s*setTimeout\(resolve,\s*sendDelayMs\)\);/, 'sendQueuedMessage must pause for sendDelayMs before dispatching');
 });
 
 test('Safeguard 3: Allow different users\' sessions to run concurrently', () => {
@@ -37,10 +39,10 @@ test('Safeguard 3: Allow different users\' sessions to run concurrently', () => 
     /for\s*\(const row of rows\)\s*\{\s*triggerUserQueue\(String\(row\.user_id\)\);\s*\}/,
     'processQueueOnce must independently trigger queue runner for each distinct user'
   );
-  // app.post('/queue/notify') accepts user_id to trigger specifically for that user
+  // app.post('/queue/notify') wakes targeted per-user runner via wakeQueuePoller
   assert.match(
     workerSource,
-    /const userId = req\.body\?\.user_id;\s*if\s*\(userId\)\s*\{\s*triggerUserQueue\(String\(userId\)\);/,
+    /app\.post\('\/queue\/notify'[\s\S]*?wakeQueuePoller\(userId \? String\(userId\) : null\)/,
     'Queue notification endpoint triggers targeted per-user runner'
   );
 });
@@ -78,12 +80,13 @@ test('Safeguard 6: Clean up queue runners when sessions disconnect', () => {
 });
 
 test('Safeguard 7: Keep database claims atomic to prevent duplicate message processing', () => {
-  // claimNextMessage uses transaction with FOR UPDATE SKIP LOCKED
-  assert.match(workerSource, /await conn\.beginTransaction\(\);/, 'claimNextMessage must start transaction');
-  assert.match(workerSource, /FOR UPDATE SKIP LOCKED/, 'claimNextMessage must use FOR UPDATE SKIP LOCKED');
-  assert.match(workerSource, /SET status = 'processing',/s, 'claimNextMessage must set status to processing inside transaction');
-  assert.match(workerSource, /attempts = attempts \+ 1/, 'claimNextMessage increments attempts atomically');
-  assert.match(workerSource, /await conn\.commit\(\);/, 'claimNextMessage must commit transaction before returning message');
+  const queueSenderSource = readFileSync(new URL('../worker/queue-sender.mjs', import.meta.url), 'utf8');
+  // claimNextMessageWithDeps uses transaction with FOR UPDATE SKIP LOCKED
+  assert.match(queueSenderSource, /await conn\.beginTransaction\(\);/, 'claimNextMessage must start transaction');
+  assert.match(queueSenderSource, /FOR UPDATE SKIP LOCKED/, 'claimNextMessage must use FOR UPDATE SKIP LOCKED');
+  assert.match(queueSenderSource, /SET status = 'processing',/s, 'claimNextMessage must set status to processing inside transaction');
+  assert.match(queueSenderSource, /attempts = attempts \+ 1/, 'claimNextMessage increments attempts atomically');
+  assert.match(queueSenderSource, /await conn\.commit\(\);/, 'claimNextMessage must commit transaction before returning message');
 });
 
 // ============================================================================

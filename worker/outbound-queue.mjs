@@ -1,0 +1,558 @@
+import { existsSync, statSync } from 'fs';
+import { shouldSkipQueuePacing } from './inbound-context.mjs';
+import { isMissingSleepingColumnError } from './server-utils.mjs';
+import { waitForSessionConnection } from './session-helpers.mjs';
+
+export function createOutboundQueue(deps) {
+  const {
+    db,
+    logger,
+    workerId,
+    sessions,
+    activeUserRunners,
+    getSession,
+    updateSessionRecord,
+    startSession,
+    destroySocket,
+    resolveJidToPhone,
+    normalizeRecipient,
+    isRecipientSuppressedInDb,
+    verifyRecipientLookup,
+    generateDeterministicMessageId,
+    storeBaileysMessage,
+    sendWebhook,
+    safelyCleanupAttachment,
+    cleanupExpiredLeases,
+    claimNextMessage,
+    sendDelayMs = 2500,
+    queuePollActiveMs = 1000,
+    queuePollIdleMs = 5000,
+    getSupportsSleepingColumn = () => true,
+    setSupportsSleepingColumn = () => {},
+  } = deps;
+
+  let currentQueuePollMs = queuePollIdleMs;
+  let queuePollTimer = null;
+
+  function scheduleNextQueuePoll(delayMs = null) {
+    if (queuePollTimer) {
+      clearTimeout(queuePollTimer);
+      queuePollTimer = null;
+    }
+    const delay = (delayMs !== null && delayMs !== undefined) ? delayMs : currentQueuePollMs;
+    queuePollTimer = setTimeout(async () => {
+      try {
+        await processQueueOnce();
+      } catch (err) {
+        logger.error({ err: err.message }, 'Scheduled queue poll failed');
+      } finally {
+        scheduleNextQueuePoll();
+      }
+    }, delay);
+  }
+
+  function wakeQueuePoller(userId = null) {
+    currentQueuePollMs = queuePollActiveMs;
+    scheduleNextQueuePoll(0);
+    if (userId) {
+      triggerUserQueue(String(userId));
+    } else {
+      setImmediate(processQueueOnce);
+    }
+  }
+
+  async function markMessageSent(message, result, normalizedTo) {
+    const response = JSON.stringify({ ok: true, messageId: result?.key?.id || null, normalizedTo });
+    const [updateResult] = await db.execute(
+      `UPDATE message_queue
+       SET status = 'sent', normalized_recipient = ?, sent_at = NOW(),
+           provider_message_id = COALESCE(?, provider_message_id),
+           provider_response = ?, error_message = NULL, locked_at = NULL, locked_by = NULL
+       WHERE id = ? AND status IN ('queued', 'processing')`,
+      [normalizedTo, result?.key?.id || null, response, message.id]
+    );
+    if (!updateResult?.affectedRows) {
+      await db.execute(
+        `UPDATE message_queue
+         SET provider_message_id = COALESCE(provider_message_id, ?),
+             sent_at = COALESCE(sent_at, NOW()),
+             normalized_recipient = COALESCE(normalized_recipient, ?)
+         WHERE id = ? AND status IN ('sent', 'delivered', 'read')`,
+        [result?.key?.id || null, normalizedTo, message.id]
+      ).catch(() => {});
+    } else {
+      await db.execute(
+        `INSERT INTO message_logs (user_id, recipient, message_preview, status, provider_response)
+         VALUES (?, ?, ?, 'sent', ?)`,
+        [message.user_id, normalizedTo, String(message.body).slice(0, 255), response]
+      );
+      await sendWebhook(message.user_id, {
+        event_id: `evt_sent_${message.id}`,
+        event: 'message.sent',
+        message_id: message.id,
+        to: normalizedTo,
+        provider_message_id: result?.key?.id || null
+      });
+    }
+
+    try {
+      const payload = message.payload ? (typeof message.payload === 'string' ? JSON.parse(message.payload) : message.payload) : null;
+      if (payload?.chat_message_id && result?.key?.id) {
+        await db.execute(
+          'UPDATE chat_messages SET wa_message_id = ?, status = CASE WHEN status IN ("delivered", "read") THEN status ELSE "sent" END WHERE id = ? AND user_id = ?',
+          [result.key.id, payload.chat_message_id, message.user_id]
+        );
+      }
+    } catch (_) {}
+
+    try {
+      const payload = message.payload ? (typeof message.payload === 'string' ? JSON.parse(message.payload) : message.payload) : null;
+      await safelyCleanupAttachment(message, payload);
+    } catch (_) {}
+  }
+
+  async function markMessageFailed(message, error, normalizedTo = null, isUncertain = false) {
+    const attempts = Number(message.attempts) || 1;
+    const maxAttempts = Number(message.max_attempts) || 3;
+    const errString = String(error || '');
+    const isPermanent = errString.includes('not registered') ||
+      errString.includes('Invalid recipient') ||
+      errString.includes('opted out') ||
+      errString.includes('missing from storage');
+    const finalFail = isPermanent || attempts >= maxAttempts;
+    const nextStatus = finalFail ? 'failed' : 'queued';
+    const baseDelay = Math.min(300, 5 * Math.pow(2, Math.max(0, attempts - 1)));
+    const jitter = Math.floor(Math.random() * 5);
+    const delay = baseDelay + jitter;
+
+    const statusNote = isUncertain
+      ? `Uncertain outcome (attempt ${attempts}/${maxAttempts}): ${error}. Idempotent retry scheduled in ${delay}s.`
+      : error;
+
+    await db.execute(
+      `UPDATE message_queue
+       SET status = ?, normalized_recipient = COALESCE(?, normalized_recipient), error_message = ?,
+           available_at = DATE_ADD(NOW(), INTERVAL ? SECOND), locked_at = NULL, locked_by = NULL
+       WHERE id = ?`,
+      [nextStatus, normalizedTo, statusNote, delay, message.id]
+    );
+
+    if (finalFail) {
+      await db.execute(
+        `INSERT INTO message_logs (user_id, recipient, message_preview, status, error_message)
+         VALUES (?, ?, ?, 'failed', ?)`,
+        [message.user_id, normalizedTo || message.recipient, String(message.body).slice(0, 255), error]
+      );
+      await sendWebhook(message.user_id, {
+        event_id: `evt_failed_${message.id}`,
+        event: 'message.failed',
+        message_id: message.id,
+        to: normalizedTo || message.recipient,
+        error
+      });
+
+      try {
+        const payload = message.payload ? (typeof message.payload === 'string' ? JSON.parse(message.payload) : message.payload) : null;
+        if (payload?.chat_message_id) {
+          await db.execute(
+            'UPDATE chat_messages SET status = "failed" WHERE id = ? AND user_id = ?',
+            [payload.chat_message_id, message.user_id]
+          );
+        }
+        await safelyCleanupAttachment(message, payload);
+      } catch (_) {}
+    }
+  }
+
+  async function sendQueuedMessage(message) {
+    let payload = null;
+    if (message.payload) {
+      try {
+        payload = typeof message.payload === 'string' ? JSON.parse(message.payload) : message.payload;
+      } catch (_) {}
+    }
+
+    const currentSession = getSession(String(message.user_id));
+    currentSession.lastActivityAt = Date.now();
+
+    if (getSupportsSleepingColumn()) {
+      try {
+        const [sessionRows] = await db.execute(
+          'SELECT sleeping, auto_sleep_enabled, auto_sleep_timeout_seconds FROM whatsapp_sessions WHERE user_id = ? LIMIT 1',
+          [message.user_id]
+        );
+        if (sessionRows[0]) {
+          if (Number(sessionRows[0].sleeping) === 1) currentSession.sleeping = true;
+          if (sessionRows[0].auto_sleep_enabled !== undefined && sessionRows[0].auto_sleep_enabled !== null) {
+            currentSession.autoSleepEnabled = Number(sessionRows[0].auto_sleep_enabled) === 1;
+          }
+          if (sessionRows[0].auto_sleep_timeout_seconds) {
+            currentSession.autoSleepTimeoutSeconds = Number(sessionRows[0].auto_sleep_timeout_seconds);
+          }
+        }
+      } catch (error) {
+        if (isMissingSleepingColumnError(error)) {
+          setSupportsSleepingColumn(false);
+        } else {
+          throw error;
+        }
+      }
+    }
+
+    const isApiSend = payload?.source === 'api' || payload?.source === 'meta_compat_api';
+    const wasAsleep = Boolean(currentSession.sleeping || currentSession.wasSleeping || isApiSend);
+
+    if (currentSession.sleeping) {
+      currentSession.wasSleeping = true;
+      currentSession.sleeping = false;
+      currentSession.lastActivityAt = Date.now();
+      await updateSessionRecord(currentSession.userId, currentSession);
+      logger.info(`Auto-waking session for user ${currentSession.userId} to process message.`);
+    }
+
+    const session = await startSession(String(message.user_id));
+
+    if (session.state === 'connecting') {
+      await waitForSessionConnection(session, 6000);
+    }
+
+    if (session.state !== 'connected' || !session.sock) {
+      logger.info(`Session for user ${message.user_id} is not connected (state: ${session.state}). Pausing message until device connects.`);
+      await db.execute(
+        `UPDATE message_queue
+         SET status = 'queued',
+             locked_at = NULL,
+             locked_by = NULL,
+             attempts = LEAST(attempts, 1),
+             error_message = 'Paused: Waiting for WhatsApp device to be connected.',
+             available_at = DATE_ADD(NOW(), INTERVAL 45 SECOND)
+         WHERE id = ?`,
+        [message.id]
+      );
+      return;
+    }
+
+    session.lastActivityAt = Date.now();
+    if (wasAsleep) {
+      session.wasSleeping = true;
+    }
+
+    const [cancelCheck] = await db.execute('SELECT status FROM message_queue WHERE id = ? LIMIT 1', [message.id]);
+    if (cancelCheck && cancelCheck[0]?.status === 'cancelled') {
+      logger.info({ messageId: message.id }, 'Message was cancelled while awaiting dispatch; aborting send.');
+      return;
+    }
+
+    if (payload?.campaign_id) {
+      const [campRows] = await db.execute('SELECT status FROM campaigns WHERE id = ? LIMIT 1', [payload.campaign_id]);
+      if (campRows && campRows[0]) {
+        if (campRows[0].status === 'cancelled') {
+          logger.info({ messageId: message.id, campaignId: payload.campaign_id }, 'Campaign was cancelled; aborting message send.');
+          await db.execute('UPDATE message_queue SET status = "cancelled", error_message = "Campaign was cancelled" WHERE id = ? AND status = "processing" AND locked_by = ?', [message.id, message.locked_by || workerId]);
+          return;
+        }
+        if (campRows[0].status === 'paused') {
+          logger.info({ messageId: message.id, campaignId: payload.campaign_id }, 'Campaign is paused; deferring message send.');
+          await db.execute('UPDATE message_queue SET status = "queued", attempts = GREATEST(attempts - 1, 0), locked_at = NULL, locked_by = NULL, available_at = DATE_ADD(NOW(), INTERVAL 30 SECOND) WHERE id = ? AND status = "processing" AND locked_by = ?', [message.id, message.locked_by || workerId]);
+          return;
+        }
+      }
+    }
+
+    const targetRecipient = await resolveJidToPhone(message.user_id, message.recipient, session);
+    const recipient = normalizeRecipient(targetRecipient || message.recipient);
+    if (!recipient.jid) {
+      await markMessageFailed(message, 'Invalid recipient. Use an international number or a 10-digit Indian mobile number.', recipient.normalizedTo);
+      return;
+    }
+
+    const allowSuppressedConfirmation =
+      (message.api_key_id === null || message.api_key_id === undefined) &&
+      payload?.source === 'opt_out_confirmation' &&
+      payload?.allow_suppressed_confirmation === true;
+    const isSuppressed = allowSuppressedConfirmation
+      ? false
+      : await isRecipientSuppressedInDb(message.user_id, recipient.normalizedTo);
+    if (isSuppressed) {
+      logger.warn({ userId: message.user_id, recipient: recipient.normalizedTo }, 'Recipient is suppressed or opted out; cancelling message.');
+      await markMessageFailed(message, 'Recipient opted out or suppressed.', recipient.normalizedTo);
+      return;
+    }
+
+    const skipPacing = await shouldSkipQueuePacing(db, message, payload, recipient.normalizedTo);
+    if (!skipPacing) {
+      await new Promise((resolve) => setTimeout(resolve, sendDelayMs));
+    }
+
+    if (!recipient.isGroup && !recipient.isLid && typeof session.sock.onWhatsApp === 'function') {
+      const verified = await verifyRecipientLookup(session.sock, recipient.jid, recipient.normalizedTo);
+      if (!verified.exists && !verified.transientError) {
+        await markMessageFailed(message, `The number ${recipient.normalizedTo} is not registered on WhatsApp.`, recipient.normalizedTo);
+        return;
+      }
+      if (verified.jid) {
+        recipient.jid = verified.jid;
+      }
+
+      const isHumanized = Boolean(payload?.humanize);
+      const isAudio = Boolean(payload?.media_url && String(payload.media_url).match(/\.(mp3|ogg|wav)$/i));
+
+      if (isHumanized && typeof session.sock.sendPresenceUpdate === 'function') {
+        const presenceStatus = isAudio ? 'recording' : 'composing';
+        try {
+          await session.sock.sendPresenceUpdate('available');
+          await session.sock.sendPresenceUpdate(presenceStatus, recipient.jid);
+          const delayMs = Math.floor(Math.random() * 3000) + 2000;
+          await new Promise(resolve => setTimeout(resolve, delayMs));
+          await session.sock.sendPresenceUpdate('paused', recipient.jid);
+        } catch (err) {
+          logger.warn({ err }, 'Failed to send presence update, continuing anyway.');
+        }
+      }
+    }
+
+    const attachment = payload?.attachment;
+    let outgoingMessage;
+
+    if (attachment?.path) {
+      if (!existsSync(attachment.path)) {
+        await markMessageFailed(message, 'Attachment file is missing from storage.', recipient.normalizedTo);
+        return;
+      }
+
+      const attachmentType = String(attachment.type || message.message_type || 'document');
+      const hasCaption = String(message.body || '').trim() !== '';
+      const commonMedia = {
+        mimetype: attachment.mime || undefined,
+        fileName: attachment.name || undefined
+      };
+      if (hasCaption) {
+        commonMedia.caption = String(message.body || '');
+      }
+
+      const fileStats = statSync(attachment.path);
+      if (!fileStats.isFile()) {
+        await markMessageFailed(message, 'Attachment path is invalid.', recipient.normalizedTo);
+        return;
+      }
+
+      if (attachmentType === 'image') {
+        outgoingMessage = { image: { url: attachment.path }, ...commonMedia };
+      } else if (attachmentType === 'video') {
+        outgoingMessage = { video: { url: attachment.path }, ...commonMedia };
+      } else if (attachmentType === 'audio') {
+        outgoingMessage = {
+          audio: { url: attachment.path },
+          mimetype: attachment.mime || 'audio/mp4',
+          ptt: Boolean(payload?.ptt || attachment.ptt)
+        };
+      } else {
+        outgoingMessage = { document: { url: attachment.path }, ...commonMedia };
+      }
+    } else {
+      outgoingMessage = { text: String(message.body) };
+    }
+
+    if (!session.sock) {
+      throw new Error('WhatsApp connection lost during humanized delay.');
+    }
+
+    const [currentQueueStatus] = await db.execute(
+      'SELECT status, provider_message_id, delivered_at, read_at FROM message_queue WHERE id = ? LIMIT 1',
+      [message.id]
+    );
+    if (currentQueueStatus[0] && currentQueueStatus[0].status === 'cancelled') {
+      logger.info({ messageId: message.id }, 'Message was cancelled during pacing/humanize delay; aborting send.');
+      return;
+    }
+    if (payload?.campaign_id) {
+      const [campNow] = await db.execute('SELECT status FROM campaigns WHERE id = ? LIMIT 1', [payload.campaign_id]);
+      if (campNow?.[0]?.status === 'cancelled') {
+        await db.execute('UPDATE message_queue SET status = "cancelled", error_message = "Campaign was cancelled" WHERE id = ? AND status = "processing" AND locked_by = ?', [message.id, message.locked_by || workerId]);
+        return;
+      }
+      if (campNow?.[0]?.status === 'paused') {
+        await db.execute('UPDATE message_queue SET status = "queued", attempts = GREATEST(attempts - 1, 0), locked_at = NULL, locked_by = NULL, available_at = DATE_ADD(NOW(), INTERVAL 30 SECOND) WHERE id = ? AND status = "processing" AND locked_by = ?', [message.id, message.locked_by || workerId]);
+        return;
+      }
+    }
+    if (currentQueueStatus[0] && ['sent', 'delivered', 'read'].includes(currentQueueStatus[0].status)) {
+      logger.info({ messageId: message.id, status: currentQueueStatus[0].status }, 'Message already confirmed via async receipt reconciliation; skipping redundant resend.');
+      return;
+    }
+
+    let clientMessageId = message.provider_message_id || currentQueueStatus[0]?.provider_message_id;
+    if (!clientMessageId) {
+      clientMessageId = generateDeterministicMessageId(message.id);
+      message.provider_message_id = clientMessageId;
+      try {
+        await db.execute(
+          'UPDATE message_queue SET provider_message_id = ? WHERE id = ? AND provider_message_id IS NULL',
+          [clientMessageId, message.id]
+        );
+      } catch (_) {}
+    }
+
+    session.activeOperations = (session.activeOperations || 0) + 1;
+    session.lastActivityAt = Date.now();
+    let result;
+    try {
+      result = await session.sock.sendMessage(recipient.jid, outgoingMessage, { messageId: clientMessageId });
+      if (result?.key?.id && result?.message) {
+        await storeBaileysMessage(message.user_id, recipient.jid, result.key.id, true, null, result.message);
+      }
+    } finally {
+      session.activeOperations = Math.max(0, (session.activeOperations || 1) - 1);
+      session.lastActivityAt = Date.now();
+    }
+    await markMessageSent(message, result, recipient.normalizedTo);
+  }
+
+  function triggerUserQueue(userId) {
+    if (!userId) return;
+    const uid = String(userId);
+    if (activeUserRunners.has(uid)) {
+      return activeUserRunners.get(uid);
+    }
+
+    const runnerPromise = (async () => {
+      try {
+        await runUserQueue(uid);
+      } catch (err) {
+        logger.error({ err: err.message, userId: uid }, 'User queue runner encountered an error');
+      } finally {
+        activeUserRunners.delete(uid);
+      }
+    })();
+
+    activeUserRunners.set(uid, runnerPromise);
+    return runnerPromise;
+  }
+
+  async function runUserQueue(userId) {
+    const uid = String(userId);
+    const session = getSession(uid);
+
+    while (true) {
+      if (session.state === 'disconnected' || session.state === 'error') {
+        logger.info({ userId: uid, state: session.state }, 'Stopping queue runner: session is disconnected or in error');
+        break;
+      }
+
+      const message = await claimNextMessage(uid);
+      if (!message) {
+        break;
+      }
+
+      try {
+        await sendQueuedMessage(message);
+      } catch (error) {
+        const isUncertain = error.code === 'ECONNRESET' || error.message?.includes('socket') || error.message?.includes('timeout');
+        await markMessageFailed(message, error.message, null, isUncertain);
+        if (isUncertain || session.state !== 'connected') {
+          break;
+        }
+      }
+    }
+  }
+
+  async function processQueueOnce() {
+    await cleanupExpiredLeases();
+
+    let hasPending = false;
+    try {
+      const [rows] = await db.execute(
+        `SELECT DISTINCT user_id FROM message_queue
+         WHERE status = 'queued'
+           AND available_at <= NOW()`
+      );
+
+      if (rows && rows.length > 0) {
+        hasPending = true;
+        for (const row of rows) {
+          triggerUserQueue(String(row.user_id));
+        }
+      }
+    } catch (error) {
+      logger.error({ error: error.message }, 'Failed to scan users with pending queue');
+    }
+
+    if (hasPending || activeUserRunners.size > 0) {
+      currentQueuePollMs = queuePollActiveMs;
+    } else {
+      currentQueuePollMs = queuePollIdleMs;
+    }
+
+    const now = Date.now();
+    for (const session of sessions.values()) {
+      if (!session.autoSleepEnabled) {
+        continue;
+      }
+      if (session.state !== 'connected' || !session.sock || session.sleeping) {
+        continue;
+      }
+      if ((session.activeOperations || 0) > 0) {
+        continue;
+      }
+      if (activeUserRunners.has(String(session.userId))) {
+        continue;
+      }
+
+      const timeoutSeconds = Math.max(15, Math.min(86400, Number(session.autoSleepTimeoutSeconds) || 60));
+      const timeoutMs = timeoutSeconds * 1000;
+      const lastActivity = session.lastActivityAt || now;
+
+      if (now - lastActivity >= timeoutMs) {
+        try {
+          const [dbRows] = await db.execute(
+            'SELECT auto_sleep_enabled, auto_sleep_timeout_seconds FROM whatsapp_sessions WHERE user_id = ? LIMIT 1',
+            [session.userId]
+          );
+          if (dbRows && dbRows[0]) {
+            if (dbRows[0].auto_sleep_enabled !== undefined && dbRows[0].auto_sleep_enabled !== null) {
+              session.autoSleepEnabled = Number(dbRows[0].auto_sleep_enabled) === 1;
+            }
+            if (dbRows[0].auto_sleep_timeout_seconds) {
+              session.autoSleepTimeoutSeconds = Math.max(15, Math.min(86400, Number(dbRows[0].auto_sleep_timeout_seconds) || 60));
+            }
+          }
+        } catch (_) {}
+
+        if (!session.autoSleepEnabled) {
+          continue;
+        }
+
+        const [activeQueue] = await db.execute(
+          `SELECT id FROM message_queue WHERE user_id = ? AND status IN ('queued', 'processing') AND available_at <= NOW() LIMIT 1`,
+          [session.userId]
+        );
+        if (activeQueue && activeQueue.length > 0) {
+          session.lastActivityAt = now;
+          continue;
+        }
+
+        logger.info(`Session for user ${session.userId} reached idle timeout of ${timeoutSeconds}s without activity. Entering auto-sleep.`);
+        session.wasSleeping = false;
+        session.sleeping = true;
+        session.qr = null;
+        session.hasQr = false;
+        session.error = null;
+        destroySocket(session);
+        session.state = session.phone ? 'connected' : 'idle';
+        await updateSessionRecord(session.userId, session);
+      }
+    }
+  }
+
+  return {
+    scheduleNextQueuePoll,
+    wakeQueuePoller,
+    sendQueuedMessage,
+    markMessageSent,
+    markMessageFailed,
+    triggerUserQueue,
+    runUserQueue,
+    processQueueOnce,
+    getCurrentQueuePollMs: () => currentQueuePollMs,
+  };
+}

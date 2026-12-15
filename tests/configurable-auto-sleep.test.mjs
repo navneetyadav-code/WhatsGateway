@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 
-const workerSource = readFileSync(new URL('../worker/server.mjs', import.meta.url), 'utf8');
+const workerSource = [
+  'server.mjs', 'outbound-queue.mjs', 'http-routes.mjs'
+].map((f) => readFileSync(new URL(`../worker/${f}`, import.meta.url), 'utf8')).join('\n');
 const devicePhpPath = new URL('../src/pages/dashboard/device.php', import.meta.url);
 const dashboardPhp = existsSync(devicePhpPath)
   ? readFileSync(devicePhpPath, 'utf8')

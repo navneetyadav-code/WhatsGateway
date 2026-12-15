@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const workerSource = readFileSync(new URL('../worker/server.mjs', import.meta.url), 'utf8');
+const workerSource = [
+  'server.mjs', 'outbound-queue.mjs', 'http-routes.mjs'
+].map((f) => readFileSync(new URL(`../worker/${f}`, import.meta.url), 'utf8')).join('\n');
 const indexPhp = readFileSync(new URL('../public/index.php', import.meta.url), 'utf8');
 
 test('Auto-Sleep Fix: Worker pre-loads session auto-sleep preferences from database on boot', () => {
@@ -37,7 +39,7 @@ test('Auto-Sleep Fix: processQueueOnce verifies against database before auto-sle
   );
   assert.match(
     workerSource,
-    /if \(!session\.autoSleepEnabled\) \{\s*continue; \/\/ Auto-sleep disabled by tenant in database/,
+    /if \(!session\.autoSleepEnabled\) \{\s*continue;/,
     'processQueueOnce must skip sleep if database confirms disabled'
   );
 });
