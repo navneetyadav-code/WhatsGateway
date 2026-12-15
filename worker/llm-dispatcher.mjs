@@ -8,6 +8,7 @@
 import { ChatMemoryEngine } from './chat-memory.mjs';
 import { UniversalToolsRegistry } from './tools-engine.mjs';
 import { logBotActivity } from './activity-log.mjs';
+import { fakeDraftVerdict, FAKE_DRAFT_CORRECTION, FAKE_DRAFT_FALLBACK } from './fake-draft-guard.mjs';
 import { scrubSecrets, validateToolAcl } from './ai-security.mjs';
 import { truncateToolOutput, userAiBudget } from './prompt-guard.mjs';
 import { assertSafeWebhookUrl } from './ssrf-validator.mjs';
@@ -219,6 +220,7 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
   const candidateModels = Array.from(new Set([modelName, ...fallbackList]));
 
   let lastToolResult = null;
+  let fakeDraftRetried = false;
   try {
     while (turn < maxTurns) {
     turn++;
@@ -323,6 +325,23 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
       if (!text) {
         throw new Error('Gemini API returned empty text');
       }
+      const verdict = fakeDraftVerdict(text, {
+        executedMutatingTools: turnTracker.executedCount,
+        hasPendingAction: !!toolsContext?.hasPendingAction,
+        toolsAvailable: toolDeclarations.length > 0,
+        alreadyRetried: fakeDraftRetried
+      });
+      if (verdict.action === 'retry' && turn < maxTurns) {
+        fakeDraftRetried = true;
+        console.warn(`[LLM Dispatcher] Fake-draft guard (${verdict.claim.reason}): no tool executed, forcing corrective retry.`);
+        contents.push(candidate.content);
+        contents.push({ role: 'user', parts: [{ text: FAKE_DRAFT_CORRECTION }] });
+        continue;
+      }
+      if (verdict.action !== 'pass') {
+        console.warn(`[LLM Dispatcher] Fake-draft guard (${verdict.claim.reason}): replacing unbacked claim with honest fallback.`);
+        return FAKE_DRAFT_FALLBACK;
+      }
       return scrubSecrets(text);
     }
   }
@@ -373,6 +392,7 @@ async function callOpenAiCompatible({
   let allowTools = openAiTools.length > 0;
 
   let lastToolResult = null;
+  let fakeDraftRetried = false;
   try {
     while (turn < maxTurns) {
     turn++;
@@ -475,6 +495,22 @@ async function callOpenAiCompatible({
       const text = (assistantMsg.content || '').trim();
       if (!text) {
         throw new Error(`${providerLabel} returned empty text`);
+      }
+      const verdict = fakeDraftVerdict(text, {
+        executedMutatingTools: turnTracker.executedCount,
+        hasPendingAction: !!toolsContext?.hasPendingAction,
+        toolsAvailable: allowTools && openAiTools.length > 0,
+        alreadyRetried: fakeDraftRetried
+      });
+      if (verdict.action === 'retry' && turn < maxTurns) {
+        fakeDraftRetried = true;
+        console.warn(`[LLM Dispatcher] Fake-draft guard (${verdict.claim.reason}): no tool executed, forcing corrective retry.`);
+        messages.push({ role: 'user', content: FAKE_DRAFT_CORRECTION });
+        continue;
+      }
+      if (verdict.action !== 'pass') {
+        console.warn(`[LLM Dispatcher] Fake-draft guard (${verdict.claim.reason}): replacing unbacked claim with honest fallback.`);
+        return FAKE_DRAFT_FALLBACK;
       }
       return scrubSecrets(text);
     }

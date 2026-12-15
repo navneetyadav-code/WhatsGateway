@@ -2145,7 +2145,8 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                               triggerQueue: triggerUserQueue,
                               sessionUuid: activeSessionUuid,
                               toolsConfig,
-                              scopedTools: filteredTools
+                              scopedTools: filteredTools,
+                              hasPendingAction: !!pendingAction
                             };
 
                             replyText = await generateAiReply(aiSettings, systemPrompt, userMessage, historyTurns, toolsContext);
