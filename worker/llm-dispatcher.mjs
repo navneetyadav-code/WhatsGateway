@@ -238,6 +238,20 @@ export function formatAfterToolFallbackReply(toolResult) {
 export { formatDirectToolReply as formatStagedConfirmationReply };
 
 /**
+ * When every tool call in a turn produced a direct (skip-followup) reply,
+ * combine them deterministically. Previously only a single call returned
+ * directly; with several calls the follow-up LLM had to re-present every
+ * staged draft and could silently drop one (multi-intent live bug).
+ * Returns null when any call lacks a direct reply (LLM follow-up needed).
+ */
+export function combineDirectToolReplies(replies) {
+  if (!Array.isArray(replies) || replies.length === 0) return null;
+  if (replies.some(r => !r || typeof r !== 'string')) return null;
+  if (replies.length === 1) return replies[0];
+  return replies.map((r, i) => `(${i + 1}/${replies.length})\n${r}`).join('\n\n');
+}
+
+/**
  * Call Google Gemini API with Autonomous Multi-Turn Function Calling Support
  */
 async function callGemini(apiKey, model, systemPrompt, userMessage, temperature = 0.4, maxTokens = 500, conversationHistory = [], toolsContext = null) {
@@ -325,15 +339,13 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
 
     if (functionCalls.length > 0 && scopedCtx) {
       const functionResponseParts = [];
-      let singleDirectReply = null;
+      const directReplies = [];
       for (const call of functionCalls) {
         const fnName = call.functionCall.name;
         const fnArgs = call.functionCall.args || {};
         const structuredResponse = await executeToolWithAcl(fnName, fnArgs, userTools, scopedCtx);
         lastToolResult = structuredResponse;
-        if (functionCalls.length === 1 && structuredResponse?.__directConfirmationReply) {
-          singleDirectReply = structuredResponse.__directConfirmationReply;
-        }
+        directReplies.push(structuredResponse?.__directConfirmationReply || null);
 
         const respPart = {
           functionResponse: {
@@ -347,8 +359,9 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
         functionResponseParts.push(respPart);
       }
 
-      if (singleDirectReply) {
-        return singleDirectReply;
+      const combinedDirectReply = combineDirectToolReplies(directReplies);
+      if (combinedDirectReply) {
+        return combinedDirectReply;
       }
 
       contents.push(candidate.content);
@@ -505,7 +518,7 @@ async function callOpenAiCompatible({
     messages.push(assistantMsg);
 
     if (assistantMsg.tool_calls && assistantMsg.tool_calls.length > 0 && scopedCtx) {
-      let singleDirectReply = null;
+      const directReplies = [];
       for (const tCall of assistantMsg.tool_calls) {
         const fnName = tCall.function.name;
         let fnArgs = {};
@@ -515,9 +528,7 @@ async function callOpenAiCompatible({
 
         const structuredResult = await executeToolWithAcl(fnName, fnArgs, userTools, scopedCtx);
         lastToolResult = structuredResult;
-        if (assistantMsg.tool_calls.length === 1 && structuredResult?.__directConfirmationReply) {
-          singleDirectReply = structuredResult.__directConfirmationReply;
-        }
+        directReplies.push(structuredResult?.__directConfirmationReply || null);
         messages.push({
           role: 'tool',
           tool_call_id: tCall.id,
@@ -525,8 +536,9 @@ async function callOpenAiCompatible({
           content: JSON.stringify(structuredResult)
         });
       }
-      if (singleDirectReply) {
-        return singleDirectReply;
+      const combinedDirectReply = combineDirectToolReplies(directReplies);
+      if (combinedDirectReply) {
+        return combinedDirectReply;
       }
     } else {
       const text = (assistantMsg.content || '').trim();

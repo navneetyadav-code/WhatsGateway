@@ -9,7 +9,7 @@
  */
 
 import { verifyCallerRole, validateToolAcl } from './ai-security.mjs';
-import { fenceUntrustedData, sanitizeUntrustedText, UNTRUSTED_DATA_RULE, CASUAL_CHAT_RULE } from './prompt-guard.mjs';
+import { fenceUntrustedData, sanitizeUntrustedText, UNTRUSTED_DATA_RULE, CASUAL_CHAT_RULE, MULTI_INTENT_RULE } from './prompt-guard.mjs';
 
 /**
  * Format system prompt for the Personal Assistant
@@ -101,6 +101,8 @@ Multi-Turn Coreference & Parameter Resolution: When ${ownerRef} instructs you to
 ${UNTRUSTED_DATA_RULE}
 
 ${CASUAL_CHAT_RULE}
+
+${isExternalCaller ? '' : MULTI_INTENT_RULE}
 
 OPERATING DIRECTIVES:
 ${operatingDirectives}
