@@ -6,7 +6,7 @@ authors:
     affiliation: "WhatsGateway"
 title: "WhatsGateway: Free WhatsApp API & Gateway (Open-Source, Self-Hosted Twilio & Meta API Alternative)"
 version: 2.2.0
-date-released: 2026-11-08
+date-released: 2026-12-15
 url: "https://github.com/navneetyadav-code/whatsapp-api"
 repository-code: "https://github.com/navneetyadav-code/whatsapp-api"
 keywords:
