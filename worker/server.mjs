@@ -50,6 +50,7 @@ import { handleReminderChatCommand, startReminderScheduler } from './reminders.m
 import { handleDisconnectedConnectorChatCue, hasActiveGoogleGmailConnector } from './google-connector.mjs';
 import { checkStaleDigestJobs, handleDigestFollowupCommand, handleDigestStatusCommand, handleOpenDigestEmailCommand } from './email-digest.mjs';
 import { handleEmailRulesChatCommand, pollEmailRulesForAllUsers } from './email-rules.mjs';
+import { runDeterministicCommands } from './deterministic-commands.mjs';
 import { BOT_SUPERIOR_PRIORITY, CAMPAIGN_NORMAL_PRIORITY } from './queue-priority.mjs';
 import { initActivityLog, logBotActivity } from './activity-log.mjs';
 import {
@@ -1995,57 +1996,30 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                                 || aiSettings?.custom_api_key
                               );
 
-                              let earlyHandledReply = null;
+                              const detResult = await runDeterministicCommands({
+                                db,
+                                userId,
+                                conversationId: conv.id,
+                                activeAgentMode,
+                                isAdminCaller,
+                                pendingAction,
+                                consolidatedText,
+                                callerJid: msg.key.remoteJid,
+                                callerPhone: senderPhone,
+                                adminPhones,
+                                aiSettings,
+                                toolsConfig,
+                                hasConfiguredLlm,
+                                triggerQueue: triggerUserQueue,
+                              });
+                              let earlyHandledReply = detResult.handled ? detResult.replyText : null;
                               if (!hasConfiguredLlm) {
-                                const reminderCmd = await handleReminderChatCommand({
-                                  db,
-                                  userId,
-                                  conversationId: conv.id,
-                                  activeAgentMode,
-                                  isAdminCaller,
-                                  pendingAction,
-                                  consolidatedText,
-                                  callerJid: msg.key.remoteJid,
-                                  callerPhone: senderPhone
-                                });
-                                if (reminderCmd.handled && reminderCmd.replyText) {
-                                  earlyHandledReply = reminderCmd.replyText;
-                                } else {
-                                  const digestStatusReply = await handleDigestStatusCommand({
-                                    db, userId, activeAgentMode, isAdminCaller, pendingAction, consolidatedText
+                                if (!earlyHandledReply) {
+                                  const disconnectedConnectorReply = await handleDisconnectedConnectorChatCue({
+                                    db, userId, activeAgentMode, isAdminCaller, pendingAction, consolidatedText, toolsConfig
                                   });
-                                  if (digestStatusReply.handled && digestStatusReply.replyText) {
-                                    earlyHandledReply = digestStatusReply.replyText;
-                                  } else {
-                                    const openDigestEmailReply = await handleOpenDigestEmailCommand({
-                                      db, userId, activeAgentMode, isAdminCaller, pendingAction, consolidatedText
-                                    });
-                                    if (openDigestEmailReply.handled && openDigestEmailReply.replyText) {
-                                      earlyHandledReply = openDigestEmailReply.replyText;
-                                    } else {
-                                      const digestFollowupReply = await handleDigestFollowupCommand({
-                                        db, userId, activeAgentMode, isAdminCaller, pendingAction, consolidatedText,
-                                        conversationId: conv.id, callerJid: msg.key.remoteJid, callerPhone: senderPhone,
-                                        ownerNotifyPhones: adminPhones, aiSettings, triggerQueue: triggerUserQueue
-                                      });
-                                      if (digestFollowupReply.handled && digestFollowupReply.replyText) {
-                                        earlyHandledReply = digestFollowupReply.replyText;
-                                      } else {
-                                        const emailRulesReply = await handleEmailRulesChatCommand({
-                                          db, userId, conversationId: conv.id, activeAgentMode, isAdminCaller, pendingAction, consolidatedText
-                                        });
-                                        if (emailRulesReply.handled && emailRulesReply.replyText) {
-                                          earlyHandledReply = emailRulesReply.replyText;
-                                        } else {
-                                          const disconnectedConnectorReply = await handleDisconnectedConnectorChatCue({
-                                            db, userId, activeAgentMode, isAdminCaller, pendingAction, consolidatedText, toolsConfig
-                                          });
-                                          if (disconnectedConnectorReply.handled && disconnectedConnectorReply.replyText) {
-                                            earlyHandledReply = disconnectedConnectorReply.replyText;
-                                          }
-                                        }
-                                      }
-                                    }
+                                  if (disconnectedConnectorReply.handled && disconnectedConnectorReply.replyText) {
+                                    earlyHandledReply = disconnectedConnectorReply.replyText;
                                   }
                                 }
                               }

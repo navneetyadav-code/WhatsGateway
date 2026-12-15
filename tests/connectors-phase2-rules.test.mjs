@@ -8,6 +8,8 @@ import {
 } from '../worker/google-connector.mjs';
 import {
   evaluateEmailRulesForUser,
+  pollEmailRulesForAllUsers,
+  extractAdminRecipientFromSettings,
   handleEmailRulesChatCommand,
   matchRulePatterns,
   normalizeRuleActionType
@@ -436,4 +438,126 @@ test('Connectors Phase 2 Global LLM-First Rules: Hinglish/slang variants auto-ge
   assert.match(sessionPhp, /\$payload\['error'\]/);
   const dashboardJs = readFileSync(new URL('../public/assets/dashboard.js', import.meta.url), 'utf8');
   assert.match(dashboardJs, /response\.ok\s*\?\s*'WhatsApp worker is offline or unreachable\.'/);
+});
+
+test('Flaws 4, 27, 28 regression: semantic poll deduplicates non-matches, passes aiSettings, and resolves null recipient', async () => {
+  const db = createRulesMockDb();
+  db.state.rules.push({
+    id: 1,
+    user_id: 1,
+    name: 'Urgent Invoice Alert',
+    condition_text: 'Invoices that require urgent payment',
+    include_patterns: [],
+    exclude_patterns: [],
+    action_type: 'notify_owner',
+    action_value: null,
+    is_active: 1,
+    matched_count: 0,
+  });
+
+  const baseExecute = db.execute.bind(db);
+  db.execute = async (sql, params = []) => {
+    const q = String(sql).trim().replace(/\s+/g, ' ');
+    if (q.startsWith('SELECT DISTINCT r.user_id')) {
+      return [[{ user_id: 1, recipient_jid: null }]];
+    }
+    if (q.startsWith('SELECT recipient_jid FROM ai_email_rule_eval_state')) {
+      return [db.state.evalState ? [{ recipient_jid: db.state.evalState.recipient_jid }] : []];
+    }
+    if (q.startsWith('SELECT * FROM ai_agent_settings')) {
+      return [[{
+        user_id: 1,
+        groq_api_key: 'gsk-test-key',
+        tools_config: JSON.stringify({ admin_phones: ['+91 98765 43210'] }),
+      }]];
+    }
+    if (q.startsWith('SELECT id, provider, label')) {
+      return [[]];
+    }
+    return baseExecute(sql, params);
+  };
+
+  let semanticCalls = 0;
+  let passedAiSettings = null;
+  const mockFetch = async (url) => {
+    const s = String(url);
+    if (s.includes('/messages?')) {
+      return { ok: true, status: 200, json: async () => ({ messages: [{ id: 'm100' }, { id: 'm101' }] }) };
+    }
+    if (s.includes('/messages/m100')) {
+      return {
+        ok: true, status: 200,
+        json: async () => ({ id: 'm100', snippet: 'Newsletter', payload: { headers: [{ name: 'From', value: 'news@example.com' }, { name: 'Subject', value: 'Weekly digest' }] } })
+      };
+    }
+    if (s.includes('/messages/m101')) {
+      return {
+        ok: true, status: 200,
+        json: async () => ({ id: 'm101', snippet: 'Pay invoice #42 today', payload: { headers: [{ name: 'From', value: 'billing@vendor.com' }, { name: 'Subject', value: 'Urgent Invoice #42' }] } })
+      };
+    }
+    throw new Error(`Unexpected URL: ${s}`);
+  };
+
+  const evalFn = async ({ emailMeta }) => {
+    semanticCalls += 1;
+    return emailMeta.id === 'm101';
+  };
+
+  await pollEmailRulesForAllUsers(db, {
+    fetchImpl: mockFetch,
+    loadAiSettingsFn: async (_db, uid) => {
+      const [rows] = await _db.execute('SELECT * FROM ai_agent_settings WHERE user_id = ? LIMIT 1', [uid]);
+      passedAiSettings = rows[0];
+      return passedAiSettings;
+    },
+    evalConditionFn: evalFn,
+  });
+
+  assert.ok(passedAiSettings?.groq_api_key, 'Flaw 27: aiSettings must be loaded and passed in background poll');
+  assert.equal(semanticCalls, 2, 'First poll evaluates both m100 and m101');
+  assert.equal(db.state.queuedMessages.length, 1, 'Flaw 28: notify_owner must queue message using resolved admin_phones recipient');
+  assert.equal(db.state.queuedMessages[0].recipient, '919876543210@s.whatsapp.net');
+  assert.equal(db.state.evalState?.recipient_jid, '919876543210@s.whatsapp.net');
+  assert.equal(extractAdminRecipientFromSettings(passedAiSettings), '919876543210@s.whatsapp.net');
+
+  // Second poll: m100 was recorded as 'skipped', m101 as 'notified' -> 0 LLM calls!
+  await pollEmailRulesForAllUsers(db, {
+    fetchImpl: mockFetch,
+    loadAiSettingsFn: async () => passedAiSettings,
+    evalConditionFn: evalFn,
+  });
+  assert.equal(semanticCalls, 2, 'Flaw 4: second poll must NOT re-evaluate non-matching m100 semantically');
+});
+
+test('Flaw 2 regression: deterministic read/status commands run before LLM even when hasConfiguredLlm is true', async () => {
+  const { runDeterministicCommands } = await import('../worker/deterministic-commands.mjs');
+  const db = createRulesMockDb();
+
+  const statusRes = await runDeterministicCommands({
+    db,
+    userId: 1,
+    conversationId: 10,
+    activeAgentMode: 'personal',
+    isAdminCaller: true,
+    pendingAction: null,
+    consolidatedText: 'rules status',
+    hasConfiguredLlm: true,
+  });
+  assert.equal(statusRes.handled, true);
+  assert.equal(statusRes.source, 'email_rules');
+  assert.match(statusRes.replyText, /Email Rules Status/i);
+
+  // Natural-language rule creation must still fall through to LLM
+  const nlRes = await runDeterministicCommands({
+    db,
+    userId: 1,
+    conversationId: 10,
+    activeAgentMode: 'personal',
+    isAdminCaller: true,
+    pendingAction: null,
+    consolidatedText: 'agar koi urgent invoice bheje toh mujhe notify karo',
+    hasConfiguredLlm: true,
+  });
+  assert.equal(nlRes.handled, false);
 });

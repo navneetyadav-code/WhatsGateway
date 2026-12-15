@@ -5,6 +5,8 @@ import { dispatchLlmCascade } from './llm-dispatcher.mjs';
 import { BOT_SUPERIOR_PRIORITY } from './queue-priority.mjs';
 import { formatDirectToolReply } from './llm-dispatcher.mjs';
 import { deriveEmailSubject } from './system-tools/send-mail.mjs';
+import { decryptCredential } from './crypto-helper.mjs';
+import { buildOrderedProviderKeys } from './provider-keys.mjs';
 
 const GMAIL_API_BASE = 'https://gmail.googleapis.com/gmail/v1/users/me';
 export const ALLOWED_RULE_ACTIONS = new Set([
@@ -262,10 +264,101 @@ export function matchRulePatterns(emailMeta, includePatterns = [], excludePatter
   return { matched: false, needsSemantic: true };
 }
 
+function hasAiProvider(aiSettings) {
+  if (!aiSettings) return false;
+  if (aiSettings.gemini_api_key || aiSettings.groq_api_key || aiSettings.custom_api_key || aiSettings.openrouter_api_key) {
+    return true;
+  }
+  const pk = aiSettings.provider_keys;
+  if (pk && typeof pk === 'object') {
+    return Object.values(pk).some((arr) => Array.isArray(arr) && arr.length > 0);
+  }
+  return false;
+}
+
+export async function loadUserAiSettingsForRules(db, userId) {
+  if (!db || !userId) return null;
+  try {
+    const [rows] = await db.execute('SELECT * FROM ai_agent_settings WHERE user_id = ? LIMIT 1', [userId]);
+    if (!rows || rows.length === 0) return null;
+    const aiSettings = { ...rows[0] };
+    for (const keyCol of ['gemini_api_key', 'groq_api_key', 'custom_api_key', 'openrouter_api_key']) {
+      if (aiSettings[keyCol]) {
+        aiSettings[keyCol] = decryptCredential(aiSettings[keyCol]);
+      }
+    }
+    const canUseGlobalAiFallback = process.env.ALLOW_GLOBAL_AI_FALLBACK === 'true' || Number(userId) === 1;
+    let providerKeyRows = [];
+    try {
+      const [pKeys] = await db.execute(
+        'SELECT id, provider, label, api_key, model, endpoint, priority FROM ai_provider_keys WHERE user_id = ? AND is_active = 1 ORDER BY priority ASC, id ASC',
+        [userId]
+      );
+      if (Array.isArray(pKeys)) providerKeyRows = pKeys;
+    } catch {
+      // ignore if ai_provider_keys table unavailable
+    }
+    aiSettings.provider_keys = buildOrderedProviderKeys({
+      rows: providerKeyRows,
+      aiSettings,
+      envKeys: process.env,
+      canUseGlobalAiFallback,
+    });
+    for (const prov of ['gemini', 'groq', 'openrouter', 'custom']) {
+      const top = aiSettings.provider_keys?.[prov]?.[0];
+      if (top?.apiKey) {
+        aiSettings[`${prov}_api_key`] = top.apiKey;
+        if (top.model) aiSettings[`${prov}_model`] = top.model;
+      }
+    }
+    return aiSettings;
+  } catch {
+    return null;
+  }
+}
+
+export function extractAdminRecipientFromSettings(aiSettings) {
+  if (!aiSettings?.tools_config) return null;
+  try {
+    const cfg = typeof aiSettings.tools_config === 'string'
+      ? JSON.parse(aiSettings.tools_config || '{}')
+      : aiSettings.tools_config;
+    const phones = Array.isArray(cfg?.admin_phones) ? cfg.admin_phones : [];
+    for (const raw of phones) {
+      const digits = String(raw || '').replace(/\D/g, '');
+      if (digits.length >= 8) return `${digits}@s.whatsapp.net`;
+    }
+  } catch {
+    // ignore malformed tools_config
+  }
+  return null;
+}
+
+async function resolveOwnerRecipient(db, userId, explicitRecipient, aiSettings) {
+  if (explicitRecipient && String(explicitRecipient).trim()) {
+    return String(explicitRecipient).trim();
+  }
+  const fromSettings = extractAdminRecipientFromSettings(aiSettings);
+  if (fromSettings) return fromSettings;
+  try {
+    const [rows] = await db.execute(
+      'SELECT recipient_jid FROM ai_email_rule_eval_state WHERE user_id = ? LIMIT 1',
+      [userId]
+    );
+    const saved = rows?.[0]?.recipient_jid;
+    if (saved && String(saved).trim()) return String(saved).trim();
+  } catch {
+    // ignore
+  }
+  const loaded = aiSettings || await loadUserAiSettingsForRules(db, userId);
+  return extractAdminRecipientFromSettings(loaded);
+}
+
 async function evaluateRuleConditionSemantically(rule, emailMeta, {
   aiSettings = null,
   evalConditionFn = null,
   fetchImpl = fetch,
+  returnEvaluatedFlag = false,
 } = {}) {
   const fenced = fenceUntrustedData(
     'gmail_rule_eval',
@@ -274,11 +367,13 @@ async function evaluateRuleConditionSemantically(rule, emailMeta, {
   );
 
   if (typeof evalConditionFn === 'function') {
-    return Boolean(await evalConditionFn({ rule, emailMeta, fenced }));
+    const matched = Boolean(await evalConditionFn({ rule, emailMeta, fenced }));
+    return returnEvaluatedFlag ? { matched, evaluated: true } : matched;
   }
 
-  const hasProvider = aiSettings && (aiSettings.gemini_api_key || aiSettings.groq_api_key || aiSettings.custom_api_key || aiSettings.openrouter_api_key);
-  if (!hasProvider) return false;
+  if (!hasAiProvider(aiSettings)) {
+    return returnEvaluatedFlag ? { matched: false, evaluated: false } : false;
+  }
 
   const sys =
     'You evaluate whether an untrusted email matches an owner rule. Output JSON only: {"match":true|false}.\n' +
@@ -293,10 +388,11 @@ async function evaluateRuleConditionSemantically(rule, emailMeta, {
       { scopedTools: [], fetchImpl }
     );
     const m = String(reply || '').match(/\{[\s\S]*\}/);
-    if (!m) return false;
-    return Boolean(JSON.parse(m[0]).match);
+    if (!m) return returnEvaluatedFlag ? { matched: false, evaluated: true } : false;
+    const matched = Boolean(JSON.parse(m[0]).match);
+    return returnEvaluatedFlag ? { matched, evaluated: true } : matched;
   } catch {
-    return false;
+    return returnEvaluatedFlag ? { matched: false, evaluated: false } : false;
   }
 }
 
@@ -331,13 +427,13 @@ export async function evaluateEmailRulesForUser(db, userId, {
   if (auth.error) return { error: auth.error };
 
   const hasModify = await hasActiveGoogleGmailModifyConnector(db, userId);
-  const recipient = ownerRecipient || null;
+  const recipient = await resolveOwnerRecipient(db, userId, ownerRecipient, aiSettings);
 
   await db.execute(
     `INSERT INTO ai_email_rule_eval_state (user_id, recipient_jid, last_status, last_checked_at)
      VALUES (?, ?, 'running', NOW())
-     ON DUPLICATE KEY UPDATE last_status = 'running', last_checked_at = NOW(), last_error = NULL, updated_at = NOW()`,
-    [userId, recipient]
+     ON DUPLICATE KEY UPDATE recipient_jid = COALESCE(?, recipient_jid), last_status = 'running', last_checked_at = NOW(), last_error = NULL, updated_at = NOW()`,
+    [userId, recipient, recipient]
   );
 
   let processed = 0;
@@ -387,10 +483,29 @@ export async function evaluateEmailRulesForUser(db, userId, {
 
         const patRes = matchRulePatterns(emailMeta, rule.include_patterns, rule.exclude_patterns);
         let isMatch = patRes.matched;
+        let evaluated = !patRes.needsSemantic;
         if (!isMatch && patRes.needsSemantic) {
-          isMatch = await evaluateRuleConditionSemantically(rule, emailMeta, { aiSettings, evalConditionFn, fetchImpl });
+          const semRes = await evaluateRuleConditionSemantically(rule, emailMeta, {
+            aiSettings,
+            evalConditionFn,
+            fetchImpl,
+            returnEvaluatedFlag: true,
+          });
+          isMatch = semRes.matched;
+          evaluated = semRes.evaluated;
         }
-        if (!isMatch) continue;
+        if (!isMatch) {
+          if (evaluated) {
+            await db.execute(
+              `INSERT INTO ai_email_rule_audit_log
+               (user_id, rule_id, gmail_message_id, sender, subject, action_type, status, detail)
+               VALUES (?, ?, ?, ?, ?, ?, 'skipped', 'no_match')
+               ON DUPLICATE KEY UPDATE id = id`,
+              [userId, rule.id, msgId, emailMeta.from.slice(0, 255), emailMeta.subject.slice(0, 255), rule.action_type]
+            );
+          }
+          continue;
+        }
 
         matched += 1;
         let auditStatus = 'applied';
@@ -613,7 +728,12 @@ export async function handleEmailRulesChatCommand({
 /**
  * Background poll across all users with active email rules & connected Google Gmail.
  */
-export async function pollEmailRulesForAllUsers(db, { fetchImpl = fetch, triggerQueue = null } = {}) {
+export async function pollEmailRulesForAllUsers(db, {
+  fetchImpl = fetch,
+  triggerQueue = null,
+  loadAiSettingsFn = null,
+  evalConditionFn = null,
+} = {}) {
   if (!db) return { usersChecked: 0 };
   let rows = [];
   try {
@@ -631,8 +751,13 @@ export async function pollEmailRulesForAllUsers(db, { fetchImpl = fetch, trigger
   let checked = 0;
   for (const row of rows || []) {
     checked += 1;
+    const aiSettings = typeof loadAiSettingsFn === 'function'
+      ? await loadAiSettingsFn(db, row.user_id)
+      : await loadUserAiSettingsForRules(db, row.user_id);
     await evaluateEmailRulesForUser(db, row.user_id, {
       fetchImpl,
+      aiSettings,
+      evalConditionFn,
       triggerQueue,
       ownerRecipient: row.recipient_jid || null,
     }).catch(() => {});
