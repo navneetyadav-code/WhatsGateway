@@ -51,6 +51,7 @@ import { handleDisconnectedConnectorChatCue, hasActiveGoogleGmailConnector } fro
 import { checkStaleDigestJobs, handleDigestFollowupCommand, handleDigestStatusCommand, handleOpenDigestEmailCommand } from './email-digest.mjs';
 import { handleEmailRulesChatCommand, pollEmailRulesForAllUsers } from './email-rules.mjs';
 import { BOT_SUPERIOR_PRIORITY, CAMPAIGN_NORMAL_PRIORITY } from './queue-priority.mjs';
+import { initActivityLog, logBotActivity } from './activity-log.mjs';
 import {
   loadEnv,
   safeErrorMessage as formatSafeErrorMessage,
@@ -341,6 +342,7 @@ const db = mysql.createPool({
   waitForConnections: true,
   connectionLimit: Number(process.env.DB_POOL_LIMIT || 5)
 });
+initActivityLog(db);
 
 const app = express();
 app.use(express.json({ limit: '1mb' }));
@@ -958,6 +960,7 @@ async function startSession(userId, forceOrOptions = false, waitForReady = true)
 async function queueBotReply(userId, remoteJid, senderPhone, body, convId, sessionUuid, senderName = 'AI Assistant', options = {}) {
   const textBody = String(body || '').trim();
   if (!textBody) return null;
+  logBotActivity({ userId, conversationId: convId || null, eventType: 'bot_reply', actor: 'bot', summary: textBody.slice(0, 200) });
 
   // 1. Record initial message in native chat_messages
   const [chatInsert] = await db.execute(

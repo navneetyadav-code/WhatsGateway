@@ -7,6 +7,7 @@
 
 import { ChatMemoryEngine } from './chat-memory.mjs';
 import { UniversalToolsRegistry } from './tools-engine.mjs';
+import { logBotActivity } from './activity-log.mjs';
 import { scrubSecrets, validateToolAcl } from './ai-security.mjs';
 import { truncateToolOutput, userAiBudget } from './prompt-guard.mjs';
 import { assertSafeWebhookUrl } from './ssrf-validator.mjs';
@@ -100,7 +101,9 @@ async function executeToolWithAcl(fnName, fnArgs, userTools, toolsContext) {
   if (toolsContext?.__turnTracker && !toolObj?.read_only) {
     toolsContext.__turnTracker.executedCount += 1;
   }
+  const __toolStart = Date.now();
   const rawResult = await UniversalToolsRegistry.executeTool(fnName, fnArgs, userTools, toolsContext);
+  logBotActivity({ userId: toolsContext?.userId ?? null, conversationId: toolsContext?.conversationId ?? null, eventType: 'tool_call', actor: 'bot', summary: String(fnName || '').slice(0, 200), durationMs: Date.now() - __toolStart, status: rawResult?.error ? 'error' : 'ok' });
   const fenced = truncateToolOutput(rawResult, 8000);
   if (fenced && typeof fenced === 'object') {
     Object.defineProperty(fenced, '__rawToolResult', {
