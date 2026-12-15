@@ -7,6 +7,7 @@
 
 import crypto from 'node:crypto';
 import { formatDirectToolReply } from './llm-dispatcher.mjs';
+import { getPendingActionExpiresAt, findRecentlyExpiredPendingAction } from './pending-actions.mjs';
 import { sendWhatsappTool } from './system-tools/send-whatsapp.mjs';
 import { UniversalToolsRegistry } from './tools-engine.mjs';
 
@@ -177,6 +178,11 @@ export function isPendingCancelReply(text) {
   return classifyPendingReply(text) === 'cancel';
 }
 
+export function isBareAcknowledgement(text) {
+  const lower = normalizePendingReply(text);
+  return /^(?:ok|okay|k|kk|theek hai|thik hai|sure|ji|y|alright|got it|cool|fine)$/.test(lower);
+}
+
 /**
  * Handles pending contact clarification replies, "?" status reminders, and
  * deterministic Yes/Cancel confirmation for any staged ai_pending_actions draft (zero LLM calls).
@@ -192,11 +198,20 @@ export async function handlePendingClarificationOrHelp({
   tools = null,
   toolsContext = null,
 }) {
+  const trimmed = String(consolidatedText || '').trim();
+
   if (!pendingAction || pendingAction.status !== 'pending') {
+    if (trimmed && (isPendingConfirmReply(trimmed) || isPendingCancelReply(trimmed))) {
+      const expired = await findRecentlyExpiredPendingAction(db, userId, conversationId);
+      if (expired) {
+        return {
+          handled: true,
+          replyText: '⏳ Your previous pending draft expired after 15 minutes. Please ask again if you still want to proceed.',
+        };
+      }
+    }
     return { handled: false };
   }
-
-  const trimmed = String(consolidatedText || '').trim();
 
   // 1. Pending contact clarification ("The first one", "1", "dusra", name, phone suffix, or cancel)
   if (pendingAction.tool_slug === CLARIFICATION_TOOL_SLUG) {
@@ -269,11 +284,11 @@ export async function handlePendingClarificationOrHelp({
       );
 
       const actionCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-      const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+      const expiresAt = getPendingActionExpiresAt();
       await db.execute(
         `UPDATE ai_pending_actions
          SET status = 'cancelled', updated_at = NOW()
-         WHERE user_id = ? AND conversation_id = ? AND tool_slug = 'send_whatsapp' AND status = 'pending'`,
+         WHERE user_id = ? AND conversation_id = ? AND status = 'pending'`,
         [userId, conversationId]
       );
       await db.execute(
@@ -338,6 +353,11 @@ export async function handlePendingClarificationOrHelp({
     };
 
     if (isPendingConfirmReply(trimmed)) {
+      // Flaw 14: If the conversation moved on to another topic after this draft was staged,
+      // do not let a bare "ok" / "theek hai" bypass the topic guard and fire an old draft.
+      if (pendingAction.has_intervening_turn && isBareAcknowledgement(trimmed)) {
+        return { handled: false };
+      }
       const execRes = await UniversalToolsRegistry.executeTool(
         'confirm_pending_action',
         { action_code: pendingAction.action_code },

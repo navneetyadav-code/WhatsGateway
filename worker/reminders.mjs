@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { BOT_SUPERIOR_PRIORITY } from './queue-priority.mjs';
+import { getPendingActionExpiresAt } from './pending-actions.mjs';
 import { sendWhatsappTool } from './system-tools/send-whatsapp.mjs';
 import { formatAmbiguousCandidatesMessage } from './pending-clarification.mjs';
 import { formatDirectToolReply } from './llm-dispatcher.mjs';
@@ -941,11 +942,11 @@ export async function stageActionReminderOnFire(db, row, nowMs = Date.now()) {
 
   if (prep?.ambiguous && Array.isArray(prep.candidates) && prep.candidates.length > 1) {
     const clarCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-    const expiresAt = new Date(nowMs + 15 * 60 * 1000);
+    const expiresAt = getPendingActionExpiresAt(nowMs);
     await db.execute(
       `UPDATE ai_pending_actions
        SET status = 'cancelled', updated_at = NOW()
-       WHERE user_id = ? AND conversation_id = ? AND tool_slug IN ('send_whatsapp', 'clarify_whatsapp_recipient') AND status = 'pending'`,
+       WHERE user_id = ? AND conversation_id = ? AND status = 'pending'`,
       [row.user_id, convId]
     );
     await db.execute(
@@ -974,11 +975,11 @@ export async function stageActionReminderOnFire(db, row, nowMs = Date.now()) {
   }
 
   const actionCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-  const expiresAt = new Date(nowMs + 15 * 60 * 1000);
+  const expiresAt = getPendingActionExpiresAt(nowMs);
   await db.execute(
     `UPDATE ai_pending_actions
      SET status = 'cancelled', updated_at = NOW()
-     WHERE user_id = ? AND conversation_id = ? AND tool_slug = 'send_whatsapp' AND status = 'pending'`,
+     WHERE user_id = ? AND conversation_id = ? AND status = 'pending'`,
     [row.user_id, convId]
   );
   await db.execute(
@@ -1324,7 +1325,7 @@ export async function handleReminderChatCommand({
 
     const convId = conversationId || 0;
     const actionCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-    const expiresAt = new Date(nowMs + 15 * 60 * 1000);
+    const expiresAt = getPendingActionExpiresAt(nowMs);
     const previewSummary = `Reschedule reminder "${target.title}" to ${computed.formattedIst}`;
     const stagedArgs = {
       action: 'reschedule',
@@ -1336,7 +1337,7 @@ export async function handleReminderChatCommand({
     await db.execute(
       `UPDATE ai_pending_actions
        SET status = 'cancelled', updated_at = NOW()
-       WHERE user_id = ? AND conversation_id = ? AND tool_slug = 'reminders' AND status = 'pending'`,
+       WHERE user_id = ? AND conversation_id = ? AND status = 'pending'`,
       [userId, convId]
     );
     await db.execute(

@@ -7,6 +7,7 @@ import { formatDirectToolReply } from './llm-dispatcher.mjs';
 import { deriveEmailSubject } from './system-tools/send-mail.mjs';
 import { decryptCredential } from './crypto-helper.mjs';
 import { buildOrderedProviderKeys } from './provider-keys.mjs';
+import { getPendingActionExpiresAt } from './pending-actions.mjs';
 
 const GMAIL_API_BASE = 'https://gmail.googleapis.com/gmail/v1/users/me';
 export const ALLOWED_RULE_ACTIONS = new Set([
@@ -533,7 +534,7 @@ export async function evaluateEmailRulesForUser(db, userId, {
             const draftBody = rule.action_value || `Thank you for your email regarding "${emailMeta.subject}".`;
             const draftSubject = deriveEmailSubject(draftBody, `Re: ${emailMeta.subject}`);
             const actionCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-            const expiresAt = new Date(nowMs + 15 * 60 * 1000);
+            const expiresAt = getPendingActionExpiresAt(nowMs);
             const previewSummary = `Send Gmail to ${toAddr}\nSubject: "${draftSubject}"\nMessage: "${draftBody.slice(0, 200)}"`;
             await db.execute(
               `INSERT INTO ai_pending_actions
@@ -699,11 +700,11 @@ export async function handleEmailRulesChatCommand({
       return { handled: true, replyText: `⚠️ Email rule #${num} not found.` };
     }
     const actionCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-    const expiresAt = new Date(nowMs + 15 * 60 * 1000);
+    const expiresAt = getPendingActionExpiresAt(nowMs);
     const previewSummary = `Delete email rule #${num}: "${target.name}"`;
     const stagedArgs = { action: 'delete', rule_id: target.id, rule_number: num };
     await db.execute(
-      `UPDATE ai_pending_actions SET status = 'cancelled', updated_at = NOW() WHERE user_id = ? AND conversation_id = ? AND tool_slug = 'gmail_rules' AND status = 'pending'`,
+      `UPDATE ai_pending_actions SET status = 'cancelled', updated_at = NOW() WHERE user_id = ? AND conversation_id = ? AND status = 'pending'`,
       [userId, conversationId || 0]
     );
     await db.execute(
