@@ -4,6 +4,7 @@ import { fenceUntrustedData, sanitizeUntrustedText } from './prompt-guard.mjs';
 const GOOGLE_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
 const GMAIL_API_BASE = 'https://gmail.googleapis.com/gmail/v1/users/me';
 export const GOOGLE_GMAIL_READONLY_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
+export const GOOGLE_GMAIL_SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
 
 function toMysqlUtcDatetime(ms) {
   return new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
@@ -36,6 +37,30 @@ export async function hasActiveGoogleGmailConnector(db, userId) {
     }
     const scopes = String(row.scopes || '').trim().split(/\s+/).filter(Boolean);
     return scopes.includes(GOOGLE_GMAIL_READONLY_SCOPE);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Checks whether the user has an active connected Google OAuth connector with Gmail send scope.
+ */
+export async function hasActiveGoogleGmailSendConnector(db, userId) {
+  if (!db || !userId) return false;
+  try {
+    const [rows] = await db.execute(
+      `SELECT status, access_token_enc, scopes
+       FROM user_oauth_connectors
+       WHERE user_id = ? AND provider = 'google'
+       LIMIT 1`,
+      [userId]
+    );
+    const row = rows?.[0];
+    if (!row || row.status !== 'connected' || !row.access_token_enc) {
+      return false;
+    }
+    const scopes = String(row.scopes || '').trim().split(/\s+/).filter(Boolean);
+    return scopes.includes(GOOGLE_GMAIL_SEND_SCOPE);
   } catch {
     return false;
   }
@@ -352,5 +377,89 @@ export async function gmailReadMessage(db, userId, {
     subject,
     date,
     fenced_email: fencedEmail,
+  };
+}
+
+function sanitizeHeaderValue(val) {
+  return String(val || '').replace(/[\r\n]+/g, ' ').trim();
+}
+
+/**
+ * Sends an email via Gmail API users.messages.send using the owner's connected Google OAuth token.
+ */
+export async function gmailSendMessage(db, userId, {
+  to,
+  subject,
+  body,
+  fetchImpl = fetch,
+  nowMs = Date.now(),
+} = {}) {
+  const cleanTo = sanitizeHeaderValue(to);
+  const cleanSubject = sanitizeHeaderValue(subject);
+  const cleanBody = String(body || '').trim();
+
+  if (!cleanTo || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(cleanTo)) {
+    return { error: 'A valid recipient email address is required.' };
+  }
+  if (!cleanSubject) {
+    return { error: 'Email subject is required.' };
+  }
+  if (!cleanBody) {
+    return { error: 'Email body is required.' };
+  }
+
+  const hasSendScope = await hasActiveGoogleGmailSendConnector(db, userId);
+  if (!hasSendScope) {
+    return { error: 'Google Gmail send permission is not connected. Please connect or reconnect Google on the Connectors page.' };
+  }
+
+  const auth = await getValidGoogleAccessToken(db, userId, { fetchImpl, nowMs });
+  if (auth.error) return { error: auth.error };
+
+  const mimeLines = [
+    ...(auth.connectedEmail ? [`From: ${sanitizeHeaderValue(auth.connectedEmail)}`] : []),
+    `To: ${cleanTo}`,
+    `Subject: ${cleanSubject}`,
+    'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset=UTF-8',
+    '',
+    cleanBody
+  ];
+  const raw = Buffer.from(mimeLines.join('\r\n'), 'utf8').toString('base64url');
+
+  let resp;
+  try {
+    resp = await fetchImpl(`${GMAIL_API_BASE}/messages/send`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${auth.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ raw }),
+    });
+  } catch (err) {
+    return { error: `Gmail send request failed: ${err.message}` };
+  }
+
+  if (resp.status === 401 || resp.status === 403) {
+    await markConnectorStatus(db, userId, 'revoked', `Gmail send API returned HTTP ${resp.status}`);
+    return { error: 'Google Gmail send access was revoked or denied. Please reconnect your Google account from the Connectors page.' };
+  }
+  if (!resp.ok) {
+    const errData = await resp.json().catch(() => ({}));
+    const errMsg = errData?.error?.message || `HTTP ${resp.status}`;
+    return { error: `Gmail send failed: ${errMsg}` };
+  }
+
+  const data = await resp.json().catch(() => ({}));
+  return {
+    success: true,
+    ok: true,
+    sent: true,
+    message_id: data.id || null,
+    thread_id: data.threadId || null,
+    to: cleanTo,
+    subject: cleanSubject,
+    message: `✅ *Email Sent via Gmail*\nTo: ${cleanTo}\nSubject: ${cleanSubject}`,
   };
 }

@@ -14,12 +14,15 @@ require_once dirname(__DIR__) . '/src/bootstrap.php';
 
 echo "Running Connectors Phase 0+1 PHP tests...\n";
 
-// 1. OAuth auth URL strictly requests gmail.readonly scope only
+// 1. OAuth auth URL requests gmail.readonly + gmail.send scopes
 $authUrl = build_google_oauth_auth_url('client-123', 'https://example.com/api/connectors/google-callback.php', 'state-xyz');
 $parts = parse_url($authUrl);
 parse_str((string) ($parts['query'] ?? ''), $query);
 test_assert(($parts['host'] ?? '') === 'accounts.google.com', 'Auth URL host must be accounts.google.com');
-test_assert(($query['scope'] ?? '') === 'https://www.googleapis.com/auth/gmail.readonly', 'Phase 1 scope must be strictly gmail.readonly');
+$scopes = preg_split('/\s+/', trim((string) ($query['scope'] ?? ''))) ?: [];
+test_assert(in_array('https://www.googleapis.com/auth/gmail.readonly', $scopes, true), 'Scope must include gmail.readonly');
+test_assert(in_array('https://www.googleapis.com/auth/gmail.send', $scopes, true), 'Scope must include gmail.send');
+test_assert(count($scopes) === 2, 'Phase 1 scopes must be strictly gmail.readonly and gmail.send');
 test_assert(($query['access_type'] ?? '') === 'offline', 'Auth URL must request offline access');
 test_assert(($query['state'] ?? '') === 'state-xyz', 'Auth URL must carry CSRF state');
 
@@ -32,11 +35,15 @@ test_assert(Crypto::decrypt($encSecret) === 'my-google-client-secret', 'Crypto::
 // 3. ToolIsolation reserves and registers gmail_search & gmail_read in personal/admin catalog
 test_assert(is_reserved_system_tool_slug('gmail_search'), 'gmail_search must be reserved');
 test_assert(is_reserved_system_tool_slug('gmail_read'), 'gmail_read must be reserved');
+test_assert(is_reserved_system_tool_slug('gmail_send'), 'gmail_send must be reserved');
 $catalog = system_tools_catalog();
 test_assert(isset($catalog['gmail_search']) && $catalog['gmail_search']['agent_mode'] === 'personal', 'gmail_search must be personal mode');
 test_assert(isset($catalog['gmail_read']) && $catalog['gmail_read']['agent_mode'] === 'personal', 'gmail_read must be personal mode');
+test_assert(isset($catalog['gmail_send']) && $catalog['gmail_send']['agent_mode'] === 'personal', 'gmail_send must be personal mode');
+test_assert(($catalog['gmail_send']['confirmation_mode'] ?? '') === 'always', 'gmail_send must always require confirmation');
 test_assert(!empty($catalog['gmail_search']['requires_connector']), 'gmail_search must require connector');
 test_assert(!empty($catalog['gmail_read']['requires_connector']), 'gmail_read must require connector');
+test_assert(!empty($catalog['gmail_send']['requires_connector']), 'gmail_send must require connector');
 
 // 4. Endpoint CSRF, auth, and one-time state verification checks
 $configSrc = (string) file_get_contents(dirname(__DIR__) . '/public/api/connectors/google-config.php');

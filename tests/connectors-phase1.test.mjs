@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { encryptCredential, decryptCredential } from '../worker/crypto-helper.mjs';
 import { UniversalToolsRegistry } from '../worker/tools-engine.mjs';
 import { SYSTEM_TOOLS } from '../worker/system-tools/index.mjs';
-import { getValidGoogleAccessToken, GOOGLE_GMAIL_READONLY_SCOPE } from '../worker/google-connector.mjs';
+import { getValidGoogleAccessToken, GOOGLE_GMAIL_READONLY_SCOPE, GOOGLE_GMAIL_SEND_SCOPE } from '../worker/google-connector.mjs';
+import { handlePendingClarificationOrHelp } from '../worker/pending-clarification.mjs';
 import { buildPersonalPrompt } from '../worker/engine-personal.mjs';
 
 function createConnectorsMockDb({
@@ -12,7 +13,9 @@ function createConnectorsMockDb({
 } = {}) {
   const state = {
     connector: connectorRow ? { ...connectorRow } : null,
-    toolsConfig
+    toolsConfig,
+    pendingActions: [],
+    nextPendingId: 1
   };
   return {
     state,
@@ -23,6 +26,43 @@ function createConnectorsMockDb({
       }
       if (q.includes('FROM ai_custom_tools') || q.includes('FROM user_smtp_credentials') || q.includes('FROM user_email_http_connectors')) {
         return [[{ cnt: 0 }]];
+      }
+      if (q.startsWith("UPDATE ai_pending_actions SET status = 'cancelled'")) {
+        const [userId, convId] = params;
+        for (const p of state.pendingActions) {
+          if (p.user_id === userId && p.conversation_id === convId && p.status === 'pending') p.status = 'cancelled';
+        }
+        return [{ affectedRows: 1 }];
+      }
+      if (q.startsWith('INSERT INTO ai_pending_actions')) {
+        const [userId, convId, actionCode, toolSlug, toolArgs, previewSummary, expiresAt] = params;
+        const row = {
+          id: state.nextPendingId++,
+          user_id: userId,
+          conversation_id: convId,
+          action_code: actionCode,
+          tool_slug: toolSlug,
+          tool_arguments: toolArgs,
+          preview_summary: previewSummary,
+          status: 'pending',
+          expires_at: expiresAt
+        };
+        state.pendingActions.push(row);
+        return [{ insertId: row.id }];
+      }
+      if (q.startsWith('SELECT * FROM ai_pending_actions WHERE user_id = ? AND action_code = ?')) {
+        return [state.pendingActions.filter(p => p.user_id === params[0] && p.action_code === params[1] && p.status === 'pending')];
+      }
+      if (q.startsWith("UPDATE ai_pending_actions SET status = 'confirmed'")) {
+        const row = state.pendingActions.find(p => p.id === params[0] && p.status === 'pending');
+        if (!row) return [{ affectedRows: 0 }];
+        row.status = 'confirmed';
+        return [{ affectedRows: 1 }];
+      }
+      if (q.startsWith("UPDATE ai_pending_actions SET status = 'pending'")) {
+        const row = state.pendingActions.find(p => p.id === params[0]);
+        if (row) row.status = 'pending';
+        return [{ affectedRows: 1 }];
       }
       if (q.startsWith('SELECT status, access_token_enc, scopes FROM user_oauth_connectors')) {
         return [state.connector ? [state.connector] : []];
@@ -66,7 +106,7 @@ function makeConnectedRow(overrides = {}) {
     access_token_enc: encryptCredential('ya29.valid-access'),
     refresh_token_enc: encryptCredential('1//valid-refresh'),
     token_expires_at: '2026-12-16 00:00:00',
-    scopes: GOOGLE_GMAIL_READONLY_SCOPE,
+    scopes: `${GOOGLE_GMAIL_READONLY_SCOPE} ${GOOGLE_GMAIL_SEND_SCOPE}`,
     connected_email: 'owner@example.com',
     status: 'connected',
     last_error: null,
@@ -84,11 +124,13 @@ test('Connectors Phase 1: disconnected hides gmail tools; connected exposes them
   const toolsPersonal = await UniversalToolsRegistry.loadUserTools(1, dbConnected, 'personal');
   assert.equal(toolsPersonal.some(t => t.tool_slug === 'gmail_search'), true);
   assert.equal(toolsPersonal.some(t => t.tool_slug === 'gmail_read'), true);
+  assert.equal(toolsPersonal.some(t => t.tool_slug === 'gmail_send'), true);
 
   // Support mode must never see or execute gmail tools
   const toolsSupport = await UniversalToolsRegistry.loadUserTools(1, dbConnected, 'support');
   assert.equal(toolsSupport.some(t => t.tool_slug === 'gmail_search'), false);
   assert.equal(toolsSupport.some(t => t.tool_slug === 'gmail_read'), false);
+  assert.equal(toolsSupport.some(t => t.tool_slug === 'gmail_send'), false);
 
   const supportExec = await UniversalToolsRegistry.executeTool(
     'gmail_search',
@@ -246,4 +288,104 @@ test('Connectors Phase 1: gmail_search & gmail_read fence email content as untru
     availableTools: SYSTEM_TOOLS
   });
   assert.match(prompt, /Strict Tool Confidentiality/i);
+});
+
+test('Connectors Phase 1: gmail_send stages draft with auto-subject, confirms deterministically (no 2nd LLM), and blocks staged send on disconnect/toggle-off', async () => {
+  const db = createConnectorsMockDb({ connectorRow: makeConnectedRow() });
+  const nowMs = Date.parse('2026-12-15T12:00:00Z');
+  const ctx = {
+    userId: 1,
+    conversationId: 50,
+    db,
+    callerRole: 'admin',
+    agentMode: 'personal',
+    nowMs
+  };
+
+  // 1. Stage draft without explicit subject -> auto-subject derived
+  const staged = await UniversalToolsRegistry.executeTool(
+    'gmail_send',
+    { to: 'shivam@example.com', body: 'Project review is moved to 5 PM today. Please join on time.' },
+    SYSTEM_TOOLS,
+    ctx
+  );
+  assert.equal(staged.staged, true);
+  assert.equal(staged.skip_followup_llm, true);
+  assert.equal(staged.draft.subject, 'Project review is moved to 5 PM today');
+
+  // 2. Confirm deterministically via Yes -> sends via Gmail API without 2nd LLM call
+  const originalFetch = globalThis.fetch;
+  let gmailSendCalls = 0;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes('/messages/send')) {
+      gmailSendCalls += 1;
+      const body = JSON.parse(opts.body);
+      assert.ok(body.raw && body.raw.length > 10);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'sent_123', threadId: 'thr_123' })
+      };
+    }
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+
+  try {
+    const pending1 = db.state.pendingActions.find(p => p.status === 'pending');
+    const confRes = await handlePendingClarificationOrHelp({
+      db,
+      userId: 1,
+      conversationId: 50,
+      activeAgentMode: 'personal',
+      pendingAction: pending1,
+      consolidatedText: 'Yes',
+      tools: SYSTEM_TOOLS,
+      toolsContext: ctx
+    });
+    assert.equal(confRes.handled, true);
+    assert.equal(gmailSendCalls, 1);
+    assert.match(confRes.replyText, /Email Sent/i);
+    assert.match(confRes.replyText, /shivam@example\.com/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  // 3. Stage another draft, then disconnect Google -> confirm MUST be blocked
+  await UniversalToolsRegistry.executeTool(
+    'gmail_send',
+    { to: 'shivam@example.com', body: 'Second email' },
+    SYSTEM_TOOLS,
+    ctx
+  );
+  db.state.connector.status = 'configured';
+  db.state.connector.access_token_enc = null;
+  const pending2 = db.state.pendingActions.find(p => p.status === 'pending');
+  const blockedDisc = await handlePendingClarificationOrHelp({
+    db,
+    userId: 1,
+    conversationId: 50,
+    activeAgentMode: 'personal',
+    pendingAction: pending2,
+    consolidatedText: 'Yes',
+    tools: SYSTEM_TOOLS,
+    toolsContext: ctx
+  });
+  assert.equal(blockedDisc.handled, true);
+  assert.match(blockedDisc.replyText, /not connected/i);
+
+  // 4. Reconnect, toggle OFF gmail_send -> staged confirm MUST be blocked
+  db.state.connector = makeConnectedRow();
+  db.state.toolsConfig = JSON.stringify({ system_tools: { gmail_send: false } });
+  const blockedToggle = await handlePendingClarificationOrHelp({
+    db,
+    userId: 1,
+    conversationId: 50,
+    activeAgentMode: 'personal',
+    pendingAction: pending2,
+    consolidatedText: 'Yes',
+    tools: SYSTEM_TOOLS,
+    toolsContext: ctx
+  });
+  assert.equal(blockedToggle.handled, true);
+  assert.match(blockedToggle.replyText, /disabled/i);
 });

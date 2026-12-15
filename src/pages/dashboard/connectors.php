@@ -101,7 +101,7 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
             <div class="rounded-xl bg-white border border-slate-200/80 p-4 flex items-center justify-between">
                 <div>
                     <div class="text-sm font-semibold text-slate-900">Gmail</div>
-                    <div class="text-xs text-slate-500 mt-0.5">Read-only email search &amp; reading (<code class="text-[11px] bg-slate-100 px-1 py-0.5 rounded">gmail.readonly</code>)</div>
+                    <div class="text-xs text-slate-500 mt-0.5">Email search, read &amp; draft-confirmed send (<code class="text-[11px] bg-slate-100 px-1 py-0.5 rounded">gmail.readonly</code>, <code class="text-[11px] bg-slate-100 px-1 py-0.5 rounded">gmail.send</code>)</div>
                 </div>
                 <span id="gmailSubStatus" class="text-xs font-medium px-2.5 py-1 rounded-full <?= $gmailEnabled ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600' ?>">
                     <?= $gmailEnabled ? 'Active' : 'Inactive' ?>

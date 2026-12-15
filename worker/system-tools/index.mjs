@@ -5,6 +5,7 @@ import { contactsTool } from './contacts.mjs';
 import { remindersTool } from './reminders.mjs';
 import { gmailSearchTool } from './gmail-search.mjs';
 import { gmailReadTool } from './gmail-read.mjs';
+import { gmailSendTool } from './gmail-send.mjs';
 
 export const SYSTEM_TOOLS = [
   sendMailTool,
@@ -13,7 +14,8 @@ export const SYSTEM_TOOLS = [
   contactsTool,
   remindersTool,
   gmailSearchTool,
-  gmailReadTool
+  gmailReadTool,
+  gmailSendTool
 ];
 
 export const SYSTEM_TOOL_SLUGS = new Set(SYSTEM_TOOLS.map(t => t.tool_slug));

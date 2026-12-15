@@ -8,6 +8,12 @@ declare(strict_types=1);
  */
 
 const GOOGLE_GMAIL_READONLY_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
+const GOOGLE_GMAIL_SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
+
+function google_oauth_requested_scopes(): string
+{
+    return GOOGLE_GMAIL_READONLY_SCOPE . ' ' . GOOGLE_GMAIL_SEND_SCOPE;
+}
 
 function google_oauth_redirect_uri(): string
 {
@@ -96,7 +102,7 @@ function build_google_oauth_auth_url(string $clientId, string $redirectUri, stri
         'client_id' => $clientId,
         'redirect_uri' => $redirectUri,
         'response_type' => 'code',
-        'scope' => GOOGLE_GMAIL_READONLY_SCOPE,
+        'scope' => google_oauth_requested_scopes(),
         'access_type' => 'offline',
         'prompt' => 'consent',
         'include_granted_scopes' => 'true',
@@ -110,7 +116,7 @@ function save_google_oauth_tokens(PDO $pdo, int $userId, array $tokenData): void
     $accessToken = trim((string) ($tokenData['access_token'] ?? ''));
     $refreshToken = trim((string) ($tokenData['refresh_token'] ?? ''));
     $expiresIn = (int) ($tokenData['expires_in'] ?? 3600);
-    $scopes = trim((string) ($tokenData['scope'] ?? GOOGLE_GMAIL_READONLY_SCOPE));
+    $scopes = trim((string) ($tokenData['scope'] ?? google_oauth_requested_scopes()));
     $connectedEmail = trim((string) ($tokenData['connected_email'] ?? ''));
 
     $existing = get_user_oauth_connector($pdo, $userId, 'google');
@@ -217,6 +223,7 @@ function summarize_google_connector_for_ui(?array $row): array
             'connected_email' => null,
             'scopes' => [],
             'gmail_enabled' => false,
+            'gmail_send_enabled' => false,
             'calendar_status' => 'Phase 2 (Coming Soon)',
             'last_error' => null,
             'token_expires_at' => null,
@@ -229,6 +236,7 @@ function summarize_google_connector_for_ui(?array $row): array
     $scopes = $scopesRaw !== '' ? preg_split('/\s+/', $scopesRaw) : [];
     $isConnected = ($status === 'connected' && !empty($row['access_token_enc']));
     $hasGmailRead = $isConnected && in_array(GOOGLE_GMAIL_READONLY_SCOPE, $scopes, true);
+    $hasGmailSend = $isConnected && in_array(GOOGLE_GMAIL_SEND_SCOPE, $scopes, true);
 
     return [
         'configured' => $hasClient,
@@ -237,6 +245,7 @@ function summarize_google_connector_for_ui(?array $row): array
         'connected_email' => $row['connected_email'] ?: null,
         'scopes' => $scopes,
         'gmail_enabled' => $hasGmailRead,
+        'gmail_send_enabled' => $hasGmailSend,
         'calendar_status' => 'Phase 2 (Coming Soon)',
         'last_error' => $row['last_error'] ?: null,
         'token_expires_at' => $row['token_expires_at'] ?: null,
