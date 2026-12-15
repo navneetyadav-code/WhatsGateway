@@ -1088,6 +1088,8 @@ export class UniversalToolsRegistry {
           db,
           callerRole,
           callerPhone: context.callerPhone,
+          callerJid: context.callerJid || null,
+          ownerNotifyPhones: context.ownerNotifyPhones || null,
           agentMode: context.agentMode || null,
           conversationId: context.conversationId || 0,
           interpolateVariables,
