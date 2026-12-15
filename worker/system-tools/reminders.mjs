@@ -57,7 +57,7 @@ export const remindersTool = {
   requires_confirmation: (args) => {
     const action = String(args?.action || 'create').trim().toLowerCase();
     if (action === 'create') return Boolean(args?.action_type);
-    return action === 'cancel' || action === 'reschedule' || action === 'stop_repeat';
+    return action === 'cancel' || action === 'stop_repeat';
   },
   supersedes_pending_action: true,
   skip_followup_llm_on_stage: true,
