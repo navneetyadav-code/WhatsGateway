@@ -252,6 +252,9 @@ export async function handlePendingClarificationOrHelp({
           db,
           agentMode: activeAgentMode,
           conversationId,
+          // The user just picked this candidate from the list; that explicit
+          // choice is the one case allowed to bypass the ambiguity guard.
+          recipientExplicitlySelected: true,
         }
       );
 

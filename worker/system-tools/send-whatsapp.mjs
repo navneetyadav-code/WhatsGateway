@@ -8,6 +8,49 @@ import {
 } from '../contacts.mjs';
 import { BOT_SUPERIOR_PRIORITY } from '../queue-priority.mjs';
 
+/**
+ * Ambiguity guard (2026-12-15 live bug): with two contacts named Shivam the
+ * bot staged a draft directly because the LLM supplied a phone number (or an
+ * over-specific full name) remembered from earlier context, skipping the
+ * multiple-match check. An ambiguous contact must be asked about EVERY time;
+ * context memory must never silently resolve it. Only two things count as the
+ * user disambiguating: typing the number themselves in this message, or
+ * picking from the candidate list (ctx.recipientExplicitlySelected, set by
+ * the clarification handler). A persisted "always this one" preference does
+ * not exist yet, so asking again is the safe side.
+ */
+function effectiveNameQuery(rawName, userText) {
+  const name = String(rawName || '').trim();
+  const text = String(userText || '').toLowerCase();
+  if (!name || !text) return name;
+  if (text.includes(name.toLowerCase())) return name;
+  // LLM added specificity the user never said ("Shivam" -> "Shivam Kumar"):
+  // fall back to the part the user actually said.
+  const first = name.split(/\s+/)[0];
+  if (first && first.toLowerCase() !== name.toLowerCase() && text.includes(first.toLowerCase())) {
+    return first;
+  }
+  return name;
+}
+
+function ambiguousResult(rawName, message, matches) {
+  return {
+    ambiguous: true,
+    skip_followup_llm: true,
+    raw_name: rawName,
+    message_text: message,
+    error: `Multiple contacts match "${rawName}". Please specify which contact you want to message.`,
+    candidates: matches.map((c, idx) => ({
+      index: idx + 1,
+      contact_id: c.id,
+      name: c.name,
+      phone_digits: c.phone_digits,
+      phone_masked: c.phone_masked,
+      opt_in: c.opt_in
+    }))
+  };
+}
+
 export const sendWhatsappTool = {
   tool_slug: 'send_whatsapp',
   agent_mode: 'personal',
@@ -33,7 +76,7 @@ export const sendWhatsappTool = {
       },
       phone: {
         type: 'STRING',
-        description: 'Explicit recipient phone number with country code (only when contact is not saved).'
+        description: 'Explicit recipient phone number with country code (only when contact is not saved, or the owner typed the number in this message). Never fill this from memory/context for a saved contact — pass recipient_name exactly as the owner said it so ambiguity can be checked.'
       },
       message: {
         type: 'STRING',
@@ -58,6 +101,29 @@ export const sendWhatsappTool = {
     const explicitDigits = normalizeDigits(normalizedExplicit || rawExplicitPhone);
     if (explicitDigits.length >= 7) {
       const savedContact = await getContactByPhone(db, userId, explicitDigits);
+      if (savedContact && !ctx.recipientExplicitlySelected) {
+        const userDigits = normalizeDigits(ctx.userText || '');
+        const last10 = explicitDigits.slice(-10);
+        const userTypedPhone = userDigits.includes(explicitDigits)
+          || (last10.length === 10 && userDigits.includes(last10));
+        if (!userTypedPhone) {
+          // No name supplied at all: the user identified nobody, so check
+          // ambiguity at first-name level, not the saved full name.
+          const query = effectiveNameQuery(
+            args.recipient_name || savedContact.name.split(/\s+/)[0],
+            ctx.userText
+          );
+          const matches = await searchContacts(db, userId, query, 10);
+          const byQuery = matches.filter((c) => c.name.toLowerCase().includes(query.toLowerCase()));
+          const exactDuplicates = matches.filter(
+            (c) => c.name.toLowerCase() === savedContact.name.toLowerCase()
+          );
+          const candidates = byQuery.length > 1 ? byQuery : exactDuplicates;
+          if (candidates.length > 1) {
+            return ambiguousResult(query, message, candidates);
+          }
+        }
+      }
       const masked = savedContact ? savedContact.phone_masked : maskPhoneNumber(explicitDigits);
       const displayName = String(args.recipient_name || (savedContact ? savedContact.name : masked)).trim();
       const optOutWarning = (savedContact && savedContact.opt_in === 0)
@@ -81,7 +147,7 @@ export const sendWhatsappTool = {
       };
     }
 
-    const rawName = String(args.recipient_name || '').trim();
+    const rawName = effectiveNameQuery(args.recipient_name, ctx.userText);
     if (!rawName) {
       return { error: 'Please provide a contact name or phone number.' };
     }
@@ -95,21 +161,7 @@ export const sendWhatsappTool = {
     }
 
     if (matches.length > 1) {
-      return {
-        ambiguous: true,
-        skip_followup_llm: true,
-        raw_name: rawName,
-        message_text: message,
-        error: `Multiple contacts match "${rawName}". Please specify which contact you want to message.`,
-        candidates: matches.map((c, idx) => ({
-          index: idx + 1,
-          contact_id: c.id,
-          name: c.name,
-          phone_digits: c.phone_digits,
-          phone_masked: c.phone_masked,
-          opt_in: c.opt_in
-        }))
-      };
+      return ambiguousResult(rawName, message, matches);
     }
 
     const match = matches[0];
