@@ -91,15 +91,90 @@ export function resolveCandidateReply(text, candidates = []) {
 
 /**
  * Deterministic confirmation / cancellation reply matchers for staged pending actions.
+ *
+ * Safety rule (2026-12-15 live bug): a negation must NEVER confirm. The old
+ * exact-phrase matchers missed combined phrases like "nahi rehne do", which
+ * fell through to the LLM and got confirmed. classifyPendingReply therefore
+ * checks cancellation first, treats negation + a cancel core as cancel, and
+ * refuses to classify any negation-bearing reply as confirm. Replies it
+ * cannot classify return null and go to the LLM path, whose pending-action
+ * directive carries the same negation guard.
  */
+const PENDING_NEGATION_TOKENS = new Set([
+  'nahi', 'nhi', 'nahin', 'mat', 'no', 'nope', 'never', '\u0928\u0939\u0940\u0902', '\u092e\u0924',
+]);
+
+const PENDING_CANCEL_CORE =
+  '(?:cancel|discard|abort|stop|rehne do|rehndo|rehnedo|chhod do|chod do|chhodo|chodo|band karo|band kar do|mat bhejo|mat bhej|mat bhejna|mat karo|mat kar|\u0930\u0939\u0928\u0947 \u0926\u094b|\u091b\u094b\u0921\u093c \u0926\u094b|\u092c\u0902\u0926 \u0915\u0930\u094b|\u0915\u0948\u0902\u0938\u0932)';
+
+function normalizePendingReply(text) {
+  return String(text || '')
+    .trim()
+    .toLowerCase()
+    .replace(/['\u2019]/g, '')
+    .replace(/[.,!?;:]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Classifies a short reply to a staged pending action.
+ * Returns 'confirm', 'cancel', or null (undecided: edit / new topic / long text).
+ */
+export function classifyPendingReply(text) {
+  const lower = normalizePendingReply(text);
+  if (!lower) return null;
+  const words = lower.split(' ');
+  if (words.length > 8) return null;
+
+  // Negated cancel ("cancel mat karo", "mat cancel karo") is neither.
+  if (/\b(?:cancel|discard|stop) mat\b/.test(lower) || /\bmat (?:cancel|discard|stop)\b/.test(lower)) {
+    return null;
+  }
+
+  // Bare negation.
+  if (/^(?:nahi|nhi|nahin|no|nope|n|na|\u0928\u0939\u0940\u0902)$/.test(lower)) return 'cancel';
+
+  // Negation + refusal verb: "nahi chahiye", "nahi karna", "nahi bhejna".
+  if (/^(?:nahi|nhi|nahin|\u0928\u0939\u0940\u0902) (?:chahiye|karna|bhejna|bhej|kar|karo)$/.test(lower)) {
+    return 'cancel';
+  }
+
+  // Optional filler/negation + cancel core + optional tail:
+  // "nahi rehne do", "rehne do yaar", "cancel kar do", "arre mat bhejo".
+  const cancelPattern = new RegExp(
+    '^(?:nahi|nhi|nahin|no|nope|na|arre|are|yaar|bhai|please|pls|\u0928\u0939\u0940\u0902)? ?' +
+      PENDING_CANCEL_CORE +
+      '(?: kar do| karo| kar| do| yaar| bhai| please| pls)?$'
+  );
+  if (cancelPattern.test(lower)) return 'cancel';
+
+  const hasNegation = words.some((w) => PENDING_NEGATION_TOKENS.has(w));
+  if (hasNegation) {
+    // Negation with a cancel core anywhere in a short reply cancels;
+    // any other negation (e.g. an edit: "nahi dusra wala bhejo") is
+    // undecided here and must never be treated as confirmation.
+    return new RegExp(PENDING_CANCEL_CORE).test(lower) ? 'cancel' : null;
+  }
+
+  // Affirmation, optionally combined: "haan", "ok bhej do", "yes send",
+  // "theek hai", "bhej do na" (trailing "na" is pleading, not negation).
+  if (
+    /^(?:haan|ha|han|yes|yep|yeah|yup|y|ok|okay|sure|ji|theek hai|thik hai)? ?(?:haan|ha|bhej do|kar do|send it|send|do it|confirm|proceed|go ahead|theek hai|thik hai|looks good)?(?: na)?$/.test(lower) &&
+    lower !== 'na'
+  ) {
+    return 'confirm';
+  }
+
+  return null;
+}
+
 export function isPendingConfirmReply(text) {
-  const lower = String(text || '').trim().toLowerCase().replace(/[.!?]+$/g, '').trim();
-  return /^(yes|y|yep|yeah|yup|ok|okay|sure|confirm|send|send it|do it|go ahead|proceed|haan|ha|han|ji|kar do|bhej do|theek hai|thik hai)$/i.test(lower);
+  return classifyPendingReply(text) === 'confirm';
 }
 
 export function isPendingCancelReply(text) {
-  const lower = String(text || '').trim().toLowerCase().replace(/[.!?]+$/g, '').trim();
-  return /^(cancel|no|n|nope|discard|abort|stop|mat bhejo|mat karo|rehndo|rehne do|nahi|nhi)$/i.test(lower);
+  return classifyPendingReply(text) === 'cancel';
 }
 
 /**
@@ -142,7 +217,7 @@ export async function handlePendingClarificationOrHelp({
     const candidates = Array.isArray(args.candidates) ? args.candidates : [];
     const lower = trimmed.toLowerCase().replace(/[.!?]+$/g, '');
 
-    if (/^(cancel|no|discard|abort|stop|mat bhejo)$/i.test(lower)) {
+    if (isPendingCancelReply(trimmed)) {
       await db.execute(
         "UPDATE ai_pending_actions SET status = 'cancelled', updated_at = NOW() WHERE id = ? AND user_id = ?",
         [pendingAction.id, userId]

@@ -264,6 +264,11 @@ export function composeSkillsAndTools(intents = [], allTools = [], isPersonalMod
         `• If cancelled (e.g. user says "no", "cancel", "stop", "mat bhejo"), call cancel_pending_action with action_code="${pa.action_code}".`
       );
     }
+    skillDirectives.push(
+      'PENDING ACTION NEGATION GUARD: A reply containing a negation (e.g. "nahi", "nhi", "mat", "no", "rehne do", "nahi rehne do", "mat karo", "chhod do") is NEVER approval. ' +
+      'If it refuses or drops the pending action, call cancel_pending_action. If it asks for an edit, apply the edit and re-stage for approval. ' +
+      'If you are unsure whether the owner approved, do NOT confirm: ask one short question instead. Confirm only on a clear, negation-free yes.'
+    );
   }
 
   return {
