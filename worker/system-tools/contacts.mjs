@@ -72,7 +72,7 @@ export const contactsTool = {
     if (action === 'search') {
       const query = String(args.query || '').trim();
       if (!query) {
-        return { error: 'Search query is required for action="search".' };
+        return { error: 'Please provide a name or phone number to search.' };
       }
       const limit = Math.min(Math.max(Number(args.limit) || 20, 1), 50);
       const rows = await searchContacts(db, userId, query, limit);
@@ -105,7 +105,7 @@ export const contactsTool = {
       } else if (args.phone !== undefined && args.phone !== null && String(args.phone).trim() !== '') {
         contact = await getContactByPhone(db, userId, String(args.phone));
       } else {
-        return { error: 'Please provide contact_id or phone for action="get".' };
+        return { error: 'Please specify which contact you want to view.' };
       }
 
       if (!contact) {

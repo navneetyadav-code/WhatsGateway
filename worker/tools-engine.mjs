@@ -977,6 +977,11 @@ export class UniversalToolsRegistry {
             ownerNotifyPhones: context.ownerNotifyPhones || null,
             agentMode: context.agentMode || null,
             conversationId: context.conversationId || 0,
+            ...(context.aiSettings ? { aiSettings: context.aiSettings } : {}),
+            ...(context.userText ? { userText: context.userText } : {}),
+            ...(context.lang ? { lang: context.lang } : {}),
+            ...(context.generateRuleFn ? { generateRuleFn: context.generateRuleFn } : {}),
+            ...(context.understandFn ? { understandFn: context.understandFn } : {}),
             ...(context.nowMs !== undefined ? { nowMs: context.nowMs } : {})
           });
         } catch (prepErr) {
@@ -1101,6 +1106,8 @@ export class UniversalToolsRegistry {
           ...(context.waitForBackground !== undefined ? { waitForBackground: context.waitForBackground } : {}),
           ...(context.userText ? { userText: context.userText } : {}),
           ...(context.lang ? { lang: context.lang } : {}),
+          ...(context.generateRuleFn ? { generateRuleFn: context.generateRuleFn } : {}),
+          ...(context.understandFn ? { understandFn: context.understandFn } : {}),
           ...(context.nowMs !== undefined ? { nowMs: context.nowMs } : {})
         });
       } else if (tool.category === 'rest_api') {

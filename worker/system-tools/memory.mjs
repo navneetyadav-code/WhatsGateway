@@ -67,6 +67,6 @@ export const memoryTool = {
       return ChatFactMemory.deleteUserFact(db, userId, args.key);
     }
 
-    return { error: 'Unsupported memory action. Use "save", "search", or "delete".' };
+    return { error: 'Unsupported memory request. You can save, search, or delete a note.' };
   }
 };

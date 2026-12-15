@@ -1023,6 +1023,58 @@ export function parseDigestStatusCommand(text) {
 /**
  * Deterministic LLM-free status reply for Personal+admin owner asking about email summary progress.
  */
+export async function getDigestStatusReply({
+  db,
+  userId,
+  lang = 'en',
+  nowMs = Date.now(),
+} = {}) {
+  let rows;
+  try {
+    [rows] = await db.execute(
+      `SELECT id, status, total_emails, processed_emails, failed_emails, promo_spam_count,
+              error_message, started_at, completed_at, updated_at, created_at
+       FROM ai_email_digest_jobs
+       WHERE user_id = ?
+       ORDER BY id DESC
+       LIMIT 1`,
+      [userId]
+    );
+  } catch (err) {
+    return tDigest(lang, 'job_error', { errMsg: err.message });
+  }
+
+  const job = rows?.[0];
+  if (!job) {
+    return tDigest(lang, 'status_none');
+  }
+
+  const total = Number(job.total_emails || 0);
+  const processed = Number(job.processed_emails || 0);
+  const failed = Number(job.failed_emails || 0);
+  const promo = Number(job.promo_spam_count || 0);
+  const startedMs = parseMysqlUtcMs(job.started_at || job.created_at);
+  const updatedMs = parseMysqlUtcMs(job.updated_at || job.started_at || job.created_at);
+  const elapsed = Number.isFinite(startedMs) ? formatElapsedHuman(nowMs - startedMs) : '0 sec';
+
+  if (job.status === 'pending' || job.status === 'running') {
+    const idleMs = Number.isFinite(updatedMs) ? (nowMs - updatedMs) : 0;
+    if (idleMs >= DIGEST_STALE_MS) {
+      const idleMins = Math.floor(idleMs / 60_000);
+      return tDigest(lang, 'status_stale', { processed, total, elapsed, idleMins });
+    }
+    return tDigest(lang, 'status_running', { processed, total, elapsed });
+  }
+
+  if (job.status === 'completed') {
+    const failNote = failed > 0 ? `, ${failed} failed` : '';
+    return tDigest(lang, 'status_done', { processed, total, promo, failNote });
+  }
+
+  const reason = String(job.error_message || 'Unknown error').trim();
+  return tDigest(lang, 'status_failed', { processed, total, reason });
+}
+
 export async function handleDigestStatusCommand({
   db,
   userId,
@@ -1043,62 +1095,8 @@ export async function handleDigestStatusCommand({
   }
 
   const lang = detectUserLanguage(consolidatedText);
-  let rows;
-  try {
-    [rows] = await db.execute(
-      `SELECT id, status, total_emails, processed_emails, failed_emails, promo_spam_count,
-              error_message, started_at, completed_at, updated_at, created_at
-       FROM ai_email_digest_jobs
-       WHERE user_id = ?
-       ORDER BY id DESC
-       LIMIT 1`,
-      [userId]
-    );
-  } catch (err) {
-    return { handled: true, replyText: tDigest(lang, 'job_error', { errMsg: err.message }) };
-  }
-
-  const job = rows?.[0];
-  if (!job) {
-    return { handled: true, replyText: tDigest(lang, 'status_none') };
-  }
-
-  const total = Number(job.total_emails || 0);
-  const processed = Number(job.processed_emails || 0);
-  const failed = Number(job.failed_emails || 0);
-  const promo = Number(job.promo_spam_count || 0);
-  const startedMs = parseMysqlUtcMs(job.started_at || job.created_at);
-  const updatedMs = parseMysqlUtcMs(job.updated_at || job.started_at || job.created_at);
-  const elapsed = Number.isFinite(startedMs) ? formatElapsedHuman(nowMs - startedMs) : '0 sec';
-
-  if (job.status === 'pending' || job.status === 'running') {
-    const idleMs = Number.isFinite(updatedMs) ? (nowMs - updatedMs) : 0;
-    if (idleMs >= DIGEST_STALE_MS) {
-      const idleMins = Math.floor(idleMs / 60_000);
-      return {
-        handled: true,
-        replyText: tDigest(lang, 'status_stale', { processed, total, elapsed, idleMins }),
-      };
-    }
-    return {
-      handled: true,
-      replyText: tDigest(lang, 'status_running', { processed, total, elapsed }),
-    };
-  }
-
-  if (job.status === 'completed') {
-    const failNote = failed > 0 ? `, ${failed} failed` : '';
-    return {
-      handled: true,
-      replyText: tDigest(lang, 'status_done', { processed, total, promo, failNote }),
-    };
-  }
-
-  const reason = String(job.error_message || 'Unknown error').trim();
-  return {
-    handled: true,
-    replyText: tDigest(lang, 'status_failed', { processed, total, reason }),
-  };
+  const replyText = await getDigestStatusReply({ db, userId, lang, nowMs });
+  return { handled: true, replyText };
 }
 
 /**
@@ -1113,6 +1111,75 @@ export async function handleDigestStatusCommand({
  * - "<sender> ka summary" / "summary from <sender>"
  * - "fresh summary" / "refresh summary"
  */
+export async function getDigestFollowupReply({
+  db,
+  userId,
+  intent = 'full_summary',
+  senderKeyword = '',
+  lang = 'en',
+  nowMs = Date.now(),
+} = {}) {
+  const dateKey = getIstDateKey(nowMs);
+  const cached = await loadDigestCache(db, userId, dateKey, 'newer_than:1d');
+  if (!cached) {
+    return tDigest(lang, 'no_cache');
+  }
+
+  if (intent === 'count_spam') {
+    return lang === 'en'
+      ? `📰 Newsletters & promotions today: *${cached.promoSpamCount}*`
+      : `📰 Aaj ke Newsletters & Promotions: *${cached.promoSpamCount}*`;
+  }
+  if (intent === 'count_unread') {
+    return lang === 'en'
+      ? `📩 Unread emails in today's summary: *${cached.unreadCount}*`
+      : `📩 Aaj ke summary me unread mails: *${cached.unreadCount}*`;
+  }
+  if (intent === 'count_reply_pending') {
+    return lang === 'en'
+      ? `✍️ Emails needing a reply today: *${cached.replyPendingCount}*`
+      : `✍️ Aaj reply pending mails: *${cached.replyPendingCount}*`;
+  }
+
+  const { messages, numberedItems } = buildFormattedDigest({
+    items: cached.items,
+    totalFetched: cached.totalFetched,
+    promoSpamCount: cached.promoSpamCount,
+    nowMs,
+  });
+  await saveDigestNumberedItems(db, userId, numberedItems);
+
+  if (intent === 'full_summary') {
+    return messages.join('\n\n');
+  }
+
+  if (intent === 'sender_summary' && senderKeyword) {
+    const kw = String(senderKeyword).trim().toLowerCase();
+    const filtered = numberedItems.filter((it) => String(it.sender || '').toLowerCase().includes(kw) || String(it.subject || '').toLowerCase().includes(kw));
+    if (filtered.length === 0) {
+      return `🔍 No emails matching "${senderKeyword.trim()}" in today's summary.`;
+    }
+    const lines = filtered.slice(0, 10).map((it) => `${it.number}. *${it.sender}* — ${it.subject}`);
+    return `📬 *Emails matching "${senderKeyword.trim()}" (${filtered.length})*\n${lines.join('\n')}`;
+  }
+
+  const filterMap = {
+    category_updates: [(it) => it.category === 'updates', '🔵 *Updates*'],
+    category_personal: [(it) => it.category === 'personal', '🟢 *Personal*'],
+    category_spam: [(it) => it.category === 'spam_promo', '📰 *Spam / Newsletters*'],
+    category_github: [(it) => /github/i.test(`${it.sender} ${it.subject}`), '🐙 *GitHub*'],
+    category_important: [(it) => it.category === 'important' || it.category === 'action_needed', '🔴 *Important / Action Needed*'],
+  };
+  const [filterCat, title] = filterMap[intent] || filterMap.category_important;
+  const matching = numberedItems.filter(filterCat);
+  if (matching.length === 0) {
+    return `${title}\nNone today.`;
+  }
+  const lines = matching.slice(0, 15).map((it) => `${it.number}. *${it.sender}* — ${it.subject}`);
+  const extra = matching.length > 15 ? `\n_+${matching.length - 15} more_` : '';
+  return `${title} (${matching.length})\n${lines.join('\n')}${extra}`;
+}
+
 export async function handleDigestFollowupCommand({
   db,
   userId,
@@ -1131,6 +1198,7 @@ export async function handleDigestFollowupCommand({
   triggerQueue = null,
   nowMs = Date.now(),
   waitForBackground = false,
+  understandFn = null,
 } = {}) {
   if (!db || !userId || activeAgentMode !== 'personal' || !isAdminCaller) {
     return { handled: false };
@@ -1141,12 +1209,21 @@ export async function handleDigestFollowupCommand({
 
   const raw = String(consolidatedText || '').trim();
   if (!raw) return { handled: false };
-  const lang = detectUserLanguage(raw);
-  const dateKey = getIstDateKey(nowMs);
+  let lang = detectUserLanguage(raw);
 
-  // 1. Fresh summary request bypasses cache
-  if (/^(?:fresh|naya|new|refresh)\s+(?:email\s+|mail\s+)?summary(?:\s+do|\s+bhejo)?$/i.test(raw)
-    || /\bfresh\s+summary\b/i.test(raw)) {
+  // LLM-first intent classification when understandFn or aiSettings is provided
+  let llmIntent = null;
+  let llmKeyword = null;
+  if (typeof understandFn === 'function' || aiSettings) {
+    const u = await understandDigestIntentAndLang(raw, { aiSettings, understandFn, fetchImpl });
+    if (u?.lang) lang = u.lang;
+    if (u?.intent && u.intent !== 'other') {
+      llmIntent = u.intent;
+      llmKeyword = u.targetKeyword || null;
+    }
+  }
+
+  if (llmIntent === 'fresh_summary' || /^(?:fresh|naya|new|refresh)\s+(?:email\s+|mail\s+)?summary(?:\s+do|\s+bhejo)?$/i.test(raw) || /\bfresh\s+summary\b/i.test(raw)) {
     const res = await runDailyEmailDigest(db, userId, {
       query: 'newer_than:1d',
       fresh: true,
@@ -1167,97 +1244,45 @@ export async function handleDigestFollowupCommand({
     return { handled: true, replyText: res.error ? `⚠️ ${res.error}` : res.message };
   }
 
-  // Detect follow-up intent (LLM-first when provider/understandFn available, regex fallback)
-  const wantUpdates = /\b(?:show\s+updates|updates?\s+(?:dikhao|batao|list|show)|updates?\s+mails?)\b/i.test(raw);
-  const wantPersonal = /\b(?:show\s+personal|personal\s+(?:mails?\s+)?(?:dikhao|batao|list|show))\b/i.test(raw);
-  const wantImportant = /\b(?:show\s+important|important\s+(?:mails?\s+)?(?:dikhao|batao|only))\b/i.test(raw);
-  const wantSpam = /\b(?:show\s+spam|spam\s+(?:mails?\s+)?(?:dikhao|batao|list|show)|not\s+important\s+(?:mails?\s+)?(?:dikhao|show)|show\s+newsletters?|newsletters?\s+(?:dikhao|list))\b/i.test(raw);
-  const wantGithub = /\b(?:show\s+github|github\s+(?:mails?\s+)?(?:dikhao|batao|list|show))\b/i.test(raw);
-  const wantNewsletters = /\b(?:newsletters?\s+kitne|how\s+many\s+newsletters?|promo(?:tions?)?\s+kitne|how\s+many\s+promo)\b/i.test(raw);
-  const wantFull = /\b(?:complete\s+summary|full\s+summary|category\s*wise|all\s+categories|saari\s+categories|pura\s+summary)\b/i.test(raw);
-  const wantUnread = /\b(?:unread\s+kitne|kitne\s+unread|how\s+many\s+unread)\b/i.test(raw);
-  const wantReplyPending = /\b(?:reply\s+pending\s+kitne|kitne\s+reply\s+pending|how\s+many\s+(?:need\s+reply|pending\s+repl))\b/i.test(raw);
-  const senderMatch = raw.match(/^(.+?)\s+(?:ka|ke|ki)\s+summary$/i) || raw.match(/^summary\s+(?:from|of)\s+(.+)$/i);
+  // Fallback regex detection only when LLM did not classify
+  let intent = llmIntent;
+  let senderKeyword = llmKeyword || '';
+  if (!intent) {
+    const wantUpdates = /\b(?:show\s+updates|updates?\s+(?:dikhao|batao|list|show)|updates?\s+mails?)\b/i.test(raw);
+    const wantPersonal = /\b(?:show\s+personal|personal\s+(?:mails?\s+)?(?:dikhao|batao|list|show))\b/i.test(raw);
+    const wantImportant = /\b(?:show\s+important|important\s+(?:mails?\s+)?(?:dikhao|batao|only))\b/i.test(raw);
+    const wantSpam = /\b(?:show\s+spam|spam\s+(?:mails?\s+)?(?:dikhao|batao|list|show)|not\s+important\s+(?:mails?\s+)?(?:dikhao|show)|show\s+newsletters?|newsletters?\s+(?:dikhao|list))\b/i.test(raw);
+    const wantGithub = /\b(?:show\s+github|github\s+(?:mails?\s+)?(?:dikhao|batao|list|show))\b/i.test(raw);
+    const wantNewsletters = /\b(?:newsletters?\s+kitne|how\s+many\s+newsletters?|promo(?:tions?)?\s+kitne|how\s+many\s+promo)\b/i.test(raw);
+    const wantFull = /\b(?:complete\s+summary|full\s+summary|category\s*wise|all\s+categories|saari\s+categories|pura\s+summary)\b/i.test(raw);
+    const wantUnread = /\b(?:unread\s+kitne|kitne\s+unread|how\s+many\s+unread)\b/i.test(raw);
+    const wantReplyPending = /\b(?:reply\s+pending\s+kitne|kitne\s+reply\s+pending|how\s+many\s+(?:need\s+reply|pending\s+repl))\b/i.test(raw);
+    const senderMatch = raw.match(/^(.+?)\s+(?:ka|ke|ki)\s+summary$/i) || raw.match(/^summary\s+(?:from|of)\s+(.+)$/i);
 
-  if (!wantUpdates && !wantPersonal && !wantImportant && !wantSpam && !wantGithub && !wantNewsletters && !wantFull && !wantUnread && !wantReplyPending && !senderMatch) {
+    if (wantNewsletters) intent = 'count_spam';
+    else if (wantUnread) intent = 'count_unread';
+    else if (wantReplyPending) intent = 'count_reply_pending';
+    else if (wantFull) intent = 'full_summary';
+    else if (senderMatch) {
+      intent = 'sender_summary';
+      senderKeyword = String(senderMatch[1] || '').trim();
+    } else if (wantUpdates) intent = 'category_updates';
+    else if (wantPersonal) intent = 'category_personal';
+    else if (wantSpam) intent = 'category_spam';
+    else if (wantGithub) intent = 'category_github';
+    else if (wantImportant) intent = 'category_important';
+  }
+
+  const supportedIntents = new Set([
+    'count_spam', 'count_unread', 'count_reply_pending', 'full_summary', 'sender_summary',
+    'category_updates', 'category_personal', 'category_spam', 'category_github', 'category_important',
+  ]);
+  if (!intent || !supportedIntents.has(intent)) {
     return { handled: false };
   }
 
-  const cached = await loadDigestCache(db, userId, dateKey, 'newer_than:1d');
-  if (!cached) {
-    return { handled: true, replyText: tDigest(lang, 'no_cache') };
-  }
-
-  if (wantNewsletters) {
-    return {
-      handled: true,
-      replyText: lang === 'en'
-        ? `📰 Newsletters & promotions skipped today: *${cached.promoSpamCount}*`
-        : `📰 Aaj ke Newsletters & Promotions skipped: *${cached.promoSpamCount}*`,
-    };
-  }
-  if (wantUnread) {
-    return {
-      handled: true,
-      replyText: lang === 'en'
-        ? `📩 Unread emails in today's summary: *${cached.unreadCount}*`
-        : `📩 Aaj ke summary me unread mails: *${cached.unreadCount}*`,
-    };
-  }
-  if (wantReplyPending) {
-    return {
-      handled: true,
-      replyText: lang === 'en'
-        ? `✍️ Emails needing a reply today: *${cached.replyPendingCount}*`
-        : `✍️ Aaj reply pending mails: *${cached.replyPendingCount}*`,
-    };
-  }
-
-  const { messages, numberedItems } = buildFormattedDigest({
-    items: cached.items,
-    totalFetched: cached.totalFetched,
-    promoSpamCount: cached.promoSpamCount,
-    nowMs,
-  });
-  await saveDigestNumberedItems(db, userId, numberedItems);
-
-  if (wantFull) {
-    return { handled: true, replyText: messages.join('\n\n') };
-  }
-
-  if (senderMatch) {
-    const kw = String(senderMatch[1] || '').trim().toLowerCase();
-    const filtered = numberedItems.filter((it) => String(it.sender || '').toLowerCase().includes(kw) || String(it.subject || '').toLowerCase().includes(kw));
-    if (filtered.length === 0) {
-      return { handled: true, replyText: `🔍 No emails matching "${senderMatch[1].trim()}" in today's summary.` };
-    }
-    const lines = filtered.slice(0, 10).map((it) => `${it.number}. *${it.sender}* — ${it.subject}`);
-    return { handled: true, replyText: `📬 *Emails matching "${senderMatch[1].trim()}" (${filtered.length})*\n${lines.join('\n')}` };
-  }
-
-  const filterCat = wantUpdates
-    ? (it) => it.category === 'updates'
-    : (wantPersonal
-      ? (it) => it.category === 'personal'
-      : (wantSpam
-        ? (it) => it.category === 'spam_promo'
-        : (wantGithub
-          ? (it) => /github/i.test(`${it.sender} ${it.subject}`)
-          : (it) => it.category === 'important' || it.category === 'action_needed')));
-  const title = wantUpdates
-    ? '🔵 *Updates*'
-    : (wantPersonal
-      ? '🟢 *Personal*'
-      : (wantSpam
-        ? '📰 *Spam / Newsletters*'
-        : (wantGithub ? '🐙 *GitHub*' : '🔴 *Important / Action Needed*')));
-  const matching = numberedItems.filter(filterCat);
-  if (matching.length === 0) {
-    return { handled: true, replyText: `${title}\nNone today.` };
-  }
-  const lines = matching.slice(0, 15).map((it) => `${it.number}. *${it.sender}* — ${it.subject}`);
-  const extra = matching.length > 15 ? `\n_+${matching.length - 15} more_` : '';
-  return { handled: true, replyText: `${title} (${matching.length})\n${lines.join('\n')}${extra}` };
+  const replyText = await getDigestFollowupReply({ db, userId, intent, senderKeyword, lang, nowMs });
+  return { handled: true, replyText };
 }
 
 /**
@@ -1357,6 +1382,85 @@ export function parseOpenDigestEmailCommand(text) {
  * Opens a full email from the latest saved digest by number, keyword, or "aur dikhao" list.
  * Returns numbered disambiguation list if keyword matches multiple items (never guesses).
  */
+export async function openDigestEmailReply({
+  db,
+  userId,
+  itemNumber = null,
+  keyword = null,
+  showMore = false,
+  fetchImpl = fetch,
+  nowMs = Date.now(),
+} = {}) {
+  let items = [];
+  try {
+    const [rows] = await db.execute(
+      `SELECT item_number, gmail_message_id, sender, subject, category
+       FROM ai_email_digest_items
+       WHERE user_id = ?
+       ORDER BY item_number ASC`,
+      [userId]
+    );
+    items = rows || [];
+  } catch {
+    items = [];
+  }
+
+  if (items.length === 0) {
+    return '📭 Abhi koi recent mail summary saved nahi hai. Pehle *"aaj ke mails ka summary do"* bolein.';
+  }
+
+  if (showMore) {
+    const lines = items.slice(0, 30).map((m) => `${m.item_number}. *${m.sender}* — ${m.subject}`);
+    const extra = items.length > 30 ? `\n_+${items.length - 30} more (say "<number> wala mail padho" for any number 1–${items.length})_` : '';
+    return `📋 *All Summary Mails (${items.length})*\n${lines.join('\n')}${extra}\n\nKisi bhi mail ko padhne ke liye bolein: *"${items[0].item_number} wala mail pura padho"*`;
+  }
+
+  let target = null;
+  if (itemNumber !== null && itemNumber !== undefined) {
+    target = items.find((it) => Number(it.item_number) === Number(itemNumber)) || null;
+    if (!target) {
+      return `⚠️ Last summary me mail #${itemNumber} nahi hai (1 se ${items.length} tak available hain).`;
+    }
+  } else if (keyword) {
+    const q = String(keyword).toLowerCase();
+    const matches = items.filter(
+      (it) => String(it.sender || '').toLowerCase().includes(q) || String(it.subject || '').toLowerCase().includes(q)
+    );
+    if (matches.length === 0) {
+      return `🔍 Last summary me *"${keyword}"* se matching koi mail nahi mila.`;
+    }
+    if (matches.length > 1) {
+      const listLines = matches.map((m) => `${m.item_number}. *${m.sender}* — ${m.subject}`);
+      return `🔎 *"${keyword}"* se ${matches.length} mails mile. Kaunsa number padhna hai?\n${listLines.join('\n')}\n\nReply karein: *"${matches[0].item_number} wala mail padho"*`;
+    }
+    target = matches[0];
+  } else {
+    return `📋 Last summary me ${items.length} mails hain. Kaunsa number ya sender padhna hai?`;
+  }
+
+  const readRes = await gmailReadMessage(db, userId, {
+    messageId: target.gmail_message_id,
+    fetchImpl,
+    nowMs,
+  });
+  if (readRes.error) {
+    return `⚠️ ${readRes.error}`;
+  }
+
+  const attLine = Array.isArray(readRes.attachments) && readRes.attachments.length > 0
+    ? `\n📎 *Attachments (${readRes.attachments.length}):* ${readRes.attachments.join(', ')}`
+    : '';
+  const bodyClean = cleanDigestText(readRes.body_text || '', 2400) || '(Empty email body)';
+
+  return (
+    `📧 *Mail #${target.item_number}*\n` +
+    `*From:* ${readRes.from}\n` +
+    `*Subject:* ${readRes.subject}` +
+    (readRes.date ? `\n*Date:* ${readRes.date}` : '') +
+    `${attLine}\n\n${bodyClean}`
+  );
+}
+
 export async function handleOpenDigestEmailCommand({
   db,
   userId,
@@ -1377,87 +1481,14 @@ export async function handleOpenDigestEmailCommand({
   const cmd = parseOpenDigestEmailCommand(consolidatedText);
   if (!cmd) return { handled: false };
 
-  let items = [];
-  try {
-    const [rows] = await db.execute(
-      `SELECT item_number, gmail_message_id, sender, subject, category
-       FROM ai_email_digest_items
-       WHERE user_id = ?
-       ORDER BY item_number ASC`,
-      [userId]
-    );
-    items = rows || [];
-  } catch {
-    items = [];
-  }
-
-  if (items.length === 0) {
-    return {
-      handled: true,
-      replyText: '📭 Abhi koi recent mail summary saved nahi hai. Pehle *"aaj ke mails ka summary do"* bolein.',
-    };
-  }
-
-  if (cmd.showMore) {
-    const lines = items.slice(0, 30).map((m) => `${m.item_number}. *${m.sender}* — ${m.subject}`);
-    const extra = items.length > 30 ? `\n_+${items.length - 30} more (say "<number> wala mail padho" for any number 1–${items.length})_` : '';
-    return {
-      handled: true,
-      replyText: `📋 *All Summary Mails (${items.length})*\n${lines.join('\n')}${extra}\n\nKisi bhi mail ko padhne ke liye bolein: *"${items[0].item_number} wala mail pura padho"*`,
-    };
-  }
-
-  let target = null;
-  if (cmd.number !== null) {
-    target = items.find((it) => Number(it.item_number) === cmd.number) || null;
-    if (!target) {
-      return {
-        handled: true,
-        replyText: `⚠️ Last summary me mail #${cmd.number} nahi hai (1 se ${items.length} tak available hain).`,
-      };
-    }
-  } else if (cmd.keyword) {
-    const q = cmd.keyword.toLowerCase();
-    const matches = items.filter(
-      (it) => String(it.sender || '').toLowerCase().includes(q) || String(it.subject || '').toLowerCase().includes(q)
-    );
-    if (matches.length === 0) {
-      return {
-        handled: true,
-        replyText: `🔍 Last summary me *"${cmd.keyword}"* se matching koi mail nahi mila.`,
-      };
-    }
-    if (matches.length > 1) {
-      const listLines = matches.map((m) => `${m.item_number}. *${m.sender}* — ${m.subject}`);
-      return {
-        handled: true,
-        replyText: `🔎 *"${cmd.keyword}"* se ${matches.length} mails mile. Kaunsa number padhna hai?\n${listLines.join('\n')}\n\nReply karein: *"${matches[0].item_number} wala mail padho"*`,
-      };
-    }
-    target = matches[0];
-  }
-
-  const readRes = await gmailReadMessage(db, userId, {
-    messageId: target.gmail_message_id,
+  const replyText = await openDigestEmailReply({
+    db,
+    userId,
+    itemNumber: cmd.number,
+    keyword: cmd.keyword,
+    showMore: Boolean(cmd.showMore),
     fetchImpl,
     nowMs,
   });
-  if (readRes.error) {
-    return { handled: true, replyText: `⚠️ ${readRes.error}` };
-  }
-
-  const attLine = Array.isArray(readRes.attachments) && readRes.attachments.length > 0
-    ? `\n📎 *Attachments (${readRes.attachments.length}):* ${readRes.attachments.join(', ')}`
-    : '';
-  const bodyClean = cleanDigestText(readRes.body_text || '', 2400) || '(Empty email body)';
-
-  return {
-    handled: true,
-    replyText:
-      `📧 *Mail #${target.item_number}*\n` +
-      `*From:* ${readRes.from}\n` +
-      `*Subject:* ${readRes.subject}` +
-      (readRes.date ? `\n*Date:* ${readRes.date}` : '') +
-      `${attLine}\n\n${bodyClean}`,
-  };
+  return { handled: true, replyText };
 }

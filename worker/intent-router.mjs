@@ -215,6 +215,12 @@ export function composeSkillsAndTools(intents = [], allTools = [], isPersonalMod
 
   const isOwnerCaller = !context?.callerRole || context.callerRole === 'admin';
 
+  if (isOwnerCaller && targetMode === 'personal' && context?.gmailDisconnectedCue) {
+    skillDirectives.push(
+      'GMAIL CONNECTOR STATUS: Google Gmail is currently NOT connected. If the owner asks about Gmail/email summary, search, reading, Gmail rules, or sending Gmail emails, politely tell them in their exact language and tone to connect Google on the Dashboard -> Connectors page. Never mention internal tool names.'
+    );
+  }
+
   // Universal Two-Phase State Injection: Only for owner/admin callers
   if (isOwnerCaller && context?.pendingAction) {
     const pa = context.pendingAction;

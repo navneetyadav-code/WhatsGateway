@@ -1,4 +1,6 @@
 import { hasActiveGoogleGmailConnector } from '../google-connector.mjs';
+import { dispatchLlmCascade } from '../llm-dispatcher.mjs';
+import { detectUserLanguage } from '../digest-i18n.mjs';
 import {
   createEmailRule,
   deleteEmailRule,
@@ -10,13 +12,116 @@ import {
   toggleEmailRule,
 } from '../email-rules.mjs';
 
+function inferRuleActionFromText(text = '') {
+  const s = String(text || '').toLowerCase();
+  if (/\b(?:archive|archieve|hide|chhupa)\b/.test(s)) return 'archive';
+  if (/\b(?:mark\s*read|read\s+mark|seen)\b|\bmark\b.*\bas\s+read\b/.test(s)) return 'mark_read';
+  if (/\b(?:star|starred)\b/.test(s)) return 'star';
+  if (/\b(?:important|imp)\b/.test(s)) return 'important';
+  if (/\b(?:notify|alert|whatsapp\s+pe\s+bata|ping)\b/.test(s)) return 'notify_owner';
+  if (/\b(?:draft\s*reply|reply\s+draft)\b/.test(s)) return 'draft_reply';
+  if (/\b(?:label|tag|folder)\b/.test(s)) return 'label';
+  return null;
+}
+
+function buildReadableRuleName(actionType, conditionText, includePatterns = []) {
+  const actMap = {
+    archive: 'Archive',
+    label: 'Label',
+    mark_read: 'Mark Read',
+    star: 'Star',
+    important: 'Mark Important',
+    draft_reply: 'Draft Reply',
+    notify_owner: 'Notify',
+  };
+  const prefix = actMap[actionType] || 'Email Rule';
+  const target = (Array.isArray(includePatterns) && includePatterns.length > 0)
+    ? String(includePatterns[0]).replace(/[@.]/g, ' ').trim()
+    : String(conditionText || '').replace(/\b(emails?|mails?|messages?|from|containing|matching|ke|ka|ki|ko|sare|saare|all|yrr|yaar|bhai|please|plz|ek|rule|banao|bana\s*do|kr\s*do|kar\s*do)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+  const cleanTarget = target ? target.slice(0, 36).trim() : 'Matching Emails';
+  return `${prefix}: ${cleanTarget}`.slice(0, 80);
+}
+
+async function autoGenerateRuleFields(args = {}, ctx = {}) {
+  let name = String(args.name || '').trim();
+  let conditionText = String(args.condition_text || '').trim();
+  let normalizedAction = normalizeRuleActionType(args.action_type);
+  let actionValue = args.action_value ? String(args.action_value).trim() : '';
+  let inc = Array.isArray(args.include_patterns) ? args.include_patterns.filter(Boolean).map(String) : [];
+  let exc = Array.isArray(args.exclude_patterns) ? args.exclude_patterns.filter(Boolean).map(String) : [];
+  const userText = String(ctx.userText || '').trim();
+
+  const needsLlm = (!name || !conditionText || !normalizedAction || (normalizedAction === 'label' && !actionValue))
+    && (userText || conditionText || inc.length > 0);
+
+  if (needsLlm && typeof ctx.generateRuleFn === 'function') {
+    try {
+      const out = await ctx.generateRuleFn({ userText, args });
+      if (out && typeof out === 'object') {
+        if (!name && out.name) name = String(out.name).trim();
+        if (!conditionText && out.condition_text) conditionText = String(out.condition_text).trim();
+        if (!normalizedAction && out.action_type) normalizedAction = normalizeRuleActionType(out.action_type);
+        if (!actionValue && out.action_value) actionValue = String(out.action_value).trim();
+        if (inc.length === 0 && Array.isArray(out.include_patterns)) inc = out.include_patterns.filter(Boolean).map(String);
+        if (exc.length === 0 && Array.isArray(out.exclude_patterns)) exc = out.exclude_patterns.filter(Boolean).map(String);
+      }
+    } catch { /* fallback below */ }
+  } else if (needsLlm && ctx.aiSettings && userText) {
+    try {
+      const sysPrompt =
+        'Convert the user email automation request into strict JSON ONLY (no markdown):\n' +
+        '{"name":"short 2-5 word rule title","condition_text":"plain-language description of which emails match","action_type":"archive|label|mark_read|star|important|draft_reply|notify_owner","action_value":null,"include_patterns":["optional sender/domain/keyword"],"exclude_patterns":[]}';
+      const llm = await dispatchLlmCascade(
+        ctx.aiSettings,
+        sysPrompt,
+        [],
+        `User request: ${userText}\nPartial fields: ${JSON.stringify({ name, conditionText, action_type: args.action_type, include_patterns: inc })}`,
+        [],
+        null,
+        null,
+        { maxTokens: 180, temperature: 0.1 }
+      );
+      const rawJson = String(llm?.replyText || '').trim().replace(/^```json\s*/i, '').replace(/```$/, '').trim();
+      const parsed = JSON.parse(rawJson);
+      if (parsed && typeof parsed === 'object') {
+        if (!name && parsed.name) name = String(parsed.name).trim();
+        if (!conditionText && parsed.condition_text) conditionText = String(parsed.condition_text).trim();
+        if (!normalizedAction && parsed.action_type) normalizedAction = normalizeRuleActionType(parsed.action_type);
+        if (!actionValue && parsed.action_value) actionValue = String(parsed.action_value).trim();
+        if (inc.length === 0 && Array.isArray(parsed.include_patterns)) inc = parsed.include_patterns.filter(Boolean).map(String);
+        if (exc.length === 0 && Array.isArray(parsed.exclude_patterns)) exc = parsed.exclude_patterns.filter(Boolean).map(String);
+      }
+    } catch { /* deterministic fallback below */ }
+  }
+
+  if (!normalizedAction && userText) {
+    normalizedAction = inferRuleActionFromText(userText);
+  }
+  if (!conditionText) {
+    if (inc.length > 0) {
+      conditionText = `Emails matching ${inc.join(', ')}`;
+    } else if (userText) {
+      const cleaned = userText
+        .replace(/\b(?:ek\s+rule\s+(?:banao|bana\s*do|create\s+karo)|create\s+(?:a\s+)?rule|make\s+(?:a\s+)?rule|yrr|yaar|bhai|please|plz|kr\s*do|kar\s*do|karo)\b/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (cleaned.length >= 3) conditionText = cleaned;
+    }
+  }
+  if (!name && (conditionText || inc.length > 0)) {
+    name = buildReadableRuleName(normalizedAction, conditionText, inc);
+  }
+
+  return { name, conditionText, normalizedAction, actionValue, inc, exc };
+}
+
 export const gmailRulesTool = {
   tool_slug: 'gmail_rules',
   agent_mode: 'personal',
   display_name: 'Gmail AI Rules',
   category: 'system_tool',
   description:
-    'Creates, lists, toggles (on/off), deletes, evaluates, or checks status of plain-language Gmail automation rules (e.g. "GitHub notifications archive kar do", "X ke mail hamesha important mark karo"). Allowed actions: archive, label, mark_read, star, important, draft_reply (stages draft for confirmation), notify_owner. Never auto-sends or deletes emails. Creating or deleting a rule stages a draft for confirmation.',
+    'Creates, lists, toggles (on/off), deletes, evaluates, or checks status of plain-language Gmail automation rules (e.g. "GitHub notifications archive kar do", "Ek rule banao yrr ye sare GitHub ke emails ko archive kr do", "X ke mail hamesha important mark karo"). Allowed actions: archive, label, mark_read, star, important, draft_reply (stages draft for confirmation), notify_owner. Never auto-sends or deletes emails. IMPORTANT: For action="create", ALWAYS auto-generate a short rule name, plain-language condition_text, and include_patterns directly from the user\'s message — NEVER ask the user for rule name, condition_text, or any internal field names. Creating or deleting a rule stages a draft for confirmation.',
   rbac_roles: ['admin'],
   requires_confirmation: (args) => {
     const act = String(args?.action || '').trim().toLowerCase();
@@ -87,25 +192,35 @@ export const gmailRulesTool = {
 
     const action = String(args.action || '').trim().toLowerCase();
     if (action === 'create') {
-      const name = String(args.name || '').trim();
-      const conditionText = String(args.condition_text || '').trim();
-      const normalizedAction = normalizeRuleActionType(args.action_type);
+      const gen = await autoGenerateRuleFields(args, ctx);
+      const { name, conditionText, normalizedAction, actionValue, inc, exc } = gen;
+      const lang = ctx.lang || detectUserLanguage(ctx.userText || '');
+      const isHi = lang === 'hinglish' || lang === 'hi';
+
       if (!name || !conditionText) {
-        return { error: 'Rule name and plain-language condition_text are required.' };
+        return {
+          error: isHi
+            ? 'Kis tarah ke emails par ye rule lagana hai aur kya action lena hai (jaise archive, label, mark read, star, ya notify)?'
+            : 'Which emails should this rule match, and what action should it take (for example: archive, label, mark read, star, or notify)?',
+        };
       }
       if (!normalizedAction) {
         return {
-          error: 'Unsupported rule action. Allowed: archive, label, mark_read, star, important, draft_reply, notify_owner (auto-send and delete are not permitted).',
+          error: isHi
+            ? 'Ye rule match hone par kya action lena hai? (archive, label, mark read, star, important, draft reply, ya notify — auto-send ya delete allowed nahi hai).'
+            : 'What should happen when this rule matches? Allowed actions: archive, label, mark read, star, important, draft reply, or notify (auto-send and delete are not permitted).',
         };
       }
-      if (normalizedAction === 'label' && !String(args.action_value || '').trim()) {
-        return { error: 'Please specify a label name (action_value) for this label rule.' };
+      if (normalizedAction === 'label' && !actionValue) {
+        return {
+          error: isHi
+            ? 'Is rule ke liye kaunsa label naam lagana hai?'
+            : 'Which label name should this rule apply?',
+        };
       }
-      const inc = Array.isArray(args.include_patterns) ? args.include_patterns : [];
-      const exc = Array.isArray(args.exclude_patterns) ? args.exclude_patterns : [];
       const incLine = inc.length ? `\nInclude: ${inc.join(', ')}` : '';
       const excLine = exc.length ? `\nExclude: ${exc.join(', ')}` : '';
-      const actLabel = args.action_value ? `${normalizedAction} (${args.action_value})` : normalizedAction;
+      const actLabel = actionValue ? `${normalizedAction} (${actionValue})` : normalizedAction;
 
       return {
         preparedArgs: {
@@ -115,7 +230,7 @@ export const gmailRulesTool = {
           include_patterns: inc,
           exclude_patterns: exc,
           action_type: normalizedAction,
-          action_value: args.action_value ? String(args.action_value).trim() : null,
+          action_value: actionValue || null,
         },
         previewSummary: `Create email rule: "${name}"\nWhen: ${conditionText}${incLine}${excLine}\nAction: ${actLabel}`,
         draftPreview: { name, condition_text: conditionText, action_type: normalizedAction },
@@ -244,6 +359,6 @@ export const gmailRulesTool = {
       };
     }
 
-    return { error: `Unknown gmail_rules action "${action}".` };
+    return { error: `Unsupported email rule request "${action}".` };
   },
 };

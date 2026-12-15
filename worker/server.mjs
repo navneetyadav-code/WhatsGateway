@@ -36,7 +36,7 @@ import { ChatFactMemory } from './chat-fact-memory.mjs';
 import { ChatPresenceManager } from './chat-presence.mjs';
 import { ChatResolutionEngine } from './chat-resolution.mjs';
 import { detectIntents, composeSkillsAndTools, getRelevantTrainingExamples } from './intent-router.mjs';
-import { UniversalToolsRegistry } from './tools-engine.mjs';
+import { UniversalToolsRegistry, isSystemToolEnabled } from './tools-engine.mjs';
 import { decryptCredential, signWebhookPayload } from './crypto-helper.mjs';
 import { normalizeVoiceConfig, transcribeAudio } from './voice-transcriber.mjs';
 import {
@@ -46,7 +46,7 @@ import {
 } from './opt-out.mjs';
 import { handlePendingClarificationOrHelp } from './pending-clarification.mjs';
 import { handleReminderChatCommand, startReminderScheduler } from './reminders.mjs';
-import { handleDisconnectedConnectorChatCue } from './google-connector.mjs';
+import { handleDisconnectedConnectorChatCue, hasActiveGoogleGmailConnector } from './google-connector.mjs';
 import { checkStaleDigestJobs, handleDigestFollowupCommand, handleDigestStatusCommand, handleOpenDigestEmailCommand } from './email-digest.mjs';
 import { handleEmailRulesChatCommand, pollEmailRulesForAllUsers } from './email-rules.mjs';
 import { BOT_SUPERIOR_PRIORITY, CAMPAIGN_NORMAL_PRIORITY } from './queue-priority.mjs';
@@ -1982,83 +1982,76 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                             if (pendingClarification.handled && pendingClarification.replyText) {
                               replyText = pendingClarification.replyText;
                             } else {
-                              const reminderCmd = await handleReminderChatCommand({
-                                db,
-                                userId,
-                                conversationId: conv.id,
-                                activeAgentMode,
-                                isAdminCaller,
-                                pendingAction,
-                                consolidatedText,
-                                callerJid: msg.key.remoteJid,
-                                callerPhone: senderPhone
-                              });
-                              if (reminderCmd.handled && reminderCmd.replyText) {
-                                replyText = reminderCmd.replyText;
-                              } else {
-                                const digestStatusReply = await handleDigestStatusCommand({
+                              const hasConfiguredLlm = (Array.isArray(aiSettings?.provider_keys) && aiSettings.provider_keys.length > 0)
+                                || Boolean(aiSettings?.ai_provider && aiSettings?.ai_api_key);
+
+                              let earlyHandledReply = null;
+                              if (!hasConfiguredLlm) {
+                                const reminderCmd = await handleReminderChatCommand({
                                   db,
                                   userId,
-                                  activeAgentMode,
-                                  isAdminCaller,
-                                  pendingAction,
-                                  consolidatedText
-                                });
-                                if (digestStatusReply.handled && digestStatusReply.replyText) {
-                                  replyText = digestStatusReply.replyText;
-                                } else {
-                                const openDigestEmailReply = await handleOpenDigestEmailCommand({
-                                  db,
-                                  userId,
-                                  activeAgentMode,
-                                  isAdminCaller,
-                                  pendingAction,
-                                  consolidatedText
-                                });
-                                if (openDigestEmailReply.handled && openDigestEmailReply.replyText) {
-                                  replyText = openDigestEmailReply.replyText;
-                                } else {
-                                const digestFollowupReply = await handleDigestFollowupCommand({
-                                  db,
-                                  userId,
+                                  conversationId: conv.id,
                                   activeAgentMode,
                                   isAdminCaller,
                                   pendingAction,
                                   consolidatedText,
-                                  conversationId: conv.id,
                                   callerJid: msg.key.remoteJid,
-                                  callerPhone: senderPhone,
-                                  ownerNotifyPhones: adminPhones,
-                                  aiSettings,
-                                  triggerQueue: triggerUserQueue
+                                  callerPhone: senderPhone
                                 });
-                                if (digestFollowupReply.handled && digestFollowupReply.replyText) {
-                                  replyText = digestFollowupReply.replyText;
+                                if (reminderCmd.handled && reminderCmd.replyText) {
+                                  earlyHandledReply = reminderCmd.replyText;
                                 } else {
-                                const emailRulesReply = await handleEmailRulesChatCommand({
-                                  db,
-                                  userId,
-                                  conversationId: conv.id,
-                                  activeAgentMode,
-                                  isAdminCaller,
-                                  pendingAction,
-                                  consolidatedText
-                                });
-                                if (emailRulesReply.handled && emailRulesReply.replyText) {
-                                  replyText = emailRulesReply.replyText;
-                                } else {
-                                const disconnectedConnectorReply = await handleDisconnectedConnectorChatCue({
-                                  db,
-                                  userId,
-                                  activeAgentMode,
-                                  isAdminCaller,
-                                  pendingAction,
-                                  consolidatedText,
-                                  toolsConfig
-                                });
-                                if (disconnectedConnectorReply.handled && disconnectedConnectorReply.replyText) {
-                                  replyText = disconnectedConnectorReply.replyText;
-                                } else {
+                                  const digestStatusReply = await handleDigestStatusCommand({
+                                    db, userId, activeAgentMode, isAdminCaller, pendingAction, consolidatedText
+                                  });
+                                  if (digestStatusReply.handled && digestStatusReply.replyText) {
+                                    earlyHandledReply = digestStatusReply.replyText;
+                                  } else {
+                                    const openDigestEmailReply = await handleOpenDigestEmailCommand({
+                                      db, userId, activeAgentMode, isAdminCaller, pendingAction, consolidatedText
+                                    });
+                                    if (openDigestEmailReply.handled && openDigestEmailReply.replyText) {
+                                      earlyHandledReply = openDigestEmailReply.replyText;
+                                    } else {
+                                      const digestFollowupReply = await handleDigestFollowupCommand({
+                                        db, userId, activeAgentMode, isAdminCaller, pendingAction, consolidatedText,
+                                        conversationId: conv.id, callerJid: msg.key.remoteJid, callerPhone: senderPhone,
+                                        ownerNotifyPhones: adminPhones, aiSettings, triggerQueue: triggerUserQueue
+                                      });
+                                      if (digestFollowupReply.handled && digestFollowupReply.replyText) {
+                                        earlyHandledReply = digestFollowupReply.replyText;
+                                      } else {
+                                        const emailRulesReply = await handleEmailRulesChatCommand({
+                                          db, userId, conversationId: conv.id, activeAgentMode, isAdminCaller, pendingAction, consolidatedText
+                                        });
+                                        if (emailRulesReply.handled && emailRulesReply.replyText) {
+                                          earlyHandledReply = emailRulesReply.replyText;
+                                        } else {
+                                          const disconnectedConnectorReply = await handleDisconnectedConnectorChatCue({
+                                            db, userId, activeAgentMode, isAdminCaller, pendingAction, consolidatedText, toolsConfig
+                                          });
+                                          if (disconnectedConnectorReply.handled && disconnectedConnectorReply.replyText) {
+                                            earlyHandledReply = disconnectedConnectorReply.replyText;
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+
+                              if (earlyHandledReply) {
+                                replyText = earlyHandledReply;
+                              } else {
+                                let gmailDisconnectedCue = false;
+                                if (isPersonalMode && isAdminCaller) {
+                                  const anyGmailToolEnabled = ['gmail_daily_summary', 'gmail_search', 'gmail_read', 'gmail_send', 'gmail_rules']
+                                    .some((slug) => isSystemToolEnabled(slug, toolsConfig));
+                                  if (anyGmailToolEnabled) {
+                                    const gmailConnected = await hasActiveGoogleGmailConnector(db, userId);
+                                    gmailDisconnectedCue = !gmailConnected;
+                                  }
+                                }
                             const detectedIntents = await detectIntents(consolidatedText, { pendingAction });
                             const { activeIntents, filteredTools, skillDirectives } = composeSkillsAndTools(detectedIntents, allUserTools, isPersonalMode, {
                               pendingAction,
@@ -2066,7 +2059,8 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                               callerRole,
                               userMessage: consolidatedText,
                               ownerName: aiSettings.owner_name || '',
-                              ownerEmail: aiSettings.owner_email || ''
+                              ownerEmail: aiSettings.owner_email || '',
+                              gmailDisconnectedCue,
                             });
                             const currentDateTime = new Date().toLocaleString('en-US', {
                               timeZone: process.env.APP_TIMEZONE || 'UTC',
@@ -2129,13 +2123,8 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                             };
 
                             replyText = await generateAiReply(aiSettings, systemPrompt, userMessage, historyTurns, toolsContext);
-                                }
                               }
                             }
-                          }
-                          }
-                          }
-                          }
                           } finally {
                             await stopTyping();
                           }

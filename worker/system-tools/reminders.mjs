@@ -172,16 +172,16 @@ export const remindersTool = {
       const rawActionType = String(args.action_type || '').trim().toLowerCase();
       if (rawActionType || args.action_message || args.action_recipient_name || args.action_phone) {
         if (rawActionType && rawActionType !== 'send_whatsapp') {
-          return { error: 'Only "send_whatsapp" action_type is supported for action-linked reminders.' };
+          return { error: 'Only WhatsApp message actions are supported for action-linked reminders.' };
         }
         const aMsg = String(args.action_message || '').trim();
         const aName = String(args.action_recipient_name || '').trim();
         const aPhone = String(args.action_phone || '').trim();
         if (!aMsg) {
-          return { error: 'action_message is required when setting a WhatsApp action reminder.' };
+          return { error: 'Please include the message text you want to send for this reminder.' };
         }
         if (!aName && !aPhone) {
-          return { error: 'action_recipient_name or action_phone is required when setting a WhatsApp action reminder.' };
+          return { error: 'Please specify the recipient name or phone number for this reminder.' };
         }
         actionType = 'send_whatsapp';
         actionPayload = {
@@ -514,6 +514,6 @@ export const remindersTool = {
       };
     }
 
-    return { error: 'Unsupported reminders action. Use "create", "cancel", or "snooze".' };
+    return { error: 'Unsupported reminder request. You can create, list, reschedule, cancel, or snooze a reminder.' };
   }
 };

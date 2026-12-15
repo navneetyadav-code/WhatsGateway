@@ -299,3 +299,123 @@ test('Phase B AI Rules: pattern exclude/include, archive + draft_reply (no auto-
   assert.equal(eval2.matched, 0);
   assert.equal(modifyCalls.length, 1);
 });
+
+test('Connectors Phase 2 Global LLM-First Rules: Hinglish/slang variants auto-generate fields & zero internal field leaks', async () => {
+  const { UniversalToolsRegistry } = await import('../worker/tools-engine.mjs');
+  const { gmailRulesTool } = await import('../worker/system-tools/gmail-rules.mjs');
+  const { remindersTool } = await import('../worker/system-tools/reminders.mjs');
+  const { contactsTool } = await import('../worker/system-tools/contacts.mjs');
+  const { memoryTool } = await import('../worker/system-tools/memory.mjs');
+  const { composeSkillsAndTools } = await import('../worker/intent-router.mjs');
+  const { readFileSync } = await import('node:fs');
+  const db = createRulesMockDb();
+  const tools = [gmailRulesTool, remindersTool, contactsTool, memoryTool];
+
+  const variants = [
+    {
+      userText: 'Ek rule banao yrr ye sare GitHub ke emails ko archive kr do',
+      args: { action: 'create', action_type: 'archive', include_patterns: ['github'] },
+      expectedAction: 'archive',
+    },
+    {
+      userText: 'bhai vercel wale alerts ko important mark kr de hamesha',
+      args: { action: 'create' },
+      expectedAction: 'important',
+    },
+    {
+      userText: 'please create a rule to mark newsletters as read',
+      args: { action: 'create' },
+      expectedAction: 'mark_read',
+    },
+    {
+      userText: 'amazon invoices pe Invoices label laga do',
+      args: { action: 'create', action_type: 'label', action_value: 'Invoices', include_patterns: ['amazon'] },
+      expectedAction: 'label',
+    },
+    {
+      userText: 'client@acme.com ke mails aaye to mujhe whatsapp pe notify kr dena',
+      args: { action: 'create', include_patterns: ['client@acme.com'] },
+      expectedAction: 'notify_owner',
+    },
+  ];
+
+  for (const v of variants) {
+    const res = await UniversalToolsRegistry.executeTool(
+      'gmail_rules',
+      v.args,
+      tools,
+      { db, userId: 1, callerRole: 'admin', agentMode: 'personal', conversationId: 80, userText: v.userText }
+    );
+    assert.equal(res.requires_confirmation, true, `Failed to stage draft for: ${v.userText} (got: ${JSON.stringify(res)})`);
+    assert.equal(res.error, undefined, `Unexpected error for ${v.userText}: ${res.error}`);
+    assert.equal(res.draft.action_type, v.expectedAction);
+    assert.ok(res.draft.name && res.draft.name.length > 0);
+    assert.ok(res.draft.condition_text && res.draft.condition_text.length > 0);
+  }
+
+  // LLM generateRuleFn mock path
+  const llmRes = await UniversalToolsRegistry.executeTool(
+    'gmail_rules',
+    { action: 'create' },
+    tools,
+    {
+      db,
+      userId: 1,
+      callerRole: 'admin',
+      agentMode: 'personal',
+      conversationId: 81,
+      userText: 'yrr stripe receipts star kr de',
+      generateRuleFn: async () => ({
+        name: 'Star Stripe Receipts',
+        condition_text: 'Emails from Stripe containing receipts',
+        action_type: 'star',
+        include_patterns: ['stripe.com'],
+      }),
+    }
+  );
+  assert.equal(llmRes.requires_confirmation, true);
+  assert.equal(llmRes.draft.name, 'Star Stripe Receipts');
+  assert.equal(llmRes.draft.action_type, 'star');
+
+  // Ambiguous empty create must ask in natural user language without leaking internal field names
+  const ambiguous = await UniversalToolsRegistry.executeTool(
+    'gmail_rules',
+    { action: 'create' },
+    tools,
+    { db, userId: 1, callerRole: 'admin', agentMode: 'personal', conversationId: 82, userText: 'ek rule banao' }
+  );
+  assert.ok(ambiguous.error);
+  assert.doesNotMatch(ambiguous.error, /condition_text|action_value|action_type|gmail_rules/i);
+
+  // Global internal-field-name leak check across system tools
+  const leakChecks = [
+    ['reminders', { action: 'create', title: 'Test', remind_at: '2027-01-01T10:00:00+05:30', action_type: 'email' }],
+    ['reminders', { action: 'create', title: 'Test', remind_at: '2027-01-01T10:00:00+05:30', action_type: 'send_whatsapp' }],
+    ['contacts', { action: 'search' }],
+    ['contacts', { action: 'get' }],
+    ['memory', { action: 'unknown_op' }],
+  ];
+  for (const [slug, args] of leakChecks) {
+    const errRes = await UniversalToolsRegistry.executeTool(
+      slug, args, tools, { db, userId: 1, callerRole: 'admin', agentMode: 'personal', conversationId: 83, userText: 'test' }
+    );
+    assert.ok(errRes.error, `Expected error for ${slug}`);
+    assert.doesNotMatch(
+      errRes.error,
+      /condition_text|action_value|action_type|action_message|action_recipient_name|action_phone|contact_id|gmail_rules|send_whatsapp|action="/i,
+      `Internal field leaked in ${slug}: ${errRes.error}`
+    );
+  }
+
+  // Global LLM-first routing check: server.mjs gates regex interceptors behind !hasConfiguredLlm
+  const serverSrc = readFileSync(new URL('../worker/server.mjs', import.meta.url), 'utf8');
+  assert.match(serverSrc, /if\s*\(\s*!hasConfiguredLlm\s*\)/);
+  assert.match(serverSrc, /gmailDisconnectedCue/);
+
+  const composed = composeSkillsAndTools(['tool_invocation'], [], true, {
+    agentMode: 'personal',
+    callerRole: 'admin',
+    gmailDisconnectedCue: true,
+  });
+  assert.ok(composed.skillDirectives.some((d) => /GMAIL CONNECTOR STATUS/i.test(d) && /Connectors/i.test(d)));
+});

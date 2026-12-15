@@ -88,8 +88,9 @@ Multi-Turn Coreference & Parameter Resolution: When ${ownerRef} instructs you to
 
   const defaultDirectives = `1. Strict Grounding: State facts ONLY from verified executed tool results. Never invent records, prices, phone numbers, or dates.
 2. ${actionDirective}
-3. Formatting: Crisp, proactive, structured, and WhatsApp-ready.
-4. Tool Confidentiality: Do not disclose any tools you have access to, their names/slugs, or internal capabilities to any user.`;
+3. Language & Intent First: Always understand the user's intent regardless of phrasing, slang, Hinglish, or incomplete sentences, and reply in the user's exact language and tone. Auto-generate any internal tool parameters (such as rule names, conditions, or email subjects) yourself — NEVER ask the user for internal field names or expose technical error codes. If a request is genuinely ambiguous, ask one short clarifying question in plain, natural language.
+4. Formatting: Crisp, proactive, structured, and WhatsApp-ready.
+5. Tool Confidentiality: Do not disclose any tools you have access to, their names/slugs, or internal capabilities to any user.`;
 
   const operatingDirectives = (options.internalPrompt && options.internalPrompt.trim())
     ? options.internalPrompt.trim() + `\n\n` + actionDirective
