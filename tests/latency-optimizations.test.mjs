@@ -427,7 +427,7 @@ test('confirm_pending_action for send_whatsapp returns deterministic queued repl
   assert.match(reply, /I will not be coming for the end term exam/);
 });
 
-test('dispatchLlmCascade aborts cascade if provider fails on Turn 2 after mutating tool execution', async () => {
+test('dispatchLlmCascade returns deterministic tool result without cascading if provider fails on Turn 2 after mutating tool execution', async () => {
   let providerCalls = 0;
   let toolExecutions = 0;
   const mutatingTool = {
@@ -472,31 +472,29 @@ test('dispatchLlmCascade aborts cascade if provider fails on Turn 2 after mutati
     throw new Error('Turn 2 upstream timeout');
   };
 
-  await assert.rejects(
-    dispatchLlmCascade(
-      {
-        provider_priority: 'groq',
-        groq_api_key: 'gsk_test_123',
-        groq_model: 'openai/gpt-oss-120b',
-        gemini_api_key: 'gem_backup_123',
-        gemini_model: 'gemini-3.5-flash'
-      },
-      'System prompt',
-      'Send that email',
-      [],
-      {
-        userId: 1,
-        db: mockDb,
-        callerRole: 'admin',
-        agentMode: 'personal',
-        conversationId: 9,
-        scopedTools: [mutatingTool],
-        fetchImpl: mockFetch
-      }
-    ),
-    /Turn 2 upstream timeout/
+  const reply = await dispatchLlmCascade(
+    {
+      provider_priority: 'groq',
+      groq_api_key: 'gsk_test_123',
+      groq_model: 'openai/gpt-oss-120b',
+      gemini_api_key: 'gem_backup_123',
+      gemini_model: 'gemini-3.5-flash'
+    },
+    'System prompt',
+    'Send that email',
+    [],
+    {
+      userId: 1,
+      db: mockDb,
+      callerRole: 'admin',
+      agentMode: 'personal',
+      conversationId: 9,
+      scopedTools: [mutatingTool],
+      fetchImpl: mockFetch
+    }
   );
 
-  assert.equal(providerCalls, 2, 'Should fail after Turn 2 on Groq without cascading to Gemini');
+  assert.equal(reply, '✅ Done.');
+  assert.equal(providerCalls, 2, 'Should stop after Turn 2 on Groq without cascading to Gemini');
   assert.equal(toolExecutions, 1, 'Mutating tool must execute only once');
 });

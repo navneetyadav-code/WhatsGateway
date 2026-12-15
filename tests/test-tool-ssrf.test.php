@@ -123,7 +123,7 @@ foreach ($invalidSchemes as $url) {
 // =========================================================================
 $httpBlocked = false;
 try {
-    assert_safe_outbound_url('http://example.com/webhook', true);
+    assert_safe_outbound_url('http://1.1.1.1/webhook', true);
 } catch (InvalidArgumentException $e) {
     $httpBlocked = true;
 }
@@ -131,7 +131,7 @@ test_assert($httpBlocked, 'Plain HTTP URL must be rejected when requireHttps is 
 
 $httpsAllowed = false;
 try {
-    $meta = assert_safe_outbound_url('https://example.com/webhook', true);
+    $meta = assert_safe_outbound_url('https://1.1.1.1/webhook', true);
     if (!empty($meta['host'])) {
         $httpsAllowed = true;
     }
