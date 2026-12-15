@@ -56,7 +56,8 @@ export const remindersTool = {
   rbac_roles: ['admin'],
   requires_confirmation: (args) => {
     const action = String(args?.action || 'create').trim().toLowerCase();
-    return action === 'create' || action === 'cancel' || action === 'reschedule' || action === 'stop_repeat';
+    if (action === 'create') return Boolean(args?.action_type);
+    return action === 'cancel' || action === 'reschedule' || action === 'stop_repeat';
   },
   supersedes_pending_action: true,
   skip_followup_llm_on_stage: true,
