@@ -585,7 +585,7 @@ async function saveDigestNumberedItems(db, userId, numberedItems = []) {
 
 async function deliverDigestMessage(db, userId, origin, bodyText, { sendReplyFn = null, triggerQueue = null, conversationId = null } = {}) {
   if (typeof sendReplyFn === 'function') {
-    await sendReplyFn({ recipientJid: origin.recipientJid, recipientPhone: origin.recipientPhone, body: bodyText });
+    await sendReplyFn(String(bodyText || ''));
     return;
   }
   const recipient = origin.recipientJid || origin.recipientPhone;
@@ -771,12 +771,12 @@ export async function runDailyEmailDigest(db, userId, {
   userText = '',
   lang = null,
   understandFn = null,
+  ackText = null,
 } = {}) {
   if (!db || !userId) return { error: 'Database and user context are required.' };
 
-  const understood = (!lang && userText && typeof understandFn === 'function')
-    ? await understandDigestIntentAndLang(userText, { aiSettings, understandFn, fetchImpl })
-    : { lang: lang || detectUserLanguage(userText), localizedAck: null };
+  // Language comes from the main LLM turn / caller; no separate intent API call.
+  const understood = { lang: lang || detectUserLanguage(userText), localizedAck: ackText || null };
   const resolvedLang = lang || understood.lang || 'en';
   const ackMessage = understood.localizedAck || tDigest(resolvedLang, 'ack');
   const dateKey = getIstDateKey(nowMs);
@@ -1220,17 +1220,9 @@ export async function handleDigestFollowupCommand({
   if (!raw) return { handled: false };
   let lang = detectUserLanguage(raw);
 
-  // LLM-first intent classification when understandFn or aiSettings is provided
+  // Intent is understood by the main LLM tool call; no separate intent API call here.
   let llmIntent = null;
   let llmKeyword = null;
-  if (typeof understandFn === 'function' || aiSettings) {
-    const u = await understandDigestIntentAndLang(raw, { aiSettings, understandFn, fetchImpl });
-    if (u?.lang) lang = u.lang;
-    if (u?.intent && u.intent !== 'other') {
-      llmIntent = u.intent;
-      llmKeyword = u.targetKeyword || null;
-    }
-  }
 
   if (llmIntent === 'fresh_summary' || /^(?:fresh|naya|new|refresh)\s+(?:email\s+|mail\s+)?summary(?:\s+do|\s+bhejo)?$/i.test(raw) || /\bfresh\s+summary\b/i.test(raw)) {
     const res = await runDailyEmailDigest(db, userId, {

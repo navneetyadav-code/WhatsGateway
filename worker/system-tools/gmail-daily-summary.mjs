@@ -51,6 +51,14 @@ export const gmailDailySummaryTool = {
         type: 'INTEGER',
         description: 'Maximum emails to scan (default 50, max 100).'
       },
+      lang: {
+        type: 'STRING',
+        description: 'User language code from their message (en, hinglish, hi, es, ...). Always set from the user message language.'
+      },
+      ack_text: {
+        type: 'STRING',
+        description: 'Short wait/ack message in the user exact language and tone, written by you in this same call. No separate call will be made.'
+      },
       fresh: {
         type: 'BOOLEAN',
         description: 'Set true only if user explicitly asks for a fresh/refreshed summary.'
@@ -125,7 +133,7 @@ export const gmailDailySummaryTool = {
       fresh: Boolean(args.fresh || action === 'fresh_summary'),
       userText: ctx.userText || '',
       lang,
-      understandFn: ctx.understandFn || null,
+      ackText: args.ack_text || null,
     });
   }
 };

@@ -948,11 +948,8 @@ test('Connectors Phase 1 Language, Short Summary, DB Cache Hit (0 API calls), Fr
       status: 200,
       json: async () => ({ messages: Array.from({ length: 12 }, (_, i) => ({ id: `s_${i}` })) })
     }),
-    understandFn: async () => ({
-      lang: 'es',
-      intent: 'summary',
-      localized_ack: 'Un momento por favor, estoy resumiendo tus correos de hoy.'
-    })
+    lang: 'es',
+    ackText: 'Un momento por favor, estoy resumiendo tus correos de hoy.'
   });
   assert.equal(bgAck.background, true);
   assert.equal(bgAck.message, 'Un momento por favor, estoy resumiendo tus correos de hoy.');
