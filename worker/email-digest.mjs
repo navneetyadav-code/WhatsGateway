@@ -204,7 +204,8 @@ export function groupDuplicateDigestItems(items = []) {
   for (const raw of items) {
     const senderName = extractSenderDisplayName(raw.from);
     const subjectClean = cleanDigestText(raw.subject || '(no subject)', 72);
-    const key = `${senderName.toLowerCase()}::${normalizeSubjectForGrouping(raw.subject || '')}`;
+    const bucket = raw.category === 'spam_promo' ? 'spam' : 'main';
+    const key = `${bucket}::${senderName.toLowerCase()}::${normalizeSubjectForGrouping(raw.subject || '')}`;
     const existing = map.get(key);
     if (existing) {
       existing.duplicateCount += 1;
@@ -310,12 +311,66 @@ export async function summarizeSingleEmail(emailData, {
   return { id: emailData.id, from, subject, category, isUnread, needsReply: category === 'action_needed' || category === 'personal', summary };
 }
 
+export async function understandDigestIntentAndLang(userText, {
+  aiSettings = null,
+  understandFn = null,
+  fetchImpl = fetch,
+} = {}) {
+  const raw = String(userText || '').trim();
+  const fallbackLang = detectUserLanguage(raw);
+  if (!raw) return { lang: fallbackLang, intent: 'other', localizedAck: null };
+
+  if (typeof understandFn === 'function') {
+    const out = await understandFn(raw);
+    return {
+      lang: String(out?.lang || fallbackLang).toLowerCase(),
+      intent: String(out?.intent || 'other'),
+      targetNumber: out?.target_number ? Number(out.target_number) : null,
+      targetKeyword: out?.target_keyword ? String(out.target_keyword) : null,
+      localizedAck: out?.localized_ack ? String(out.localized_ack) : null,
+    };
+  }
+
+  const hasProvider = aiSettings && (aiSettings.gemini_api_key || aiSettings.groq_api_key || aiSettings.custom_api_key || aiSettings.openrouter_api_key);
+  if (!hasProvider) {
+    return { lang: fallbackLang, intent: 'other', localizedAck: null };
+  }
+
+  const sys =
+    'Analyze the user message about email/digest and output JSON only: ' +
+    '{"lang":"en|hinglish|hi|<iso>","intent":"summary|fresh_summary|category_updates|category_personal|category_important|category_spam|category_github|full_summary|open_number|open_keyword|status|count_unread|count_reply_pending|sender_summary|other","target_number":null,"target_keyword":null,"localized_ack":"short polite wait message in user exact language and tone if intent is summary/fresh_summary, else null"}';
+  try {
+    const reply = await dispatchLlmCascade(aiSettings, sys, raw, [], { scopedTools: [], fetchImpl });
+    const m = String(reply || '').match(/\{[\s\S]*\}/);
+    if (m) {
+      const parsed = JSON.parse(m[0]);
+      return {
+        lang: String(parsed.lang || fallbackLang).toLowerCase(),
+        intent: String(parsed.intent || 'other'),
+        targetNumber: parsed.target_number ? Number(parsed.target_number) : null,
+        targetKeyword: parsed.target_keyword ? String(parsed.target_keyword) : null,
+        localizedAck: parsed.localized_ack ? String(parsed.localized_ack) : null,
+      };
+    }
+  } catch {
+    // fallback to deterministic
+  }
+  return { lang: fallbackLang, intent: 'other', localizedAck: null };
+}
+
 /**
- * Builds the concise single-message first summary (header + total + bullet list of important messages).
+ * Builds the concise single-message first summary:
+ * Today Email Summary
+ * Total mails received: N
+ * Total Spam/Not Important: X
+ * Important messages:
+ * - Sender - one line
+ * Category counts one line each (e.g. GitHub - 10+, Newsletters - 8, Updates - 12).
  */
 export function buildShortSummaryMessage({
   items = [],
   totalFetched = 0,
+  promoSpamCount = 0,
   lang = 'en',
   nowMs = Date.now(),
 } = {}) {
@@ -325,22 +380,44 @@ export function buildShortSummaryMessage({
     month: 'short',
     year: 'numeric',
   });
-  const deduped = groupDuplicateDigestItems(items);
+  const deduped = groupDuplicateDigestItems(items.filter((i) => i.category !== 'spam_promo'));
   const important = deduped.filter((it) => it.category === 'important' || it.category === 'action_needed');
+  const computedSpam = promoSpamCount || items.filter((i) => i.category === 'spam_promo').length;
 
-  const lines = [tDigest(lang, 'short_header', { dateStr, total: totalFetched })];
+  const lines = [
+    `📬 *Today Email Summary* (${dateStr})`,
+    `Total mails received: ${totalFetched}`,
+    `Total Spam/Not Important: ${computedSpam}`,
+    'Important messages:',
+  ];
   if (important.length === 0) {
     lines.push(tDigest(lang, 'short_none_important'));
   } else {
     for (const it of important.slice(0, 6)) {
       const dupBadge = it.duplicateCount > 1 ? ` (×${it.duplicateCount})` : '';
-      const sum = cleanDigestText(it.summary || it.shortSubject, 140);
-      lines.push(`- *${it.senderName}*${dupBadge}: ${sum}`);
+      const sum = cleanDigestText(it.summary || it.shortSubject, 130);
+      lines.push(`- ${it.senderName}${dupBadge} - ${sum}`);
     }
     if (important.length > 6) {
-      lines.push(`- _+${important.length - 6} more important_`);
+      lines.push(`- +${important.length - 6} more important`);
     }
   }
+
+  const nonSpam = items.filter((i) => i.category !== 'spam_promo');
+  const githubCount = nonSpam.filter((i) => /github/i.test(`${i.from} ${i.subject}`)).length;
+  const updatesCount = nonSpam.filter((i) => i.category === 'updates').length;
+  const personalCount = nonSpam.filter((i) => i.category === 'personal').length;
+
+  const countLines = [];
+  if (githubCount > 0) countLines.push(`GitHub - ${githubCount > 10 ? '10+' : githubCount}`);
+  if (computedSpam > 0) countLines.push(`Newsletters/Spam - ${computedSpam}`);
+  if (updatesCount > 0) countLines.push(`Updates - ${updatesCount}`);
+  if (personalCount > 0) countLines.push(`Personal - ${personalCount}`);
+  if (countLines.length > 0) {
+    lines.push('');
+    lines.push(...countLines);
+  }
+
   lines.push('');
   lines.push(tDigest(lang, 'short_hint'));
   return lines.join('\n');
@@ -364,12 +441,15 @@ export function buildFormattedDigest({
     important_action: [],
     personal: [],
     updates: [],
+    spam_promo: [],
   };
   for (const item of deduped) {
     if (item.category === 'important' || item.category === 'action_needed') {
       groups.important_action.push(item);
     } else if (item.category === 'personal') {
       groups.personal.push(item);
+    } else if (item.category === 'spam_promo') {
+      groups.spam_promo.push(item);
     } else {
       groups.updates.push(item);
     }
@@ -437,8 +517,18 @@ export function buildFormattedDigest({
   addSection('🟢 *Personal*', groups.personal);
   addSection('🔵 *Updates*', groups.updates);
 
-  if (promoSpamCount > 0) {
-    blocks.push(`📰 *Newsletters & Promo*: ${promoSpamCount} skipped`);
+  const totalSpam = promoSpamCount || groups.spam_promo.length;
+  for (const it of groups.spam_promo) {
+    numberedItems.push({
+      number: nextNum++,
+      id: it.id,
+      sender: it.senderName || extractSenderDisplayName(it.from),
+      subject: it.shortSubject || cleanDigestText(it.subject, 72),
+      category: 'spam_promo',
+    });
+  }
+  if (totalSpam > 0) {
+    blocks.push(`📰 *Newsletters & Promo*: ${totalSpam} skipped`);
   }
   if (items.length === 0 && promoSpamCount > 0) {
     blocks.push('No important or personal emails needed a summary today.');
@@ -609,6 +699,7 @@ async function processEmailRefs({
     return resp.json();
   });
 
+  const spamPromoItems = [];
   for (const res of metaResults) {
     if (!res.ok) {
       failedCount += 1;
@@ -617,6 +708,20 @@ async function processEmailRefs({
     if (isSpamOrPromoEmail(res.value)) {
       promoSpamCount += 1;
       processedCount += 1;
+      const hdrs = res.value?.payload?.headers || [];
+      const from = sanitizeUntrustedText(decodeHtmlEntities(getHeader(hdrs, 'From') || '(unknown sender)'), 140);
+      const subject = sanitizeUntrustedText(decodeHtmlEntities(getHeader(hdrs, 'Subject') || '(no subject)'), 180);
+      const snippetClean = cleanDigestText(res.value?.snippet || '', 180);
+      const labels = Array.isArray(res.value?.labelIds) ? res.value.labelIds : [];
+      spamPromoItems.push({
+        id: res.value.id,
+        from,
+        subject,
+        category: 'spam_promo',
+        isUnread: labels.includes('UNREAD'),
+        needsReply: false,
+        summary: sanitizeUntrustedText(snippetClean || subject, 180),
+      });
     } else {
       nonPromoPayloads.push(res.value);
     }
@@ -637,6 +742,7 @@ async function processEmailRefs({
       failedCount += 1;
     }
   }
+  items.push(...spamPromoItems);
 
   return { items, promoSpamCount, failedCount, processedCount };
 }
@@ -664,10 +770,15 @@ export async function runDailyEmailDigest(db, userId, {
   fresh = false,
   userText = '',
   lang = null,
+  understandFn = null,
 } = {}) {
   if (!db || !userId) return { error: 'Database and user context are required.' };
 
-  const resolvedLang = lang || detectUserLanguage(userText);
+  const understood = (!lang && userText)
+    ? await understandDigestIntentAndLang(userText, { aiSettings, understandFn, fetchImpl })
+    : { lang: lang || detectUserLanguage(userText), localizedAck: null };
+  const resolvedLang = lang || understood.lang || 'en';
+  const ackMessage = understood.localizedAck || tDigest(resolvedLang, 'ack');
   const dateKey = getIstDateKey(nowMs);
 
   const connected = await hasActiveGoogleGmailConnector(db, userId);
@@ -705,6 +816,7 @@ export async function runDailyEmailDigest(db, userId, {
       const shortMsg = buildShortSummaryMessage({
         items: cached.items,
         totalFetched: cached.totalFetched,
+        promoSpamCount: cached.promoSpamCount,
         lang: resolvedLang,
         nowMs,
       });
@@ -771,6 +883,7 @@ export async function runDailyEmailDigest(db, userId, {
     const shortMsg = buildShortSummaryMessage({
       items,
       totalFetched: refs.length,
+      promoSpamCount,
       lang: resolvedLang,
       nowMs,
     });
@@ -836,6 +949,7 @@ export async function runDailyEmailDigest(db, userId, {
       const shortMsg = buildShortSummaryMessage({
         items,
         totalFetched: refs.length,
+        promoSpamCount,
         lang: resolvedLang,
         nowMs,
       });
@@ -880,7 +994,7 @@ export async function runDailyEmailDigest(db, userId, {
     job_id: jobId,
     total_emails: refs.length,
     skip_followup_llm: true,
-    message: tDigest(resolvedLang, 'ack'),
+    message: ackMessage,
   };
 }
 
@@ -1053,17 +1167,19 @@ export async function handleDigestFollowupCommand({
     return { handled: true, replyText: res.error ? `⚠️ ${res.error}` : res.message };
   }
 
-  // Detect follow-up intent
+  // Detect follow-up intent (LLM-first when provider/understandFn available, regex fallback)
   const wantUpdates = /\b(?:show\s+updates|updates?\s+(?:dikhao|batao|list|show)|updates?\s+mails?)\b/i.test(raw);
   const wantPersonal = /\b(?:show\s+personal|personal\s+(?:mails?\s+)?(?:dikhao|batao|list|show))\b/i.test(raw);
   const wantImportant = /\b(?:show\s+important|important\s+(?:mails?\s+)?(?:dikhao|batao|only))\b/i.test(raw);
+  const wantSpam = /\b(?:show\s+spam|spam\s+(?:mails?\s+)?(?:dikhao|batao|list|show)|not\s+important\s+(?:mails?\s+)?(?:dikhao|show)|show\s+newsletters?|newsletters?\s+(?:dikhao|list))\b/i.test(raw);
+  const wantGithub = /\b(?:show\s+github|github\s+(?:mails?\s+)?(?:dikhao|batao|list|show))\b/i.test(raw);
   const wantNewsletters = /\b(?:newsletters?\s+kitne|how\s+many\s+newsletters?|promo(?:tions?)?\s+kitne|how\s+many\s+promo)\b/i.test(raw);
   const wantFull = /\b(?:complete\s+summary|full\s+summary|category\s*wise|all\s+categories|saari\s+categories|pura\s+summary)\b/i.test(raw);
   const wantUnread = /\b(?:unread\s+kitne|kitne\s+unread|how\s+many\s+unread)\b/i.test(raw);
   const wantReplyPending = /\b(?:reply\s+pending\s+kitne|kitne\s+reply\s+pending|how\s+many\s+(?:need\s+reply|pending\s+repl))\b/i.test(raw);
   const senderMatch = raw.match(/^(.+?)\s+(?:ka|ke|ki)\s+summary$/i) || raw.match(/^summary\s+(?:from|of)\s+(.+)$/i);
 
-  if (!wantUpdates && !wantPersonal && !wantImportant && !wantNewsletters && !wantFull && !wantUnread && !wantReplyPending && !senderMatch) {
+  if (!wantUpdates && !wantPersonal && !wantImportant && !wantSpam && !wantGithub && !wantNewsletters && !wantFull && !wantUnread && !wantReplyPending && !senderMatch) {
     return { handled: false };
   }
 
@@ -1121,8 +1237,20 @@ export async function handleDigestFollowupCommand({
 
   const filterCat = wantUpdates
     ? (it) => it.category === 'updates'
-    : (wantPersonal ? (it) => it.category === 'personal' : (it) => it.category === 'important' || it.category === 'action_needed');
-  const title = wantUpdates ? '🔵 *Updates*' : (wantPersonal ? '🟢 *Personal*' : '🔴 *Important / Action Needed*');
+    : (wantPersonal
+      ? (it) => it.category === 'personal'
+      : (wantSpam
+        ? (it) => it.category === 'spam_promo'
+        : (wantGithub
+          ? (it) => /github/i.test(`${it.sender} ${it.subject}`)
+          : (it) => it.category === 'important' || it.category === 'action_needed')));
+  const title = wantUpdates
+    ? '🔵 *Updates*'
+    : (wantPersonal
+      ? '🟢 *Personal*'
+      : (wantSpam
+        ? '📰 *Spam / Newsletters*'
+        : (wantGithub ? '🐙 *GitHub*' : '🔴 *Important / Action Needed*')));
   const matching = numberedItems.filter(filterCat);
   if (matching.length === 0) {
     return { handled: true, replyText: `${title}\nNone today.` };

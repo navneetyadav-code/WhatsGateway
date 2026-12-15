@@ -919,11 +919,43 @@ test('Connectors Phase 1 Language, Short Summary, DB Cache Hit (0 API calls), Fr
   assert.equal(first.inline, true);
   assert.match(first.message, /Today Email Summary/);
   assert.match(first.message, /Total mails received: 3/);
+  assert.match(first.message, /Total Spam\/Not Important: 1/);
   assert.match(first.message, /Important messages:/);
-  assert.match(first.message, /- \*Bank\*: Summary e1/);
+  assert.match(first.message, /- Bank - Summary e1/);
+  assert.match(first.message, /GitHub - 1/);
+  assert.match(first.message, /Updates - 1/);
   assert.doesNotMatch(first.message, /🔵 \*Updates\*/);
   assert.ok(gmailFetchCalls > 0);
   assert.equal(llmCalls, 2); // 1 promo skipped, 2 summarized
+
+  // 2b. Spam/not-important mails are NOT deleted/hidden: "show spam" lists them with numbers
+  const spamRes = await handleDigestFollowupCommand({
+    db, userId: 1, activeAgentMode: 'personal', isAdminCaller: true,
+    consolidatedText: 'show spam', nowMs
+  });
+  assert.equal(spamRes.handled, true);
+  assert.match(spamRes.replyText, /Spam \/ Newsletters/);
+  assert.match(spamRes.replyText, /GitHub/);
+
+  // 2c. LLM-first language/intent understanding mock (e.g. Spanish/custom tone ack)
+  const dbBgLang = createConnectorsMockDb({ connectorRow: makeConnectedRow() });
+  const bgAck = await runDailyEmailDigest(dbBgLang, 1, {
+    callerJid: '15550002222@s.whatsapp.net',
+    userText: 'Resumen de mis correos de hoy por favor',
+    nowMs,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ messages: Array.from({ length: 12 }, (_, i) => ({ id: `s_${i}` })) })
+    }),
+    understandFn: async () => ({
+      lang: 'es',
+      intent: 'summary',
+      localized_ack: 'Un momento por favor, estoy resumiendo tus correos de hoy.'
+    })
+  });
+  assert.equal(bgAck.background, true);
+  assert.equal(bgAck.message, 'Un momento por favor, estoy resumiendo tus correos de hoy.');
 
   // 3. Second summary same day -> CACHE HIT: ZERO Gmail & ZERO LLM calls!
   const prevGmailCalls = gmailFetchCalls;
