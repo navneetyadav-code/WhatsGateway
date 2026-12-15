@@ -230,14 +230,13 @@ export async function handlePendingClarificationOrHelp({
 
     const chosen = resolveCandidateReply(trimmed, candidates);
     if (!chosen) {
-      return {
-        handled: true,
-        replyText: formatAmbiguousCandidatesMessage(
-          args.raw_name,
-          candidates,
-          'Please reply with the number (1-' + candidates.length + '), contact name, or "Cancel":'
-        ),
-      };
+      // Topic-hijack guard (2026-12-15 live bug): an unresolved reply is
+      // either a new, unrelated request or a vague pick. Trapping it here
+      // with a re-prompt hijacked every new topic while a clarification was
+      // pending. Fall through to the LLM instead: the pending directive
+      // carries the candidate list, so it can ask which one (in the user's
+      // language) or handle the new topic and leave the selection pending.
+      return { handled: false };
     }
 
     try {
