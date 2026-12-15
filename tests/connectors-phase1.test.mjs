@@ -12,9 +12,11 @@ import {
 import {
   DIGEST_ACK_TEXT,
   DIGEST_DUPLICATE_TEXT,
+  buildFormattedDigest,
   buildGroupedDigestMessages,
   checkStaleDigestJobs,
   handleDigestStatusCommand,
+  handleOpenDigestEmailCommand,
   runDailyEmailDigest
 } from '../worker/email-digest.mjs';
 import { handlePendingClarificationOrHelp } from '../worker/pending-clarification.mjs';
@@ -29,6 +31,7 @@ function createConnectorsMockDb({
     toolsConfig,
     pendingActions: [],
     digestJobs: [],
+    digestItems: [],
     queuedMessages: [],
     nextPendingId: 1,
     nextJobId: 1
@@ -106,6 +109,18 @@ function createConnectorsMockDb({
           job.error_message = errMsg;
         }
         return [{ affectedRows: 1 }];
+      }
+      if (q.startsWith('DELETE FROM ai_email_digest_items')) {
+        state.digestItems = state.digestItems.filter(it => it.user_id !== params[0]);
+        return [{ affectedRows: 1 }];
+      }
+      if (q.startsWith('INSERT INTO ai_email_digest_items')) {
+        const [userId, itemNumber, msgId, sender, subject, category] = params;
+        state.digestItems.push({ user_id: userId, item_number: itemNumber, gmail_message_id: msgId, sender, subject, category });
+        return [{ insertId: state.digestItems.length }];
+      }
+      if (q.startsWith('SELECT item_number, gmail_message_id, sender, subject, category FROM ai_email_digest_items')) {
+        return [state.digestItems.filter(it => it.user_id === params[0]).sort((a, b) => a.item_number - b.item_number)];
       }
       if (q.startsWith('INSERT INTO message_queue')) {
         if (!q.includes("'queued'")) {
@@ -509,7 +524,7 @@ test('Connectors Phase 1 Digest: <=10 inline, >10 ack-first + pagination cap + g
   });
   assert.ok(chunks.length >= 2, 'Long digest should split into multiple WhatsApp messages');
   assert.match(chunks.join('\n'), /\+3 more/);
-  assert.match(chunks[0], /Promotions\/Spam skipped: 4/);
+  assert.match(chunks[0], /Newsletters\/Promo: 4/);
 
   // 3. Large batch (12 emails across 2 pages, 2 promos, 1 partial failure, injection attempt) -> ack-first + background completion
   const dbBg = createConnectorsMockDb({ connectorRow: makeConnectedRow() });
@@ -728,4 +743,77 @@ test('Connectors Phase 1 Digest Status: deterministic Hinglish status query (non
     consolidatedText: 'status batao', nowMs
   });
   assert.equal(supStatus.handled, false);
+});
+
+test('Connectors Phase 1 Digest Format & Open: entity decode, duplicate grouping (xN), category sections, stable numbering, open by number/keyword & ambiguous list', async () => {
+  const { messages, numberedItems } = buildFormattedDigest({
+    items: [
+      { id: 'gh_1', from: 'GitHub <notifications@github.com>', subject: 'CI Quality &amp; Security #101', category: 'updates', summary: 'Workflow failed &amp; needs check' },
+      { id: 'gh_2', from: 'GitHub <notifications@github.com>', subject: 'CI Quality &amp; Security #102', category: 'updates', summary: 'Workflow failed &amp; needs check' },
+      { id: 'p_1', from: 'Shivam &lt;shivam@example.com&gt;', subject: 'Lunch &amp; Catchup', category: 'personal', summary: 'Asking about 2 PM meeting' },
+      { id: 'imp_1', from: 'Bank Alert <alerts@bank.example.com>', subject: 'Statement Ready', category: 'important', summary: 'Review statement before Friday' }
+    ],
+    totalFetched: 6,
+    promoSpamCount: 2,
+    maxPerGroup: 5,
+    maxCharsPerMsg: 1400
+  });
+
+  const joined = messages.join('\n');
+  assert.match(joined, /Aaj ke Mails/);
+  assert.match(joined, /Important \/ Action Needed/);
+  assert.match(joined, /Personal/);
+  assert.match(joined, /Updates/);
+  assert.match(joined, /Newsletters & Promo\*: 2 skipped/);
+  assert.match(joined, /×2/);
+  assert.doesNotMatch(joined, /&amp;|&lt;|&gt;/);
+  assert.equal(numberedItems.length, 3); // 2 GitHub grouped into 1 + Personal + Important
+
+  // Persist items in mock DB and test opening by number, keyword, and ambiguous keyword
+  const db = createConnectorsMockDb({ connectorRow: makeConnectedRow() });
+  db.state.digestItems.push(
+    { user_id: 1, item_number: 1, gmail_message_id: 'imp_1', sender: 'Bank Alert', subject: 'Statement Ready', category: 'important' },
+    { user_id: 1, item_number: 2, gmail_message_id: 'gh_2', sender: 'GitHub', subject: 'CI Quality & Security', category: 'updates' },
+    { user_id: 1, item_number: 3, gmail_message_id: 'gh_3', sender: 'GitHub', subject: 'Release v2.2.0', category: 'updates' }
+  );
+
+  const mockFetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      id: 'imp_1',
+      payload: {
+        mimeType: 'multipart/mixed',
+        headers: [
+          { name: 'From', value: 'Bank Alert <alerts@bank.example.com>' },
+          { name: 'Subject', value: 'Statement &amp; Tax Ready' },
+          { name: 'Date', value: 'Tue, 15 Dec 2026 10:00:00 +0530' }
+        ],
+        parts: [
+          { mimeType: 'text/plain', body: { data: Buffer.from('Please review &amp; download.', 'utf8').toString('base64url') } },
+          { filename: 'statement.pdf', body: { attachmentId: 'att_1', size: 1234 } }
+        ]
+      }
+    })
+  });
+
+  // Open by number ("1 wala mail pura padho")
+  const openNum = await handleOpenDigestEmailCommand({
+    db, userId: 1, activeAgentMode: 'personal', isAdminCaller: true,
+    consolidatedText: '1 wala mail pura padho', fetchImpl: mockFetch
+  });
+  assert.equal(openNum.handled, true);
+  assert.match(openNum.replyText, /Mail #1/);
+  assert.match(openNum.replyText, /Statement & Tax Ready/);
+  assert.match(openNum.replyText, /\*Attachments \(1\):\* statement\.pdf/);
+
+  // Ambiguous keyword ("GitHub wala mail padho") -> returns numbered disambiguation list
+  const ambig = await handleOpenDigestEmailCommand({
+    db, userId: 1, activeAgentMode: 'personal', isAdminCaller: true,
+    consolidatedText: 'GitHub wala mail padho', fetchImpl: mockFetch
+  });
+  assert.equal(ambig.handled, true);
+  assert.match(ambig.replyText, /2 mails mile/);
+  assert.match(ambig.replyText, /2\. \*GitHub\*/);
+  assert.match(ambig.replyText, /3\. \*GitHub\*/);
 });

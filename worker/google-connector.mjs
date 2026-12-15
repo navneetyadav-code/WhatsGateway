@@ -232,6 +232,41 @@ function decodeBase64Url(str) {
   }
 }
 
+export function decodeHtmlEntities(str) {
+  return String(str || '')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&#(\d+);/g, (_, code) => {
+      const n = Number(code);
+      return Number.isFinite(n) && n > 0 && n < 0x10ffff ? String.fromCodePoint(n) : '';
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      const n = parseInt(hex, 16);
+      return Number.isFinite(n) && n > 0 && n < 0x10ffff ? String.fromCodePoint(n) : '';
+    });
+}
+
+function extractAttachments(payload) {
+  const names = [];
+  const queue = payload ? [payload] : [];
+  while (queue.length > 0) {
+    const part = queue.shift();
+    if (!part) continue;
+    const filename = String(part.filename || '').trim();
+    if (filename && (part.body?.attachmentId || part.body?.size > 0)) {
+      names.push(sanitizeUntrustedText(decodeHtmlEntities(filename), 120));
+    }
+    if (Array.isArray(part.parts)) {
+      queue.push(...part.parts);
+    }
+  }
+  return names;
+}
+
 function stripHtmlTags(html) {
   return String(html || '')
     .replace(/<style[\s\S]*?<\/style>/gi, ' ')
@@ -385,15 +420,18 @@ export async function gmailReadMessage(db, userId, {
 
   const data = await resp.json().catch(() => ({}));
   const hdrs = data.payload?.headers || [];
-  const from = sanitizeUntrustedText(getHeader(hdrs, 'From') || '(unknown)', 200);
-  const to = sanitizeUntrustedText(getHeader(hdrs, 'To') || '', 200);
-  const subject = sanitizeUntrustedText(getHeader(hdrs, 'Subject') || '(no subject)', 250);
-  const date = sanitizeUntrustedText(getHeader(hdrs, 'Date') || '', 100);
-  const rawBody = extractEmailBody(data.payload) || data.snippet || '';
+  const from = sanitizeUntrustedText(decodeHtmlEntities(getHeader(hdrs, 'From') || '(unknown)'), 200);
+  const to = sanitizeUntrustedText(decodeHtmlEntities(getHeader(hdrs, 'To') || ''), 200);
+  const subject = sanitizeUntrustedText(decodeHtmlEntities(getHeader(hdrs, 'Subject') || '(no subject)'), 250);
+  const date = sanitizeUntrustedText(decodeHtmlEntities(getHeader(hdrs, 'Date') || ''), 100);
+  const rawBody = decodeHtmlEntities(extractEmailBody(data.payload) || data.snippet || '');
+  const attachments = extractAttachments(data.payload);
 
   const fencedEmail = fenceUntrustedData(
     'gmail_email_body',
-    `From: ${from}\nTo: ${to}\nDate: ${date}\nSubject: ${subject}\n\n${rawBody}`,
+    `From: ${from}\nTo: ${to}\nDate: ${date}\nSubject: ${subject}` +
+    (attachments.length ? `\nAttachments: ${attachments.join(', ')}` : '') +
+    `\n\n${rawBody}`,
     4000
   );
 
@@ -401,8 +439,11 @@ export async function gmailReadMessage(db, userId, {
     success: true,
     id,
     from,
+    to,
     subject,
     date,
+    attachments,
+    body_text: sanitizeUntrustedText(rawBody, 3000),
     fenced_email: fencedEmail,
   };
 }
