@@ -118,12 +118,20 @@ export async function cleanupExpiredLeases({ db, logger }) {
   }
 }
 
+const LEASE_CLEANUP_INTERVAL_MS = 60_000;
+let lastLeaseCleanupAt = 0;
+
 /**
  * Atomically claims the next highest-priority due message for a tenant (or globally)
  * using FOR UPDATE SKIP LOCKED.
  */
-export async function claimNextMessage({ db, logger, workerId }, userId = null) {
-  await cleanupExpiredLeases({ db, logger });
+export async function claimNextMessage({ db, logger, workerId, forceLeaseCleanup = false }, userId = null) {
+  // Flaw 23: Run 3-UPDATE lease cleanup on a timer/interval (max once per 60s), not on every claim
+  const now = Date.now();
+  if (forceLeaseCleanup || (now - lastLeaseCleanupAt >= LEASE_CLEANUP_INTERVAL_MS)) {
+    lastLeaseCleanupAt = now;
+    await cleanupExpiredLeases({ db, logger });
+  }
 
   // Atomic transaction claim with FOR UPDATE SKIP LOCKED
   const conn = await db.getConnection();
@@ -180,13 +188,23 @@ export async function claimNextMessage({ db, logger, workerId }, userId = null) 
 }
 
 /**
- * Releases a claimed message back to queued status without incrementing attempts.
+ * Releases a claimed message back to queued status without incrementing attempts,
+ * guarded by status='processing' and locked_by ownership.
  */
 export async function releaseMessageToQueue({ db }, message) {
+  if (message?.locked_by) {
+    await db.execute(
+      `UPDATE message_queue
+       SET status = 'queued', locked_at = NULL, locked_by = NULL
+       WHERE id = ? AND status = 'processing' AND locked_by = ?`,
+      [message.id, message.locked_by]
+    );
+    return;
+  }
   await db.execute(
     `UPDATE message_queue
      SET status = 'queued', locked_at = NULL, locked_by = NULL
-     WHERE id = ?`,
+     WHERE id = ? AND status = 'processing'`,
     [message.id]
   );
 }

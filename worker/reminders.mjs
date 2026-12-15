@@ -1167,19 +1167,49 @@ export async function processDueReminders({
       type: 'text'
     });
 
-    await db.execute(
-      `INSERT INTO message_queue
-       (user_id, api_key_id, recipient, normalized_recipient, message_type, body, payload, priority, status, available_at)
-       VALUES (?, NULL, ?, ?, 'text', ?, ?, ?, 'queued', NOW())`,
-      [row.user_id, recipientJid, normalizedRecipient, body, payload, BOT_SUPERIOR_PRIORITY]
-    );
-
-    const [sentUpd] = await db.execute(
-      `UPDATE ai_reminders
-       SET status = 'sent', sent_at = ?, claim_token = NULL
-       WHERE id = ? AND claim_token = ?`,
-      [nowUtc, row.id, claimToken]
-    );
+    // Flaw 22: Atomically enqueue WhatsApp message and mark reminder 'sent' in a single transaction when supported
+    let sentUpd;
+    const conn = typeof db.getConnection === 'function' ? await db.getConnection() : null;
+    if (conn && typeof conn.beginTransaction === 'function') {
+      try {
+        await conn.beginTransaction();
+        await conn.execute(
+          `INSERT INTO message_queue
+           (user_id, api_key_id, recipient, normalized_recipient, message_type, body, payload, priority, status, available_at)
+           VALUES (?, NULL, ?, ?, 'text', ?, ?, ?, 'queued', NOW())`,
+          [row.user_id, recipientJid, normalizedRecipient, body, payload, BOT_SUPERIOR_PRIORITY]
+        );
+        [sentUpd] = await conn.execute(
+          `UPDATE ai_reminders
+           SET status = 'sent', sent_at = ?, claim_token = NULL
+           WHERE id = ? AND claim_token = ? AND status = 'processing'`,
+          [nowUtc, row.id, claimToken]
+        );
+        if (!sentUpd || sentUpd.affectedRows !== 1) {
+          await conn.rollback();
+          continue;
+        }
+        await conn.commit();
+      } catch (txErr) {
+        await conn.rollback().catch(() => {});
+        throw txErr;
+      } finally {
+        if (typeof conn.release === 'function') conn.release();
+      }
+    } else {
+      await db.execute(
+        `INSERT INTO message_queue
+         (user_id, api_key_id, recipient, normalized_recipient, message_type, body, payload, priority, status, available_at)
+         VALUES (?, NULL, ?, ?, 'text', ?, ?, ?, 'queued', NOW())`,
+        [row.user_id, recipientJid, normalizedRecipient, body, payload, BOT_SUPERIOR_PRIORITY]
+      );
+      [sentUpd] = await db.execute(
+        `UPDATE ai_reminders
+         SET status = 'sent', sent_at = ?, claim_token = NULL
+         WHERE id = ? AND claim_token = ? AND status = 'processing'`,
+        [nowUtc, row.id, claimToken]
+      );
+    }
 
     if (sentUpd && sentUpd.affectedRows === 1 && row.repeat_rule) {
       const nextOcc = computeNextOccurrenceUtc(row.remind_at, row.repeat_rule, row.timezone || DEFAULT_TIMEZONE, nowMs);
