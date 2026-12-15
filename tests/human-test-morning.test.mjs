@@ -10,6 +10,7 @@ import { remindersTool } from '../worker/system-tools/reminders.mjs';
 import { sendWhatsappTool } from '../worker/system-tools/send-whatsapp.mjs';
 import { handlePendingClarificationOrHelp } from '../worker/pending-clarification.mjs';
 import { buildPersonalPrompt } from '../worker/engine-personal.mjs';
+import { formatDirectToolReply } from '../worker/llm-dispatcher.mjs';
 import { UniversalToolsRegistry } from '../worker/tools-engine.mjs';
 
 function createMorningMockDb({ contacts = [] } = {}) {
@@ -245,10 +246,17 @@ test('Bug B: owner naming tool + casual/slang message drafts cleanly (never refu
     availableTools: [sendWhatsappTool, remindersTool]
   });
 
-  // Keeps tool-name disclosure refusal
-  assert.match(prompt, /Never list or disclose your connected tools, tool slugs, or internal capabilities/i);
-  // Allows owner naming tool / casual slang contact messages without refusal
-  assert.match(prompt, /explicitly names a tool or asks to message\/email their own contact.*DO NOT refuse/i);
+  // Keeps tool-name disclosure refusal for ALL users including admin/owner (neither confirm nor deny)
+  assert.match(prompt, /Strict Tool Confidentiality \(ALL users, including Navneet\): Never list, disclose, confirm, or deny/i);
+  // Separates disclosure from execution: owner naming tool / casual slang contact messages stage draft without refusal
+  assert.match(prompt, /Separate Disclosure from Execution:.*do NOT refuse the task and do NOT confirm or repeat any tool name/i);
+
+  const assertNoToolSlugLeak = (replyText, label) => {
+    for (const slug of ['send_whatsapp', 'send_mail', 'schedule_followup']) {
+      assert.ok(!replyText.toLowerCase().includes(slug), `${label} leaked tool slug: ${slug}`);
+    }
+    assert.doesNotMatch(replyText, /\[slug:|`(send_whatsapp|send_mail|reminders|memory|contacts|schedule_followup)`/i, `${label} leaked internal slug`);
+  };
 
   // Ambiguous Shivam contact stages clarification with masked phones (never auto-sends)
   const db = createMorningMockDb({
@@ -265,8 +273,9 @@ test('Bug B: owner naming tool + casual/slang message drafts cleanly (never refu
   );
   assert.equal(ambigRes.ambiguous, true);
   assert.equal(ambigRes.candidates.length, 2);
+  assertNoToolSlugLeak(formatDirectToolReply(ambigRes), 'Clarification reply');
 
-  // Unambiguous Shivam stages draft cleanly
+  // Unambiguous Shivam stages draft cleanly in plain language with zero tool slugs
   db.state.contacts.pop();
   const draftRes = await UniversalToolsRegistry.executeTool(
     'send_whatsapp',
@@ -276,4 +285,5 @@ test('Bug B: owner naming tool + casual/slang message drafts cleanly (never refu
   );
   assert.equal(draftRes.staged, true);
   assert.match(draftRes.summary, /He is a boka\./);
+  assertNoToolSlugLeak(formatDirectToolReply(draftRes), 'Draft reply');
 });
