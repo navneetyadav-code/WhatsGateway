@@ -687,8 +687,24 @@ export async function rescheduleReminder(db, userId, {
     }
   }
 
+  const origin = await resolveOriginRecipient(db, userId, ctx);
+  if (origin.error) return { error: origin.error };
+  const { clause, params: originParams } = buildOriginFilter(origin);
+
   let target = null;
-  if (number !== null && number !== undefined) {
+  if (reminderId) {
+    const [rows] = await db.execute(
+      `SELECT id, title, remind_at, timezone, status, repeat_rule, action_type, action_payload
+       FROM ai_reminders
+       WHERE id = ? AND user_id = ? AND status IN ('pending', 'snoozed', 'sent') ${clause}
+       LIMIT 1`,
+      [Number(reminderId), userId, ...originParams]
+    );
+    target = rows?.[0] || null;
+    if (!target) {
+      return { error: `No active reminder found with ID #${reminderId}.` };
+    }
+  } else if (number !== null && number !== undefined) {
     const num = Number(number);
     if (!Number.isInteger(num) || num < 1) {
       return { error: 'Please provide a valid reminder number (1 or higher).' };
@@ -699,23 +715,23 @@ export async function rescheduleReminder(db, userId, {
     if (!target) {
       return { error: `Reminder #${num} not found.` };
     }
-  } else if (reminderId) {
-    const origin = await resolveOriginRecipient(db, userId, ctx);
-    if (origin.error) return { error: origin.error };
-    const { clause, params: originParams } = buildOriginFilter(origin);
-    const [rows] = await db.execute(
-      `SELECT id, title, remind_at, timezone, status
-       FROM ai_reminders
-       WHERE id = ? AND user_id = ? AND status IN ('pending', 'snoozed', 'sent') ${clause}
-       LIMIT 1`,
-      [Number(reminderId), userId, ...originParams]
-    );
-    target = rows?.[0] || null;
-    if (!target) {
-      return { error: `No active reminder found with ID #${reminderId}.` };
-    }
   } else {
     return { error: 'Please specify which reminder to reschedule (number or ID).' };
+  }
+
+  // If a repeating reminder already fired ('sent') and spawned its next 'pending' occurrence,
+  // update that active occurrence in place so rescheduling never resurrects a duplicate series.
+  if (target.status === 'sent' && target.repeat_rule) {
+    const [activeSeriesRows] = await db.execute(
+      `SELECT id, title, remind_at, timezone, status, repeat_rule, action_type, action_payload
+       FROM ai_reminders
+       WHERE user_id = ? AND title = ? AND repeat_rule = ? AND status IN ('pending', 'snoozed') ${clause}
+       ORDER BY id DESC LIMIT 1`,
+      [userId, target.title, target.repeat_rule, ...originParams]
+    );
+    if (activeSeriesRows?.[0]) {
+      target = activeSeriesRows[0];
+    }
   }
 
   const tz = String(timezone || target.timezone || DEFAULT_TIMEZONE).trim() || DEFAULT_TIMEZONE;
@@ -736,8 +752,8 @@ export async function rescheduleReminder(db, userId, {
   const [upd] = await db.execute(
     `UPDATE ai_reminders
      SET remind_at = ?, timezone = ?, status = 'pending', claim_token = NULL, claimed_at = NULL, sent_at = NULL${repeatSql}
-     WHERE id = ? AND user_id = ? AND status IN ('pending', 'snoozed', 'sent')`,
-    [parsed.utcDatetime, parsed.timezone, ...repeatParams, target.id, userId]
+     WHERE id = ? AND user_id = ? AND status IN ('pending', 'snoozed', 'sent') ${clause}`,
+    [parsed.utcDatetime, parsed.timezone, ...repeatParams, target.id, userId, ...originParams]
   );
   if (!upd || upd.affectedRows === 0) {
     return { error: `Reminder "${target.title}" could not be rescheduled (already processed).` };
@@ -748,7 +764,9 @@ export async function rescheduleReminder(db, userId, {
     reminderId: target.id,
     title: target.title,
     remindAtUtc: parsed.utcDatetime,
-    formattedIst: parsed.formattedIst
+    formattedIst: parsed.formattedIst,
+    repeatRule: normalizedRepeat !== undefined ? normalizedRepeat : (target.repeat_rule || null),
+    actionType: target.action_type || null
   };
 }
 
