@@ -23,6 +23,10 @@ export const gmailDailySummaryTool = {
       max_emails: {
         type: 'INTEGER',
         description: 'Maximum emails to scan (default 50, max 100).'
+      },
+      fresh: {
+        type: 'BOOLEAN',
+        description: 'Set true only if user explicitly asks for a fresh/refreshed summary.'
       }
     }
   },
@@ -44,6 +48,9 @@ export const gmailDailySummaryTool = {
       triggerQueue: ctx.triggerQueue || null,
       nowMs: ctx.nowMs || Date.now(),
       waitForBackground: Boolean(ctx.waitForBackground),
+      fresh: Boolean(args.fresh),
+      userText: ctx.userText || '',
+      lang: args.lang || ctx.lang || null,
     });
   }
 };

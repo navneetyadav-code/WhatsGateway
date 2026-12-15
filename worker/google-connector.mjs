@@ -2,6 +2,7 @@ import { decryptCredential, encryptCredential } from './crypto-helper.mjs';
 import { fenceUntrustedData, sanitizeUntrustedText } from './prompt-guard.mjs';
 import { hasActiveEmailConnector } from './email-connector.mjs';
 import { isSystemToolEnabled } from './system-tools/index.mjs';
+import { detectUserLanguage, tDigest } from './digest-i18n.mjs';
 
 const GOOGLE_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
 const GMAIL_API_BASE = 'https://gmail.googleapis.com/gmail/v1/users/me';
@@ -598,10 +599,9 @@ export async function handleDisconnectedConnectorChatCue({
     return { handled: false };
   }
 
+  const lang = detectUserLanguage(consolidatedText);
   return {
     handled: true,
-    replyText:
-      '🔌 Aapka Google account abhi connected nahi hai (ya authorization expire ho gayi hai). ' +
-      'Kripya dashboard ke *Connectors* page par jaakar apna Google account connect karein — uske baad main aapke emails check, search, summarize aur send kar sakunga.',
+    replyText: tDigest(lang, 'disconnected'),
   };
 }

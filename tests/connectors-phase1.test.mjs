@@ -15,10 +15,12 @@ import {
   buildFormattedDigest,
   buildGroupedDigestMessages,
   checkStaleDigestJobs,
+  handleDigestFollowupCommand,
   handleDigestStatusCommand,
   handleOpenDigestEmailCommand,
   runDailyEmailDigest
 } from '../worker/email-digest.mjs';
+import { detectUserLanguage } from '../worker/digest-i18n.mjs';
 import { handlePendingClarificationOrHelp } from '../worker/pending-clarification.mjs';
 import { buildPersonalPrompt } from '../worker/engine-personal.mjs';
 
@@ -32,6 +34,7 @@ function createConnectorsMockDb({
     pendingActions: [],
     digestJobs: [],
     digestItems: [],
+    digestCache: [],
     queuedMessages: [],
     nextPendingId: 1,
     nextJobId: 1
@@ -40,6 +43,9 @@ function createConnectorsMockDb({
     state,
     async execute(sql, params = []) {
       const q = sql.replace(/\s+/g, ' ').trim();
+      if (q.startsWith('SELECT phone FROM users WHERE id = ?')) {
+        return [[{ phone: '15550002222' }]];
+      }
       if (q.startsWith('SELECT tools_config FROM ai_agent_settings')) {
         return [[{ tools_config: state.toolsConfig }]];
       }
@@ -108,6 +114,18 @@ function createConnectorsMockDb({
           job.status = 'failed';
           job.error_message = errMsg;
         }
+        return [{ affectedRows: 1 }];
+      }
+      if (q.startsWith('SELECT total_fetched, promo_spam_count, unread_count, reply_pending_count, items_json, message_ids_json FROM ai_email_digest_cache')) {
+        const [userId, dateKey, query] = params;
+        return [state.digestCache.filter(c => c.user_id === userId && c.cache_date_ist === dateKey && c.query === query)];
+      }
+      if (q.startsWith('INSERT INTO ai_email_digest_cache')) {
+        const [userId, dateKey, query, totalFetched, promoSpamCount, unreadCount, replyPendingCount, itemsJson, messageIdsJson] = params;
+        const existing = state.digestCache.find(c => c.user_id === userId && c.cache_date_ist === dateKey && c.query === query);
+        const rec = { user_id: userId, cache_date_ist: dateKey, query, total_fetched: totalFetched, promo_spam_count: promoSpamCount, unread_count: unreadCount, reply_pending_count: replyPendingCount, items_json: itemsJson, message_ids_json: messageIdsJson };
+        if (existing) Object.assign(existing, rec);
+        else state.digestCache.push(rec);
         return [{ affectedRows: 1 }];
       }
       if (q.startsWith('DELETE FROM ai_email_digest_items')) {
@@ -501,6 +519,7 @@ test('Connectors Phase 1 Digest: <=10 inline, >10 ack-first + pagination cap + g
   dbDup.state.digestJobs.push({ id: 99, user_id: 1, status: 'running' });
   const dupRes = await runDailyEmailDigest(dbDup, 1, {
     callerJid: '15550002222@s.whatsapp.net',
+    userText: 'aaj ke mails ka summary do',
     nowMs
   });
   assert.equal(dupRes.already_running, true);
@@ -579,6 +598,7 @@ test('Connectors Phase 1 Digest: <=10 inline, >10 ack-first + pagination cap + g
 
   const ackRes = await runDailyEmailDigest(dbBg, 1, {
     callerJid: '15550002222@s.whatsapp.net',
+    userText: 'aaj ke mails ka summary do',
     fetchImpl: mockFetch,
     nowMs,
     waitForBackground: true,
@@ -835,4 +855,127 @@ test('Connectors Phase 1 Digest Format & Open: entity decode, duplicate grouping
   assert.equal(moreRes.handled, true);
   assert.match(moreRes.replyText, /All Summary Mails \(3\)/);
   assert.match(moreRes.replyText, /1\. \*Bank Alert\*/);
+});
+
+test('Connectors Phase 1 Language, Short Summary, DB Cache Hit (0 API calls), Fresh Force & On-Demand Categories', async () => {
+  const nowMs = Date.parse('2026-12-15T12:00:00Z');
+  assert.equal(detectUserLanguage('Give me today email summary'), 'en');
+  assert.equal(detectUserLanguage('aaj ke mails ka summary do'), 'hinglish');
+  assert.equal(detectUserLanguage('आज के ईमेल का सारांश दो'), 'hi');
+
+  const db = createConnectorsMockDb({ connectorRow: makeConnectedRow() });
+
+  // 1. Localized status responses (English vs Hinglish vs Hindi)
+  const enNone = await handleDigestStatusCommand({
+    db, userId: 1, activeAgentMode: 'personal', isAdminCaller: true,
+    consolidatedText: 'summary status', nowMs
+  });
+  assert.match(enNone.replyText, /No email summary job has been started/i);
+
+  const hiNone = await handleDigestStatusCommand({
+    db, userId: 1, activeAgentMode: 'personal', isAdminCaller: true,
+    consolidatedText: 'ईमेल सारांश status', nowMs
+  });
+  assert.match(hiNone.replyText, /अभी तक कोई ईमेल सारांश/);
+
+  // 2. First English summary (3 emails -> inline) -> short format + cached
+  let gmailFetchCalls = 0;
+  let llmCalls = 0;
+  const mockFetch = async (url) => {
+    gmailFetchCalls += 1;
+    const s = String(url);
+    if (s.includes('/messages?')) {
+      return { ok: true, status: 200, json: async () => ({ messages: [{ id: 'e1' }, { id: 'e2' }, { id: 'e3' }] }) };
+    }
+    const id = s.includes('e1') ? 'e1' : (s.includes('e2') ? 'e2' : 'e3');
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        id,
+        labelIds: id === 'e1' ? ['INBOX', 'IMPORTANT', 'UNREAD'] : (id === 'e3' ? ['CATEGORY_PROMOTIONS'] : ['INBOX']),
+        snippet: `Body for ${id}`,
+        payload: {
+          mimeType: 'text/plain',
+          headers: [
+            { name: 'From', value: id === 'e1' ? 'Bank <bank@example.com>' : 'GitHub <noreply@github.com>' },
+            { name: 'Subject', value: id === 'e1' ? 'Action Required' : 'CI Update' }
+          ]
+        }
+      })
+    };
+  };
+
+  const first = await runDailyEmailDigest(db, 1, {
+    callerJid: '15550002222@s.whatsapp.net',
+    userText: 'Give me today email summary',
+    fetchImpl: mockFetch,
+    nowMs,
+    summarizeEmailFn: async ({ id }) => {
+      llmCalls += 1;
+      return { category: id === 'e1' ? 'important' : 'updates', summary: `Summary ${id}` };
+    }
+  });
+  assert.equal(first.inline, true);
+  assert.match(first.message, /Today Email Summary/);
+  assert.match(first.message, /Total mails received: 3/);
+  assert.match(first.message, /Important messages:/);
+  assert.match(first.message, /- \*Bank\*: Summary e1/);
+  assert.doesNotMatch(first.message, /🔵 \*Updates\*/);
+  assert.ok(gmailFetchCalls > 0);
+  assert.equal(llmCalls, 2); // 1 promo skipped, 2 summarized
+
+  // 3. Second summary same day -> CACHE HIT: ZERO Gmail & ZERO LLM calls!
+  const prevGmailCalls = gmailFetchCalls;
+  const prevLlmCalls = llmCalls;
+  const second = await runDailyEmailDigest(db, 1, {
+    callerJid: '15550002222@s.whatsapp.net',
+    userText: 'Give me today email summary',
+    fetchImpl: mockFetch,
+    nowMs,
+    summarizeEmailFn: async () => {
+      llmCalls += 1;
+      return { category: 'updates', summary: 'Should not run' };
+    }
+  });
+  assert.equal(second.cached, true);
+  assert.equal(gmailFetchCalls, prevGmailCalls);
+  assert.equal(llmCalls, prevLlmCalls);
+
+  // 4. On-demand category & count queries from cache (0 API calls)
+  const updRes = await handleDigestFollowupCommand({
+    db, userId: 1, activeAgentMode: 'personal', isAdminCaller: true,
+    consolidatedText: 'show updates', nowMs
+  });
+  assert.equal(updRes.handled, true);
+  assert.match(updRes.replyText, /Updates/);
+  assert.match(updRes.replyText, /GitHub/);
+
+  const newsRes = await handleDigestFollowupCommand({
+    db, userId: 1, activeAgentMode: 'personal', isAdminCaller: true,
+    consolidatedText: 'how many newsletters', nowMs
+  });
+  assert.equal(newsRes.handled, true);
+  assert.match(newsRes.replyText, /1/);
+
+  const unreadRes = await handleDigestFollowupCommand({
+    db, userId: 1, activeAgentMode: 'personal', isAdminCaller: true,
+    consolidatedText: 'unread kitne', nowMs
+  });
+  assert.equal(unreadRes.handled, true);
+  assert.match(unreadRes.replyText, /1/);
+
+  // 5. "fresh summary" forces re-fetch from Gmail API
+  const freshRes = await handleDigestFollowupCommand({
+    db, userId: 1, activeAgentMode: 'personal', isAdminCaller: true,
+    callerJid: '15550002222@s.whatsapp.net',
+    consolidatedText: 'fresh summary', fetchImpl: mockFetch, nowMs,
+    summarizeEmailFn: async ({ id }) => {
+      llmCalls += 1;
+      return { category: id === 'e1' ? 'important' : 'updates', summary: `Fresh ${id}` };
+    }
+  });
+  assert.equal(freshRes.handled, true);
+  assert.ok(gmailFetchCalls > prevGmailCalls);
+  assert.match(freshRes.replyText, /Fresh e1/);
 });

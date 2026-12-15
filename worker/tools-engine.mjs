@@ -1099,6 +1099,8 @@ export class UniversalToolsRegistry {
           ...(context.summarizeEmailFn ? { summarizeEmailFn: context.summarizeEmailFn } : {}),
           ...(context.sendReplyFn ? { sendReplyFn: context.sendReplyFn } : {}),
           ...(context.waitForBackground !== undefined ? { waitForBackground: context.waitForBackground } : {}),
+          ...(context.userText ? { userText: context.userText } : {}),
+          ...(context.lang ? { lang: context.lang } : {}),
           ...(context.nowMs !== undefined ? { nowMs: context.nowMs } : {})
         });
       } else if (tool.category === 'rest_api') {

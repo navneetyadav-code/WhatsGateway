@@ -47,7 +47,7 @@ import {
 import { handlePendingClarificationOrHelp } from './pending-clarification.mjs';
 import { handleReminderChatCommand, startReminderScheduler } from './reminders.mjs';
 import { handleDisconnectedConnectorChatCue } from './google-connector.mjs';
-import { checkStaleDigestJobs, handleDigestStatusCommand, handleOpenDigestEmailCommand } from './email-digest.mjs';
+import { checkStaleDigestJobs, handleDigestFollowupCommand, handleDigestStatusCommand, handleOpenDigestEmailCommand } from './email-digest.mjs';
 import { handleEmailRulesChatCommand, pollEmailRulesForAllUsers } from './email-rules.mjs';
 import { BOT_SUPERIOR_PRIORITY, CAMPAIGN_NORMAL_PRIORITY } from './queue-priority.mjs';
 import {
@@ -1964,7 +1964,8 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                               triggerQueue: triggerUserQueue,
                               sessionUuid: activeSessionUuid,
                               toolsConfig,
-                              aiSettings
+                              aiSettings,
+                              userText: consolidatedText
                             };
 
                             const pendingClarification = await handlePendingClarificationOrHelp({
@@ -2016,6 +2017,23 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                                 });
                                 if (openDigestEmailReply.handled && openDigestEmailReply.replyText) {
                                   replyText = openDigestEmailReply.replyText;
+                                } else {
+                                const digestFollowupReply = await handleDigestFollowupCommand({
+                                  db,
+                                  userId,
+                                  activeAgentMode,
+                                  isAdminCaller,
+                                  pendingAction,
+                                  consolidatedText,
+                                  conversationId: conv.id,
+                                  callerJid: msg.key.remoteJid,
+                                  callerPhone: senderPhone,
+                                  ownerNotifyPhones: adminPhones,
+                                  aiSettings,
+                                  triggerQueue: triggerUserQueue
+                                });
+                                if (digestFollowupReply.handled && digestFollowupReply.replyText) {
+                                  replyText = digestFollowupReply.replyText;
                                 } else {
                                 const emailRulesReply = await handleEmailRulesChatCommand({
                                   db,
@@ -2114,6 +2132,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                                 }
                               }
                             }
+                          }
                           }
                           }
                           }
