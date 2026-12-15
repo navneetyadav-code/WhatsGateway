@@ -1834,6 +1834,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                         convId: conv.id,
                         sessionUuid: conv.session_uuid
                       }, async ({ consolidatedText, primaryItem }) => {
+                        const isPersonalMode = aiSettings.agent_mode === 'personal';
                         try {
                           // Double-check conversation status on flush
                           const [freshConv] = await db.execute(
@@ -1846,7 +1847,6 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
 
                           const activeSessionUuid = freshConv[0].session_uuid;
 
-                          const isPersonalMode = aiSettings.agent_mode === 'personal';
                           const feedbackAllowed = !isPersonalMode && Number(aiSettings.feedback_enabled ?? 1) === 1;
 
                           // Step B: Retrieve recent multi-turn conversation memory
@@ -1886,6 +1886,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                           const stopTyping = await ChatPresenceManager.startTyping(session.sock || sock, msg.key.remoteJid);
 
                           let replyText = null;
+                          let sentViaToolCallback = false;
                           try {
                             // AI Security Guard: Input sanitization & anti-injection shield
                             consolidatedText = sanitizeInput(consolidatedText);
@@ -2109,7 +2110,6 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                               }
                             );
 
-                            let sentViaToolCallback = false;
                             const toolsContext = {
                               db,
                               userId,
@@ -2168,7 +2168,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                               { incrementConsecutive: true }
                             );
                             logger.info({ userId, convId: conv.id }, 'Dispatched multi-turn AI reply via message_queue (priority 10)');
-                          } else if (!sentViaToolCallback && providerFallbackTracker.shouldSend(userId, conv.id)) {
+                          } else if (!sentViaToolCallback && providerFallbackTracker.shouldSend(userId, conv.id, Date.now(), { force: isPersonalMode && isAdminCaller })) {
                             await queueBotReply(
                               userId,
                               msg.key.remoteJid,
@@ -2183,7 +2183,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                           }
                         } catch (debouncedErr) {
                           logger.error({ debouncedErr: debouncedErr.message, userId }, 'Error executing debounced AI reply');
-                          if (providerFallbackTracker.shouldSend(userId, conv.id)) {
+                          if (providerFallbackTracker.shouldSend(userId, conv.id, Date.now(), { force: isPersonalMode && isAdminCaller })) {
                             try {
                               await queueBotReply(
                                 userId,

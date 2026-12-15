@@ -13,7 +13,7 @@ export class ChatPresenceManager {
    * @param {string} remoteJid - WhatsApp recipient JID
    * @returns {Promise<() => Promise<void>>} Stop typing function
    */
-  static async startTyping(socket, remoteJid) {
+  static async startTyping(socket, remoteJid, { refreshMs = 8000, maxMs = 120000 } = {}) {
     if (!socket || typeof socket.sendPresenceUpdate !== 'function') {
       return async () => {};
     }
@@ -24,9 +24,13 @@ export class ChatPresenceManager {
     } catch (_) {}
 
     let stopped = false;
+    let refreshTimer = null;
+    let capTimer = null;
     const stopFn = async () => {
       if (stopped) return;
       stopped = true;
+      if (refreshTimer) clearInterval(refreshTimer);
+      if (capTimer) clearTimeout(capTimer);
       try {
         if (socket && typeof socket.sendPresenceUpdate === 'function') {
           await socket.sendPresenceUpdate('paused', remoteJid).catch(() => {});
@@ -34,8 +38,20 @@ export class ChatPresenceManager {
       } catch (_) {}
     };
 
-    // Auto-stop safety timer after 15 seconds so typing never stays stuck forever
-    setTimeout(stopFn, 15000);
+    // WhatsApp composing presence expires quickly and LLM provider attempts
+    // can take 45s each, so refresh the signal while work is in flight;
+    // otherwise the user watches typing vanish and reads it as silence.
+    if (refreshMs > 0) {
+      refreshTimer = setInterval(() => {
+        if (stopped) return;
+        socket.sendPresenceUpdate('composing', remoteJid).catch(() => {});
+      }, refreshMs);
+      refreshTimer.unref?.();
+    }
+
+    // Auto-stop safety cap so typing never stays stuck forever
+    capTimer = setTimeout(stopFn, maxMs);
+    capTimer.unref?.();
 
     return stopFn;
   }

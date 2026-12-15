@@ -17,11 +17,13 @@ export class ProviderFallbackTracker {
     this.lastSent = new Map();
   }
 
-  shouldSend(userId, conversationId, now = Date.now()) {
+  shouldSend(userId, conversationId, now = Date.now(), { force = false } = {}) {
     if (!userId || !conversationId) return false;
     const key = `${userId}:${conversationId}`;
     const prev = this.lastSent.get(key) || 0;
-    if (now - prev < this.cooldownMs) {
+    // force = the owner's own personal chat: every message he sends gets an
+    // answer, so the anti-spam cooldown must never turn a failure into silence.
+    if (!force && now - prev < this.cooldownMs) {
       return false;
     }
     this.lastSent.set(key, now);
