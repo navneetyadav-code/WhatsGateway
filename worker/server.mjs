@@ -47,6 +47,7 @@ import {
 import { handlePendingClarificationOrHelp } from './pending-clarification.mjs';
 import { handleReminderChatCommand, startReminderScheduler } from './reminders.mjs';
 import { handleDisconnectedConnectorChatCue } from './google-connector.mjs';
+import { checkStaleDigestJobs, handleDigestStatusCommand } from './email-digest.mjs';
 import { BOT_SUPERIOR_PRIORITY, CAMPAIGN_NORMAL_PRIORITY } from './queue-priority.mjs';
 import {
   loadEnv,
@@ -1993,6 +1994,17 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                               if (reminderCmd.handled && reminderCmd.replyText) {
                                 replyText = reminderCmd.replyText;
                               } else {
+                                const digestStatusReply = await handleDigestStatusCommand({
+                                  db,
+                                  userId,
+                                  activeAgentMode,
+                                  isAdminCaller,
+                                  pendingAction,
+                                  consolidatedText
+                                });
+                                if (digestStatusReply.handled && digestStatusReply.replyText) {
+                                  replyText = digestStatusReply.replyText;
+                                } else {
                                 const disconnectedConnectorReply = await handleDisconnectedConnectorChatCue({
                                   db,
                                   userId,
@@ -2078,6 +2090,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                                 }
                               }
                             }
+                          }
                           } finally {
                             await stopTyping();
                           }
@@ -3608,12 +3621,16 @@ async function startWorker() {
   }
 
   let reminderScheduler = null;
+  let staleDigestTimer = null;
   const server = app.listen(PORT, '127.0.0.1', () => {
     console.info(`[worker] listener=http://127.0.0.1:${PORT} health_route=GET /health database=ready`);
     // Adaptive queue polling loop (legacy compatibility: setInterval(processQueueOnce, QUEUE_POLL_MS))
     scheduleNextQueuePoll(0);
     setInterval(processWebhookQueueOnce, QUEUE_POLL_MS);
     reminderScheduler = startReminderScheduler({ db, triggerUserQueue, logger });
+    staleDigestTimer = setInterval(() => {
+      checkStaleDigestJobs(db, { triggerQueue: triggerUserQueue }).catch(() => {});
+    }, 60_000);
   });
   attachClientErrorDiagnostics(server, logger);
 
@@ -3622,6 +3639,7 @@ async function startWorker() {
     logger.info({ signal }, 'Received termination signal, starting graceful shutdown...');
     try {
       reminderScheduler?.stop();
+      if (staleDigestTimer) clearInterval(staleDigestTimer);
     } catch (e) {}
     try {
       await globalDebouncer.flushAll();

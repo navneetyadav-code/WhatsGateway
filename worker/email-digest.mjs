@@ -10,6 +10,7 @@ export const DIGEST_MAX_EMAILS = 50;
 export const DIGEST_PAGE_SIZE = 20;
 export const DIGEST_CONCURRENCY = 3;
 export const DIGEST_MAX_PER_GROUP = 5;
+export const DIGEST_STALE_MS = 10 * 60 * 1000;
 export const DIGEST_ACK_TEXT = 'Thoda der rukiye, main aaj ke saare mails ka complete summary bhej raha hoon.';
 export const DIGEST_DUPLICATE_TEXT = '⏳ Aapka email summary job already chal raha hai — complete hote hi aapko yahin summary mil jayegi.';
 
@@ -510,4 +511,168 @@ export async function runDailyEmailDigest(db, userId, {
     skip_followup_llm: true,
     message: DIGEST_ACK_TEXT,
   };
+}
+
+function formatElapsedHuman(ms) {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  if (totalSec < 60) return `${totalSec} sec`;
+  const mins = Math.floor(totalSec / 60);
+  if (mins < 60) return `${mins} min`;
+  const hrs = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  return remMins > 0 ? `${hrs}h ${remMins}m` : `${hrs}h`;
+}
+
+/**
+ * Matches deterministic Hinglish/English status queries for background email summary jobs.
+ */
+export function parseDigestStatusCommand(text) {
+  const raw = String(text || '').trim().toLowerCase();
+  if (!raw) return false;
+  return /^(?:status\s+batao|status\s+bata\s*do|summary\s+status|digest\s+status|job\s+status)$/i.test(raw)
+    || /\b(?:summary|digest|mail|mails|email)\b.*\b(?:status|kya\s+hua|kitna\s+hua|kahan\s+tak|chal\s+raha|atka|hua\s+kya)\b/i.test(raw)
+    || /\b(?:kya\s+hua|kitna\s+hua|status\s+batao)\b.*\b(?:summary|digest|mail|mails|email)\b/i.test(raw);
+}
+
+/**
+ * Deterministic LLM-free status reply for Personal+admin owner asking about email summary progress.
+ */
+export async function handleDigestStatusCommand({
+  db,
+  userId,
+  activeAgentMode,
+  isAdminCaller,
+  pendingAction = null,
+  consolidatedText = '',
+  nowMs = Date.now(),
+} = {}) {
+  if (!db || !userId || activeAgentMode !== 'personal' || !isAdminCaller) {
+    return { handled: false };
+  }
+  if (pendingAction && pendingAction.status === 'pending') {
+    return { handled: false };
+  }
+  if (!parseDigestStatusCommand(consolidatedText)) {
+    return { handled: false };
+  }
+
+  let rows;
+  try {
+    [rows] = await db.execute(
+      `SELECT id, status, total_emails, processed_emails, failed_emails, promo_spam_count,
+              error_message, started_at, completed_at, updated_at, created_at
+       FROM ai_email_digest_jobs
+       WHERE user_id = ?
+       ORDER BY id DESC
+       LIMIT 1`,
+      [userId]
+    );
+  } catch (err) {
+    return { handled: true, replyText: `⚠️ Summary job status check nahi ho paya: ${err.message}` };
+  }
+
+  const job = rows?.[0];
+  if (!job) {
+    return { handled: true, replyText: '📭 Abhi tak koi email summary job start nahi hua hai.' };
+  }
+
+  const total = Number(job.total_emails || 0);
+  const processed = Number(job.processed_emails || 0);
+  const failed = Number(job.failed_emails || 0);
+  const promo = Number(job.promo_spam_count || 0);
+  const startedMs = parseMysqlUtcMs(job.started_at || job.created_at);
+  const updatedMs = parseMysqlUtcMs(job.updated_at || job.started_at || job.created_at);
+  const elapsed = Number.isFinite(startedMs) ? formatElapsedHuman(nowMs - startedMs) : '0 sec';
+
+  if (job.status === 'pending' || job.status === 'running') {
+    const idleMs = Number.isFinite(updatedMs) ? (nowMs - updatedMs) : 0;
+    if (idleMs >= DIGEST_STALE_MS) {
+      const idleMins = Math.floor(idleMs / 60_000);
+      return {
+        handled: true,
+        replyText: `⚠️ Email summary job (${processed}/${total} mails, ${elapsed}) — ${idleMins} min se update nahi hua, job *atka lag raha hai*.`,
+      };
+    }
+    return {
+      handled: true,
+      replyText: `⏳ Email summary job chal raha hai: *${processed}/${total}* mails ho gaye (${elapsed} se chal raha hai).`,
+    };
+  }
+
+  if (job.status === 'completed') {
+    const failNote = failed > 0 ? `, ${failed} failed` : '';
+    return {
+      handled: true,
+      replyText: `✅ Last email summary complete ho chuka hai (*${processed}/${total}* mails processed, ${promo} promotions/spam skipped${failNote}).`,
+    };
+  }
+
+  const reason = String(job.error_message || 'Unknown error').trim();
+  return {
+    handled: true,
+    replyText: `❌ Last email summary job fail ho gaya (${processed}/${total} processed). Wajah: ${reason}`,
+  };
+}
+
+/**
+ * Checks for stale running/pending digest jobs (>10 min without update) and alerts the owner once on WhatsApp.
+ */
+export async function checkStaleDigestJobs(db, {
+  nowMs = Date.now(),
+  sendReplyFn = null,
+  triggerQueue = null,
+} = {}) {
+  if (!db) return { checked: 0, alerted: 0 };
+  const cutoffUtc = new Date(nowMs - DIGEST_STALE_MS).toISOString().slice(0, 19).replace('T', ' ');
+
+  let rows = [];
+  try {
+    [rows] = await db.execute(
+      `SELECT id, user_id, recipient_jid, recipient_phone, total_emails, processed_emails
+       FROM ai_email_digest_jobs
+       WHERE status IN ('pending', 'running')
+         AND stale_alerted_at IS NULL
+         AND updated_at <= ?
+       LIMIT 10`,
+      [cutoffUtc]
+    );
+  } catch {
+    return { checked: 0, alerted: 0 };
+  }
+
+  let alerted = 0;
+  for (const job of rows || []) {
+    try {
+      const [claim] = await db.execute(
+        `UPDATE ai_email_digest_jobs
+         SET stale_alerted_at = NOW()
+         WHERE id = ? AND stale_alerted_at IS NULL AND status IN ('pending', 'running')`,
+        [job.id]
+      );
+      if (!claim || Number(claim.affectedRows || 0) !== 1) continue;
+
+      const origin = {
+        recipientJid: job.recipient_jid || null,
+        recipientPhone: job.recipient_phone || '',
+      };
+      if (!origin.recipientJid && !origin.recipientPhone) continue;
+
+      const msg =
+        `⚠️ Email summary job 10 min se update nahi hua (${Number(job.processed_emails || 0)}/${Number(job.total_emails || 0)} mails) — *atka lag raha hai*. ` +
+        'Kripya thodi der me status check karein ya dubara summary maangein.';
+      await deliverDigestMessage(db, job.user_id, origin, msg, { sendReplyFn, triggerQueue });
+      alerted += 1;
+    } catch {
+      // ignore individual alert error
+    }
+  }
+  return { checked: (rows || []).length, alerted };
+}
+
+function parseMysqlUtcMs(val) {
+  if (!val) return NaN;
+  const s = String(val).trim();
+  if (!s) return NaN;
+  const iso = s.includes('T') ? s : s.replace(' ', 'T') + 'Z';
+  return Date.parse(iso);
 }

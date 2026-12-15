@@ -13,6 +13,8 @@ import {
   DIGEST_ACK_TEXT,
   DIGEST_DUPLICATE_TEXT,
   buildGroupedDigestMessages,
+  checkStaleDigestJobs,
+  handleDigestStatusCommand,
   runDailyEmailDigest
 } from '../worker/email-digest.mjs';
 import { handlePendingClarificationOrHelp } from '../worker/pending-clarification.mjs';
@@ -43,6 +45,19 @@ function createConnectorsMockDb({
       }
       if (q.startsWith('SELECT id, status FROM ai_email_digest_jobs')) {
         return [state.digestJobs.filter(j => j.user_id === params[0] && ['pending', 'running'].includes(j.status))];
+      }
+      if (q.startsWith('SELECT id, status, total_emails, processed_emails, failed_emails, promo_spam_count')) {
+        return [state.digestJobs.filter(j => j.user_id === params[0]).sort((a, b) => b.id - a.id).slice(0, 1)];
+      }
+      if (q.startsWith('SELECT id, user_id, recipient_jid, recipient_phone, total_emails, processed_emails FROM ai_email_digest_jobs')) {
+        const cutoff = params[0];
+        return [state.digestJobs.filter(j => ['pending', 'running'].includes(j.status) && !j.stale_alerted_at && (j.updated_at || '') <= cutoff)];
+      }
+      if (q.startsWith('UPDATE ai_email_digest_jobs SET stale_alerted_at = NOW()')) {
+        const job = state.digestJobs.find(j => j.id === params[0] && !j.stale_alerted_at && ['pending', 'running'].includes(j.status));
+        if (!job) return [{ affectedRows: 0 }];
+        job.stale_alerted_at = '2026-12-15 12:15:00';
+        return [{ affectedRows: 1 }];
       }
       if (q.startsWith('INSERT INTO ai_email_digest_jobs')) {
         const [userId, convId, jid, phone, query, total] = params;
@@ -636,4 +651,77 @@ test('Connectors Phase 1: disconnected Google gives deterministic Connectors-pag
     consolidatedText: 'aaj ke saare mails ka summary bhej do'
   });
   assert.equal(connRes.handled, false);
+});
+
+test('Connectors Phase 1 Digest Status: deterministic Hinglish status query (none, running, done, failed, stale) + one-time stale WhatsApp alert', async () => {
+  const nowMs = Date.parse('2026-12-15T12:20:00Z');
+  const db = createConnectorsMockDb({ connectorRow: makeConnectedRow() });
+
+  // 1. No job yet
+  const noJob = await handleDigestStatusCommand({
+    db, userId: 1, activeAgentMode: 'personal', isAdminCaller: true,
+    consolidatedText: 'status batao', nowMs
+  });
+  assert.equal(noJob.handled, true);
+  assert.match(noJob.replyText, /koi email summary job/i);
+
+  // 2. Running job (23/50)
+  db.state.digestJobs.push({
+    id: 1, user_id: 1, recipient_jid: '15550002222@s.whatsapp.net', recipient_phone: '15550002222',
+    status: 'running', total_emails: 50, processed_emails: 23, failed_emails: 0, promo_spam_count: 2,
+    started_at: '2026-12-15 12:18:00', updated_at: '2026-12-15 12:19:30', stale_alerted_at: null
+  });
+  const runningRes = await handleDigestStatusCommand({
+    db, userId: 1, activeAgentMode: 'personal', isAdminCaller: true,
+    consolidatedText: 'summary ka kya hua', nowMs
+  });
+  assert.equal(runningRes.handled, true);
+  assert.match(runningRes.replyText, /23\/50/);
+  assert.match(runningRes.replyText, /2 min/);
+
+  // 3. Stale job (>10 min without update) -> status says "atka lag raha hai" + checkStaleDigestJobs alerts once
+  db.state.digestJobs[0].updated_at = '2026-12-15 12:05:00';
+  const staleStatus = await handleDigestStatusCommand({
+    db, userId: 1, activeAgentMode: 'personal', isAdminCaller: true,
+    consolidatedText: 'status batao', nowMs
+  });
+  assert.equal(staleStatus.handled, true);
+  assert.match(staleStatus.replyText, /atka lag raha hai/i);
+
+  const alert1 = await checkStaleDigestJobs(db, { nowMs });
+  assert.equal(alert1.alerted, 1);
+  assert.equal(db.state.queuedMessages.length, 1);
+  assert.match(db.state.queuedMessages[0].body, /atka lag raha hai/i);
+
+  // Second check must NOT alert again
+  const alert2 = await checkStaleDigestJobs(db, { nowMs });
+  assert.equal(alert2.alerted, 0);
+  assert.equal(db.state.queuedMessages.length, 1);
+
+  // 4. Failed job -> clear error reason
+  db.state.digestJobs[0].status = 'failed';
+  db.state.digestJobs[0].error_message = 'Gmail API rate limit exceeded';
+  const failStatus = await handleDigestStatusCommand({
+    db, userId: 1, activeAgentMode: 'personal', isAdminCaller: true,
+    consolidatedText: 'summary ka kya hua', nowMs
+  });
+  assert.equal(failStatus.handled, true);
+  assert.match(failStatus.replyText, /Gmail API rate limit exceeded/);
+
+  // 5. Completed job
+  db.state.digestJobs[0].status = 'completed';
+  db.state.digestJobs[0].processed_emails = 48;
+  const doneStatus = await handleDigestStatusCommand({
+    db, userId: 1, activeAgentMode: 'personal', isAdminCaller: true,
+    consolidatedText: 'status batao', nowMs
+  });
+  assert.equal(doneStatus.handled, true);
+  assert.match(doneStatus.replyText, /48\/50/);
+
+  // 6. Support mode / guest isolated
+  const supStatus = await handleDigestStatusCommand({
+    db, userId: 1, activeAgentMode: 'support', isAdminCaller: true,
+    consolidatedText: 'status batao', nowMs
+  });
+  assert.equal(supStatus.handled, false);
 });

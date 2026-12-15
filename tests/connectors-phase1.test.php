@@ -91,6 +91,23 @@ try {
         created_at TEXT NULL,
         updated_at TEXT NULL
     )');
+    $pdo->exec('CREATE TABLE ai_email_digest_jobs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        total_emails INTEGER NOT NULL DEFAULT 0,
+        processed_emails INTEGER NOT NULL DEFAULT 0,
+        failed_emails INTEGER NOT NULL DEFAULT 0,
+        promo_spam_count INTEGER NOT NULL DEFAULT 0,
+        error_message TEXT NULL,
+        stale_alerted_at TEXT NULL,
+        started_at TEXT NULL,
+        completed_at TEXT NULL,
+        updated_at TEXT NULL,
+        created_at TEXT NULL
+    )');
+    $pdo->exec("INSERT INTO ai_email_digest_jobs (user_id, status, total_emails, processed_emails, updated_at, created_at)
+        VALUES (42, 'running', 50, 23, datetime('now'), datetime('now'))");
     $user = ['id' => 42, 'email' => 'owner@example.com'];
     // Intentionally do NOT define $userId to replicate src/pages/dashboard.php context
     require dirname(__DIR__) . '/src/data/dashboard/connectors.data.php';
@@ -103,5 +120,6 @@ try {
 test_assert($pageLoadErrors === [], 'Connectors dashboard page load must emit zero warnings/notices: ' . implode('; ', $pageLoadErrors));
 test_assert(str_contains($renderedHtml, 'Setup Required'), 'Rendered Connectors page must show Setup Required badge');
 test_assert(str_contains($renderedHtml, 'Google OAuth Client ID'), 'Rendered Connectors page must render OAuth config form');
+test_assert(str_contains($renderedHtml, 'Running 23/50'), 'Rendered Connectors page must display active digest job progress');
 
 echo "All Connectors Phase 0+1 PHP tests passed!\n";

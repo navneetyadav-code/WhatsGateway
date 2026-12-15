@@ -47,3 +47,30 @@ foreach ($gmailToolSlugs as $slug) {
         'enabled' => $enabled,
     ];
 }
+
+$lastDigestJob = null;
+if ($userId > 0) {
+    try {
+        $jobStmt = $pdo->prepare(
+            'SELECT id, status, total_emails, processed_emails, failed_emails, promo_spam_count,
+                    error_message, started_at, completed_at, updated_at, created_at
+             FROM ai_email_digest_jobs
+             WHERE user_id = ?
+             ORDER BY id DESC
+             LIMIT 1'
+        );
+        $jobStmt->execute([$userId]);
+        $row = $jobStmt->fetch(PDO::FETCH_ASSOC);
+        if (is_array($row)) {
+            $updatedStr = (string) ($row['updated_at'] ?? $row['started_at'] ?? $row['created_at'] ?? '');
+            $updatedTs = $updatedStr !== '' ? strtotime($updatedStr . ' UTC') : false;
+            $isStale = in_array((string) $row['status'], ['pending', 'running'], true)
+                && $updatedTs !== false
+                && (time() - $updatedTs) >= 600;
+            $row['is_stale'] = $isStale;
+            $lastDigestJob = $row;
+        }
+    } catch (Throwable $e) {
+        $lastDigestJob = null;
+    }
+}

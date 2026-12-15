@@ -101,6 +101,33 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
             </div>
             <?php endif; ?>
 
+            <?php if (!empty($lastDigestJob)): ?>
+            <?php
+                $jStatus = (string) ($lastDigestJob['status'] ?? '');
+                $jProc = (int) ($lastDigestJob['processed_emails'] ?? 0);
+                $jTotal = (int) ($lastDigestJob['total_emails'] ?? 0);
+                $jStale = !empty($lastDigestJob['is_stale']);
+                $jErr = (string) ($lastDigestJob['error_message'] ?? '');
+                $jTime = (string) ($lastDigestJob['completed_at'] ?? $lastDigestJob['updated_at'] ?? '');
+            ?>
+            <div id="googleLastJobStatus" class="px-6 py-3 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3 text-xs">
+                <span class="font-medium text-slate-600 dark:text-slate-300">Last Summary Job</span>
+                <?php if ($jStatus === 'pending' || $jStatus === 'running'): ?>
+                    <span class="font-semibold <?= $jStale ? 'text-amber-700 dark:text-amber-300' : 'text-blue-700 dark:text-blue-300' ?>">
+                        <?= $jStale ? 'Stale / Atka lag raha hai' : 'Running' ?> <?= $jProc ?>/<?= $jTotal ?>
+                    </span>
+                <?php elseif ($jStatus === 'completed'): ?>
+                    <span class="font-semibold text-emerald-700 dark:text-emerald-300">
+                        Done (<?= $jProc ?>/<?= $jTotal ?>)<?= $jTime !== '' ? ' • ' . htmlspecialchars($jTime, ENT_QUOTES, 'UTF-8') . ' UTC' : '' ?>
+                    </span>
+                <?php else: ?>
+                    <span class="font-semibold text-rose-700 dark:text-rose-300">
+                        Failed (<?= $jProc ?>/<?= $jTotal ?>)<?= $jErr !== '' ? ' — ' . htmlspecialchars($jErr, ENT_QUOTES, 'UTF-8') : '' ?>
+                    </span>
+                <?php endif; ?>
+            </div>
+            <?php endif; ?>
+
             <!-- Connected Tools List with Live Toggles -->
             <div id="gmailToolsSection" class="<?= $isConnected ? 'block' : 'hidden' ?> px-6 py-4 bg-slate-50/70 dark:bg-slate-800/40 border-t border-slate-100 dark:border-slate-800">
                 <div class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-3">Gmail Tools</div>
