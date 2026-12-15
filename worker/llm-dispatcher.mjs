@@ -491,7 +491,11 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
         return directPrefix || FAKE_DRAFT_FALLBACK;
       }
       const cleanText = scrubSecrets(text);
-      return directPrefix ? mergeCompletenessReply(directPrefix, cleanText) : cleanText;
+      const isTruncated = String(candidate.finishReason || '').toUpperCase() === 'MAX_TOKENS';
+      const finalOut = isTruncated
+        ? `${cleanText}\n\n_(Reply truncated at length limit — send "continue" if you need more.)_`
+        : cleanText;
+      return directPrefix ? mergeCompletenessReply(directPrefix, finalOut) : finalOut;
     }
   }
 
@@ -630,11 +634,16 @@ async function callOpenAiCompatible({
       for (const tCall of assistantMsg.tool_calls) {
         const fnName = tCall.function.name;
         let fnArgs = {};
+        let parseFailed = false;
         try {
           fnArgs = JSON.parse(tCall.function.arguments || '{}');
-        } catch (_) {}
+        } catch (_) {
+          parseFailed = true;
+        }
 
-        const structuredResult = await executeToolWithAcl(fnName, fnArgs, userTools, scopedCtx);
+        const structuredResult = parseFailed
+          ? { error: 'Invalid JSON in tool arguments; please retry with valid JSON.' }
+          : await executeToolWithAcl(fnName, fnArgs, userTools, scopedCtx);
         lastToolResult = structuredResult;
         allToolResults.push(structuredResult);
         directReplies.push(structuredResult?.__directConfirmationReply || null);
@@ -678,7 +687,11 @@ async function callOpenAiCompatible({
         return directPrefix || FAKE_DRAFT_FALLBACK;
       }
       const cleanText = scrubSecrets(text);
-      return directPrefix ? mergeCompletenessReply(directPrefix, cleanText) : cleanText;
+      const isTruncated = String(data.choices?.[0]?.finish_reason || '').toLowerCase() === 'length';
+      const finalOut = isTruncated
+        ? `${cleanText}\n\n_(Reply truncated at length limit — send "continue" if you need more.)_`
+        : cleanText;
+      return directPrefix ? mergeCompletenessReply(directPrefix, finalOut) : finalOut;
     }
   }
 
@@ -791,7 +804,10 @@ export async function dispatchLlmCascade(settings, systemPrompt, customerMessage
       lastError = lastError || new Error(`LLM turn deadline (${turnDeadlineMs}ms) exceeded`);
       break;
     }
-    const entries = resolveProviderKeyEntries(settings, prov);
+    const rawEntries = resolveProviderKeyEntries(settings, prov);
+    const entries = typeof cooldownTracker.orderKeysBalanced === 'function'
+      ? cooldownTracker.orderKeysBalanced(rawEntries, prov)
+      : rawEntries;
     if (entries.length === 0) continue;
 
     for (const keyEntry of entries) {

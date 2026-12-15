@@ -292,7 +292,7 @@ export async function loadUserAiSettingsForRules(db, userId) {
     let providerKeyRows = [];
     try {
       const [pKeys] = await db.execute(
-        'SELECT id, provider, label, api_key, model, endpoint, priority FROM ai_provider_keys WHERE user_id = ? AND is_active = 1 ORDER BY priority ASC, id ASC',
+        'SELECT id, provider, label, api_key, model, endpoint, priority, status, fail_count, last_used_at FROM ai_provider_keys WHERE user_id = ? AND is_active = 1 ORDER BY priority ASC, id ASC',
         [userId]
       );
       if (Array.isArray(pKeys)) providerKeyRows = pKeys;

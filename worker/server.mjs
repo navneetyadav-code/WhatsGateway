@@ -81,7 +81,7 @@ import {
   acquireSessionLeaseWithRetry as acquireSessionLeaseWithRetryWithDeps
 } from './session-helpers.mjs';
 import { mapBaileysStatus, isEnumTruncationError } from './status-update.mjs';
-import { ProviderFallbackTracker, PROVIDER_FAILURE_FALLBACK_TEXT } from './provider-fallback.mjs';
+import { ProviderFallbackTracker, PROVIDER_FAILURE_FALLBACK_TEXT, getProviderFailureFallbackText, recordFailedAiRequest } from './provider-fallback.mjs';
 import { buildOrderedProviderKeys } from './provider-keys.mjs';
 
 const providerFallbackTracker = new ProviderFallbackTracker();
@@ -1511,7 +1511,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
           let providerKeyRows = [];
           try {
             const [pKeys] = await db.execute(
-              'SELECT id, provider, label, api_key, model, endpoint, priority FROM ai_provider_keys WHERE user_id = ? AND is_active = 1 ORDER BY priority ASC, id ASC',
+              'SELECT id, provider, label, api_key, model, endpoint, priority, status, fail_count, last_used_at FROM ai_provider_keys WHERE user_id = ? AND is_active = 1 ORDER BY priority ASC, id ASC',
               [userId]
             );
             if (Array.isArray(pKeys)) providerKeyRows = pKeys;
@@ -2061,11 +2061,12 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                             );
                             logger.info({ userId, convId: conv.id }, 'Dispatched multi-turn AI reply via message_queue (priority 10)');
                           } else if (!sentViaToolCallback && providerFallbackTracker.shouldSend(userId, conv.id, Date.now(), { force: isPersonalMode && isAdminCaller })) {
+                            await recordFailedAiRequest(db, { userId, conversationId: conv.id, sessionUuid: activeSessionUuid, userText: consolidatedText, errorMessage: 'Empty AI response' });
                             await queueBotReply(
                               userId,
                               msg.key.remoteJid,
                               senderPhone,
-                              PROVIDER_FAILURE_FALLBACK_TEXT,
+                              getProviderFailureFallbackText(consolidatedText),
                               conv.id,
                               activeSessionUuid,
                               'AI Assistant',
@@ -2075,13 +2076,14 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                           }
                         } catch (debouncedErr) {
                           logger.error({ debouncedErr: debouncedErr.message, userId }, 'Error executing debounced AI reply');
+                          await recordFailedAiRequest(db, { userId, conversationId: conv.id, sessionUuid: conv.session_uuid || null, userText: consolidatedText, errorMessage: debouncedErr.message });
                           if (providerFallbackTracker.shouldSend(userId, conv.id, Date.now(), { force: isPersonalMode && isAdminCaller })) {
                             try {
                               await queueBotReply(
                                 userId,
                                 msg.key.remoteJid,
                                 senderPhone,
-                                PROVIDER_FAILURE_FALLBACK_TEXT,
+                                getProviderFailureFallbackText(consolidatedText),
                                 conv.id,
                                 conv.session_uuid || null,
                                 'AI Assistant',

@@ -64,17 +64,49 @@ export function classifyProviderError(err) {
 export class KeyCooldownTracker {
   constructor() {
     this.cooldowns = new Map();
+    this.roundRobinCursor = new Map();
   }
 
+  /**
+   * Flaw 9 & 10: Check both in-memory cooldown and persisted DB key health/circuit-breaker state
+   * (so dead/rate-limited keys stay skipped across deploys, and >=5 consecutive failures trip circuit).
+   */
   isCooledDown(keyEntry, now = Date.now()) {
     const fp = keyFingerprint(keyEntry);
     const until = this.cooldowns.get(fp);
-    if (!until) return false;
-    if (now >= until) {
+    if (until) {
+      if (now < until) return true;
       this.cooldowns.delete(fp);
-      return false;
     }
-    return true;
+
+    const dbStatus = String(keyEntry?.status || '').toLowerCase();
+    const failCount = Number(keyEntry?.fail_count || 0);
+    const lastUsedMs = keyEntry?.last_used_at ? Date.parse(String(keyEntry.last_used_at).replace(' ', 'T') + (String(keyEntry.last_used_at).includes('T') || String(keyEntry.last_used_at).endsWith('Z') ? '' : 'Z')) : NaN;
+    if (dbStatus === 'invalid' && Number.isFinite(lastUsedMs) && (now - lastUsedMs) < TEN_MINUTES_MS) {
+      return true;
+    }
+    if ((dbStatus === 'quota_exceeded' || failCount >= 5) && Number.isFinite(lastUsedMs) && (now - lastUsedMs) < TEN_MINUTES_MS) {
+      return true;
+    }
+    if (dbStatus === 'rate_limited' && Number.isFinite(lastUsedMs) && (now - lastUsedMs) < ONE_MINUTE_MS) {
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Flaw 9: Round-robin load-balance active DB keys for a provider so key-1 is not exhausted first every time.
+   * Preserves legacy/env fallback keys at the end.
+   */
+  orderKeysBalanced(entries, provider) {
+    if (!Array.isArray(entries) || entries.length <= 1) return entries;
+    const dbKeys = entries.filter(e => e.source === 'ai_provider_keys');
+    const tailKeys = entries.filter(e => e.source !== 'ai_provider_keys');
+    if (dbKeys.length <= 1) return entries;
+    const prov = String(provider || 'default');
+    const idx = (this.roundRobinCursor.get(prov) || 0) % dbKeys.length;
+    this.roundRobinCursor.set(prov, (idx + 1) % dbKeys.length);
+    return [...dbKeys.slice(idx), ...dbKeys.slice(0, idx), ...tailKeys];
   }
 
   markFailed(keyEntry, err, now = Date.now()) {
@@ -141,6 +173,9 @@ export function buildOrderedProviderKeys({
       apiKey: decrypted,
       model: pk.model || null,
       endpoint: pk.endpoint || null,
+      status: pk.status || 'active',
+      fail_count: Number(pk.fail_count || 0),
+      last_used_at: pk.last_used_at || null,
       source: 'ai_provider_keys',
     });
   }
