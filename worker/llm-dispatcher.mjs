@@ -242,6 +242,22 @@ export function formatAfterToolFallbackReply(toolResult) {
   return '⚠️ Tool did not confirm completion; please check and try again.';
 }
 
+export function formatAfterToolFallbackReplyList(toolResults) {
+  if (!Array.isArray(toolResults) || toolResults.length === 0) {
+    return formatAfterToolFallbackReply(null);
+  }
+  const parts = [];
+  const seen = new Set();
+  for (const res of toolResults) {
+    const formatted = formatAfterToolFallbackReply(res);
+    if (formatted && !seen.has(formatted)) {
+      seen.add(formatted);
+      parts.push(formatted);
+    }
+  }
+  return parts.length > 0 ? parts.join('\n\n') : formatAfterToolFallbackReply(null);
+}
+
 export { formatDirectToolReply as formatStagedConfirmationReply };
 
 /**
@@ -335,6 +351,7 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
   const candidateModels = Array.from(new Set([modelName, ...fallbackList]));
 
   let lastToolResult = null;
+  const allToolResults = [];
   let fakeDraftRetried = false;
   let directPrefix = null;
   let completenessChecked = false;
@@ -369,11 +386,12 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
       const activeUrl = `https://generativelanguage.googleapis.com/v1beta/models/${activeModel}:generateContent?key=${apiKey}`;
 
       try {
+        const remainingMs = toolsContext?.__deadlineAt ? Math.max(1000, toolsContext.__deadlineAt - Date.now()) : 45000;
         response = await fetchImpl(activeUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(45000)
+          signal: AbortSignal.timeout(Math.min(45000, remainingMs))
         });
 
         if (response.ok) break;
@@ -413,6 +431,7 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
         const fnArgs = call.functionCall.args || {};
         const structuredResponse = await executeToolWithAcl(fnName, fnArgs, userTools, scopedCtx);
         lastToolResult = structuredResponse;
+        allToolResults.push(structuredResponse);
         directReplies.push(structuredResponse?.__directConfirmationReply || null);
         directKinds.push(structuredResponse?.__directReplyKind || null);
 
@@ -481,6 +500,7 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
     if (turnTracker.executedCount > 0) {
       err.afterToolExecution = true;
       err.lastToolResult = lastToolResult;
+      err.allToolResults = allToolResults;
     }
     throw err;
   }
@@ -524,6 +544,7 @@ async function callOpenAiCompatible({
   let allowTools = openAiTools.length > 0;
 
   let lastToolResult = null;
+  const allToolResults = [];
   let fakeDraftRetried = false;
   let directPrefix = null;
   let completenessChecked = false;
@@ -548,12 +569,13 @@ async function callOpenAiCompatible({
       headers['Authorization'] = `Bearer ${String(apiKey).trim()}`;
     }
 
+    const remainingMs = toolsContext?.__deadlineAt ? Math.max(1000, toolsContext.__deadlineAt - Date.now()) : 45000;
     let response = await fetchImpl(url, {
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
       redirect: 'manual',
-      signal: AbortSignal.timeout(45000)
+      signal: AbortSignal.timeout(Math.min(45000, remainingMs))
     });
 
     if (response.status >= 300 && response.status < 400) {
@@ -614,6 +636,7 @@ async function callOpenAiCompatible({
 
         const structuredResult = await executeToolWithAcl(fnName, fnArgs, userTools, scopedCtx);
         lastToolResult = structuredResult;
+        allToolResults.push(structuredResult);
         directReplies.push(structuredResult?.__directConfirmationReply || null);
         directKinds.push(structuredResult?.__directReplyKind || null);
         messages.push({
@@ -664,6 +687,7 @@ async function callOpenAiCompatible({
     if (turnTracker.executedCount > 0) {
       err.afterToolExecution = true;
       err.lastToolResult = lastToolResult;
+      err.allToolResults = allToolResults;
     }
     throw err;
   }
@@ -757,13 +781,24 @@ export async function dispatchLlmCascade(settings, systemPrompt, customerMessage
   }
 
   const cooldownTracker = toolsContext?.keyCooldownTracker || globalKeyCooldowns;
+  const turnDeadlineMs = Math.max(10, Number(toolsContext?.turnDeadlineMs) || 65000);
+  const deadlineAt = Date.now() + turnDeadlineMs;
+  const deadlineCtx = toolsContext ? { ...toolsContext, __deadlineAt: deadlineAt } : { __deadlineAt: deadlineAt };
   let lastError = null;
 
   for (const prov of providers) {
+    if (Date.now() >= deadlineAt) {
+      lastError = lastError || new Error(`LLM turn deadline (${turnDeadlineMs}ms) exceeded`);
+      break;
+    }
     const entries = resolveProviderKeyEntries(settings, prov);
     if (entries.length === 0) continue;
 
     for (const keyEntry of entries) {
+      if (Date.now() >= deadlineAt) {
+        lastError = lastError || new Error(`LLM turn deadline (${turnDeadlineMs}ms) exceeded`);
+        break;
+      }
       if (cooldownTracker.isCooledDown(keyEntry)) {
         console.info(`[LLM Dispatcher] Skipping cooled-down ${prov} key (${keyEntry.label || 'Key'}, priority=${keyEntry.priority ?? '?'})`);
         continue;
@@ -780,7 +815,7 @@ export async function dispatchLlmCascade(settings, systemPrompt, customerMessage
             settings.temperature,
             settings.max_tokens,
             conversationHistory,
-            toolsContext
+            deadlineCtx
           );
         } else if (prov === 'groq') {
           reply = await callGroq(
@@ -791,7 +826,7 @@ export async function dispatchLlmCascade(settings, systemPrompt, customerMessage
             settings.temperature,
             settings.max_tokens,
             conversationHistory,
-            toolsContext
+            deadlineCtx
           );
         } else {
           reply = await callCustomApi(
@@ -803,7 +838,7 @@ export async function dispatchLlmCascade(settings, systemPrompt, customerMessage
             settings.temperature,
             settings.max_tokens,
             conversationHistory,
-            toolsContext,
+            deadlineCtx,
             toolsContext?.fetchImpl || fetch
           );
         }
@@ -815,7 +850,10 @@ export async function dispatchLlmCascade(settings, systemPrompt, customerMessage
         const errDetail = err.cause?.message ? `${err.message} (${err.cause.message})` : err.message;
         if (err?.afterToolExecution) {
           console.warn(`[LLM Dispatcher] Provider '${prov}' failed after tool execution (${errDetail}); returning deterministic tool result instead of fallback error.`);
-          return formatAfterToolFallbackReply(err.lastToolResult);
+          const results = Array.isArray(err.allToolResults) && err.allToolResults.length > 0
+            ? err.allToolResults
+            : [err.lastToolResult];
+          return formatAfterToolFallbackReplyList(results);
         }
 
         const errClass = classifyProviderError(err);
