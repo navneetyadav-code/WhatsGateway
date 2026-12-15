@@ -1092,7 +1092,8 @@ export class UniversalToolsRegistry {
           conversationId: context.conversationId || 0,
           interpolateVariables,
           triggerQueue: context.triggerQueue,
-          sendWhatsAppCallback: context.sendWhatsAppCallback
+          sendWhatsAppCallback: context.sendWhatsAppCallback,
+          ...(context.nowMs !== undefined ? { nowMs: context.nowMs } : {})
         });
       } else if (tool.category === 'rest_api') {
         result = await executeCustomRestApi(tool.execution_config, args);

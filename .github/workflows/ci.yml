@@ -132,7 +132,8 @@ jobs:
             tests/reminders-phase2.test.mjs \
             tests/reminders-phase3.test.mjs \
             tests/reminders-phase4.test.mjs \
-            tests/server-utils.test.mjs
+            tests/server-utils.test.mjs \
+            tests/human-test-morning.test.mjs
 
   docker-ci:
     name: Docker & Compose Build Check

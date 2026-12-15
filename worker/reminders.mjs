@@ -576,22 +576,108 @@ export async function cancelReminderByNumber(db, userId, number, ctx = {}) {
 }
 
 /**
+ * Parses a relative time offset in English/Hinglish (e.g. "10 min baad", "aadha ghanta aage",
+ * "1 ghanta pehle", "+10m", "-1h"). Returns signed integer minutes or null.
+ */
+export function parseRelativeOffsetMinutes(text) {
+  const raw = String(text || '').trim().toLowerCase().replace(/[.!?]+$/g, '').trim();
+  if (!raw) return null;
+
+  // Shorthand like "+10m", "-1h", "+30min"
+  const shortMatch = raw.match(/^([+-])\s*(\d+)\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours)$/i);
+  if (shortMatch) {
+    const sign = shortMatch[1] === '-' ? -1 : 1;
+    const val = Number(shortMatch[2]);
+    if (!Number.isFinite(val) || val <= 0) return null;
+    const mins = shortMatch[3].startsWith('h') ? val * 60 : val;
+    return sign * mins;
+  }
+
+  const isBackward = /\b(pehle|pahle|before|earlier|back|prepone)\b/i.test(raw);
+  const isForward = /\b(baad|bad|aage|later|after|ahead|postpone|delay)\b/i.test(raw);
+  if (!isBackward && !isForward) return null;
+  const sign = isBackward ? -1 : 1;
+
+  if (/\b(aadha|adha|half(?:\s+an)?)\s*(?:ghanta|ghante|hour|hours|hr)\b/i.test(raw)) {
+    return sign * 30;
+  }
+
+  const numMatch = raw.match(/(\d+)\s*(m|min|mins|minute|minutes|minat|h|hr|hrs|hour|hours|ghanta|ghante)\b/i);
+  if (!numMatch) return null;
+  const val = Number(numMatch[1]);
+  if (!Number.isFinite(val) || val <= 0) return null;
+  const unit = numMatch[2].toLowerCase();
+  const isHour = unit.startsWith('h') || unit.startsWith('ghant');
+  return sign * (isHour ? val * 60 : val);
+}
+
+/**
+ * Parses a relative reschedule chat command (e.g. "Isko 10 min baad kr do",
+ * "2 ko aadha ghanta aage kar do", "1 ghanta pehle kar do").
+ * Explicitly ignores creation phrases like "remind me in 10 minutes".
+ */
+export function parseRelativeRescheduleCommand(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return null;
+  if (/\bremind(?:\s+me)?\b|\byaad\s+dil/i.test(raw)) return null;
+
+  const hasRescheduleCue = /\b(isko|isey|is\s+ko|this|it|time|badal|shift|move|reschedule|prepone|postpone|kar\s*do|kr\s*do|krdo|kardo|kar\s*de|kr\s*de)\b/i.test(raw)
+    || /^[+-]\s*\d+\s*[mh]/i.test(raw);
+  if (!hasRescheduleCue) return null;
+
+  const offsetMinutes = parseRelativeOffsetMinutes(raw);
+  if (offsetMinutes === null) return null;
+
+  const numMatch = raw.match(/^(?:reminder\s+)?#?(\d+)\s*(?:ko|number|wala|waale)?\b/i)
+    || raw.match(/\breminder\s+#?(\d+)\b/i);
+  const targetNumber = numMatch ? Number(numMatch[1]) : null;
+
+  return {
+    targetNumber: (Number.isInteger(targetNumber) && targetNumber >= 1) ? targetNumber : null,
+    offsetMinutes
+  };
+}
+
+/**
+ * Computes the new UTC timestamp when shifting a reminder by `offsetMinutes`.
+ * - For active pending reminders with remind_at in the future: shifts relative to original remind_at.
+ * - For already-fired ('sent'), 'snoozed', or past remind_at: shifts relative to `nowMs`.
+ * - Rejects results in the past (<= nowMs) with a clear English/Hinglish message.
+ */
+export function computeRelativeRescheduleMs(target, offsetMinutes, nowMs = Date.now()) {
+  const tz = target?.timezone || DEFAULT_TIMEZONE;
+  const originalMs = fromMysqlUtcDatetime(target?.remind_at);
+  const baseMs = (target?.status === 'pending' && Number.isFinite(originalMs) && originalMs > nowMs)
+    ? originalMs
+    : nowMs;
+  const newMs = baseMs + Number(offsetMinutes) * 60_000;
+  if (!Number.isFinite(newMs) || newMs <= nowMs) {
+    return {
+      error: `Naya time (${formatDateTimeIST(newMs, tz)}) past mein ja raha hai — please future ka time dein (jaise "10 min baad").`
+    };
+  }
+  return {
+    utcMs: newMs,
+    utcDatetime: toMysqlUtcDatetime(newMs),
+    timezone: tz,
+    formattedIst: formatDateTimeIST(newMs, tz)
+  };
+}
+
+/**
  * Reschedules an active reminder by ID (or number + origin) to a new future time.
  */
 export async function rescheduleReminder(db, userId, {
   reminderId = null,
   number = null,
-  remindAt,
+  remindAt = null,
+  relativeMinutes = null,
   timezone = DEFAULT_TIMEZONE,
   repeatRule = undefined,
   nowMs = Date.now(),
   ctx = {}
 } = {}) {
   if (!db || !userId) return { error: 'User and database context are required.' };
-
-  const tz = String(timezone || DEFAULT_TIMEZONE).trim() || DEFAULT_TIMEZONE;
-  const parsed = parseRemindAt(remindAt, tz, nowMs);
-  if (parsed.error) return { error: parsed.error };
 
   let normalizedRepeat = undefined;
   if (repeatRule !== undefined) {
@@ -618,9 +704,9 @@ export async function rescheduleReminder(db, userId, {
     if (origin.error) return { error: origin.error };
     const { clause, params: originParams } = buildOriginFilter(origin);
     const [rows] = await db.execute(
-      `SELECT id, title, remind_at, timezone
+      `SELECT id, title, remind_at, timezone, status
        FROM ai_reminders
-       WHERE id = ? AND user_id = ? AND status IN ('pending', 'snoozed') ${clause}
+       WHERE id = ? AND user_id = ? AND status IN ('pending', 'snoozed', 'sent') ${clause}
        LIMIT 1`,
       [Number(reminderId), userId, ...originParams]
     );
@@ -632,12 +718,25 @@ export async function rescheduleReminder(db, userId, {
     return { error: 'Please specify which reminder to reschedule (number or ID).' };
   }
 
+  const tz = String(timezone || target.timezone || DEFAULT_TIMEZONE).trim() || DEFAULT_TIMEZONE;
+  const relMins = Number.isFinite(Number(relativeMinutes)) && relativeMinutes !== null && relativeMinutes !== ''
+    ? Number(relativeMinutes)
+    : parseRelativeOffsetMinutes(remindAt);
+
+  let parsed;
+  if (relMins !== null) {
+    parsed = computeRelativeRescheduleMs({ ...target, timezone: tz }, relMins, nowMs);
+  } else {
+    parsed = parseRemindAt(remindAt, tz, nowMs);
+  }
+  if (parsed.error) return { error: parsed.error };
+
   const repeatSql = normalizedRepeat !== undefined ? ', repeat_rule = ?' : '';
   const repeatParams = normalizedRepeat !== undefined ? [normalizedRepeat] : [];
   const [upd] = await db.execute(
     `UPDATE ai_reminders
      SET remind_at = ?, timezone = ?, status = 'pending', claim_token = NULL, claimed_at = NULL, sent_at = NULL${repeatSql}
-     WHERE id = ? AND user_id = ? AND status IN ('pending', 'snoozed')`,
+     WHERE id = ? AND user_id = ? AND status IN ('pending', 'snoozed', 'sent')`,
     [parsed.utcDatetime, parsed.timezone, ...repeatParams, target.id, userId]
   );
   if (!upd || upd.affectedRows === 0) {
@@ -1141,6 +1240,7 @@ export function parseCancelNumberCommand(text) {
 export async function handleReminderChatCommand({
   db,
   userId,
+  conversationId = 0,
   activeAgentMode,
   isAdminCaller,
   pendingAction,
@@ -1160,6 +1260,88 @@ export async function handleReminderChatCommand({
   if (!trimmed) return { handled: false };
 
   const originCtx = { callerJid, callerPhone };
+
+  const relCmd = parseRelativeRescheduleCommand(trimmed);
+  if (relCmd) {
+    let target = null;
+    if (relCmd.targetNumber !== null) {
+      const listRes = await listActiveReminders(db, userId, originCtx);
+      if (listRes.error) return { handled: true, replyText: `⚠️ ${listRes.error}` };
+      target = (listRes.reminders || []).find(r => r.number === relCmd.targetNumber) || null;
+      if (!target) {
+        return { handled: true, replyText: `⚠️ Reminder #${relCmd.targetNumber} not found in this chat.` };
+      }
+    } else {
+      const origin = await resolveOriginRecipient(db, userId, originCtx);
+      if (origin.error) return { handled: true, replyText: `⚠️ ${origin.error}` };
+      const { clause, params: originParams } = buildOriginFilter(origin);
+      const [activeRows] = await db.execute(
+        `SELECT id, title, remind_at, timezone, status
+         FROM ai_reminders
+         WHERE user_id = ? AND status IN ('pending', 'snoozed') ${clause}
+         ORDER BY id DESC LIMIT 1`,
+        [userId, ...originParams]
+      );
+      target = activeRows?.[0] || null;
+      if (!target) {
+        const sixHoursAgoUtc = toMysqlUtcDatetime(nowMs - 6 * 60 * 60 * 1000);
+        const [sentRows] = await db.execute(
+          `SELECT id, title, remind_at, timezone, status
+           FROM ai_reminders
+           WHERE user_id = ? AND status = 'sent' AND sent_at >= ? ${clause}
+           ORDER BY sent_at DESC, id DESC LIMIT 1`,
+          [userId, sixHoursAgoUtc, ...originParams]
+        );
+        target = sentRows?.[0] || null;
+      }
+      if (!target) {
+        return { handled: true, replyText: '⚠️ No active or recent reminder found in this chat to reschedule.' };
+      }
+    }
+
+    const computed = computeRelativeRescheduleMs(target, relCmd.offsetMinutes, nowMs);
+    if (computed.error) {
+      return { handled: true, replyText: `⚠️ ${computed.error}` };
+    }
+
+    const convId = conversationId || 0;
+    const actionCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    const expiresAt = new Date(nowMs + 15 * 60 * 1000);
+    const previewSummary = `Reschedule reminder "${target.title}" to ${computed.formattedIst}`;
+    const stagedArgs = {
+      action: 'reschedule',
+      reminder_id: target.id,
+      remind_at: new Date(computed.utcMs).toISOString(),
+      timezone: computed.timezone
+    };
+
+    await db.execute(
+      `UPDATE ai_pending_actions
+       SET status = 'cancelled', updated_at = NOW()
+       WHERE user_id = ? AND conversation_id = ? AND tool_slug = 'reminders' AND status = 'pending'`,
+      [userId, convId]
+    );
+    await db.execute(
+      `INSERT INTO ai_pending_actions
+       (user_id, conversation_id, action_code, tool_slug, tool_arguments, preview_summary, status, expires_at)
+       VALUES (?, ?, ?, 'reminders', ?, ?, 'pending', ?)`,
+      [userId, convId, actionCode, JSON.stringify(stagedArgs), previewSummary, expiresAt]
+    );
+
+    const directReply = formatDirectToolReply({
+      staged: true,
+      requires_confirmation: true,
+      action_code: actionCode,
+      summary: previewSummary,
+      draft: { reminder_id: target.id, title: target.title, remind_at_ist: computed.formattedIst },
+      skip_followup_llm: true,
+      prompt: 'Please review this reminder. Reply "Yes" to confirm, or "Cancel" to discard.'
+    });
+    return {
+      handled: true,
+      replyText: directReply || `${previewSummary}\n\nPlease review this reminder. Reply "Yes" to confirm, or "Cancel" to discard.`
+    };
+  }
 
   if (isListRemindersCommand(trimmed)) {
     const res = await listActiveReminders(db, userId, originCtx);

@@ -1980,6 +1980,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                               const reminderCmd = await handleReminderChatCommand({
                                 db,
                                 userId,
+                                conversationId: conv.id,
                                 activeAgentMode,
                                 isAdminCaller,
                                 pendingAction,
