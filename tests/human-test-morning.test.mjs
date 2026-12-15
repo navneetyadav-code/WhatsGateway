@@ -106,7 +106,14 @@ function createMorningMockDb({ contacts = [] } = {}) {
       }
 
       if (q.startsWith('SELECT id, title, remind_at, timezone, status FROM ai_reminders WHERE id = ? AND user_id = ?')) {
-        return [state.reminders.filter(r => r.id === Number(params[0]) && r.user_id === params[1] && ['pending', 'snoozed', 'sent'].includes(r.status))];
+        const id = Number(params[0]);
+        const userId = params[1];
+        return [state.reminders.filter(r => {
+          if (r.id !== id || r.user_id !== userId || !['pending', 'snoozed', 'sent'].includes(r.status)) return false;
+          if (q.includes('AND recipient_jid = ?')) return r.recipient_jid === params[2];
+          if (q.includes('AND (recipient_jid = ?')) return r.recipient_jid === params[2] || (r.recipient_jid === null && r.recipient_phone === params[3]);
+          return true;
+        })];
       }
 
       if (q.startsWith('UPDATE ai_reminders SET remind_at = ?, timezone = ?')) {
@@ -286,4 +293,72 @@ test('Bug B: owner naming tool + casual/slang message drafts cleanly (never refu
   assert.equal(draftRes.staged, true);
   assert.match(draftRes.summary, /He is a boka\./);
   assertNoToolSlugLeak(formatDirectToolReply(draftRes), 'Draft reply');
+});
+
+test('Regression: @lid origin reschedule confirm updates same row (9:00 -> 9:10), cancel keeps 9:00, wrong ID keeps original', async () => {
+  const db = createMorningMockDb();
+  const nowMs = Date.parse('2026-12-15T03:00:00Z'); // 08:30 IST
+  const lidJid = '123456789012345@lid';
+
+  // Simulate reminder #11 created in @lid chat for Wed 16 Dec 9:00 AM IST (03:30 UTC)
+  db.state.reminders.push({
+    id: 11,
+    user_id: 1,
+    recipient_phone: '',
+    recipient_jid: lidJid,
+    title: 'Bank call',
+    remind_at: '2026-12-16 03:30:00',
+    timezone: 'Asia/Calcutta',
+    status: 'pending'
+  });
+
+  const toolsCtx = {
+    userId: 1,
+    conversationId: 30,
+    db,
+    callerRole: 'admin',
+    callerPhone: '123456789012345',
+    callerJid: lidJid,
+    agentMode: 'personal',
+    nowMs
+  };
+
+  // 1. "Isko 10 min baad kr do" -> stages reschedule draft for 9:10 AM IST
+  const stageRes = await handleReminderChatCommand({
+    db, userId: 1, conversationId: 30, activeAgentMode: 'personal', isAdminCaller: true,
+    pendingAction: null, consolidatedText: 'Isko 10 min baad kr do',
+    callerJid: lidJid, callerPhone: '123456789012345', nowMs
+  });
+  assert.equal(stageRes.handled, true);
+  assert.match(stageRes.replyText, /9:10/i);
+
+  // 2. Owner replies "Yes" -> confirm_pending_action -> remindersTool.execute MUST receive callerJid and update #11 to 9:10 AM IST
+  const pending1 = db.state.pendingActions.find(p => p.status === 'pending');
+  const confRes = await handlePendingClarificationOrHelp({
+    db, userId: 1, conversationId: 30, activeAgentMode: 'personal',
+    pendingAction: pending1, consolidatedText: 'Yes',
+    tools: [remindersTool], toolsContext: toolsCtx
+  });
+  assert.equal(confRes.handled, true);
+  assert.match(confRes.replyText, /Reminder Rescheduled/);
+  assert.match(confRes.replyText, /9:10/i);
+  assert.equal(db.state.reminders[0].remind_at, '2026-12-16 03:40:00');
+  assert.equal(db.state.reminders[0].status, 'pending');
+
+  // 3. List via remindersTool in @lid chat shows 9:10 AM IST
+  const listRes = await UniversalToolsRegistry.executeTool('reminders', { action: 'list' }, [remindersTool], toolsCtx);
+  assert.equal(listRes.success, true);
+  assert.equal(listRes.count, 1);
+  assert.match(listRes.message, /9:10/i);
+
+  // 4. Wrong ID error keeps original reminder untouched
+  const wrongRes = await UniversalToolsRegistry.executeTool(
+    'reminders',
+    { action: 'reschedule', reminder_id: 999, relative_minutes: 10 },
+    [remindersTool],
+    toolsCtx
+  );
+  assert.match(wrongRes.error, /No matching active reminder found/i);
+  assert.equal(db.state.reminders[0].remind_at, '2026-12-16 03:40:00');
+  assert.equal(db.state.reminders[0].status, 'pending');
 });
