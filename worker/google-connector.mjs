@@ -154,65 +154,101 @@ export async function getValidGoogleAccessToken(db, userId, { fetchImpl = fetch,
   if (!needsRefresh) {
     return { accessToken, connectedEmail: row.connected_email || null };
   }
+  return refreshGoogleAccessTokenLocked(db, userId, row, { fetchImpl, nowMs });
+}
 
-  let refreshToken = '';
-  let clientId = '';
-  let clientSecret = '';
-  try {
-    refreshToken = row.refresh_token_enc ? decryptCredential(row.refresh_token_enc) : '';
-    clientId = row.client_id_enc ? decryptCredential(row.client_id_enc) : '';
-    clientSecret = row.client_secret_enc ? decryptCredential(row.client_secret_enc) : '';
-  } catch {
-    refreshToken = '';
+const tokenRefreshInFlight = new Map();
+
+async function refreshGoogleAccessTokenLocked(db, userId, row, { fetchImpl = fetch, nowMs = Date.now() } = {}) {
+  const key = String(userId);
+  if (tokenRefreshInFlight.has(key)) {
+    return tokenRefreshInFlight.get(key);
   }
+  const p = (async () => {
+    let refreshToken = '';
+    let clientId = '';
+    let clientSecret = '';
+    try {
+      refreshToken = row.refresh_token_enc ? decryptCredential(row.refresh_token_enc) : '';
+      clientId = row.client_id_enc ? decryptCredential(row.client_id_enc) : '';
+      clientSecret = row.client_secret_enc ? decryptCredential(row.client_secret_enc) : '';
+    } catch {
+      refreshToken = '';
+    }
 
-  if (!refreshToken || !clientId || !clientSecret) {
-    await markConnectorStatus(db, userId, 'expired', 'Refresh token or OAuth client credentials missing. Reconnect Google.');
-    return { error: 'Google access token expired and cannot be refreshed. Please reconnect your Google account from the Connectors page.' };
-  }
+    if (!refreshToken || !clientId || !clientSecret) {
+      await markConnectorStatus(db, userId, 'expired', 'Refresh token or OAuth client credentials missing. Reconnect Google.');
+      return { error: 'Google access token expired and cannot be refreshed. Please reconnect your Google account from the Connectors page.' };
+    }
 
-  const body = new URLSearchParams({
-    client_id: clientId,
-    client_secret: clientSecret,
-    refresh_token: refreshToken,
-    grant_type: 'refresh_token',
-  });
-
-  let resp;
-  let data = {};
-  try {
-    resp = await fetchImpl(GOOGLE_TOKEN_ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: body.toString(),
+    const body = new URLSearchParams({
+      client_id: clientId,
+      client_secret: clientSecret,
+      refresh_token: refreshToken,
+      grant_type: 'refresh_token',
     });
-    data = await resp.json().catch(() => ({}));
-  } catch (err) {
-    return { error: `Failed to refresh Google access token: ${err.message}` };
+
+    let resp;
+    let data = {};
+    try {
+      resp = await fetchImpl(GOOGLE_TOKEN_ENDPOINT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString(),
+      });
+      data = await resp.json().catch(() => ({}));
+    } catch (err) {
+      return { error: `Failed to refresh Google access token: ${err.message}` };
+    }
+
+    if (!resp.ok || !data.access_token) {
+      const errCode = String(data.error || '').toLowerCase();
+      const isRevoked = errCode === 'invalid_grant' || resp.status === 400 || resp.status === 401;
+      const nextStatus = isRevoked ? 'revoked' : 'expired';
+      const msg = data.error_description || data.error || `HTTP ${resp.status}`;
+      await markConnectorStatus(db, userId, nextStatus, msg);
+      return { error: 'Google authorization expired or was revoked. Please reconnect your Google account from the Connectors page.' };
+    }
+
+    const newAccessEnc = encryptCredential(String(data.access_token));
+    const newRefreshEnc = data.refresh_token ? encryptCredential(String(data.refresh_token)) : row.refresh_token_enc;
+    const expiresIn = Math.max(60, Number(data.expires_in || 3600));
+    const nextExpiryUtc = toMysqlUtcDatetime(nowMs + expiresIn * 1000);
+
+    await db.execute(
+      `UPDATE user_oauth_connectors
+       SET access_token_enc = ?, refresh_token_enc = ?, token_expires_at = ?, status = 'connected', last_error = NULL, updated_at = NOW()
+       WHERE user_id = ? AND provider = 'google'`,
+      [newAccessEnc, newRefreshEnc, nextExpiryUtc, userId]
+    );
+
+    return { accessToken: String(data.access_token), connectedEmail: row.connected_email || null };
+  })();
+
+  tokenRefreshInFlight.set(key, p);
+  try {
+    return await p;
+  } finally {
+    tokenRefreshInFlight.delete(key);
   }
+}
 
-  if (!resp.ok || !data.access_token) {
-    const errCode = String(data.error || '').toLowerCase();
-    const isRevoked = errCode === 'invalid_grant' || resp.status === 400 || resp.status === 401;
-    const nextStatus = isRevoked ? 'revoked' : 'expired';
-    const msg = data.error_description || data.error || `HTTP ${resp.status}`;
-    await markConnectorStatus(db, userId, nextStatus, msg);
-    return { error: 'Google authorization expired or was revoked. Please reconnect your Google account from the Connectors page.' };
+export async function handleGmailApiAuthOrQuotaError(db, userId, resp, contextLabel = 'Gmail API') {
+  if (!resp || (resp.status !== 401 && resp.status !== 403)) return null;
+  if (resp.status === 401) {
+    await markConnectorStatus(db, userId, 'revoked', `${contextLabel} returned HTTP 401`);
+    return { error: `Google ${contextLabel} access was revoked or expired. Please reconnect your Google account from the Connectors page.` };
   }
-
-  const newAccessEnc = encryptCredential(String(data.access_token));
-  const newRefreshEnc = data.refresh_token ? encryptCredential(String(data.refresh_token)) : row.refresh_token_enc;
-  const expiresIn = Math.max(60, Number(data.expires_in || 3600));
-  const nextExpiryUtc = toMysqlUtcDatetime(nowMs + expiresIn * 1000);
-
-  await db.execute(
-    `UPDATE user_oauth_connectors
-     SET access_token_enc = ?, refresh_token_enc = ?, token_expires_at = ?, status = 'connected', last_error = NULL, updated_at = NOW()
-     WHERE user_id = ? AND provider = 'google'`,
-    [newAccessEnc, newRefreshEnc, nextExpiryUtc, userId]
-  );
-
-  return { accessToken: String(data.access_token), connectedEmail: row.connected_email || null };
+  const errBody = await resp.json().catch(() => ({}));
+  const reason = String(errBody?.error?.errors?.[0]?.reason || errBody?.error?.status || errBody?.error?.message || '').toLowerCase();
+  if (/ratelimit|userratelimit|quotaexceeded|dailylimit/.test(reason)) {
+    return { error: 'Google Gmail rate limit reached. Please try again in a moment.' };
+  }
+  if (/insufficientpermissions|scope_insufficient|insufficient/.test(reason)) {
+    return { error: 'Google Gmail permission scope missing. Please reconnect Google with the required permission on the Connectors page.' };
+  }
+  await markConnectorStatus(db, userId, 'revoked', `${contextLabel} returned HTTP 403`);
+  return { error: `Google ${contextLabel} access was revoked or denied. Please reconnect your Google account from the Connectors page.` };
 }
 
 function getHeader(headers = [], name) {
@@ -330,10 +366,8 @@ export async function gmailSearchMessages(db, userId, {
     return { error: `Gmail search request failed: ${err.message}` };
   }
 
-  if (listResp.status === 401 || listResp.status === 403) {
-    await markConnectorStatus(db, userId, 'revoked', `Gmail API returned HTTP ${listResp.status}`);
-    return { error: 'Google Gmail access was revoked or denied. Please reconnect your Google account from the Connectors page.' };
-  }
+  const authErr = await handleGmailApiAuthOrQuotaError(db, userId, listResp, 'Gmail');
+  if (authErr) return authErr;
   if (!listResp.ok) {
     return { error: `Gmail search failed with HTTP ${listResp.status}.` };
   }
@@ -408,10 +442,8 @@ export async function gmailReadMessage(db, userId, {
     return { error: `Gmail read request failed: ${err.message}` };
   }
 
-  if (resp.status === 401 || resp.status === 403) {
-    await markConnectorStatus(db, userId, 'revoked', `Gmail API returned HTTP ${resp.status}`);
-    return { error: 'Google Gmail access was revoked or denied. Please reconnect your Google account from the Connectors page.' };
-  }
+  const authErr = await handleGmailApiAuthOrQuotaError(db, userId, resp, 'Gmail');
+  if (authErr) return authErr;
   if (resp.status === 404) {
     return { error: `Email "${id}" was not found.` };
   }
@@ -510,10 +542,8 @@ export async function gmailSendMessage(db, userId, {
     return { error: `Gmail send request failed: ${err.message}` };
   }
 
-  if (resp.status === 401 || resp.status === 403) {
-    await markConnectorStatus(db, userId, 'revoked', `Gmail send API returned HTTP ${resp.status}`);
-    return { error: 'Google Gmail send access was revoked or denied. Please reconnect your Google account from the Connectors page.' };
-  }
+  const authErr = await handleGmailApiAuthOrQuotaError(db, userId, resp, 'Gmail send');
+  if (authErr) return authErr;
   if (!resp.ok) {
     const errData = await resp.json().catch(() => ({}));
     const errMsg = errData?.error?.message || `HTTP ${resp.status}`;

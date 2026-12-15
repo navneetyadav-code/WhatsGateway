@@ -442,7 +442,7 @@ export async function evaluateEmailRulesForUser(db, userId, {
   let appliedActions = 0;
 
   try {
-    const listResp = await fetchImpl(`${GMAIL_API_BASE}/messages?maxResults=15&q=${encodeURIComponent('in:inbox newer_than:1d')}`, {
+    const listResp = await fetchImpl(`${GMAIL_API_BASE}/messages?maxResults=50&q=${encodeURIComponent('in:inbox newer_than:1d')}`, {
       headers: { Authorization: `Bearer ${auth.accessToken}` },
       signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(15000) : undefined,
     });
@@ -450,7 +450,7 @@ export async function evaluateEmailRulesForUser(db, userId, {
       throw new Error(`Gmail list failed with HTTP ${listResp.status}`);
     }
     const listData = await listResp.json().catch(() => ({}));
-    const refs = Array.isArray(listData.messages) ? listData.messages.slice(0, 15) : [];
+    const refs = Array.isArray(listData.messages) ? listData.messages.slice(0, 50) : [];
 
     for (const ref of refs) {
       const msgId = String(ref?.id || '').trim();
@@ -477,9 +477,10 @@ export async function evaluateEmailRulesForUser(db, userId, {
 
       for (const rule of activeRules) {
         const [seen] = await db.execute(
-          `SELECT id FROM ai_email_rule_audit_log WHERE rule_id = ? AND gmail_message_id = ? LIMIT 1`,
+          `SELECT id FROM ai_email_rule_audit_log WHERE rule_id = ? AND gmail_message_id = ? AND status != 'failed' LIMIT 1`,
           [rule.id, msgId]
         );
+        // Flaw 34: Retry previously failed rule actions instead of permanently skipping them
         if (seen && seen.length > 0) continue;
 
         const patRes = matchRulePatterns(emailMeta, rule.include_patterns, rule.exclude_patterns);
@@ -509,60 +510,64 @@ export async function evaluateEmailRulesForUser(db, userId, {
         }
 
         matched += 1;
+        const actionsList = String(rule.action_type || '').split(',').map((s) => s.trim()).filter(Boolean);
         let auditStatus = 'applied';
         let detail = `${rule.action_type}${rule.action_value ? `:${rule.action_value}` : ''}`;
 
         try {
-          if (['archive', 'mark_read', 'star', 'important', 'label'].includes(rule.action_type) && !hasModify) {
+          const needsModify = actionsList.some((a) => ['archive', 'mark_read', 'star', 'important', 'label'].includes(a));
+          if (needsModify && !hasModify) {
             throw new Error('Google Gmail modify scope not granted. Reconnect Google on Connectors page.');
           }
-          if (rule.action_type === 'archive') {
-            await modifyGmailLabels(auth.accessToken, msgId, { removeLabelIds: ['INBOX'], fetchImpl });
-          } else if (rule.action_type === 'mark_read') {
-            await modifyGmailLabels(auth.accessToken, msgId, { removeLabelIds: ['UNREAD'], fetchImpl });
-          } else if (rule.action_type === 'star') {
-            await modifyGmailLabels(auth.accessToken, msgId, { addLabelIds: ['STARRED'], fetchImpl });
-          } else if (rule.action_type === 'important') {
-            await modifyGmailLabels(auth.accessToken, msgId, { addLabelIds: ['IMPORTANT'], fetchImpl });
-          } else if (rule.action_type === 'label') {
-            const labelId = await ensureGmailLabelId(auth.accessToken, rule.action_value, { fetchImpl });
-            await modifyGmailLabels(auth.accessToken, msgId, { addLabelIds: [labelId], fetchImpl });
-          } else if (rule.action_type === 'draft_reply') {
-            const toMatch = (emailMeta.replyTo || emailMeta.from).match(/[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}/);
-            const toAddr = toMatch ? toMatch[0] : '';
-            if (!toAddr) throw new Error('Could not determine sender email for draft reply.');
-            const draftBody = rule.action_value || `Thank you for your email regarding "${emailMeta.subject}".`;
-            const draftSubject = deriveEmailSubject(draftBody, `Re: ${emailMeta.subject}`);
-            const actionCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-            const expiresAt = getPendingActionExpiresAt(nowMs);
-            const previewSummary = `Send Gmail to ${toAddr}\nSubject: "${draftSubject}"\nMessage: "${draftBody.slice(0, 200)}"`;
-            await db.execute(
-              `INSERT INTO ai_pending_actions
-               (user_id, conversation_id, action_code, tool_slug, tool_arguments, preview_summary, status, expires_at)
-               VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)`,
-              [userId, conversationId || 0, actionCode, 'gmail_send', JSON.stringify({ to: toAddr, subject: draftSubject, body: draftBody }), previewSummary, expiresAt]
-            );
-            auditStatus = 'drafted';
-            detail = `Staged draft reply (${actionCode}) to ${toAddr}`;
-            if (recipient) {
-              await queueOwnerMessage(
-                db,
-                userId,
-                recipient,
-                `✉️ *Rule Draft Ready* ("${rule.name}")\n${previewSummary}\n\nReply *Yes* to send, or *Cancel* to discard.`,
-                { sendReplyFn, triggerQueue }
+          for (const act of actionsList) {
+            if (act === 'archive') {
+              await modifyGmailLabels(auth.accessToken, msgId, { removeLabelIds: ['INBOX'], fetchImpl });
+            } else if (act === 'mark_read') {
+              await modifyGmailLabels(auth.accessToken, msgId, { removeLabelIds: ['UNREAD'], fetchImpl });
+            } else if (act === 'star') {
+              await modifyGmailLabels(auth.accessToken, msgId, { addLabelIds: ['STARRED'], fetchImpl });
+            } else if (act === 'important') {
+              await modifyGmailLabels(auth.accessToken, msgId, { addLabelIds: ['IMPORTANT'], fetchImpl });
+            } else if (act === 'label') {
+              const labelId = await ensureGmailLabelId(auth.accessToken, rule.action_value, { fetchImpl });
+              await modifyGmailLabels(auth.accessToken, msgId, { addLabelIds: [labelId], fetchImpl });
+            } else if (act === 'draft_reply') {
+              const toMatch = (emailMeta.replyTo || emailMeta.from).match(/[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}/);
+              const toAddr = toMatch ? toMatch[0] : '';
+              if (!toAddr) throw new Error('Could not determine sender email for draft reply.');
+              const draftBody = rule.action_value || `Thank you for your email regarding "${emailMeta.subject}".`;
+              const draftSubject = deriveEmailSubject(draftBody, `Re: ${emailMeta.subject}`);
+              const actionCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+              const expiresAt = getPendingActionExpiresAt(nowMs);
+              const previewSummary = `Send Gmail to ${toAddr}\nSubject: "${draftSubject}"\nMessage: "${draftBody.slice(0, 200)}"`;
+              await db.execute(
+                `INSERT INTO ai_pending_actions
+                 (user_id, conversation_id, action_code, tool_slug, tool_arguments, preview_summary, status, expires_at)
+                 VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)`,
+                [userId, conversationId || 0, actionCode, 'gmail_send', JSON.stringify({ to: toAddr, subject: draftSubject, body: draftBody }), previewSummary, expiresAt]
               );
-            }
-          } else if (rule.action_type === 'notify_owner') {
-            auditStatus = 'notified';
-            if (recipient) {
-              await queueOwnerMessage(
-                db,
-                userId,
-                recipient,
-                `🔔 *Email Rule Alert* ("${rule.name}")\nFrom: ${emailMeta.from}\nSubject: ${emailMeta.subject}`,
-                { sendReplyFn, triggerQueue }
-              );
+              auditStatus = 'drafted';
+              detail = `Staged draft reply (${actionCode}) to ${toAddr}`;
+              if (recipient) {
+                await queueOwnerMessage(
+                  db,
+                  userId,
+                  recipient,
+                  `✉️ *Rule Draft Ready* ("${rule.name}")\n${previewSummary}\n\nReply *Yes* to send, or *Cancel* to discard.`,
+                  { sendReplyFn, triggerQueue }
+                );
+              }
+            } else if (act === 'notify_owner') {
+              if (auditStatus === 'applied') auditStatus = 'notified';
+              if (recipient) {
+                await queueOwnerMessage(
+                  db,
+                  userId,
+                  recipient,
+                  `🔔 *Email Rule Alert* ("${rule.name}")\nFrom: ${emailMeta.from}\nSubject: ${emailMeta.subject}`,
+                  { sendReplyFn, triggerQueue }
+                );
+              }
             }
           }
 
@@ -570,7 +575,8 @@ export async function evaluateEmailRulesForUser(db, userId, {
           await db.execute(
             `INSERT INTO ai_email_rule_audit_log
              (user_id, rule_id, gmail_message_id, sender, subject, action_type, status, detail)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE status = VALUES(status), detail = VALUES(detail)`,
             [userId, rule.id, msgId, emailMeta.from.slice(0, 255), emailMeta.subject.slice(0, 255), rule.action_type, auditStatus, detail.slice(0, 490)]
           );
           await db.execute(
@@ -581,7 +587,8 @@ export async function evaluateEmailRulesForUser(db, userId, {
           await db.execute(
             `INSERT INTO ai_email_rule_audit_log
              (user_id, rule_id, gmail_message_id, sender, subject, action_type, status, detail)
-             VALUES (?, ?, ?, ?, ?, ?, 'failed', ?)`,
+             VALUES (?, ?, ?, ?, ?, ?, 'failed', ?)
+             ON DUPLICATE KEY UPDATE status = 'failed', detail = VALUES(detail)`,
             [userId, rule.id, msgId, emailMeta.from.slice(0, 255), emailMeta.subject.slice(0, 255), rule.action_type, String(actErr?.message || 'Failed').slice(0, 490)]
           );
         }
