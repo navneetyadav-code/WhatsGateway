@@ -745,15 +745,22 @@ test('Connectors Phase 1 Digest Status: deterministic Hinglish status query (non
   assert.equal(supStatus.handled, false);
 });
 
-test('Connectors Phase 1 Digest Format & Open: entity decode, duplicate grouping (xN), category sections, stable numbering, open by number/keyword & ambiguous list', async () => {
+test('Connectors Phase 1 Digest Format & Open: entity decode, duplicate grouping (xN) with differing suffixes, overflow numbering + aur dikhao, boilerplate strip, open by number/keyword & ambiguous list', async () => {
   const { messages, numberedItems } = buildFormattedDigest({
     items: [
-      { id: 'gh_1', from: 'GitHub <notifications@github.com>', subject: 'CI Quality &amp; Security #101', category: 'updates', summary: 'Workflow failed &amp; needs check' },
-      { id: 'gh_2', from: 'GitHub <notifications@github.com>', subject: 'CI Quality &amp; Security #102', category: 'updates', summary: 'Workflow failed &amp; needs check' },
+      { id: 'gh_1', from: 'Navneet Kumar Yadav <notifications@github.com>', subject: '[navneetyadav-code/WhatsGateway] Run failed: CI Quality, Security &amp; Build - private-deploy (545b701)', category: 'updates', summary: 'CI Quality failed on Node job. — Reply to this email directly, view it on GitHub or unsubscribe.' },
+      { id: 'gh_2', from: 'Navneet Kumar Yadav <notifications@github.com>', subject: '[navneetyadav-code/WhatsGateway] Run failed: CI Quality, Security &amp; Build - private-deploy (bef1a0a)', category: 'updates', summary: 'CI Quality failed on Node job. — Reply to this email directly, view it on GitHub or unsubscribe.' },
+      { id: 'gh_3', from: 'Navneet Kumar Yadav <notifications@github.com>', subject: '[navneetyadav-code/WhatsGateway] Run failed: CI Quality, Security &amp; Build - private-deploy (ea1ae69)', category: 'updates', summary: 'CI Quality failed on Node job.' },
+      { id: 'gh_4', from: 'Navneet Kumar Yadav <notifications@github.com>', subject: '[navneetyadav-code/WhatsGateway] Run failed: CI Quality, Security &amp; Build - private-deploy (38fab6f)', category: 'updates', summary: 'CI Quality failed on Node job.' },
+      { id: 'u_1', from: 'Vercel <notifications@vercel.com>', subject: 'Deployment ready', category: 'updates', summary: 'Preview deployed' },
+      { id: 'u_2', from: 'Render <no-reply@render.com>', subject: 'Deploy succeeded', category: 'updates', summary: 'Service live' },
+      { id: 'u_3', from: 'Sentry <noreply@sentry.io>', subject: 'Weekly digest', category: 'updates', summary: 'Zero new errors' },
+      { id: 'u_4', from: 'Cloudflare <noreply@cloudflare.com>', subject: 'Analytics report', category: 'updates', summary: 'Traffic report ready' },
+      { id: 'u_5', from: 'Stripe <notifications@stripe.com>', subject: 'Payout scheduled', category: 'updates', summary: 'Payout on Friday' },
       { id: 'p_1', from: 'Shivam &lt;shivam@example.com&gt;', subject: 'Lunch &amp; Catchup', category: 'personal', summary: 'Asking about 2 PM meeting' },
       { id: 'imp_1', from: 'Bank Alert <alerts@bank.example.com>', subject: 'Statement Ready', category: 'important', summary: 'Review statement before Friday' }
     ],
-    totalFetched: 6,
+    totalFetched: 13,
     promoSpamCount: 2,
     maxPerGroup: 5,
     maxCharsPerMsg: 1400
@@ -765,9 +772,12 @@ test('Connectors Phase 1 Digest Format & Open: entity decode, duplicate grouping
   assert.match(joined, /Personal/);
   assert.match(joined, /Updates/);
   assert.match(joined, /Newsletters & Promo\*: 2 skipped/);
-  assert.match(joined, /×2/);
+  assert.match(joined, /×4/);
+  assert.doesNotMatch(joined, /Reply to this email directly/i);
   assert.doesNotMatch(joined, /&amp;|&lt;|&gt;/);
-  assert.equal(numberedItems.length, 3); // 2 GitHub grouped into 1 + Personal + Important
+  // 4 GitHub duplicates grouped into 1 + 5 other updates + 1 personal + 1 important = 8 total numbered items (including +1 overflow)
+  assert.equal(numberedItems.length, 8);
+  assert.match(joined, /\+1 more \(#8/);
 
   // Persist items in mock DB and test opening by number, keyword, and ambiguous keyword
   const db = createConnectorsMockDb({ connectorRow: makeConnectedRow() });
@@ -816,4 +826,13 @@ test('Connectors Phase 1 Digest Format & Open: entity decode, duplicate grouping
   assert.match(ambig.replyText, /2 mails mile/);
   assert.match(ambig.replyText, /2\. \*GitHub\*/);
   assert.match(ambig.replyText, /3\. \*GitHub\*/);
+
+  // "aur dikhao" lists all saved numbered items
+  const moreRes = await handleOpenDigestEmailCommand({
+    db, userId: 1, activeAgentMode: 'personal', isAdminCaller: true,
+    consolidatedText: 'aur dikhao', fetchImpl: mockFetch
+  });
+  assert.equal(moreRes.handled, true);
+  assert.match(moreRes.replyText, /All Summary Mails \(3\)/);
+  assert.match(moreRes.replyText, /1\. \*Bank Alert\*/);
 });

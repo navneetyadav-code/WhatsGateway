@@ -133,11 +133,27 @@ export async function mapWithConcurrency(items, limit, workerFn) {
   return results;
 }
 
+export function stripEmailBoilerplate(raw) {
+  let s = decodeHtmlEntities(String(raw || ''));
+  const cutPatterns = [
+    /—\s*Reply to this email directly[\s\S]*/i,
+    /Reply to this email directly,?\s*view it on GitHub[\s\S]*/i,
+    /You are receiving this because[\s\S]*/i,
+    /Manage your (?:email )?notifications?[\s\S]*/i,
+    /To unsubscribe[\s\S]*/i,
+    /Click here to unsubscribe[\s\S]*/i,
+    /View (?:this email )?in (?:your )?browser[\s\S]*/i,
+    /\r?\n--\s*\r?\n[\s\S]*/,
+    /\r?\nOn .{10,80} wrote:\s*\r?\n[\s\S]*/i,
+  ];
+  for (const re of cutPatterns) {
+    s = s.replace(re, ' ');
+  }
+  return s.replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+}
+
 function cleanDigestText(raw, maxLen = 220) {
-  let s = decodeHtmlEntities(String(raw || ''))
-    .replace(/[\r\n\t]+/g, ' ')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
+  let s = stripEmailBoilerplate(raw);
   if (!s) return '';
   if (s.length <= maxLen) return s;
   const sliced = s.slice(0, maxLen - 1);
@@ -159,12 +175,15 @@ export function extractSenderDisplayName(rawFrom) {
 }
 
 function normalizeSubjectForGrouping(subject) {
-  return decodeHtmlEntities(String(subject || ''))
+  const clean = decodeHtmlEntities(String(subject || ''))
+    .replace(/\[[^\]]+\]/g, ' ')
+    .replace(/\([^)]*\)/g, ' ')
     .replace(/#\d+/g, '')
-    .replace(/\(\s*(?:run|build|attempt)\s*#?\d+\s*\)/gi, '')
+    .replace(/\b[0-9a-f]{7,40}\b/gi, '')
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
+  return clean.slice(0, 48).trim();
 }
 
 export function groupDuplicateDigestItems(items = []) {
@@ -320,7 +339,7 @@ export function buildFormattedDigest({
   const addSection = (title, list) => {
     if (!list.length) return;
     const shown = list.slice(0, maxPerGroup);
-    const overflow = list.length - shown.length;
+    const hidden = list.slice(maxPerGroup);
     const sectionItems = [];
     for (const it of shown) {
       const num = nextNum++;
@@ -335,8 +354,21 @@ export function buildFormattedDigest({
       const cleanSum = cleanDigestText(it.summary || it.shortSubject, 180);
       sectionItems.push(`${num}. *${it.senderName}* — ${it.shortSubject}${dupBadge}\n   ${cleanSum}`);
     }
-    if (overflow > 0) {
-      sectionItems.push(`_+${overflow} more_`);
+    if (hidden.length > 0) {
+      const firstHiddenNum = nextNum;
+      for (const it of hidden) {
+        const num = nextNum++;
+        numberedItems.push({
+          number: num,
+          id: it.id,
+          sender: it.senderName || extractSenderDisplayName(it.from),
+          subject: it.shortSubject || cleanDigestText(it.subject, 72),
+          category: it.category || 'updates',
+        });
+      }
+      const lastHiddenNum = nextNum - 1;
+      const rangeStr = firstHiddenNum === lastHiddenNum ? `#${firstHiddenNum}` : `#${firstHiddenNum}–#${lastHiddenNum}`;
+      sectionItems.push(`_+${hidden.length} more (${rangeStr} — reply "aur dikhao" or "<number> wala mail padho")_`);
     }
     blocks.push(`${title} (${list.length})\n${sectionItems[0]}`);
     for (let i = 1; i < sectionItems.length; i += 1) {
@@ -837,18 +869,22 @@ export function parseOpenDigestEmailCommand(text) {
   const raw = String(text || '').trim();
   if (!raw) return null;
 
+  if (/^(?:aur\s+dikhao|baaki\s+(?:mails?\s+)?dikhao|more\s+mails?|show\s+more\s+mails?|next\s+mails?)$/i.test(raw)) {
+    return { showMore: true, number: null, keyword: null };
+  }
+
   const numMatch = raw.match(/^(?:mail|email)?\s*#?(\d+)\s*(?:number|wala|waala|no\.?)?\s*(?:mail|email)?\s*(?:pura\s+)?(?:padho|padh|kholo|open|read|dikhao|batao)(?:\s+do)?$/i)
     || raw.match(/^(?:read|open|show)\s+(?:mail|email)\s*#?(\d+)$/i);
   if (numMatch) {
     const n = Number(numMatch[1]);
-    if (Number.isInteger(n) && n >= 1) return { number: n, keyword: null };
+    if (Number.isInteger(n) && n >= 1) return { showMore: false, number: n, keyword: null };
   }
 
   const kwMatch = raw.match(/^(.+?)\s+(?:ka|ke|ki|wala|waala)\s+(?:e?mail)\s+(?:pura\s+)?(?:padho|padh|kholo|open|read|dikhao)(?:\s+do)?$/i);
   if (kwMatch) {
     const kw = String(kwMatch[1] || '').replace(/^(?:mere|my|that|woh|wo)\s+/i, '').trim();
     if (kw && kw.length >= 2 && !/^\d+$/.test(kw)) {
-      return { number: null, keyword: kw };
+      return { showMore: false, number: null, keyword: kw };
     }
   }
 
@@ -856,7 +892,7 @@ export function parseOpenDigestEmailCommand(text) {
 }
 
 /**
- * Opens a full email from the latest saved digest by number or sender/subject keyword.
+ * Opens a full email from the latest saved digest by number, keyword, or "aur dikhao" list.
  * Returns numbered disambiguation list if keyword matches multiple items (never guesses).
  */
 export async function handleOpenDigestEmailCommand({
@@ -897,6 +933,15 @@ export async function handleOpenDigestEmailCommand({
     return {
       handled: true,
       replyText: '📭 Abhi koi recent mail summary saved nahi hai. Pehle *"aaj ke mails ka summary do"* bolein.',
+    };
+  }
+
+  if (cmd.showMore) {
+    const lines = items.slice(0, 30).map((m) => `${m.item_number}. *${m.sender}* — ${m.subject}`);
+    const extra = items.length > 30 ? `\n_+${items.length - 30} more (say "<number> wala mail padho" for any number 1–${items.length})_` : '';
+    return {
+      handled: true,
+      replyText: `📋 *All Summary Mails (${items.length})*\n${lines.join('\n')}${extra}\n\nKisi bhi mail ko padhne ke liye bolein: *"${items[0].item_number} wala mail pura padho"*`,
     };
   }
 
