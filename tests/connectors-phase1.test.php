@@ -66,4 +66,42 @@ $viewSrc = (string) file_get_contents(dirname(__DIR__) . '/src/pages/dashboard/c
 test_assert(str_contains($viewSrc, '7 days'), 'Connectors page must warn about 7-day Testing mode refresh token expiry');
 test_assert(str_contains($viewSrc, 'Google Calendar'), 'Connectors page must show Calendar sub-status inside Google card');
 
+// 6. Dashboard page-load regression test: connectors.data.php + connectors.php must work with $user (no pre-defined $userId)
+$pageLoadErrors = [];
+set_error_handler(static function (int $severity, string $message, string $file, int $line) use (&$pageLoadErrors): bool {
+    $pageLoadErrors[] = "{$message} ({$file}:{$line})";
+    return true;
+});
+try {
+    $pdo = new PDO('sqlite::memory:');
+    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    $pdo->exec('CREATE TABLE user_oauth_connectors (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        provider TEXT NOT NULL,
+        client_id_enc TEXT NULL,
+        client_secret_enc TEXT NULL,
+        access_token_enc TEXT NULL,
+        refresh_token_enc TEXT NULL,
+        token_expires_at TEXT NULL,
+        scopes TEXT NULL,
+        connected_email TEXT NULL,
+        status TEXT NOT NULL DEFAULT "not_configured",
+        last_error TEXT NULL,
+        created_at TEXT NULL,
+        updated_at TEXT NULL
+    )');
+    $user = ['id' => 42, 'email' => 'owner@example.com'];
+    // Intentionally do NOT define $userId to replicate src/pages/dashboard.php context
+    require dirname(__DIR__) . '/src/data/dashboard/connectors.data.php';
+    ob_start();
+    require dirname(__DIR__) . '/src/pages/dashboard/connectors.php';
+    $renderedHtml = (string) ob_get_clean();
+} finally {
+    restore_error_handler();
+}
+test_assert($pageLoadErrors === [], 'Connectors dashboard page load must emit zero warnings/notices: ' . implode('; ', $pageLoadErrors));
+test_assert(str_contains($renderedHtml, 'Setup Required'), 'Rendered Connectors page must show Setup Required badge');
+test_assert(str_contains($renderedHtml, 'Google OAuth Client ID'), 'Rendered Connectors page must render OAuth config form');
+
 echo "All Connectors Phase 0+1 PHP tests passed!\n";
