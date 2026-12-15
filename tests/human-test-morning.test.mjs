@@ -36,6 +36,13 @@ function createMorningMockDb({ contacts = [] } = {}) {
         return [state.contacts.filter(c => c.user_id === userId && c.name.toLowerCase().includes(term))];
       }
 
+      if (q.startsWith('UPDATE ai_pending_actions SET status = "cancelled"')) {
+        const [userId, actionCode] = params;
+        const row = state.pendingActions.find(p => p.user_id === userId && p.action_code === actionCode && p.status === 'pending');
+        if (!row) return [{ affectedRows: 0 }];
+        row.status = 'cancelled';
+        return [{ affectedRows: 1 }];
+      }
       if (q.startsWith("UPDATE ai_pending_actions SET status = 'cancelled'")) {
         const [userId, convId] = params;
         for (const p of state.pendingActions) {
@@ -105,7 +112,28 @@ function createMorningMockDb({ contacts = [] } = {}) {
           .sort((a, b) => a.remind_at.localeCompare(b.remind_at) || a.id - b.id)];
       }
 
-      if (q.startsWith('SELECT id, title, remind_at, timezone, status FROM ai_reminders WHERE id = ? AND user_id = ?')) {
+      if (q.startsWith('INSERT INTO ai_reminders')) {
+        const [userId, convId, phone, jid, title, message, remindAt, tz, repeatRule, actionType, actionPayload] = params;
+        const row = {
+          id: state.reminders.length ? Math.max(...state.reminders.map(r => r.id)) + 1 : 1,
+          user_id: userId,
+          conversation_id: convId,
+          recipient_phone: phone,
+          recipient_jid: jid,
+          title,
+          message,
+          remind_at: remindAt,
+          timezone: tz,
+          repeat_rule: repeatRule,
+          action_type: actionType,
+          action_payload: actionPayload,
+          status: 'pending'
+        };
+        state.reminders.push(row);
+        return [{ insertId: row.id }];
+      }
+
+      if (q.startsWith('SELECT id, title, remind_at, timezone, status, repeat_rule, action_type, action_payload FROM ai_reminders WHERE id = ? AND user_id = ?')) {
         const id = Number(params[0]);
         const userId = params[1];
         return [state.reminders.filter(r => {
@@ -116,16 +144,35 @@ function createMorningMockDb({ contacts = [] } = {}) {
         })];
       }
 
+      if (q.startsWith('SELECT id, title, remind_at, timezone, status, repeat_rule, action_type, action_payload FROM ai_reminders WHERE user_id = ? AND title = ? AND repeat_rule = ?')) {
+        const [userId, title, repeatRule] = params;
+        return [state.reminders.filter(r => {
+          if (r.user_id !== userId || r.title !== title || r.repeat_rule !== repeatRule) return false;
+          if (!['pending', 'snoozed'].includes(r.status)) return false;
+          if (q.includes('AND recipient_jid = ?')) return r.recipient_jid === params[3];
+          if (q.includes('AND (recipient_jid = ?')) return r.recipient_jid === params[3] || (r.recipient_jid === null && r.recipient_phone === params[4]);
+          return true;
+        }).sort((a, b) => b.id - a.id)];
+      }
+
       if (q.startsWith('UPDATE ai_reminders SET remind_at = ?, timezone = ?')) {
         const hasRepeat = q.includes('repeat_rule = ?');
         const remindAt = params[0];
         const tz = params[1];
+        const repeatVal = hasRepeat ? params[2] : undefined;
         const id = hasRepeat ? params[3] : params[2];
         const userId = hasRepeat ? params[4] : params[3];
-        const r = state.reminders.find(x => x.id === Number(id) && x.user_id === userId);
+        const originOffset = hasRepeat ? 5 : 4;
+        const r = state.reminders.find(x => {
+          if (x.id !== Number(id) || x.user_id !== userId || !['pending', 'snoozed', 'sent'].includes(x.status)) return false;
+          if (q.includes('AND recipient_jid = ?')) return x.recipient_jid === params[originOffset];
+          if (q.includes('AND (recipient_jid = ?')) return x.recipient_jid === params[originOffset] || (x.recipient_jid === null && x.recipient_phone === params[originOffset + 1]);
+          return true;
+        });
         if (!r) return [{ affectedRows: 0 }];
         r.remind_at = remindAt;
         r.timezone = tz;
+        if (hasRepeat) r.repeat_rule = repeatVal;
         r.status = 'pending';
         return [{ affectedRows: 1 }];
       }
@@ -361,4 +408,108 @@ test('Regression: @lid origin reschedule confirm updates same row (9:00 -> 9:10)
   assert.match(wrongRes.error, /No matching active reminder found/i);
   assert.equal(db.state.reminders[0].remind_at, '2026-12-16 03:40:00');
   assert.equal(db.state.reminders[0].status, 'pending');
+});
+
+test('Regression: reschedule updates same row (no duplicate), cancel keeps 9:00, repeat reschedule avoids duplicate series', async () => {
+  const db = createMorningMockDb();
+  const nowMs = Date.parse('2026-12-15T03:00:00Z'); // 08:30 IST
+  const jid = '15550002222@s.whatsapp.net';
+  const toolsCtx = {
+    userId: 1,
+    conversationId: 40,
+    db,
+    callerRole: 'admin',
+    callerPhone: '15550002222',
+    callerJid: jid,
+    agentMode: 'personal',
+    nowMs
+  };
+
+  // 1. Create "Bank call" for 9:00 AM IST via stage + Yes
+  const createStage = await UniversalToolsRegistry.executeTool(
+    'reminders',
+    { action: 'create', title: 'Bank call', remind_at: '2026-12-16T09:00:00+05:30', repeat_rule: 'daily', action_type: 'send_whatsapp', action_recipient_name: 'Bank', action_message: 'Call now' },
+    [remindersTool],
+    toolsCtx
+  );
+  assert.equal(createStage.staged, true);
+  const pCreate = db.state.pendingActions.find(p => p.status === 'pending');
+  const createConf = await handlePendingClarificationOrHelp({
+    db, userId: 1, conversationId: 40, activeAgentMode: 'personal',
+    pendingAction: pCreate, consolidatedText: 'Yes',
+    tools: [remindersTool], toolsContext: toolsCtx
+  });
+  assert.equal(createConf.handled, true);
+  assert.equal(db.state.reminders.length, 1);
+  const originalId = db.state.reminders[0].id;
+
+  // 2. "Isko 10 min baad" -> "Cancel" keeps only 9:00
+  const stageCancel = await handleReminderChatCommand({
+    db, userId: 1, conversationId: 40, activeAgentMode: 'personal', isAdminCaller: true,
+    pendingAction: null, consolidatedText: 'Isko 10 min baad',
+    callerJid: jid, callerPhone: '15550002222', nowMs
+  });
+  assert.equal(stageCancel.handled, true);
+  const pCancel = db.state.pendingActions.find(p => p.status === 'pending');
+  const cancelConf = await handlePendingClarificationOrHelp({
+    db, userId: 1, conversationId: 40, activeAgentMode: 'personal',
+    pendingAction: pCancel, consolidatedText: 'Cancel',
+    tools: [remindersTool], toolsContext: toolsCtx
+  });
+  assert.equal(cancelConf.handled, true);
+  assert.equal(db.state.reminders.length, 1);
+  assert.equal(db.state.reminders[0].remind_at, '2026-12-16 03:30:00');
+
+  // 3. "Isko 10 min baad" -> "Yes" updates SAME row to 9:10, preserves repeat_rule & action_type, count stays 1
+  const stageResched = await handleReminderChatCommand({
+    db, userId: 1, conversationId: 40, activeAgentMode: 'personal', isAdminCaller: true,
+    pendingAction: null, consolidatedText: 'Isko 10 min baad',
+    callerJid: jid, callerPhone: '15550002222', nowMs
+  });
+  assert.equal(stageResched.handled, true);
+  const pResched = db.state.pendingActions.find(p => p.status === 'pending');
+  const reschedConf = await handlePendingClarificationOrHelp({
+    db, userId: 1, conversationId: 40, activeAgentMode: 'personal',
+    pendingAction: pResched, consolidatedText: 'Yes',
+    tools: [remindersTool], toolsContext: toolsCtx
+  });
+  assert.equal(reschedConf.handled, true);
+  assert.match(reschedConf.replyText, /9:10/i);
+  assert.equal(db.state.reminders.length, 1);
+  assert.equal(db.state.reminders[0].id, originalId);
+  assert.equal(db.state.reminders[0].remind_at, '2026-12-16 03:40:00');
+  assert.equal(db.state.reminders[0].repeat_rule, 'daily');
+  assert.equal(db.state.reminders[0].action_type, 'send_whatsapp');
+
+  const listAfter = await UniversalToolsRegistry.executeTool('reminders', { action: 'list' }, [remindersTool], toolsCtx);
+  assert.equal(listAfter.count, 1);
+  assert.match(listAfter.message, /9:10/i);
+  assert.doesNotMatch(listAfter.message, /9:00/i);
+
+  // 4. Repeat reschedule when prior occurrence is 'sent' and next occurrence is 'pending': no duplicate series
+  db.state.reminders[0].status = 'sent';
+  db.state.reminders.push({
+    id: originalId + 1,
+    user_id: 1,
+    recipient_phone: '15550002222',
+    recipient_jid: jid,
+    title: 'Bank call',
+    remind_at: '2026-12-17 03:40:00',
+    timezone: 'Asia/Calcutta',
+    repeat_rule: 'daily',
+    action_type: 'send_whatsapp',
+    action_payload: '{"recipient_name":"Bank","message":"Call now"}',
+    status: 'pending'
+  });
+  const sentResched = await UniversalToolsRegistry.executeTool(
+    'reminders',
+    { action: 'reschedule', reminder_id: originalId, relative_minutes: 15 },
+    [remindersTool],
+    { ...toolsCtx, skipConfirmation: true }
+  );
+  assert.equal(sentResched.success, true);
+  const activeCount = db.state.reminders.filter(r => r.status === 'pending').length;
+  assert.equal(activeCount, 1);
+  assert.equal(db.state.reminders[0].status, 'sent');
+  assert.equal(db.state.reminders[1].status, 'pending');
 });

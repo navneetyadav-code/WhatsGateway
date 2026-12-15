@@ -95,6 +95,12 @@ function createPhase2MockDb() {
         return [{ affectedRows: 1 }];
       }
 
+      if (q.startsWith('SELECT id, title, remind_at, timezone, status, repeat_rule, action_type, action_payload FROM ai_reminders WHERE id = ? AND user_id = ?')) {
+        const [id, userId] = params;
+        const rows = state.reminders.filter(r => r.id === Number(id) && r.user_id === userId && ['pending', 'snoozed', 'sent'].includes(r.status) && matchesOrigin(r, q, params.slice(1)));
+        return [rows];
+      }
+
       if (q.startsWith("UPDATE ai_reminders SET remind_at = ?, timezone = ?, status = 'pending'")) {
         const [remindAt, tz, id, userId] = params;
         const r = state.reminders.find(x => x.id === Number(id) && x.user_id === userId && ['pending', 'snoozed'].includes(x.status));
