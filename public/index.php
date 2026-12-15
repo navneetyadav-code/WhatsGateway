@@ -75,7 +75,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET'
 }
 
 $publicPages = ['login', 'register', 'docs', 'forgot-password', 'google-auth', 'google-contacts', 'privacy', 'privacy-policy', 'terms', 'terms-of-service', 'tos', 'home', 'api', 'send', 'messages', 'api-contacts', 'contacts-api', 'api-contacts-batch', 'contacts-batch', 'api-contacts-delete', 'contacts-delete', 'api-groups', 'groups-api'];
-$dashboardPages = ['dashboard', 'live-chat', 'message', 'groups', 'device', 'api-keys', 'queue', 'contacts', 'feedback', 'webhooks', 'campaigns', 'audit', 'chatbot', 'ai-agent', 'knowledge', 'tools', 'connectors', 'app-store', 'presets', 'escalations', 'rules', 'keyword-rules', 'security', 'ai-credentials', 'ai-keys', 'memory', 'training', 'settings'];
+$dashboardPages = ['dashboard', 'live-chat', 'message', 'groups', 'device', 'api-keys', 'queue', 'contacts', 'feedback', 'webhooks', 'campaigns', 'audit', 'bot-activity', 'chatbot', 'ai-agent', 'knowledge', 'tools', 'connectors', 'app-store', 'presets', 'escalations', 'rules', 'keyword-rules', 'security', 'ai-credentials', 'ai-keys', 'memory', 'training', 'settings'];
 
 if ($page === 'logout' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();

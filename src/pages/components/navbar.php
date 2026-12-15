@@ -21,6 +21,7 @@ $pageLabels = [
     'webhooks'    => 'Webhooks',
     'campaigns'   => 'Campaigns',
     'audit'       => 'Audit Logs',
+    'bot-activity' => 'Bot Activity',
     'security'    => 'Security',
     'ai-credentials' => 'AI Provider Keys & Routing',
     'ai-keys'        => 'AI Provider Keys & Routing',
