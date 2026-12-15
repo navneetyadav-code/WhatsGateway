@@ -957,20 +957,24 @@ test('Connectors Phase 1 Language, Short Summary, DB Cache Hit (0 API calls), Fr
   assert.equal(bgAck.background, true);
   assert.equal(bgAck.message, 'Un momento por favor, estoy resumiendo tus correos de hoy.');
 
-  // 3. Second summary same day -> CACHE HIT: ZERO Gmail & ZERO LLM calls!
+  // 3. Second summary same day -> CACHE HIT: ZERO Gmail & ZERO LLM calls, plus immediate ack via sendReplyFn!
   const prevGmailCalls = gmailFetchCalls;
   const prevLlmCalls = llmCalls;
+  const ackedTexts = [];
   const second = await runDailyEmailDigest(db, 1, {
     callerJid: '15550002222@s.whatsapp.net',
     userText: 'Give me today email summary',
     fetchImpl: mockFetch,
     nowMs,
+    sendReplyFn: async (txt) => { ackedTexts.push(txt); },
     summarizeEmailFn: async () => {
       llmCalls += 1;
       return { category: 'updates', summary: 'Should not run' };
     }
   });
   assert.equal(second.cached, true);
+  assert.equal(ackedTexts.length, 1);
+  assert.match(ackedTexts[0], /Please wait a moment|preparing a complete summary/i);
   assert.equal(gmailFetchCalls, prevGmailCalls);
   assert.equal(llmCalls, prevLlmCalls);
 

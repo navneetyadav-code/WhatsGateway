@@ -774,7 +774,7 @@ export async function runDailyEmailDigest(db, userId, {
 } = {}) {
   if (!db || !userId) return { error: 'Database and user context are required.' };
 
-  const understood = (!lang && userText)
+  const understood = (!lang && userText && typeof understandFn === 'function')
     ? await understandDigestIntentAndLang(userText, { aiSettings, understandFn, fetchImpl })
     : { lang: lang || detectUserLanguage(userText), localizedAck: null };
   const resolvedLang = lang || understood.lang || 'en';
@@ -800,6 +800,15 @@ export async function runDailyEmailDigest(db, userId, {
       skip_followup_llm: true,
       message: tDigest(resolvedLang, 'duplicate'),
     };
+  }
+
+  // Send immediate ack before cache/Gmail/LLM work so the user never experiences silence
+  let ackSentViaCallback = false;
+  if (typeof sendReplyFn === 'function') {
+    try {
+      await sendReplyFn(ackMessage);
+      ackSentViaCallback = true;
+    } catch { /* non-fatal */ }
   }
 
   // Same-day DB cache hit (zero Gmail/LLM API calls unless fresh=true)
@@ -994,7 +1003,7 @@ export async function runDailyEmailDigest(db, userId, {
     job_id: jobId,
     total_emails: refs.length,
     skip_followup_llm: true,
-    message: ackMessage,
+    message: ackSentViaCallback ? '' : ackMessage,
   };
 }
 

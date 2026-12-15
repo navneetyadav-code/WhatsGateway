@@ -74,15 +74,13 @@ async function autoGenerateRuleFields(args = {}, ctx = {}) {
       const llm = await dispatchLlmCascade(
         ctx.aiSettings,
         sysPrompt,
-        [],
         `User request: ${userText}\nPartial fields: ${JSON.stringify({ name, conditionText, action_type: args.action_type, include_patterns: inc })}`,
         [],
-        null,
-        null,
-        { maxTokens: 180, temperature: 0.1 }
+        { scopedTools: [] }
       );
-      const rawJson = String(llm?.replyText || '').trim().replace(/^```json\s*/i, '').replace(/```$/, '').trim();
-      const parsed = JSON.parse(rawJson);
+      const rawJson = String(llm || '').trim();
+      const jsonMatch = rawJson.match(/\{[\s\S]*\}/);
+      const parsed = jsonMatch ? JSON.parse(jsonMatch[0]) : null;
       if (parsed && typeof parsed === 'object') {
         if (!name && parsed.name) name = String(parsed.name).trim();
         if (!conditionText && parsed.condition_text) conditionText = String(parsed.condition_text).trim();

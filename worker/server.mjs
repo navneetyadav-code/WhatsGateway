@@ -1982,8 +1982,13 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                             if (pendingClarification.handled && pendingClarification.replyText) {
                               replyText = pendingClarification.replyText;
                             } else {
-                              const hasConfiguredLlm = (Array.isArray(aiSettings?.provider_keys) && aiSettings.provider_keys.length > 0)
-                                || Boolean(aiSettings?.ai_provider && aiSettings?.ai_api_key);
+                              const pk = aiSettings?.provider_keys;
+                              const hasConfiguredLlm = Boolean(
+                                (pk && ((pk.gemini?.length > 0) || (pk.groq?.length > 0) || (pk.custom?.length > 0)))
+                                || aiSettings?.gemini_api_key
+                                || aiSettings?.groq_api_key
+                                || aiSettings?.custom_api_key
+                              );
 
                               let earlyHandledReply = null;
                               if (!hasConfiguredLlm) {
@@ -2100,6 +2105,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                               }
                             );
 
+                            let sentViaToolCallback = false;
                             const toolsContext = {
                               db,
                               userId,
@@ -2112,9 +2118,25 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                               agentMode: aiSettings.agent_mode || 'support',
                               ownerName: (aiSettings.owner_name || '').trim() || 'the owner',
                               ownerNotifyPhones: adminPhones,
+                              userText: consolidatedText,
                               notifyOwnerCallback: async (targetPhone, text) => {
                                 const jid = String(targetPhone).includes('@') ? String(targetPhone) : `${String(targetPhone).replace(/[^\d]/g, '')}@s.whatsapp.net`;
                                 await sock.sendMessage(jid, { text });
+                              },
+                              sendReplyFn: async (text) => {
+                                const body = String(text || '').trim();
+                                if (!body) return;
+                                sentViaToolCallback = true;
+                                await queueBotReply(
+                                  userId,
+                                  msg.key.remoteJid,
+                                  senderPhone,
+                                  body,
+                                  conv.id,
+                                  activeSessionUuid,
+                                  'AI Assistant',
+                                  { incrementConsecutive: false }
+                                );
                               },
                               triggerQueue: triggerUserQueue,
                               sessionUuid: activeSessionUuid,
@@ -2141,6 +2163,18 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                               { incrementConsecutive: true }
                             );
                             logger.info({ userId, convId: conv.id }, 'Dispatched multi-turn AI reply via message_queue (priority 10)');
+                          } else if (!sentViaToolCallback && providerFallbackTracker.shouldSend(userId, conv.id)) {
+                            await queueBotReply(
+                              userId,
+                              msg.key.remoteJid,
+                              senderPhone,
+                              PROVIDER_FAILURE_FALLBACK_TEXT,
+                              conv.id,
+                              activeSessionUuid,
+                              'AI Assistant',
+                              { incrementConsecutive: false }
+                            );
+                            logger.warn({ userId, convId: conv.id }, 'Queued fallback reply after empty AI response');
                           }
                         } catch (debouncedErr) {
                           logger.error({ debouncedErr: debouncedErr.message, userId }, 'Error executing debounced AI reply');
