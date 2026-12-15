@@ -3,13 +3,21 @@ import { memoryTool } from './memory.mjs';
 import { sendWhatsappTool } from './send-whatsapp.mjs';
 import { contactsTool } from './contacts.mjs';
 import { remindersTool } from './reminders.mjs';
+import { gmailSearchTool } from './gmail-search.mjs';
+import { gmailReadTool } from './gmail-read.mjs';
+import { gmailSendTool } from './gmail-send.mjs';
+import { gmailDailySummaryTool } from './gmail-daily-summary.mjs';
 
 export const SYSTEM_TOOLS = [
   sendMailTool,
   memoryTool,
   sendWhatsappTool,
   contactsTool,
-  remindersTool
+  remindersTool,
+  gmailSearchTool,
+  gmailReadTool,
+  gmailSendTool,
+  gmailDailySummaryTool
 ];
 
 export const SYSTEM_TOOL_SLUGS = new Set(SYSTEM_TOOLS.map(t => t.tool_slug));

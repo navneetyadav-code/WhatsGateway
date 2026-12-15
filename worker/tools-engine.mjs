@@ -1095,6 +1095,10 @@ export class UniversalToolsRegistry {
           interpolateVariables,
           triggerQueue: context.triggerQueue,
           sendWhatsAppCallback: context.sendWhatsAppCallback,
+          ...(context.aiSettings ? { aiSettings: context.aiSettings } : {}),
+          ...(context.summarizeEmailFn ? { summarizeEmailFn: context.summarizeEmailFn } : {}),
+          ...(context.sendReplyFn ? { sendReplyFn: context.sendReplyFn } : {}),
+          ...(context.waitForBackground !== undefined ? { waitForBackground: context.waitForBackground } : {}),
           ...(context.nowMs !== undefined ? { nowMs: context.nowMs } : {})
         });
       } else if (tool.category === 'rest_api') {

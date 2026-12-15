@@ -127,6 +127,12 @@ if ($isPersonalMode) {
                     'icon' => 'plug',
                 ],
                 [
+                    'label' => 'Connectors',
+                    'page' => 'connectors',
+                    'pages' => ['connectors'],
+                    'icon' => 'plug',
+                ],
+                [
                     'label' => 'Custom Tools',
                     'page' => 'tools',
                     'pages' => ['tools'],
@@ -195,6 +201,12 @@ if ($isPersonalMode) {
                     'label' => 'AI & Email',
                     'page' => 'ai-credentials',
                     'pages' => ['ai-credentials', 'ai-keys'],
+                    'icon' => 'plug',
+                ],
+                [
+                    'label' => 'Connectors',
+                    'page' => 'connectors',
+                    'pages' => ['connectors'],
                     'icon' => 'plug',
                 ],
                 [

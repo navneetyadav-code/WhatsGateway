@@ -13,6 +13,7 @@ $pageLabels = [
     'ai-agent'    => 'AI Agent Studio',
     'knowledge'   => 'Company Knowledge Base (RAG)',
     'tools'       => 'Installed Tools & RBAC',
+    'connectors'  => 'Connectors',
     'app-store'   => 'Tools Store & Presets Catalog',
     'presets'     => 'Tools Store & Presets Catalog',
     'escalations' => 'Escalations & Alarms',
