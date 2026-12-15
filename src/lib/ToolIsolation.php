@@ -66,7 +66,7 @@ function resolve_user_active_agent_mode(int $userId, ?PDO $pdo = null): string
  */
 function reserved_system_tool_slugs(): array
 {
-    return ['send_mail', 'memory', 'send_whatsapp', 'contacts', 'reminders', 'gmail_search', 'gmail_read', 'gmail_send', 'confirm_pending_action', 'cancel_pending_action'];
+    return ['send_mail', 'memory', 'send_whatsapp', 'contacts', 'reminders', 'gmail_search', 'gmail_read', 'gmail_send', 'gmail_daily_summary', 'confirm_pending_action', 'cancel_pending_action'];
 }
 
 function is_reserved_system_tool_slug(string $toolSlug): bool
@@ -151,6 +151,15 @@ function system_tools_catalog(): array
             'agent_mode' => 'personal',
             'rbac_roles' => ['admin'],
             'confirmation_mode' => 'always',
+            'requires_connector' => true,
+        ],
+        'gmail_daily_summary' => [
+            'tool_slug' => 'gmail_daily_summary',
+            'display_name' => 'Gmail Daily Summary',
+            'description' => 'Generates a grouped daily digest of your Gmail inbox with background processing for large batches.',
+            'agent_mode' => 'personal',
+            'rbac_roles' => ['admin'],
+            'confirmation_mode' => 'none',
             'requires_connector' => true,
         ],
     ];

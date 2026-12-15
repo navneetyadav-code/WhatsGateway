@@ -1960,7 +1960,8 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                               ownerNotifyPhones: adminPhones,
                               triggerQueue: triggerUserQueue,
                               sessionUuid: activeSessionUuid,
-                              toolsConfig
+                              toolsConfig,
+                              aiSettings
                             };
 
                             const pendingClarification = await handlePendingClarificationOrHelp({

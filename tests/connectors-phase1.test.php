@@ -36,10 +36,12 @@ test_assert(Crypto::decrypt($encSecret) === 'my-google-client-secret', 'Crypto::
 test_assert(is_reserved_system_tool_slug('gmail_search'), 'gmail_search must be reserved');
 test_assert(is_reserved_system_tool_slug('gmail_read'), 'gmail_read must be reserved');
 test_assert(is_reserved_system_tool_slug('gmail_send'), 'gmail_send must be reserved');
+test_assert(is_reserved_system_tool_slug('gmail_daily_summary'), 'gmail_daily_summary must be reserved');
 $catalog = system_tools_catalog();
 test_assert(isset($catalog['gmail_search']) && $catalog['gmail_search']['agent_mode'] === 'personal', 'gmail_search must be personal mode');
 test_assert(isset($catalog['gmail_read']) && $catalog['gmail_read']['agent_mode'] === 'personal', 'gmail_read must be personal mode');
 test_assert(isset($catalog['gmail_send']) && $catalog['gmail_send']['agent_mode'] === 'personal', 'gmail_send must be personal mode');
+test_assert(isset($catalog['gmail_daily_summary']) && $catalog['gmail_daily_summary']['agent_mode'] === 'personal', 'gmail_daily_summary must be personal mode');
 test_assert(($catalog['gmail_send']['confirmation_mode'] ?? '') === 'always', 'gmail_send must always require confirmation');
 test_assert(!empty($catalog['gmail_search']['requires_connector']), 'gmail_search must require connector');
 test_assert(!empty($catalog['gmail_read']['requires_connector']), 'gmail_read must require connector');
