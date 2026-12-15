@@ -17,6 +17,8 @@ test('combined negation cancel phrases cancel', () => {
     'rehne do yaar',
     'arre mat bhejo',
     'cancel kar do',
+    'cancel kar do yaar',
+    'rehne do bhai please',
     'cancel karo',
     'nahi chahiye',
     'nahi karna',

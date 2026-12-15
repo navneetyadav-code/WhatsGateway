@@ -145,7 +145,7 @@ export function classifyPendingReply(text) {
   const cancelPattern = new RegExp(
     '^(?:nahi|nhi|nahin|no|nope|na|arre|are|yaar|bhai|please|pls|\u0928\u0939\u0940\u0902)? ?' +
       PENDING_CANCEL_CORE +
-      '(?: kar do| karo| kar| do| yaar| bhai| please| pls)?$'
+      '(?: kar do| karo| kar| do| yaar| bhai| please| pls)*$'
   );
   if (cancelPattern.test(lower)) return 'cancel';
 
