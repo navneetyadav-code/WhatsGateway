@@ -958,6 +958,8 @@ const initQueueLivePolling = () => {
         'queued': 'bg-slate-100 text-slate-700 border-slate-200',
         'processing': 'bg-blue-50 text-blue-700 border-blue-200',
         'sent': 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        'delivered': 'bg-teal-50 text-teal-700 border-teal-200',
+        'read': 'bg-indigo-50 text-indigo-700 border-indigo-200',
         'failed': 'bg-rose-50 text-rose-700 border-rose-200',
         'cancelled': 'bg-orange-50 text-orange-700 border-orange-200'
     };
@@ -965,6 +967,8 @@ const initQueueLivePolling = () => {
         'queued': 'bg-slate-500',
         'processing': 'bg-blue-500 animate-pulse',
         'sent': 'bg-emerald-500',
+        'delivered': 'bg-teal-500',
+        'read': 'bg-indigo-500',
         'failed': 'bg-rose-500',
         'cancelled': 'bg-orange-500'
     };
@@ -1001,58 +1005,61 @@ const initQueueLivePolling = () => {
             if (processingBadge && data.stats) processingBadge.textContent = data.stats.processing;
             if (failedBadge && data.stats) failedBadge.textContent = data.stats.failed;
 
-            // Update full queue table
+            // Update full queue table (rows must mirror server-rendered
+            // queue.php rows exactly: 5 cells, same classes/hooks)
             if (tableBody) {
+                const noFilterRow = '<tr id="noQueueFilterRow" class="hidden whitespace-normal"><td colspan="5" class="px-5 py-8 text-center text-xs text-slate-500">No messages match your filter.</td></tr>';
                 if (!data.messages || data.messages.length === 0) {
-                    tableBody.innerHTML = '<tr><td colspan="7" class="px-6 py-12 text-center text-[13px] text-slate-500">The queue is empty. New API requests will appear here.</td></tr>';
+                    tableBody.innerHTML = '<tr class="whitespace-normal"><td colspan="5" class="px-5 py-10 text-center text-xs text-slate-500"><p class="font-semibold text-slate-700">No messages in queue</p><p class="text-[11px] text-slate-400 mt-1">Sent and queued messages will appear here.</p></td></tr>' + noFilterRow;
                 } else {
                     const rowsHtml = data.messages.map(msg => {
                         const sc = statusColors[msg.status] || 'bg-slate-100 text-slate-700 border-slate-200';
                         const dc = dotColors[msg.status] || 'bg-slate-500';
                         const rawStatus = String(msg.status || '');
                         const capStatus = esc(rawStatus ? (rawStatus.charAt(0).toUpperCase() + rawStatus.slice(1)) : '');
-                        const safeRecipient = esc(msg.recipient || '');
+                        const recipientText = String(msg.normalized_recipient || msg.recipient || '');
+                        const safeRecipient = esc(recipientText);
                         const safeBody = esc(msg.body || '');
-                        const previewBody = safeBody.length > 60 ? safeBody.substring(0, 60) + '...' : safeBody;
-                        const safeError = esc(msg.error_message || '');
                         const safeId = Number(msg.id) || 0;
-                        const safeCsrf = esc(data.csrf_token || '');
+                        const searchText = esc((recipientText + ' ' + (msg.body || '')).toLowerCase());
+                        const modalItem = esc(JSON.stringify({
+                            id: safeId,
+                            recipient: recipientText,
+                            status: rawStatus,
+                            status_label: rawStatus ? (rawStatus.charAt(0).toUpperCase() + rawStatus.slice(1)) : '',
+                            attempts: Number(msg.attempts) || 0,
+                            max_attempts: Number(msg.max_attempts) || 0,
+                            message_type: String(msg.message_type || 'text'),
+                            body: String(msg.body || ''),
+                            error_message: String(msg.error_message || ''),
+                            created_at: String(msg.created_at || '')
+                        }));
 
-                        let actions = '';
-                        if (msg.status === 'queued') {
-                            actions = `<form method="post" action="message-cancel">
-                                <input type="hidden" name="csrf_token" value="${safeCsrf}">
-                                <input type="hidden" name="id" value="${safeId}">
-                                <button type="submit" class="px-2.5 py-1.5 text-[12px] font-semibold text-rose-600 bg-white border border-rose-200 rounded hover:bg-rose-50 transition-colors shadow-sm">Cancel</button>
-                            </form>`;
-                        } else if (['failed', 'cancelled'].includes(msg.status)) {
-                            actions = `<form method="post" action="message-retry">
-                                <input type="hidden" name="csrf_token" value="${safeCsrf}">
-                                <input type="hidden" name="id" value="${safeId}">
-                                <button type="submit" class="px-2.5 py-1.5 text-[12px] font-semibold text-slate-600 bg-white border border-slate-200 rounded hover:bg-slate-50 transition-colors shadow-sm">Retry</button>
-                            </form>`;
-                        }
-
-                        return `<tr class="hover:bg-slate-50/50 transition-colors">
-                            <td class="px-6 py-4 text-[13px] font-mono text-slate-500">#${safeId}</td>
-                            <td class="px-6 py-4 text-[13px] font-medium text-slate-900">${safeRecipient}</td>
-                            <td class="px-6 py-4">
-                                <span class="px-2.5 py-1 text-[11px] font-semibold rounded-full border shadow-sm flex inline-flex items-center gap-1.5 ${sc}">
+                        return `<tr id="queueRow-${safeId}" class="queue-row hover:bg-slate-50/70 transition-colors" data-status="${esc(rawStatus)}" data-search="${searchText}">
+                            <td class="px-4 py-2.5 text-xs font-mono text-slate-500 tabular-nums">#${safeId}</td>
+                            <td class="px-4 py-2.5 text-xs font-mono font-medium text-slate-900 tabular-nums truncate">${safeRecipient}</td>
+                            <td class="queue-status-cell px-4 py-2.5">
+                                <span class="px-2 py-0.5 text-[10px] font-semibold rounded border inline-flex items-center gap-1.5 ${sc}">
                                     <span class="w-1.5 h-1.5 rounded-full ${dc}"></span>
                                     ${capStatus}
                                 </span>
                             </td>
-                            <td class="px-6 py-4 text-[13px] text-slate-600 font-mono">${Number(msg.attempts) || 0}/${Number(msg.max_attempts) || 0}</td>
-                            <td class="px-6 py-4 text-[13px] text-slate-600 truncate max-w-xs" title="${safeBody}">${previewBody}</td>
-                            <td class="px-6 py-4 text-[12px] text-rose-600 max-w-xs truncate" title="${safeError}">${safeError}</td>
-                            <td class="px-6 py-4 text-right">
-                                <div class="flex items-center justify-end gap-2">${actions}</div>
+                            <td class="px-4 py-2.5 text-xs text-slate-600">
+                                <div class="truncate" title="${safeBody}">${safeBody}</div>
+                            </td>
+                            <td class="px-4 py-2.5 text-right">
+                                <button type="button" class="queue-view-btn inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer" data-item="${modalItem}" onclick="openQueueDetailModal(JSON.parse(this.dataset.item))">
+                                    <i data-lucide="eye" class="w-3 h-3 text-slate-500"></i>
+                                    <span>View</span>
+                                </button>
                             </td>
                         </tr>`;
                     }).join('');
 
-                    tableBody.innerHTML = rowsHtml;
+                    tableBody.innerHTML = rowsHtml + noFilterRow;
                 }
+                if (typeof filterQueueRows === 'function') filterQueueRows();
+                if (window.refreshLucideIcons) window.refreshLucideIcons(tableBody);
             }
 
             // Update dashboard recent activity table
