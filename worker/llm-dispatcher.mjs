@@ -188,7 +188,7 @@ export function formatDirectToolReply(result) {
 export function formatAfterToolFallbackReply(toolResult) {
   const raw = toolResult?.__rawToolResult || toolResult;
   if (!raw || typeof raw !== 'object') {
-    return '✅ Done.';
+    return '⚠️ Tool did not confirm completion; please check and try again.';
   }
   const direct = formatDirectToolReply({ ...raw, skip_followup_llm: true });
   if (direct) return direct;
@@ -236,7 +236,10 @@ export function formatAfterToolFallbackReply(toolResult) {
   if (raw.success && raw.key && raw.value) {
     return scrubSecrets(`🧠 Saved: ${String(raw.key).replace(/_/g, ' ')} — ${raw.value}`);
   }
-  return '✅ Done.';
+  if (raw.ok === true || raw.success === true || raw.sent === true || raw.queued === true) {
+    return '✅ Done.';
+  }
+  return '⚠️ Tool did not confirm completion; please check and try again.';
 }
 
 export { formatDirectToolReply as formatStagedConfirmationReply };

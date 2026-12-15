@@ -25,6 +25,7 @@ export const SYSTEM_TOOLS = [
 ];
 
 export const SYSTEM_TOOL_SLUGS = new Set(SYSTEM_TOOLS.map(t => t.tool_slug));
+export const GMAIL_TOOL_SLUGS = SYSTEM_TOOLS.filter(t => t.tool_slug.startsWith('gmail_')).map(t => t.tool_slug);
 
 /**
  * Evaluates whether a system tool is enabled in ai_agent_settings.tools_config.

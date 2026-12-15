@@ -37,7 +37,7 @@ import { ChatPresenceManager } from './chat-presence.mjs';
 import { ChatResolutionEngine } from './chat-resolution.mjs';
 import { detectIntents, composeSkillsAndTools, getRelevantTrainingExamples } from './intent-router.mjs';
 import { UniversalToolsRegistry } from './tools-engine.mjs';
-import { isSystemToolEnabled } from './system-tools/index.mjs';
+import { isSystemToolEnabled, GMAIL_TOOL_SLUGS } from './system-tools/index.mjs';
 import { decryptCredential, signWebhookPayload } from './crypto-helper.mjs';
 import { normalizeVoiceConfig, transcribeAudio } from './voice-transcriber.mjs';
 import {
@@ -2029,7 +2029,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                               } else {
                                 let gmailDisconnectedCue = false;
                                 if (isPersonalMode && isAdminCaller) {
-                                  const anyGmailToolEnabled = ['gmail_daily_summary', 'gmail_search', 'gmail_read', 'gmail_send', 'gmail_rules']
+                                  const anyGmailToolEnabled = GMAIL_TOOL_SLUGS
                                     .some((slug) => isSystemToolEnabled(slug, toolsConfig));
                                   if (anyGmailToolEnabled) {
                                     const gmailConnected = await hasActiveGoogleGmailConnector(db, userId);

@@ -15,6 +15,22 @@ import { assertSafeWebhookUrl } from './ssrf-validator.mjs';
 import { decryptExecutionConfigSecrets, decryptCredential } from './crypto-helper.mjs';
 import { validateToolAcl } from './ai-security.mjs';
 import { loadAvailableSystemTools, SYSTEM_TOOL_SLUGS, fetchUserToolsConfigRaw, isSystemToolEnabled } from './system-tools/index.mjs';
+import { getPendingActionExpiresAt } from './pending-actions.mjs';
+
+export function withToolTimeout(promise, timeoutMs, toolName = 'tool') {
+  const ms = Number(timeoutMs);
+  if (!Number.isFinite(ms) || ms <= 0) return promise;
+  let timer = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`Tool "${toolName}" timed out after ${ms}ms`));
+    }, ms);
+    if (typeof timer?.unref === 'function') timer.unref();
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
 
 /**
  * Universal Leaf Truncator: Generically compresses and bounds any payload
@@ -682,7 +698,10 @@ function formatActionPreview(tool, args) {
 }
 
 export function normalizeToolAgentMode(mode) {
-  return String(mode || '').trim().toLowerCase() === 'personal' ? 'personal' : 'support';
+  const m = String(mode || '').trim().toLowerCase();
+  if (m === 'personal') return 'personal';
+  if (m === 'support') return 'support';
+  return null;
 }
 
 export function isToolAllowedForMode(tool, agentMode) {
@@ -690,12 +709,11 @@ export function isToolAllowedForMode(tool, agentMode) {
   if (tool.category === 'builtin') {
     return false;
   }
-  if (!agentMode) return true;
   const mode = normalizeToolAgentMode(agentMode);
-  if (tool.agent_mode && normalizeToolAgentMode(tool.agent_mode) !== mode) {
-    return false;
-  }
-  return true;
+  const toolMode = normalizeToolAgentMode(tool.agent_mode);
+  // Flaw 20: Default-deny when either context mode or tool.agent_mode is missing/invalid
+  if (!mode || !toolMode) return false;
+  return toolMode === mode;
 }
 
 export class UniversalToolsRegistry {
@@ -870,7 +888,17 @@ export class UniversalToolsRegistry {
         return { error: `Pending action "${actionCode}" was already executed or expired.` };
       }
       const targetArgs = typeof pending.tool_arguments === 'string' ? JSON.parse(pending.tool_arguments) : (pending.tool_arguments || {});
-      const execRes = await UniversalToolsRegistry.executeTool(pending.tool_slug, targetArgs, tools, { ...context, skipConfirmation: true });
+      let execRes;
+      try {
+        execRes = await UniversalToolsRegistry.executeTool(pending.tool_slug, targetArgs, tools, { ...context, skipConfirmation: true });
+      } catch (confirmExecErr) {
+        // Flaw 13: Release claim if executeTool throws unexpectedly so draft is never stuck in 'confirmed'
+        await db.execute(
+          "UPDATE ai_pending_actions SET status = 'pending', updated_at = NOW() WHERE id = ? AND status = 'confirmed'",
+          [pending.id]
+        ).catch(() => {});
+        return { error: `Confirmation execution failed: ${confirmExecErr.message}` };
+      }
       // Release the claim on failure so the approved draft can be retried
       // (e.g. contact edited, tool toggled off, SMTP down at confirm time).
       // Never release when the action actually went through (queued/sent/ok),
@@ -910,11 +938,11 @@ export class UniversalToolsRegistry {
       return { error: `Tool "${toolName}" is not registered or is disabled.` };
     }
 
-    // 1b. Enforce strict Personal vs Support Mode isolation
-    if (context.agentMode && !isToolAllowedForMode(tool, context.agentMode)) {
+    // 1b. Enforce strict Personal vs Support Mode isolation (default-deny when mode omitted)
+    if (!isToolAllowedForMode(tool, context.agentMode)) {
       const modeDenied = {
         denied: true,
-        error: `Mode Isolation Denied: Tool "${toolName}" is not available in "${context.agentMode}" mode.`
+        error: `Mode Isolation Denied: Tool "${toolName}" is not available in "${context.agentMode || 'unknown'}" mode.`
       };
       await UniversalToolsRegistry.logInvocation(db, userId, context.callerPhone, callerRole, toolName, args, modeDenied, 0, 'denied');
       return modeDenied;
@@ -962,28 +990,40 @@ export class UniversalToolsRegistry {
       ? Boolean(tool.requires_confirmation(args))
       : Boolean(tool.requires_confirmation);
     if (needsConfirmation && !context.skipConfirmation) {
+      // Flaw 12: Prevent multi-draft lie in the same turn (DB only holds one active pending action per conversation)
+      if (context.__turnTracker && Number(context.__turnTracker.stagedCount || 0) >= 1) {
+        return {
+          staged: false,
+          requires_confirmation: true,
+          error: 'Another draft is already awaiting confirmation in this turn. Please confirm or cancel it first.'
+        };
+      }
       let stagedArgs = args || {};
       let summary = formatActionPreview(tool, stagedArgs);
       let draftPreview = undefined;
       if (typeof tool.prepare === 'function') {
         let prep;
         try {
-          prep = await tool.prepare(stagedArgs, {
-            userId,
-            db,
-            callerRole,
-            callerPhone: context.callerPhone || null,
-            callerJid: context.callerJid || null,
-            ownerNotifyPhones: context.ownerNotifyPhones || null,
-            agentMode: context.agentMode || null,
-            conversationId: context.conversationId || 0,
-            ...(context.aiSettings ? { aiSettings: context.aiSettings } : {}),
-            ...(context.userText ? { userText: context.userText } : {}),
-            ...(context.lang ? { lang: context.lang } : {}),
-            ...(context.generateRuleFn ? { generateRuleFn: context.generateRuleFn } : {}),
-            ...(context.understandFn ? { understandFn: context.understandFn } : {}),
-            ...(context.nowMs !== undefined ? { nowMs: context.nowMs } : {})
-          });
+          prep = await withToolTimeout(
+            tool.prepare(stagedArgs, {
+              userId,
+              db,
+              callerRole,
+              callerPhone: context.callerPhone || null,
+              callerJid: context.callerJid || null,
+              ownerNotifyPhones: context.ownerNotifyPhones || null,
+              agentMode: context.agentMode || null,
+              conversationId: context.conversationId || 0,
+              ...(context.aiSettings ? { aiSettings: context.aiSettings } : {}),
+              ...(context.userText ? { userText: context.userText } : {}),
+              ...(context.lang ? { lang: context.lang } : {}),
+              ...(context.generateRuleFn ? { generateRuleFn: context.generateRuleFn } : {}),
+              ...(context.understandFn ? { understandFn: context.understandFn } : {}),
+              ...(context.nowMs !== undefined ? { nowMs: context.nowMs } : {})
+            }),
+            Number(tool.timeout_ms) || 15000,
+            `${toolName}.prepare`
+          );
         } catch (prepErr) {
           const errPayload = { error: `Tool "${toolName}" preparation failed: ${prepErr.message}` };
           await UniversalToolsRegistry.logInvocation(db, userId, context.callerPhone, callerRole, toolName, args, errPayload, Date.now() - startTime, 'error', prepErr.message);
@@ -991,12 +1031,12 @@ export class UniversalToolsRegistry {
         }
         if (prep?.ambiguous && Array.isArray(prep.candidates) && prep.candidates.length > 1) {
           const clarActionCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-          const clarExpiresAt = new Date(Date.now() + 15 * 60 * 1000);
+          const clarExpiresAt = getPendingActionExpiresAt(context.nowMs);
           try {
             await db.execute(
               `UPDATE ai_pending_actions
                SET status = 'cancelled', updated_at = NOW()
-               WHERE user_id = ? AND conversation_id = ? AND tool_slug IN ('send_whatsapp', 'clarify_whatsapp_recipient') AND status = 'pending'`,
+               WHERE user_id = ? AND conversation_id = ? AND status = 'pending'`,
               [userId, context.conversationId || 0]
             );
             await db.execute(
@@ -1039,14 +1079,22 @@ export class UniversalToolsRegistry {
       }
 
       const actionCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-      const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 min expiry
+      const expiresAt = getPendingActionExpiresAt(context.nowMs);
       try {
         if (tool.supersedes_pending_action) {
+          // Flaw 11: Cancel all prior pending rows in this conversation (any tool_slug) so an old draft never resurfaces
           await db.execute(
             `UPDATE ai_pending_actions
              SET status = 'cancelled', updated_at = NOW()
-             WHERE user_id = ? AND conversation_id = ? AND tool_slug = ? AND status = 'pending'`,
+             WHERE user_id = ? AND conversation_id = ? AND (tool_slug = ? OR status = 'pending') AND status = 'pending'`,
             [userId, context.conversationId || 0, tool.tool_slug]
+          );
+        } else {
+          await db.execute(
+            `UPDATE ai_pending_actions
+             SET status = 'cancelled', updated_at = NOW()
+             WHERE user_id = ? AND conversation_id = ? AND status = 'pending'`,
+            [userId, context.conversationId || 0]
           );
         }
         await db.execute(
@@ -1072,6 +1120,9 @@ export class UniversalToolsRegistry {
           ...(tool.skip_followup_llm_on_stage ? { skip_followup_llm: true } : {}),
           prompt: tool.confirmation_prompt || `⚠️ This action requires your confirmation. Reply *"Confirm"* to execute, or *"Cancel"* to discard.`
         };
+        if (context.__turnTracker) {
+          context.__turnTracker.stagedCount = Number(context.__turnTracker.stagedCount || 0) + 1;
+        }
         await UniversalToolsRegistry.logInvocation(db, userId, context.callerPhone, callerRole, toolName, args, stageResult, Date.now() - startTime, 'staged');
         return stageResult;
       } catch (stageErr) {
@@ -1084,41 +1135,44 @@ export class UniversalToolsRegistry {
       }
     }
 
-    // 3. Execute via unified handler or custom DB tool category dispatch
+    // 3. Execute via unified handler or custom DB tool category dispatch (with timeout_ms enforced)
+    const toolTimeoutMs = Number(tool.timeout_ms) || 15000;
     let result;
     try {
-      if (typeof tool.execute === 'function') {
-        result = await tool.execute(args, {
-          userId,
-          db,
-          callerRole,
-          callerPhone: context.callerPhone,
-          callerJid: context.callerJid || null,
-          ownerNotifyPhones: context.ownerNotifyPhones || null,
-          agentMode: context.agentMode || null,
-          conversationId: context.conversationId || 0,
-          interpolateVariables,
-          triggerQueue: context.triggerQueue,
-          sendWhatsAppCallback: context.sendWhatsAppCallback,
-          ...(context.aiSettings ? { aiSettings: context.aiSettings } : {}),
-          ...(context.summarizeEmailFn ? { summarizeEmailFn: context.summarizeEmailFn } : {}),
-          ...(context.sendReplyFn ? { sendReplyFn: context.sendReplyFn } : {}),
-          ...(context.waitForBackground !== undefined ? { waitForBackground: context.waitForBackground } : {}),
-          ...(context.userText ? { userText: context.userText } : {}),
-          ...(context.lang ? { lang: context.lang } : {}),
-          ...(context.generateRuleFn ? { generateRuleFn: context.generateRuleFn } : {}),
-          ...(context.understandFn ? { understandFn: context.understandFn } : {}),
-          ...(context.nowMs !== undefined ? { nowMs: context.nowMs } : {})
-        });
-      } else if (tool.category === 'rest_api') {
-        result = await executeCustomRestApi(tool.execution_config, args);
-      } else if (tool.category === 'shared_env_api') {
-        result = await executeSharedEnvApi(tool.execution_config, args);
-      } else if (tool.category === 'webhook') {
-        result = await executeWebhookTool(tool.execution_config, args);
-      } else {
-        result = { error: `Unsupported tool category: ${tool.category}` };
-      }
+      const execPromise = (async () => {
+        if (typeof tool.execute === 'function') {
+          return await tool.execute(args, {
+            userId,
+            db,
+            callerRole,
+            callerPhone: context.callerPhone,
+            callerJid: context.callerJid || null,
+            ownerNotifyPhones: context.ownerNotifyPhones || null,
+            agentMode: context.agentMode || null,
+            conversationId: context.conversationId || 0,
+            interpolateVariables,
+            triggerQueue: context.triggerQueue,
+            sendWhatsAppCallback: context.sendWhatsAppCallback,
+            ...(context.aiSettings ? { aiSettings: context.aiSettings } : {}),
+            ...(context.summarizeEmailFn ? { summarizeEmailFn: context.summarizeEmailFn } : {}),
+            ...(context.sendReplyFn ? { sendReplyFn: context.sendReplyFn } : {}),
+            ...(context.waitForBackground !== undefined ? { waitForBackground: context.waitForBackground } : {}),
+            ...(context.userText ? { userText: context.userText } : {}),
+            ...(context.lang ? { lang: context.lang } : {}),
+            ...(context.generateRuleFn ? { generateRuleFn: context.generateRuleFn } : {}),
+            ...(context.understandFn ? { understandFn: context.understandFn } : {}),
+            ...(context.nowMs !== undefined ? { nowMs: context.nowMs } : {})
+          });
+        } else if (tool.category === 'rest_api') {
+          return await executeCustomRestApi(tool.execution_config, args);
+        } else if (tool.category === 'shared_env_api') {
+          return await executeSharedEnvApi(tool.execution_config, args);
+        } else if (tool.category === 'webhook') {
+          return await executeWebhookTool(tool.execution_config, args);
+        }
+        return { error: `Unsupported tool category: ${tool.category}` };
+      })();
+      result = await withToolTimeout(execPromise, toolTimeoutMs, toolName);
     } catch (execErr) {
       result = { error: `Execution exception: ${execErr.message}` };
     }

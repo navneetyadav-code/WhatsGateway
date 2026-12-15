@@ -1,7 +1,7 @@
 import { decryptCredential, encryptCredential } from './crypto-helper.mjs';
 import { fenceUntrustedData, sanitizeUntrustedText } from './prompt-guard.mjs';
 import { hasActiveEmailConnector } from './email-connector.mjs';
-import { isSystemToolEnabled } from './system-tools/index.mjs';
+import { isSystemToolEnabled, GMAIL_TOOL_SLUGS } from './system-tools/index.mjs';
 import { detectUserLanguage, tDigest } from './digest-i18n.mjs';
 
 const GOOGLE_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
@@ -687,7 +687,7 @@ export async function handleDisconnectedConnectorChatCue({
   }
 
   // Respect owner tool toggles: if all Gmail tools are explicitly disabled, do not intercept.
-  const anyGmailToolEnabled = ['gmail_daily_summary', 'gmail_search', 'gmail_read', 'gmail_send', 'gmail_rules']
+  const anyGmailToolEnabled = GMAIL_TOOL_SLUGS
     .some((slug) => isSystemToolEnabled(slug, toolsConfig));
   if (!anyGmailToolEnabled) {
     return { handled: false };
