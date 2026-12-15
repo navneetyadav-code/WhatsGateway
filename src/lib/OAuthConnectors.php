@@ -9,10 +9,11 @@ declare(strict_types=1);
 
 const GOOGLE_GMAIL_READONLY_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
 const GOOGLE_GMAIL_SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
+const GOOGLE_GMAIL_MODIFY_SCOPE = 'https://www.googleapis.com/auth/gmail.modify';
 
 function google_oauth_requested_scopes(): string
 {
-    return GOOGLE_GMAIL_READONLY_SCOPE . ' ' . GOOGLE_GMAIL_SEND_SCOPE;
+    return GOOGLE_GMAIL_READONLY_SCOPE . ' ' . GOOGLE_GMAIL_SEND_SCOPE . ' ' . GOOGLE_GMAIL_MODIFY_SCOPE;
 }
 
 function google_oauth_redirect_uri(): string
@@ -246,6 +247,7 @@ function summarize_google_connector_for_ui(?array $row): array
         'scopes' => $scopes,
         'gmail_enabled' => $hasGmailRead,
         'gmail_send_enabled' => $hasGmailSend,
+        'gmail_modify_enabled' => $isConnected && in_array(GOOGLE_GMAIL_MODIFY_SCOPE, $scopes, true),
         'calendar_status' => 'Phase 2 (Coming Soon)',
         'last_error' => $row['last_error'] ?: null,
         'token_expires_at' => $row['token_expires_at'] ?: null,

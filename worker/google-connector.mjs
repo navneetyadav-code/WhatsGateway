@@ -7,6 +7,7 @@ const GOOGLE_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
 const GMAIL_API_BASE = 'https://gmail.googleapis.com/gmail/v1/users/me';
 export const GOOGLE_GMAIL_READONLY_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
 export const GOOGLE_GMAIL_SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
+export const GOOGLE_GMAIL_MODIFY_SCOPE = 'https://www.googleapis.com/auth/gmail.modify';
 
 function toMysqlUtcDatetime(ms) {
   return new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
@@ -63,6 +64,30 @@ export async function hasActiveGoogleGmailSendConnector(db, userId) {
     }
     const scopes = String(row.scopes || '').trim().split(/\s+/).filter(Boolean);
     return scopes.includes(GOOGLE_GMAIL_SEND_SCOPE);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Checks whether the user has an active connected Google OAuth connector with Gmail modify scope.
+ */
+export async function hasActiveGoogleGmailModifyConnector(db, userId) {
+  if (!db || !userId) return false;
+  try {
+    const [rows] = await db.execute(
+      `SELECT status, access_token_enc, scopes
+       FROM user_oauth_connectors
+       WHERE user_id = ? AND provider = 'google'
+       LIMIT 1`,
+      [userId]
+    );
+    const row = rows?.[0];
+    if (!row || row.status !== 'connected' || !row.access_token_enc) {
+      return false;
+    }
+    const scopes = String(row.scopes || '').trim().split(/\s+/).filter(Boolean);
+    return scopes.includes(GOOGLE_GMAIL_MODIFY_SCOPE);
   } catch {
     return false;
   }
@@ -526,7 +551,7 @@ export async function handleDisconnectedConnectorChatCue({
   }
 
   // Respect owner tool toggles: if all Gmail tools are explicitly disabled, do not intercept.
-  const anyGmailToolEnabled = ['gmail_daily_summary', 'gmail_search', 'gmail_read', 'gmail_send']
+  const anyGmailToolEnabled = ['gmail_daily_summary', 'gmail_search', 'gmail_read', 'gmail_send', 'gmail_rules']
     .some((slug) => isSystemToolEnabled(slug, toolsConfig));
   if (!anyGmailToolEnabled) {
     return { handled: false };

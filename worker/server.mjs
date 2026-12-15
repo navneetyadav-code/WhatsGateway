@@ -48,6 +48,7 @@ import { handlePendingClarificationOrHelp } from './pending-clarification.mjs';
 import { handleReminderChatCommand, startReminderScheduler } from './reminders.mjs';
 import { handleDisconnectedConnectorChatCue } from './google-connector.mjs';
 import { checkStaleDigestJobs, handleDigestStatusCommand } from './email-digest.mjs';
+import { handleEmailRulesChatCommand, pollEmailRulesForAllUsers } from './email-rules.mjs';
 import { BOT_SUPERIOR_PRIORITY, CAMPAIGN_NORMAL_PRIORITY } from './queue-priority.mjs';
 import {
   loadEnv,
@@ -2005,6 +2006,18 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                                 if (digestStatusReply.handled && digestStatusReply.replyText) {
                                   replyText = digestStatusReply.replyText;
                                 } else {
+                                const emailRulesReply = await handleEmailRulesChatCommand({
+                                  db,
+                                  userId,
+                                  conversationId: conv.id,
+                                  activeAgentMode,
+                                  isAdminCaller,
+                                  pendingAction,
+                                  consolidatedText
+                                });
+                                if (emailRulesReply.handled && emailRulesReply.replyText) {
+                                  replyText = emailRulesReply.replyText;
+                                } else {
                                 const disconnectedConnectorReply = await handleDisconnectedConnectorChatCue({
                                   db,
                                   userId,
@@ -2090,6 +2103,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                                 }
                               }
                             }
+                          }
                           }
                           } finally {
                             await stopTyping();
@@ -3622,6 +3636,7 @@ async function startWorker() {
 
   let reminderScheduler = null;
   let staleDigestTimer = null;
+  let emailRulesTimer = null;
   const server = app.listen(PORT, '127.0.0.1', () => {
     console.info(`[worker] listener=http://127.0.0.1:${PORT} health_route=GET /health database=ready`);
     // Adaptive queue polling loop (legacy compatibility: setInterval(processQueueOnce, QUEUE_POLL_MS))
@@ -3631,6 +3646,9 @@ async function startWorker() {
     staleDigestTimer = setInterval(() => {
       checkStaleDigestJobs(db, { triggerQueue: triggerUserQueue }).catch(() => {});
     }, 60_000);
+    emailRulesTimer = setInterval(() => {
+      pollEmailRulesForAllUsers(db, { triggerQueue: triggerUserQueue }).catch(() => {});
+    }, 120_000);
   });
   attachClientErrorDiagnostics(server, logger);
 
@@ -3640,6 +3658,7 @@ async function startWorker() {
     try {
       reminderScheduler?.stop();
       if (staleDigestTimer) clearInterval(staleDigestTimer);
+      if (emailRulesTimer) clearInterval(emailRulesTimer);
     } catch (e) {}
     try {
       await globalDebouncer.flushAll();

@@ -66,7 +66,7 @@ function resolve_user_active_agent_mode(int $userId, ?PDO $pdo = null): string
  */
 function reserved_system_tool_slugs(): array
 {
-    return ['send_mail', 'memory', 'send_whatsapp', 'contacts', 'reminders', 'gmail_search', 'gmail_read', 'gmail_send', 'gmail_daily_summary', 'confirm_pending_action', 'cancel_pending_action'];
+    return ['send_mail', 'memory', 'send_whatsapp', 'contacts', 'reminders', 'gmail_search', 'gmail_read', 'gmail_send', 'gmail_daily_summary', 'gmail_rules', 'confirm_pending_action', 'cancel_pending_action'];
 }
 
 function is_reserved_system_tool_slug(string $toolSlug): bool
@@ -160,6 +160,15 @@ function system_tools_catalog(): array
             'agent_mode' => 'personal',
             'rbac_roles' => ['admin'],
             'confirmation_mode' => 'none',
+            'requires_connector' => true,
+        ],
+        'gmail_rules' => [
+            'tool_slug' => 'gmail_rules',
+            'display_name' => 'Gmail AI Rules',
+            'description' => 'Creates, toggles, lists, and evaluates plain-language automation rules on incoming Gmail messages.',
+            'agent_mode' => 'personal',
+            'rbac_roles' => ['admin'],
+            'confirmation_mode' => 'create_and_delete',
             'requires_connector' => true,
         ],
     ];

@@ -638,7 +638,8 @@ test('Connectors Phase 1: disconnected Google gives deterministic Connectors-pag
         gmail_daily_summary: false,
         gmail_search: false,
         gmail_read: false,
-        gmail_send: false
+        gmail_send: false,
+        gmail_rules: false
       }
     })
   });

@@ -22,7 +22,8 @@ test_assert(($parts['host'] ?? '') === 'accounts.google.com', 'Auth URL host mus
 $scopes = preg_split('/\s+/', trim((string) ($query['scope'] ?? ''))) ?: [];
 test_assert(in_array('https://www.googleapis.com/auth/gmail.readonly', $scopes, true), 'Scope must include gmail.readonly');
 test_assert(in_array('https://www.googleapis.com/auth/gmail.send', $scopes, true), 'Scope must include gmail.send');
-test_assert(count($scopes) === 2, 'Phase 1 scopes must be strictly gmail.readonly and gmail.send');
+test_assert(in_array('https://www.googleapis.com/auth/gmail.modify', $scopes, true), 'Scope must include gmail.modify');
+test_assert(count($scopes) === 3, 'Scopes must be strictly gmail.readonly, gmail.send, and gmail.modify');
 test_assert(($query['access_type'] ?? '') === 'offline', 'Auth URL must request offline access');
 test_assert(($query['state'] ?? '') === 'state-xyz', 'Auth URL must carry CSRF state');
 
@@ -37,11 +38,13 @@ test_assert(is_reserved_system_tool_slug('gmail_search'), 'gmail_search must be 
 test_assert(is_reserved_system_tool_slug('gmail_read'), 'gmail_read must be reserved');
 test_assert(is_reserved_system_tool_slug('gmail_send'), 'gmail_send must be reserved');
 test_assert(is_reserved_system_tool_slug('gmail_daily_summary'), 'gmail_daily_summary must be reserved');
+test_assert(is_reserved_system_tool_slug('gmail_rules'), 'gmail_rules must be reserved');
 $catalog = system_tools_catalog();
 test_assert(isset($catalog['gmail_search']) && $catalog['gmail_search']['agent_mode'] === 'personal', 'gmail_search must be personal mode');
 test_assert(isset($catalog['gmail_read']) && $catalog['gmail_read']['agent_mode'] === 'personal', 'gmail_read must be personal mode');
 test_assert(isset($catalog['gmail_send']) && $catalog['gmail_send']['agent_mode'] === 'personal', 'gmail_send must be personal mode');
 test_assert(isset($catalog['gmail_daily_summary']) && $catalog['gmail_daily_summary']['agent_mode'] === 'personal', 'gmail_daily_summary must be personal mode');
+test_assert(isset($catalog['gmail_rules']) && $catalog['gmail_rules']['agent_mode'] === 'personal', 'gmail_rules must be personal mode');
 test_assert(($catalog['gmail_send']['confirmation_mode'] ?? '') === 'always', 'gmail_send must always require confirmation');
 test_assert(!empty($catalog['gmail_search']['requires_connector']), 'gmail_search must require connector');
 test_assert(!empty($catalog['gmail_read']['requires_connector']), 'gmail_read must require connector');
