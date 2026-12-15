@@ -3,7 +3,12 @@ import assert from 'node:assert/strict';
 import { encryptCredential, decryptCredential } from '../worker/crypto-helper.mjs';
 import { UniversalToolsRegistry } from '../worker/tools-engine.mjs';
 import { SYSTEM_TOOLS } from '../worker/system-tools/index.mjs';
-import { getValidGoogleAccessToken, GOOGLE_GMAIL_READONLY_SCOPE, GOOGLE_GMAIL_SEND_SCOPE } from '../worker/google-connector.mjs';
+import {
+  getValidGoogleAccessToken,
+  handleDisconnectedConnectorChatCue,
+  GOOGLE_GMAIL_READONLY_SCOPE,
+  GOOGLE_GMAIL_SEND_SCOPE
+} from '../worker/google-connector.mjs';
 import {
   DIGEST_ACK_TEXT,
   DIGEST_DUPLICATE_TEXT,
@@ -558,4 +563,77 @@ test('Connectors Phase 1 Digest: <=10 inline, >10 ack-first + pagination cap + g
   assert.ok(dbBg.state.queuedMessages.length >= 1);
   assert.equal(dbBg.state.queuedMessages[0].priority, 100);
   assert.ok(seenFenced.every(f => f.startsWith('<untrusted_data source="gmail_digest_email">') && f.includes('[tag-stripped]')));
+});
+
+test('Connectors Phase 1: disconnected Google gives deterministic Connectors-page reply for Hinglish summary/search/send without tool-slug leak, isolated from support/guest/toggle-off', async () => {
+  const dbDisc = createConnectorsMockDb({ connectorRow: null });
+
+  for (const phrase of [
+    'aaj ke saare mails ka summary bhej do',
+    'mere mails dikhao',
+    'Shivam ko mail bhejo'
+  ]) {
+    const res = await handleDisconnectedConnectorChatCue({
+      db: dbDisc,
+      userId: 1,
+      activeAgentMode: 'personal',
+      isAdminCaller: true,
+      pendingAction: null,
+      consolidatedText: phrase,
+      toolsConfig: null
+    });
+    assert.equal(res.handled, true, `Expected handled=true for "${phrase}"`);
+    assert.match(res.replyText, /Connectors/i);
+    for (const slug of ['gmail_daily_summary', 'gmail_search', 'gmail_read', 'gmail_send', 'send_mail']) {
+      assert.equal(res.replyText.toLowerCase().includes(slug), false, `Reply leaked tool slug ${slug}`);
+    }
+  }
+
+  // Support mode and non-admin caller must NOT be handled
+  const supRes = await handleDisconnectedConnectorChatCue({
+    db: dbDisc,
+    userId: 1,
+    activeAgentMode: 'support',
+    isAdminCaller: true,
+    consolidatedText: 'aaj ke saare mails ka summary bhej do'
+  });
+  assert.equal(supRes.handled, false);
+
+  const guestRes = await handleDisconnectedConnectorChatCue({
+    db: dbDisc,
+    userId: 1,
+    activeAgentMode: 'personal',
+    isAdminCaller: false,
+    consolidatedText: 'mere mails dikhao'
+  });
+  assert.equal(guestRes.handled, false);
+
+  // Toggle OFF all Gmail tools must NOT intercept
+  const toggledOffRes = await handleDisconnectedConnectorChatCue({
+    db: dbDisc,
+    userId: 1,
+    activeAgentMode: 'personal',
+    isAdminCaller: true,
+    consolidatedText: 'aaj ke saare mails ka summary bhej do',
+    toolsConfig: JSON.stringify({
+      system_tools: {
+        gmail_daily_summary: false,
+        gmail_search: false,
+        gmail_read: false,
+        gmail_send: false
+      }
+    })
+  });
+  assert.equal(toggledOffRes.handled, false);
+
+  // Connected Google must pass through to normal LLM/tools flow
+  const dbConn = createConnectorsMockDb({ connectorRow: makeConnectedRow() });
+  const connRes = await handleDisconnectedConnectorChatCue({
+    db: dbConn,
+    userId: 1,
+    activeAgentMode: 'personal',
+    isAdminCaller: true,
+    consolidatedText: 'aaj ke saare mails ka summary bhej do'
+  });
+  assert.equal(connRes.handled, false);
 });

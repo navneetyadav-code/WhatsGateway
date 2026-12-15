@@ -46,6 +46,7 @@ import {
 } from './opt-out.mjs';
 import { handlePendingClarificationOrHelp } from './pending-clarification.mjs';
 import { handleReminderChatCommand, startReminderScheduler } from './reminders.mjs';
+import { handleDisconnectedConnectorChatCue } from './google-connector.mjs';
 import { BOT_SUPERIOR_PRIORITY, CAMPAIGN_NORMAL_PRIORITY } from './queue-priority.mjs';
 import {
   loadEnv,
@@ -1992,6 +1993,18 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                               if (reminderCmd.handled && reminderCmd.replyText) {
                                 replyText = reminderCmd.replyText;
                               } else {
+                                const disconnectedConnectorReply = await handleDisconnectedConnectorChatCue({
+                                  db,
+                                  userId,
+                                  activeAgentMode,
+                                  isAdminCaller,
+                                  pendingAction,
+                                  consolidatedText,
+                                  toolsConfig
+                                });
+                                if (disconnectedConnectorReply.handled && disconnectedConnectorReply.replyText) {
+                                  replyText = disconnectedConnectorReply.replyText;
+                                } else {
                             const detectedIntents = await detectIntents(consolidatedText, { pendingAction });
                             const { activeIntents, filteredTools, skillDirectives } = composeSkillsAndTools(detectedIntents, allUserTools, isPersonalMode, {
                               pendingAction,
@@ -2062,6 +2075,7 @@ function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone 
                             };
 
                             replyText = await generateAiReply(aiSettings, systemPrompt, userMessage, historyTurns, toolsContext);
+                                }
                               }
                             }
                           } finally {

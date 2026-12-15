@@ -1,5 +1,7 @@
 import { decryptCredential, encryptCredential } from './crypto-helper.mjs';
 import { fenceUntrustedData, sanitizeUntrustedText } from './prompt-guard.mjs';
+import { hasActiveEmailConnector } from './email-connector.mjs';
+import { isSystemToolEnabled } from './system-tools/index.mjs';
 
 const GOOGLE_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
 const GMAIL_API_BASE = 'https://gmail.googleapis.com/gmail/v1/users/me';
@@ -461,5 +463,79 @@ export async function gmailSendMessage(db, userId, {
     to: cleanTo,
     subject: cleanSubject,
     message: `✅ *Email Sent via Gmail*\nTo: ${cleanTo}\nSubject: ${cleanSubject}`,
+  };
+}
+
+/**
+ * Classifies whether a user message is asking for Gmail/email summary, search, read, or send.
+ * Returns { matched: true, isSendOnly: boolean } or null.
+ */
+export function parseGmailPersonalIntent(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return null;
+
+  const hasMailWord = /\b(mail|mails|email|emails|gmail|inbox)\b/i.test(raw);
+  if (!hasMailWord) return null;
+
+  const isReadOrSearchOrSummary = /\b(summary|summarize|digest|saar|batao|bata|dikhao|dikha|check|padh|padho|read|search|dhund|dhundho|find|list|kya\s+aaya|aaj\s+ke|today|unread|important)\b/i.test(raw);
+  const isSend = /\b(send|bhej|bhejo|reply|likh|likho|compose|draft)\b/i.test(raw);
+
+  if (!isReadOrSearchOrSummary && !isSend) return null;
+  return {
+    matched: true,
+    isSendOnly: isSend && !isReadOrSearchOrSummary,
+  };
+}
+
+/**
+ * Deterministic handler when Personal+admin owner asks for email summary/search/read/send
+ * while Google connector is disconnected/expired/revoked.
+ * Never discloses tool names/slugs, never triggers for support/guest, and respects toggle-off.
+ */
+export async function handleDisconnectedConnectorChatCue({
+  db,
+  userId,
+  activeAgentMode,
+  isAdminCaller,
+  pendingAction = null,
+  consolidatedText = '',
+  toolsConfig = null,
+} = {}) {
+  if (!db || !userId || activeAgentMode !== 'personal' || !isAdminCaller) {
+    return { handled: false };
+  }
+  if (pendingAction && pendingAction.status === 'pending') {
+    return { handled: false };
+  }
+
+  const intent = parseGmailPersonalIntent(consolidatedText);
+  if (!intent) return { handled: false };
+
+  // If Google Gmail is already connected, let the LLM invoke the active Gmail tools.
+  const gmailConnected = await hasActiveGoogleGmailConnector(db, userId);
+  if (gmailConnected) {
+    return { handled: false };
+  }
+
+  // If this is a send-only request and SMTP/HTTP email connector is active, let send_mail handle it.
+  if (intent.isSendOnly) {
+    const smtpActive = await hasActiveEmailConnector(db, userId);
+    if (smtpActive) {
+      return { handled: false };
+    }
+  }
+
+  // Respect owner tool toggles: if all Gmail tools are explicitly disabled, do not intercept.
+  const anyGmailToolEnabled = ['gmail_daily_summary', 'gmail_search', 'gmail_read', 'gmail_send']
+    .some((slug) => isSystemToolEnabled(slug, toolsConfig));
+  if (!anyGmailToolEnabled) {
+    return { handled: false };
+  }
+
+  return {
+    handled: true,
+    replyText:
+      '🔌 Aapka Google account abhi connected nahi hai (ya authorization expire ho gayi hai). ' +
+      'Kripya dashboard ke *Connectors* page par jaakar apna Google account connect karein — uske baad main aapke emails check, search, summarize aur send kar sakunga.',
   };
 }
