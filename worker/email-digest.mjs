@@ -190,7 +190,6 @@ function normalizeSubjectForGrouping(subject) {
   const clean = decodeHtmlEntities(String(subject || ''))
     .replace(/\[[^\]]+\]/g, ' ')
     .replace(/\([^)]*\)/g, ' ')
-    .replace(/#\d+/g, '')
     .replace(/\b[0-9a-f]{7,40}\b/gi, '')
     .replace(/\s+/g, ' ')
     .trim()
@@ -498,7 +497,9 @@ export function buildShortSummaryMessage({
   const bulletByKey = new Map();
   for (const it of importantRaw) {
     const sum = cleanDigestText(it.summary || it.shortSubject, 130);
-    const key = `${String(it.senderName || '').toLowerCase()}::${sum.toLowerCase().replace(/#\d+/g, '#').replace(/\b[0-9a-f]{7,40}\b/g, '').replace(/\s+/g, ' ').trim()}`;
+    const subjKey = cleanDigestText(it.subject || '', 120).toLowerCase();
+    // Flaw 33: Keep distinct #numbers and distinct subjects separate instead of over-merging
+    const key = `${String(it.senderName || '').toLowerCase()}::${subjKey}::${sum.toLowerCase().replace(/\s+/g, ' ').trim()}`;
     const existing = bulletByKey.get(key);
     if (existing) {
       existing.duplicateCount += it.duplicateCount || 1;
@@ -709,6 +710,24 @@ async function saveDigestNumberedItems(db, userId, numberedItems = []) {
   }
 }
 
+/**
+ * Flaw 32: Atomically persist both ai_email_digest_items and ai_email_digest_cache
+ * in a transaction when supported so the two stores never drift out of sync.
+ */
+async function persistDigestSnapshot(db, userId, dateKey, query, cacheData, numberedItems = []) {
+  if (!db || !userId) return;
+  const hasTx = typeof db.beginTransaction === 'function' && typeof db.commit === 'function' && typeof db.rollback === 'function';
+  if (hasTx) await db.beginTransaction();
+  try {
+    await saveDigestNumberedItems(db, userId, numberedItems);
+    await saveDigestCache(db, userId, dateKey, query, cacheData);
+    if (hasTx) await db.commit();
+  } catch (err) {
+    if (hasTx) await db.rollback().catch(() => {});
+    throw err;
+  }
+}
+
 async function deliverDigestMessage(db, userId, origin, bodyText, { sendReplyFn = null, triggerQueue = null, conversationId = null } = {}) {
   if (typeof sendReplyFn === 'function') {
     await sendReplyFn(String(bodyText || ''));
@@ -734,18 +753,28 @@ async function deliverDigestMessage(db, userId, origin, bodyText, { sendReplyFn 
   }
 }
 
-async function loadDigestCache(db, userId, dateKey, query = 'newer_than:1d') {
+export const DIGEST_CACHE_TTL_MS = 60 * 60 * 1000;
+
+async function loadDigestCache(db, userId, dateKey, query = 'newer_than:1d', { nowMs = Date.now(), ttlMs = DIGEST_CACHE_TTL_MS } = {}) {
   if (!db || !userId) return null;
   try {
     const [rows] = await db.execute(
       `SELECT total_fetched, promo_spam_count, unread_count, reply_pending_count, items_json, message_ids_json
        FROM ai_email_digest_cache
        WHERE user_id = ? AND cache_date_ist = ? AND query = ?
+         AND (updated_at IS NULL OR updated_at >= DATE_SUB(NOW(), INTERVAL 60 MINUTE))
        LIMIT 1`,
       [userId, dateKey, String(query).slice(0, 255)]
     );
     const row = rows?.[0];
     if (!row) return null;
+    // Flaw 30: Enforce cache freshness TTL so morning cache is not served as evening "today's mails"
+    if (row.updated_at && ttlMs > 0) {
+      const updatedMs = parseMysqlUtcMs(row.updated_at);
+      if (Number.isFinite(updatedMs) && (nowMs - updatedMs) > ttlMs) {
+        return null;
+      }
+    }
     const items = JSON.parse(row.items_json || '[]');
     const messageIds = JSON.parse(row.message_ids_json || '[]');
     return {
@@ -925,6 +954,19 @@ export async function runDailyEmailDigest(db, userId, {
     return { error: tDigest(resolvedLang, 'disconnected') };
   }
 
+  // Flaw 26: Auto-expire stale running/pending jobs (>10 min without update) so a crash never locks forever
+  const staleCutoffUtc = new Date(nowMs - DIGEST_STALE_MS).toISOString().slice(0, 19).replace('T', ' ');
+  try {
+    await db.execute(
+      `UPDATE ai_email_digest_jobs
+       SET status = 'failed', error_message = 'Stale digest job timed out', updated_at = NOW()
+       WHERE user_id = ? AND status IN ('pending', 'running') AND updated_at <= ?`,
+      [userId, staleCutoffUtc]
+    );
+  } catch {
+    // non-fatal on mock DBs
+  }
+
   // Duplicate job guard
   const [activeJobs] = await db.execute(
     `SELECT id, status FROM ai_email_digest_jobs
@@ -941,18 +983,9 @@ export async function runDailyEmailDigest(db, userId, {
     };
   }
 
-  // Send immediate ack before cache/Gmail/LLM work so the user never experiences silence
-  let ackSentViaCallback = false;
-  if (typeof sendReplyFn === 'function') {
-    try {
-      await sendReplyFn(ackMessage);
-      ackSentViaCallback = true;
-    } catch { /* non-fatal */ }
-  }
-
-  // Same-day DB cache hit (zero Gmail/LLM API calls unless fresh=true)
+  // Flaw 31: Check same-day DB cache BEFORE sending "please wait" ack so cache hits reply instantly with no fake wait ack
   if (!fresh) {
-    const cached = await loadDigestCache(db, userId, dateKey, query);
+    const cached = await loadDigestCache(db, userId, dateKey, query, { nowMs });
     if (cached) {
       const { numberedItems } = buildFormattedDigest({
         items: cached.items,
@@ -978,6 +1011,15 @@ export async function runDailyEmailDigest(db, userId, {
         message: shortMsg,
       };
     }
+  }
+
+  // Send immediate ack only on cache miss before Gmail/LLM work so the user never experiences silence
+  let ackSentViaCallback = false;
+  if (typeof sendReplyFn === 'function') {
+    try {
+      await sendReplyFn(ackMessage);
+      ackSentViaCallback = true;
+    } catch { /* non-fatal */ }
   }
 
   const origin = await resolveOriginRecipient(db, userId, { callerJid, callerPhone, ownerNotifyPhones });
@@ -1084,15 +1126,14 @@ export async function runDailyEmailDigest(db, userId, {
         nowMs,
       });
 
-      await saveDigestNumberedItems(db, userId, numberedItems);
-      await saveDigestCache(db, userId, dateKey, query, {
+      await persistDigestSnapshot(db, userId, dateKey, query, {
         totalFetched: refs.length,
         promoSpamCount,
         unreadCount: items.filter((i) => i.isUnread).length,
         replyPendingCount: items.filter((i) => i.needsReply).length,
         items,
         messageIds: refs.map((r) => r.id),
-      });
+      }, numberedItems);
 
       const shortMsg = buildShortSummaryMessage({
         items,
@@ -1549,6 +1590,7 @@ export async function openDigestEmailReply({
       `SELECT item_number, gmail_message_id, sender, subject, category
        FROM ai_email_digest_items
        WHERE user_id = ?
+         AND (created_at IS NULL OR created_at >= DATE_SUB(NOW(), INTERVAL 12 HOUR))
        ORDER BY item_number ASC`,
       [userId]
     );
@@ -1559,6 +1601,12 @@ export async function openDigestEmailReply({
 
   if (items.length === 0) {
     return '📭 Abhi koi recent mail summary saved nahi hai. Pehle *"aaj ke mails ka summary do"* bolein.';
+  }
+
+  // Flaw 29: Reject stale numbered mapping (>12h old) so an old number never opens a mismatched mail silently
+  const firstCreatedMs = items[0]?.created_at ? parseMysqlUtcMs(items[0].created_at) : NaN;
+  if (Number.isFinite(firstCreatedMs) && (nowMs - firstCreatedMs) > 12 * 60 * 60 * 1000) {
+    return '⏳ Purani mail summary expire ho chuki hai. Naya summary lene ke liye *"aaj ke mails ka summary do"* bolein.';
   }
 
   if (showMore) {

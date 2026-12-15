@@ -971,8 +971,7 @@ test('Connectors Phase 1 Language, Short Summary, DB Cache Hit (0 API calls), Fr
     }
   });
   assert.equal(second.cached, true);
-  assert.equal(ackedTexts.length, 1);
-  assert.match(ackedTexts[0], /Please wait a moment|preparing a complete summary/i);
+  assert.equal(ackedTexts.length, 0, 'Flaw 31: cache hit must not send a "please wait" ack');
   assert.equal(gmailFetchCalls, prevGmailCalls);
   assert.equal(llmCalls, prevLlmCalls);
 
