@@ -22,7 +22,9 @@ $label = trim((string) ($input['label'] ?? ''));
 $apiKey = trim((string) ($input['api_key'] ?? ''));
 $model = trim((string) ($input['model'] ?? ''));
 $endpoint = trim((string) ($input['endpoint'] ?? ''));
-if ($provider === 'custom' && $endpoint === '') {
+if ($provider !== 'custom') {
+    $endpoint = '';
+} elseif ($endpoint === '') {
     $endpoint = 'https://api.openai.com/v1';
 }
 $rawPriority = $input['priority'] ?? null;
@@ -88,7 +90,9 @@ try {
 
         $finalKey = ($apiKey !== '') ? encrypt_credential($apiKey) : $existing['api_key'];
         $finalModel = ($model !== '') ? $model : ($existing['model'] ?? null);
-        $finalEndpoint = ($endpoint !== '') ? $endpoint : ($existing['endpoint'] ?? null);
+        $finalEndpoint = ($provider === 'custom')
+            ? (($endpoint !== '') ? $endpoint : ($existing['endpoint'] ?? 'https://api.openai.com/v1'))
+            : null;
         $targetPriority = $priority ?? (int) ($existing['priority'] ?? 1);
 
         $updateStmt = $pdo->prepare(
@@ -116,7 +120,8 @@ try {
             'INSERT INTO ai_provider_keys (user_id, provider, label, api_key, model, endpoint, priority, is_active, status)
              VALUES (?, ?, ?, ?, ?, ?, ?, 1, "active")'
         );
-        $insertStmt->execute([$userId, $provider, $label, encrypt_credential($apiKey), $model ?: null, $endpoint ?: null, $targetPriority]);
+        $insertEndpoint = ($provider === 'custom') ? ($endpoint ?: 'https://api.openai.com/v1') : null;
+        $insertStmt->execute([$userId, $provider, $label, encrypt_credential($apiKey), $model ?: null, $insertEndpoint, $targetPriority]);
         $keyId = (int) $pdo->lastInsertId();
         $priority = normalize_ai_key_priorities($pdo, $userId, $keyId, $targetPriority);
     }
