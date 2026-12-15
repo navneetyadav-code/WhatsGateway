@@ -9,7 +9,7 @@
  */
 
 import { verifyCallerRole, validateToolAcl } from './ai-security.mjs';
-import { fenceUntrustedData, sanitizeUntrustedText, UNTRUSTED_DATA_RULE } from './prompt-guard.mjs';
+import { fenceUntrustedData, sanitizeUntrustedText, UNTRUSTED_DATA_RULE, CASUAL_CHAT_RULE } from './prompt-guard.mjs';
 
 /**
  * Format system prompt for the Personal Assistant
@@ -99,6 +99,8 @@ Multi-Turn Coreference & Parameter Resolution: When ${ownerRef} instructs you to
   let prompt = `${customPersona}
 
 ${UNTRUSTED_DATA_RULE}
+
+${CASUAL_CHAT_RULE}
 
 OPERATING DIRECTIVES:
 ${operatingDirectives}
