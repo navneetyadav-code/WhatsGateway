@@ -5,6 +5,8 @@
  * and enforces server-side mode+role verification for owner queue pacing bypass.
  */
 
+import { BOT_SUPERIOR_PRIORITY } from './queue-priority.mjs';
+
 export async function lookupCallerRole(db, userId, senderPhone) {
   const cleanPhone = String(senderPhone || '').replace(/\D/g, '');
   const last10 = cleanPhone.length >= 10 ? cleanPhone.slice(-10) : null;
@@ -97,12 +99,13 @@ export function strictAdminPhoneMatch(configured, incoming) {
 
 /**
  * Server-side guard for skipping SEND_DELAY_MS pacing.
- * Only priority-10 AI assistant replies to the verified owner in Personal mode may skip pacing.
+ * Only BOT_SUPERIOR_PRIORITY (100, or legacy 10) AI assistant replies to the verified owner in Personal mode may skip pacing.
  * Never trusts caller-supplied priority or payload claims alone.
  */
 export async function shouldSkipQueuePacing(db, message, payload, normalizedRecipient, isAdminPhoneMatchFn = strictAdminPhoneMatch) {
   if (!db || !message) return false;
-  if (Number(message.priority) !== 10) return false;
+  const prio = Number(message.priority);
+  if (prio !== BOT_SUPERIOR_PRIORITY && prio !== 10) return false;
   if (message.api_key_id !== null && message.api_key_id !== undefined) return false;
   if (!payload || payload.source !== 'ai_assistant') return false;
   if (payload.campaign_id || payload.humanize) return false;

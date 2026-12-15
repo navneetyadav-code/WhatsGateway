@@ -280,17 +280,34 @@ export function mergeCompletenessReply(directReply, extraText) {
   return `${directReply}\n\n${extra}`;
 }
 
+export function hasMultiIntentSignal(userMessage) {
+  const msg = String(userMessage || '').trim();
+  if (!msg) return false;
+  // Multi-line requests with at least two substantive lines
+  const nonEmptyLines = msg.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 2);
+  if (nonEmptyLines.length >= 2) return true;
+  // Multiple sentences
+  if (/[.!?]\s+\S{3,}/.test(msg)) return true;
+  // Explicit multi-action conjunctions in English / Hinglish
+  if (/\b(?:and\s+also|and\s+then|and|also|plus|then|aur|saath\s+hi|uske\s+baad|phir|fir)\b/i.test(msg)) {
+    // Avoid false positive on short confirmations like "ok and thanks"
+    const words = msg.split(/\s+/).filter(Boolean);
+    if (words.length >= 5) return true;
+  }
+  return false;
+}
+
 /**
  * Decide whether a combined direct reply needs one completeness
- * continuation turn before it reaches the user.
+ * continuation turn before it reaches the user (only on multi-intent signal).
  */
-export function needsCompletenessCheck(combinedReply, kinds, alreadyChecked) {
+export function needsCompletenessCheck(combinedReply, kinds, alreadyChecked, userMessage = '') {
   if (!combinedReply || alreadyChecked) return false;
   if (!Array.isArray(kinds) || kinds.length === 0 || kinds.some(k => k !== 'completed')) return false;
   // Long formatted digests/summaries own the turn; re-checking them risks
   // mangling and they are effectively always single-request.
   if (combinedReply.length > 600) return false;
-  return true;
+  return hasMultiIntentSignal(userMessage);
 }
 
 /**
@@ -301,7 +318,9 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
   const turnTracker = { executedCount: 0 };
   const scopedCtx = toolsContext ? { ...toolsContext, __turnTracker: turnTracker } : null;
   const modelName = (model && String(model).trim()) || process.env.DEFAULT_GEMINI_MODEL || 'gemini-3.5-flash';
-  const contents = ChatMemoryEngine.buildGeminiContents(systemPrompt, conversationHistory, userMessage);
+  const maxHistoryBudget = Math.max(1500, 24000 - String(systemPrompt || '').length - String(userMessage || '').length);
+  const budgetedHistory = ChatMemoryEngine.trimHistoryToBudget(conversationHistory, maxHistoryBudget);
+  const contents = ChatMemoryEngine.buildGeminiContents(systemPrompt, budgetedHistory, userMessage);
   const { userTools, declarations: toolDeclarations } = await loadToolDeclarations(scopedCtx, 'Gemini');
 
   const maxTurns = 4;
@@ -323,7 +342,8 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
       contents,
       generationConfig: {
         temperature: Number(temperature) || 0.4,
-        maxOutputTokens: Math.max(Number(maxTokens) || 1200, 1000)
+        maxOutputTokens: Math.max(Number(maxTokens) || 1200, 1000),
+        ...(toolsContext?.responseJson && toolDeclarations.length === 0 ? { responseMimeType: 'application/json' } : {})
       }
     };
 
@@ -407,7 +427,7 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
 
       const combinedDirectReply = combineDirectToolReplies(directReplies);
       if (combinedDirectReply) {
-        if (needsCompletenessCheck(combinedDirectReply, directKinds, completenessChecked) && turn < maxTurns) {
+        if (needsCompletenessCheck(combinedDirectReply, directKinds, completenessChecked, userMessage) && turn < maxTurns) {
           completenessChecked = true;
           directPrefix = directPrefix ? mergeCompletenessReply(directPrefix, combinedDirectReply) : combinedDirectReply;
           contents.push(candidate.content);
@@ -483,7 +503,9 @@ async function callOpenAiCompatible({
 }) {
   const turnTracker = { executedCount: 0 };
   const scopedCtx = toolsContext ? { ...toolsContext, __turnTracker: turnTracker } : null;
-  const messages = ChatMemoryEngine.buildOpenAiMessages(systemPrompt, conversationHistory, userMessage);
+  const maxHistoryBudget = Math.max(1500, 24000 - String(systemPrompt || '').length - String(userMessage || '').length);
+  const budgetedHistory = ChatMemoryEngine.trimHistoryToBudget(conversationHistory, maxHistoryBudget);
+  const messages = ChatMemoryEngine.buildOpenAiMessages(systemPrompt, budgetedHistory, userMessage);
   const { userTools, declarations } = await loadToolDeclarations(scopedCtx, providerLabel);
   const openAiTools = declarations.map(decl => ({
     type: 'function',
@@ -509,7 +531,8 @@ async function callOpenAiCompatible({
       model: modelName,
       messages,
       temperature: Number(temperature) || 0.4,
-      max_tokens: Math.max(Number(maxTokens) || 1200, 1000)
+      max_tokens: Math.max(Number(maxTokens) || 1200, 1000),
+      ...(toolsContext?.responseJson && openAiTools.length === 0 ? { response_format: { type: 'json_object' } } : {})
     };
 
     if (allowTools && turn < maxTurns) {
@@ -599,7 +622,7 @@ async function callOpenAiCompatible({
       }
       const combinedDirectReply = combineDirectToolReplies(directReplies);
       if (combinedDirectReply) {
-        if (needsCompletenessCheck(combinedDirectReply, directKinds, completenessChecked) && turn < maxTurns) {
+        if (needsCompletenessCheck(combinedDirectReply, directKinds, completenessChecked, userMessage) && turn < maxTurns) {
           completenessChecked = true;
           directPrefix = directPrefix ? mergeCompletenessReply(directPrefix, combinedDirectReply) : combinedDirectReply;
           messages.push({ role: 'user', content: COMPLETENESS_CHECK });

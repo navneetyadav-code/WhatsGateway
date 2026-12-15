@@ -66,6 +66,54 @@ export class ChatMemoryEngine {
   }
 
   /**
+   * Strip trailing user/contact turns that duplicate currentMessage (exact or debounced line match).
+   */
+  static stripTrailingCurrentMessage(historyTurns, currentMessage) {
+    const cleanTurns = Array.isArray(historyTurns) ? [...historyTurns] : [];
+    if (cleanTurns.length === 0 || !currentMessage) return cleanTurns;
+    const normCurrent = String(currentMessage).trim().toLowerCase();
+    const currentLines = new Set(
+      normCurrent.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+    );
+    while (cleanTurns.length > 0) {
+      const last = cleanTurns[cleanTurns.length - 1];
+      const isUserTurn = last.role === 'user' || last.openAiRole === 'user' || last.senderType === 'contact';
+      if (!isUserTurn) break;
+      const lastNorm = String(last.body || '').trim().toLowerCase();
+      if (lastNorm && (lastNorm === normCurrent || currentLines.has(lastNorm))) {
+        cleanTurns.pop();
+      } else {
+        break;
+      }
+    }
+    return cleanTurns;
+  }
+
+  /**
+   * Enforce a character budget on conversation history so systemPrompt + history + userMessage
+   * stay within provider context/TPM limits. Drops oldest turns first.
+   */
+  static trimHistoryToBudget(historyTurns, maxHistoryChars = 12000) {
+    const turns = Array.isArray(historyTurns) ? historyTurns : [];
+    if (turns.length === 0 || maxHistoryChars <= 0) return [];
+    const kept = [];
+    let used = 0;
+    for (let i = turns.length - 1; i >= 0; i--) {
+      const body = String(turns[i]?.body || '');
+      const len = body.length + 24;
+      if (used + len > maxHistoryChars) {
+        if (kept.length === 0 && maxHistoryChars > 80) {
+          kept.unshift({ ...turns[i], body: body.slice(0, maxHistoryChars - 24) });
+        }
+        break;
+      }
+      kept.unshift(turns[i]);
+      used += len;
+    }
+    return kept;
+  }
+
+  /**
    * Build Gemini-compatible contents array including history with strict deduplication
    * @param {string} systemPrompt
    * @param {Array<{ role: string, body: string }>} historyTurns
@@ -76,15 +124,8 @@ export class ChatMemoryEngine {
     const contents = [];
     const systemPrefix = (!useNativeSystemInstruction && systemPrompt) ? `[Instructions]\n${systemPrompt}\n\n` : '';
 
-    // Filter out currentMessage if it is already present as the last user turn in history
-    let cleanTurns = Array.isArray(historyTurns) ? [...historyTurns] : [];
-    if (cleanTurns.length > 0 && currentMessage) {
-      const last = cleanTurns[cleanTurns.length - 1];
-      if ((last.role === 'user' || last.senderType === 'contact') &&
-          last.body.trim().toLowerCase() === currentMessage.trim().toLowerCase()) {
-        cleanTurns.pop();
-      }
-    }
+    // Filter out currentMessage (including debounced multi-line splits) from trailing history
+    const cleanTurns = ChatMemoryEngine.stripTrailingCurrentMessage(historyTurns, currentMessage);
 
     if (cleanTurns.length === 0) {
       contents.push({
@@ -152,15 +193,8 @@ export class ChatMemoryEngine {
       messages.push({ role: 'system', content: systemPrompt });
     }
 
-    // Filter out currentMessage if it is already present as the last user turn in history
-    let cleanTurns = Array.isArray(historyTurns) ? [...historyTurns] : [];
-    if (cleanTurns.length > 0 && currentMessage) {
-      const last = cleanTurns[cleanTurns.length - 1];
-      if ((last.role === 'user' || last.openAiRole === 'user' || last.senderType === 'contact') &&
-          last.body.trim().toLowerCase() === currentMessage.trim().toLowerCase()) {
-        cleanTurns.pop();
-      }
-    }
+    // Filter out currentMessage (including debounced multi-line splits) from trailing history
+    const cleanTurns = ChatMemoryEngine.stripTrailingCurrentMessage(historyTurns, currentMessage);
 
     if (cleanTurns.length > 0) {
       for (const turn of cleanTurns) {

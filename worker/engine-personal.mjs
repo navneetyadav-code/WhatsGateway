@@ -24,10 +24,10 @@ export function buildPersonalPrompt(systemPersona, options = {}) {
         ? systemPersona.trim()
         : `You are the dedicated Personal AI Assistant to ${ownerRef}.`);
 
-  // 1. Tool capabilities manifest
+  // 1. Tool capabilities manifest (compact slug list only — full schemas & descriptions are passed via native tool declarations)
   const activeTools = Array.isArray(options.availableTools) ? options.availableTools : [];
-  let toolListText = activeTools.length > 0
-    ? activeTools.map(t => `• ${sanitizeUntrustedText(t.display_name || t.tool_slug, 80)} [slug: ${sanitizeUntrustedText(t.tool_slug, 80)}]: ${sanitizeUntrustedText(t.description || 'Active utility', 300)}`).join('\n')
+  const toolListText = activeTools.length > 0
+    ? activeTools.map(t => `• ${sanitizeUntrustedText(t.tool_slug || t.display_name, 80)}`).join('\n')
     : '• NONE (You have NO connected function tools)';
 
   const toolGrounding = `\n\n--- ACTIVE CONNECTED TOOLS ---\n${toolListText}\n
