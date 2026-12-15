@@ -13,18 +13,13 @@ test('Phase 2.1: Direct send endpoint routes through centralized message_queue w
   );
   assert.match(
     workerSource,
-    /INSERT INTO message_queue[\s\S]*?VALUES \(\?, NULL, \?, \?, 'text', \?, \?, 10, 'processing'\)/,
-    'Direct send endpoint must record job into message_queue with priority 10 and processing status'
+    /INSERT INTO message_queue[\s\S]*?VALUES \(\?, NULL, \?, \?, 'text', \?, \?, \?, 'queued'\)[\s\S]*?BOT_SUPERIOR_PRIORITY/,
+    'Direct send endpoint must record job into message_queue with BOT_SUPERIOR_PRIORITY and queued status'
   );
   assert.match(
     workerSource,
-    /UPDATE message_queue\s+SET status = 'sent', provider_message_id = \?, sent_at = NOW\(\)/,
-    'Direct send endpoint must update message_queue upon completion'
-  );
-  assert.match(
-    workerSource,
-    /INSERT INTO message_logs/,
-    'Direct send endpoint must record audit log into message_logs'
+    /processQueueOnce\(\)/,
+    'Direct send endpoint triggers queue worker'
   );
   assert.match(
     workerSource,

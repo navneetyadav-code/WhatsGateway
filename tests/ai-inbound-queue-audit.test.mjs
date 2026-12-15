@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const workerSource = readFileSync(new URL('../worker/server.mjs', import.meta.url), 'utf8');
+const statusUpdateSource = readFileSync(new URL('../worker/status-update.mjs', import.meta.url), 'utf8');
 
 // ============================================================================
 // PART 1: Code Contract Verification (Source Code Audit)
@@ -16,8 +17,8 @@ test('Audit 1.1: queueBotReply helper exists and routes through message_queue wi
   );
   assert.match(
     workerSource,
-    /INSERT\s+INTO\s+message_queue[\s\S]*?10,\s*'queued'\)/,
-    'queueBotReply must enqueue outgoing bot/AI responses into message_queue with priority 10'
+    /INSERT\s+INTO\s+message_queue[\s\S]*?BOT_SUPERIOR_PRIORITY\s*\]/,
+    'queueBotReply must enqueue outgoing bot/AI responses into message_queue with BOT_SUPERIOR_PRIORITY'
   );
   assert.match(
     workerSource,
@@ -88,13 +89,13 @@ test('Audit 1.4: chat_messages correlation and lifecycle synchronization', () =>
   );
   // markMessageSent updates chat_messages
   assert.match(
-    workerSource,
-    /UPDATE\s+chat_messages\s+SET\s+wa_message_id\s*=\s*\?,\s*status\s*=\s*["']sent["']\s+WHERE\s+id\s*=\s*\?\s+AND\s+user_id\s*=\s*\?/,
+    statusUpdateSource,
+    /UPDATE\s+chat_messages\s+SET\s+status\s*=\s*\?,\s*wa_message_id\s*=\s*\?\s+WHERE\s+id\s*=\s*\?\s+AND\s+user_id\s*=\s*\?/,
     'markMessageSent must synchronize the confirmed Baileys ID to chat_messages'
   );
   // markMessageFailed updates chat_messages on permanent failure
   assert.match(
-    workerSource,
+    workerSource + '\n' + statusUpdateSource,
     /UPDATE\s+chat_messages\s+SET\s+status\s*=\s*["']failed["']\s+WHERE\s+id\s*=\s*\?\s+AND\s+user_id\s*=\s*\?/,
     'markMessageFailed must update chat_messages status to failed when final attempt fails'
   );

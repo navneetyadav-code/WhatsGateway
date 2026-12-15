@@ -1068,7 +1068,7 @@ export class UniversalToolsRegistry {
         }
         if (prep?.ambiguous && Array.isArray(prep.candidates) && prep.candidates.length > 1) {
           const clarActionCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-          const clarExpiresAt = getPendingActionExpiresAt(context.nowMs);
+          const clarExpiresAt = getPendingActionExpiresAt();
           try {
             await db.execute(
               `UPDATE ai_pending_actions
@@ -1116,7 +1116,7 @@ export class UniversalToolsRegistry {
       }
 
       const actionCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-      const expiresAt = getPendingActionExpiresAt(context.nowMs);
+      const expiresAt = getPendingActionExpiresAt();
       try {
         if (tool.supersedes_pending_action) {
           // Flaw 11: Cancel all prior pending rows in this conversation (any tool_slug) so an old draft never resurfaces

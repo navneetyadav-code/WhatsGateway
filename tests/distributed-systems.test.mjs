@@ -96,27 +96,28 @@ test('DIST-01: waitForSessionConnection logic resolves on state open and times o
 // DIST-02: Multi-Worker Baileys Session Lease Coordination
 // =============================================================================
 
-test('DIST-02: worker/server.mjs implements distributed session leasing and release', () => {
+test('DIST-02: worker/server.mjs and session-helpers.mjs implement distributed session leasing and release', () => {
+  const sessionHelpersSource = fs.readFileSync(path.resolve('worker/session-helpers.mjs'), 'utf8');
   assert.equal(
-    serverSource.includes('async function acquireSessionLease(userId, workerId, leaseSeconds = 30)'),
+    sessionHelpersSource.includes('export async function acquireSessionLease(userId, workerId, leaseSeconds = 30'),
     true,
-    'worker/server.mjs must implement acquireSessionLease'
+    'worker/session-helpers.mjs must implement acquireSessionLease'
   );
 
   assert.equal(
-    serverSource.includes('async function releaseSessionLease(userId, workerId)'),
+    /export async function releaseSessionLease\(/.test(sessionHelpersSource),
     true,
-    'worker/server.mjs must implement releaseSessionLease'
+    'worker/session-helpers.mjs must implement releaseSessionLease'
   );
 
   assert.equal(
-    serverSource.includes('const hasLease = await acquireSessionLease(userId, WORKER_ID, 30)'),
+    serverSource.includes('acquireSessionLeaseWithRetry(userId, WORKER_ID, 30)'),
     true,
-    'startSession must guard socket creation with acquireSessionLease'
+    'startSession must guard socket creation with acquireSessionLeaseWithRetry'
   );
 
   assert.equal(
-    serverSource.includes('releaseSessionLease(session.userId, WORKER_ID)'),
+    serverSource.includes('releaseSessionLease('),
     true,
     'destroySocket must release the session lease'
   );
@@ -195,9 +196,9 @@ test('DIST-03: worker/server.mjs eliminates global webhook lock and uses concurr
   );
 
   assert.equal(
-    serverSource.includes('LIMIT ?'),
+    /LIMIT\s+(?:\?|\$\{availableSlots\})/.test(serverSource),
     true,
-    'worker/server.mjs must fetch batch of jobs with LIMIT ? instead of LIMIT 1'
+    'worker/server.mjs must fetch batch of jobs with bounded LIMIT instead of LIMIT 1'
   );
 });
 

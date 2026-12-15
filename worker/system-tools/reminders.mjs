@@ -168,9 +168,9 @@ export const remindersTool = {
       if (Array.isArray(args?.reminders) && args.reminders.length > 0) {
         return args.reminders.some((r) => Boolean(r?.action_type || r?.action_message || r?.action_recipient_name || r?.action_phone));
       }
-      return Boolean(args?.action_type);
+      return true;
     }
-    return action === 'cancel' || action === 'stop_repeat';
+    return action === 'cancel' || action === 'stop_repeat' || action === 'reschedule';
   },
   supersedes_pending_action: true,
   skip_followup_llm_on_stage: true,

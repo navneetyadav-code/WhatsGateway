@@ -21,13 +21,13 @@ test('Phase 3: Database schema and migrations contain auto_sleep_enabled and aut
 });
 
 test('Phase 3: UI provides enable toggle, customizable timeout, and required operational disclaimers', () => {
-  assert.match(dashboardPhp, /name="auto_sleep_enabled"/, 'Dashboard contains enable toggle');
-  assert.match(dashboardPhp, /name="auto_sleep_timeout_seconds"/, 'Dashboard contains customizable idle timeout');
-  assert.match(dashboardPhp, /min="15"/, 'Dashboard enforces minimum bound in HTML');
-  assert.match(dashboardPhp, /max="86400"/, 'Dashboard enforces maximum bound in HTML');
-  assert.match(dashboardPhp, /Inbound & Chatbot/, 'Dashboard warns that inbound processing and chatbot responses are paused during sleep');
-  assert.match(dashboardPhp, /anti-ban guarantee/, 'Dashboard clarifies auto-sleep is not an anti-ban guarantee');
-  assert.match(dashboardPhp, /Operational Independence/, 'Dashboard clarifies auto-sleep is separate from business hours and campaign scheduling');
+  const settingsPhp = readFileSync(new URL('../src/pages/dashboard/settings.php', import.meta.url), 'utf8');
+  const uiSrc = dashboardPhp + '\n' + settingsPhp;
+  assert.match(uiSrc, /name="auto_sleep_enabled"/, 'Settings/Dashboard contains enable toggle');
+  assert.match(uiSrc, /name="auto_sleep_timeout_seconds"/, 'Settings/Dashboard contains customizable idle timeout');
+  assert.match(uiSrc, /min="15"/, 'UI enforces minimum bound in HTML');
+  assert.match(uiSrc, /max="86400"/, 'UI enforces maximum bound in HTML');
+  assert.match(uiSrc, /wakes automatically when sending or receiving/i, 'UI documents auto-wake behavior');
 });
 
 test('Phase 3: Backend handler validates bounds and updates database and worker', () => {

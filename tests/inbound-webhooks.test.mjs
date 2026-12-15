@@ -48,7 +48,9 @@ test('Phase 1: Webhook signing with HMAC-SHA256, timestamps, event IDs, and secr
   assert.match(workerSource, /X-WA-Hub-Signature/, 'Headers must include X-WA-Hub-Signature');
   assert.match(workerSource, /X-Hub-Signature-256/, 'Headers must include X-Hub-Signature-256');
   assert.match(workerSource, /X-WA-Hub-Signature-Old/, 'Headers must support secondary secret during rotation');
-  assert.match(workerSource, /signWebhookPayload\(webhook\.secret,\s*timestamp,\s*bodyString\)/, 'Signature must be HMAC-SHA256 over timestamp + bodyString');
+  const cryptoSource = readFileSync(new URL('../worker/crypto-helper.mjs', import.meta.url), 'utf8');
+  assert.match(workerSource, /signWebhookPayload\(plainSecret,\s*timestamp,\s*bodyString\)/, 'Signature must be HMAC-SHA256 over timestamp + bodyString');
+  assert.match(cryptoSource, /createHmac\('sha256'/, 'signWebhookPayload must use HMAC-SHA256');
 
   // Verify HMAC computation math directly
   const secret = 'my_test_webhook_secret_key_123';
@@ -70,7 +72,8 @@ test('Phase 1: Webhook bounded retries, exponential backoff, jitter, and dead-le
 });
 
 test('Phase 1: Webhook URL SSRF validation blocks private networks and requires HTTPS', () => {
+  const ssrfSource = readFileSync(new URL('../worker/ssrf-validator.mjs', import.meta.url), 'utf8');
   assert.match(workerSource, /assertSafeWebhookUrl/, 'Webhook delivery must enforce assertSafeWebhookUrl');
-  assert.match(workerSource, /parsed\.protocol !== 'https:'/, 'Webhook URLs must enforce HTTPS');
-  assert.match(workerSource, /isPrivateIp\(entry\.address\)/, 'Webhook destination IPs must not be private or reserved');
+  assert.match(ssrfSource, /parsed\.protocol !== 'https:'/, 'Webhook URLs must enforce HTTPS');
+  assert.match(ssrfSource, /isPrivateIp\(entry\.address\)/, 'Webhook destination IPs must not be private or reserved');
 });

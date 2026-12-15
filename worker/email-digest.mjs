@@ -497,9 +497,15 @@ export function buildShortSummaryMessage({
   const bulletByKey = new Map();
   for (const it of importantRaw) {
     const sum = cleanDigestText(it.summary || it.shortSubject, 130);
-    const subjKey = cleanDigestText(it.subject || '', 120).toLowerCase();
-    // Flaw 33: Keep distinct #numbers and distinct subjects separate instead of over-merging
-    const key = `${String(it.senderName || '').toLowerCase()}::${subjKey}::${sum.toLowerCase().replace(/\s+/g, ' ').trim()}`;
+    // Collapse duplicate-looking bullets (e.g. identical CI/PR summaries differing only by (#N)/(repo#N)/hash)
+    // while keeping distinct bare #numbers (e.g. Invoice #101 vs Invoice #205) separate.
+    const normalizedSum = sum
+      .toLowerCase()
+      .replace(/\([^)]*#\d+\)/g, '(#)')
+      .replace(/\b[0-9a-f]{7,40}\b/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const key = `${String(it.senderName || '').toLowerCase()}::${normalizedSum}`;
     const existing = bulletByKey.get(key);
     if (existing) {
       existing.duplicateCount += it.duplicateCount || 1;

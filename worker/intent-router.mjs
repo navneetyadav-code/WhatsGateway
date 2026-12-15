@@ -287,17 +287,17 @@ export function composeSkillsAndTools(intents = [], allTools = [], isPersonalMod
         `• If cancelled (e.g. user says "no", "cancel", "stop", "mat bhejo"), call cancel_pending_action with action_code="${pa.action_code}".`
       );
     }
-    skillDirectives.push(
-      'PENDING ACTION NEGATION GUARD: A reply containing a negation (e.g. "nahi", "nhi", "mat", "no", "rehne do", "nahi rehne do", "mat karo", "chhod do") is NEVER approval. ' +
+    const guardFooter =
+      '\n\nPENDING ACTION NEGATION GUARD: A reply containing a negation (e.g. "nahi", "nhi", "mat", "no", "rehne do", "nahi rehne do", "mat karo", "chhod do") is NEVER approval. ' +
       'If it refuses or drops the pending action, call cancel_pending_action. If it asks for an edit, apply the edit and re-stage for approval. ' +
-      'If you are unsure whether the owner approved, do NOT confirm: ask one short question instead. Confirm only on a clear, negation-free yes.'
-    );
-    skillDirectives.push(
-      'PENDING ACTION TOPIC GUARD: First decide whether this message is actually about the pending item above (approving, editing, cancelling, or asking about it) or a new, unrelated request or question. ' +
+      'If you are unsure whether the owner approved, do NOT confirm: ask one short question instead. Confirm only on a clear, negation-free yes.' +
+      '\n\nPENDING ACTION TOPIC GUARD: First decide whether this message is actually about the pending item above (approving, editing, cancelling, or asking about it) or a new, unrelated request or question. ' +
       'If it is a new topic, handle that request fully and normally: do NOT confirm, cancel, or edit the pending item, do not force the conversation back to it, and leave it waiting untouched. ' +
       'You may add at most one short line at the end noting the earlier draft/selection is still pending, only if that is genuinely helpful. ' +
-      'A greeting, a question, or a fresh task is a new topic, not approval. Only treat the message as approval, edit, or cancellation when it clearly refers to the pending item.'
-    );
+      'A greeting, a question, or a fresh task is a new topic, not approval. Only treat the message as approval, edit, or cancellation when it clearly refers to the pending item.';
+    if (skillDirectives.length > 0) {
+      skillDirectives[skillDirectives.length - 1] += guardFooter;
+    }
   }
 
   return {
