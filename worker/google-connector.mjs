@@ -1,0 +1,356 @@
+import { decryptCredential, encryptCredential } from './crypto-helper.mjs';
+import { fenceUntrustedData, sanitizeUntrustedText } from './prompt-guard.mjs';
+
+const GOOGLE_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
+const GMAIL_API_BASE = 'https://gmail.googleapis.com/gmail/v1/users/me';
+export const GOOGLE_GMAIL_READONLY_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
+
+function toMysqlUtcDatetime(ms) {
+  return new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
+}
+
+function parseMysqlUtcMs(val) {
+  if (!val) return NaN;
+  const s = String(val).trim();
+  if (!s) return NaN;
+  const iso = s.includes('T') ? s : s.replace(' ', 'T') + 'Z';
+  return Date.parse(iso);
+}
+
+/**
+ * Checks whether the user has an active connected Google OAuth connector with Gmail read scope.
+ */
+export async function hasActiveGoogleGmailConnector(db, userId) {
+  if (!db || !userId) return false;
+  try {
+    const [rows] = await db.execute(
+      `SELECT status, access_token_enc, scopes
+       FROM user_oauth_connectors
+       WHERE user_id = ? AND provider = 'google'
+       LIMIT 1`,
+      [userId]
+    );
+    const row = rows?.[0];
+    if (!row || row.status !== 'connected' || !row.access_token_enc) {
+      return false;
+    }
+    const scopes = String(row.scopes || '').trim().split(/\s+/).filter(Boolean);
+    return scopes.includes(GOOGLE_GMAIL_READONLY_SCOPE);
+  } catch {
+    return false;
+  }
+}
+
+async function markConnectorStatus(db, userId, status, errorMsg) {
+  try {
+    await db.execute(
+      `UPDATE user_oauth_connectors
+       SET status = ?, last_error = ?, updated_at = NOW()
+       WHERE user_id = ? AND provider = 'google'`,
+      [status, String(errorMsg || '').slice(0, 490), userId]
+    );
+  } catch {
+    // ignore status persistence error
+  }
+}
+
+/**
+ * Resolves a valid Google OAuth access token, refreshing it automatically when expired.
+ * Never fails silently on revoked/expired tokens.
+ */
+export async function getValidGoogleAccessToken(db, userId, { fetchImpl = fetch, nowMs = Date.now() } = {}) {
+  if (!db || !userId) {
+    return { error: 'Missing user or database context for Google connector.' };
+  }
+
+  let rows;
+  try {
+    [rows] = await db.execute(
+      `SELECT client_id_enc, client_secret_enc, access_token_enc, refresh_token_enc,
+              token_expires_at, scopes, connected_email, status
+       FROM user_oauth_connectors
+       WHERE user_id = ? AND provider = 'google'
+       LIMIT 1`,
+      [userId]
+    );
+  } catch (err) {
+    return { error: `Google connector lookup failed: ${err.message}` };
+  }
+
+  const row = rows?.[0];
+  if (!row || row.status === 'not_configured' || row.status === 'configured') {
+    return { error: 'Google account is not connected. Please connect it from the Connectors page.' };
+  }
+  if (row.status === 'revoked' || row.status === 'expired') {
+    return { error: 'Google authorization has expired or been revoked. Please reconnect your Google account from the Connectors page.' };
+  }
+  if (row.status !== 'connected' || !row.access_token_enc) {
+    return { error: 'Google connector is unavailable. Please reconnect from the Connectors page.' };
+  }
+
+  let accessToken = '';
+  try {
+    accessToken = decryptCredential(row.access_token_enc);
+  } catch {
+    accessToken = '';
+  }
+
+  const expiresMs = parseMysqlUtcMs(row.token_expires_at);
+  const needsRefresh = !accessToken || !Number.isFinite(expiresMs) || (expiresMs - nowMs <= 60_000);
+
+  if (!needsRefresh) {
+    return { accessToken, connectedEmail: row.connected_email || null };
+  }
+
+  let refreshToken = '';
+  let clientId = '';
+  let clientSecret = '';
+  try {
+    refreshToken = row.refresh_token_enc ? decryptCredential(row.refresh_token_enc) : '';
+    clientId = row.client_id_enc ? decryptCredential(row.client_id_enc) : '';
+    clientSecret = row.client_secret_enc ? decryptCredential(row.client_secret_enc) : '';
+  } catch {
+    refreshToken = '';
+  }
+
+  if (!refreshToken || !clientId || !clientSecret) {
+    await markConnectorStatus(db, userId, 'expired', 'Refresh token or OAuth client credentials missing. Reconnect Google.');
+    return { error: 'Google access token expired and cannot be refreshed. Please reconnect your Google account from the Connectors page.' };
+  }
+
+  const body = new URLSearchParams({
+    client_id: clientId,
+    client_secret: clientSecret,
+    refresh_token: refreshToken,
+    grant_type: 'refresh_token',
+  });
+
+  let resp;
+  let data = {};
+  try {
+    resp = await fetchImpl(GOOGLE_TOKEN_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
+    });
+    data = await resp.json().catch(() => ({}));
+  } catch (err) {
+    return { error: `Failed to refresh Google access token: ${err.message}` };
+  }
+
+  if (!resp.ok || !data.access_token) {
+    const errCode = String(data.error || '').toLowerCase();
+    const isRevoked = errCode === 'invalid_grant' || resp.status === 400 || resp.status === 401;
+    const nextStatus = isRevoked ? 'revoked' : 'expired';
+    const msg = data.error_description || data.error || `HTTP ${resp.status}`;
+    await markConnectorStatus(db, userId, nextStatus, msg);
+    return { error: 'Google authorization expired or was revoked. Please reconnect your Google account from the Connectors page.' };
+  }
+
+  const newAccessEnc = encryptCredential(String(data.access_token));
+  const newRefreshEnc = data.refresh_token ? encryptCredential(String(data.refresh_token)) : row.refresh_token_enc;
+  const expiresIn = Math.max(60, Number(data.expires_in || 3600));
+  const nextExpiryUtc = toMysqlUtcDatetime(nowMs + expiresIn * 1000);
+
+  await db.execute(
+    `UPDATE user_oauth_connectors
+     SET access_token_enc = ?, refresh_token_enc = ?, token_expires_at = ?, status = 'connected', last_error = NULL, updated_at = NOW()
+     WHERE user_id = ? AND provider = 'google'`,
+    [newAccessEnc, newRefreshEnc, nextExpiryUtc, userId]
+  );
+
+  return { accessToken: String(data.access_token), connectedEmail: row.connected_email || null };
+}
+
+function getHeader(headers = [], name) {
+  const target = String(name).toLowerCase();
+  const found = (Array.isArray(headers) ? headers : []).find(
+    (h) => String(h?.name || '').toLowerCase() === target
+  );
+  return found ? String(found.value || '') : '';
+}
+
+function decodeBase64Url(str) {
+  if (!str) return '';
+  const b64 = String(str).replace(/-/g, '+').replace(/_/g, '/');
+  try {
+    return Buffer.from(b64, 'base64').toString('utf8');
+  } catch {
+    return '';
+  }
+}
+
+function stripHtmlTags(html) {
+  return String(html || '')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractEmailBody(payload) {
+  if (!payload || typeof payload !== 'object') return '';
+
+  const queue = [payload];
+  let htmlFallback = '';
+  while (queue.length > 0) {
+    const part = queue.shift();
+    if (!part) continue;
+    const mime = String(part.mimeType || '').toLowerCase();
+    if (mime === 'text/plain' && part.body?.data) {
+      const text = decodeBase64Url(part.body.data).trim();
+      if (text) return text;
+    }
+    if (mime === 'text/html' && part.body?.data && !htmlFallback) {
+      htmlFallback = stripHtmlTags(decodeBase64Url(part.body.data));
+    }
+    if (Array.isArray(part.parts)) {
+      queue.push(...part.parts);
+    }
+  }
+  if (payload.body?.data) {
+    return decodeBase64Url(payload.body.data).trim();
+  }
+  return htmlFallback;
+}
+
+/**
+ * Searches Gmail messages using Gmail API q syntax and returns untrusted-fenced metadata.
+ */
+export async function gmailSearchMessages(db, userId, {
+  query = '',
+  maxResults = 5,
+  fetchImpl = fetch,
+  nowMs = Date.now(),
+} = {}) {
+  const auth = await getValidGoogleAccessToken(db, userId, { fetchImpl, nowMs });
+  if (auth.error) return { error: auth.error };
+
+  const limit = Math.min(Math.max(Number(maxResults) || 5, 1), 10);
+  const params = new URLSearchParams({ maxResults: String(limit) });
+  if (String(query || '').trim()) {
+    params.set('q', String(query).trim());
+  }
+
+  let listResp;
+  try {
+    listResp = await fetchImpl(`${GMAIL_API_BASE}/messages?${params.toString()}`, {
+      headers: { Authorization: `Bearer ${auth.accessToken}` },
+    });
+  } catch (err) {
+    return { error: `Gmail search request failed: ${err.message}` };
+  }
+
+  if (listResp.status === 401 || listResp.status === 403) {
+    await markConnectorStatus(db, userId, 'revoked', `Gmail API returned HTTP ${listResp.status}`);
+    return { error: 'Google Gmail access was revoked or denied. Please reconnect your Google account from the Connectors page.' };
+  }
+  if (!listResp.ok) {
+    return { error: `Gmail search failed with HTTP ${listResp.status}.` };
+  }
+
+  const listData = await listResp.json().catch(() => ({}));
+  const refs = Array.isArray(listData.messages) ? listData.messages.slice(0, limit) : [];
+  if (refs.length === 0) {
+    return {
+      success: true,
+      count: 0,
+      messages: [],
+      fenced_summary: fenceUntrustedData('gmail_search_results', 'No matching emails found.', 500),
+    };
+  }
+
+  const items = [];
+  for (const ref of refs) {
+    const id = String(ref?.id || '').trim();
+    if (!id) continue;
+    try {
+      const metaUrl = `${GMAIL_API_BASE}/messages/${encodeURIComponent(id)}?format=metadata&metadataHeaders=Subject&metadataHeaders=From&metadataHeaders=Date`;
+      const mResp = await fetchImpl(metaUrl, {
+        headers: { Authorization: `Bearer ${auth.accessToken}` },
+      });
+      if (!mResp.ok) continue;
+      const mData = await mResp.json().catch(() => ({}));
+      const hdrs = mData.payload?.headers || [];
+      items.push({
+        id,
+        from: sanitizeUntrustedText(getHeader(hdrs, 'From') || '(unknown sender)', 180),
+        subject: sanitizeUntrustedText(getHeader(hdrs, 'Subject') || '(no subject)', 220),
+        date: sanitizeUntrustedText(getHeader(hdrs, 'Date') || '', 80),
+        snippet: sanitizeUntrustedText(mData.snippet || '', 300),
+      });
+    } catch {
+      // skip single failed metadata fetch
+    }
+  }
+
+  const formattedLines = items.map((m, i) =>
+    `${i + 1}. [id:${m.id}] From: ${m.from} | Subject: ${m.subject} | Date: ${m.date}\n   Snippet: ${m.snippet}`
+  ).join('\n');
+
+  return {
+    success: true,
+    count: items.length,
+    messages: items,
+    fenced_results: fenceUntrustedData('gmail_search_results', formattedLines, 3500),
+  };
+}
+
+/**
+ * Reads a single Gmail message by ID and fences headers + body as untrusted data.
+ */
+export async function gmailReadMessage(db, userId, {
+  messageId,
+  fetchImpl = fetch,
+  nowMs = Date.now(),
+} = {}) {
+  const id = String(messageId || '').trim();
+  if (!id) return { error: 'message_id is required to read an email.' };
+
+  const auth = await getValidGoogleAccessToken(db, userId, { fetchImpl, nowMs });
+  if (auth.error) return { error: auth.error };
+
+  let resp;
+  try {
+    resp = await fetchImpl(`${GMAIL_API_BASE}/messages/${encodeURIComponent(id)}?format=full`, {
+      headers: { Authorization: `Bearer ${auth.accessToken}` },
+    });
+  } catch (err) {
+    return { error: `Gmail read request failed: ${err.message}` };
+  }
+
+  if (resp.status === 401 || resp.status === 403) {
+    await markConnectorStatus(db, userId, 'revoked', `Gmail API returned HTTP ${resp.status}`);
+    return { error: 'Google Gmail access was revoked or denied. Please reconnect your Google account from the Connectors page.' };
+  }
+  if (resp.status === 404) {
+    return { error: `Email "${id}" was not found.` };
+  }
+  if (!resp.ok) {
+    return { error: `Gmail read failed with HTTP ${resp.status}.` };
+  }
+
+  const data = await resp.json().catch(() => ({}));
+  const hdrs = data.payload?.headers || [];
+  const from = sanitizeUntrustedText(getHeader(hdrs, 'From') || '(unknown)', 200);
+  const to = sanitizeUntrustedText(getHeader(hdrs, 'To') || '', 200);
+  const subject = sanitizeUntrustedText(getHeader(hdrs, 'Subject') || '(no subject)', 250);
+  const date = sanitizeUntrustedText(getHeader(hdrs, 'Date') || '', 100);
+  const rawBody = extractEmailBody(data.payload) || data.snippet || '';
+
+  const fencedEmail = fenceUntrustedData(
+    'gmail_email_body',
+    `From: ${from}\nTo: ${to}\nDate: ${date}\nSubject: ${subject}\n\n${rawBody}`,
+    4000
+  );
+
+  return {
+    success: true,
+    id,
+    from,
+    subject,
+    date,
+    fenced_email: fencedEmail,
+  };
+}

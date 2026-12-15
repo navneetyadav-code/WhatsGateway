@@ -66,7 +66,7 @@ function resolve_user_active_agent_mode(int $userId, ?PDO $pdo = null): string
  */
 function reserved_system_tool_slugs(): array
 {
-    return ['send_mail', 'memory', 'send_whatsapp', 'contacts', 'reminders', 'confirm_pending_action', 'cancel_pending_action'];
+    return ['send_mail', 'memory', 'send_whatsapp', 'contacts', 'reminders', 'gmail_search', 'gmail_read', 'confirm_pending_action', 'cancel_pending_action'];
 }
 
 function is_reserved_system_tool_slug(string $toolSlug): bool
@@ -125,6 +125,24 @@ function system_tools_catalog(): array
             'rbac_roles' => ['admin'],
             'confirmation_mode' => 'create_and_cancel',
             'requires_connector' => false,
+        ],
+        'gmail_search' => [
+            'tool_slug' => 'gmail_search',
+            'display_name' => 'Search Gmail',
+            'description' => 'Read-only search over your connected Google Gmail inbox.',
+            'agent_mode' => 'personal',
+            'rbac_roles' => ['admin'],
+            'confirmation_mode' => 'none',
+            'requires_connector' => true,
+        ],
+        'gmail_read' => [
+            'tool_slug' => 'gmail_read',
+            'display_name' => 'Read Gmail Message',
+            'description' => 'Read-only retrieval of a specific Gmail message from your connected Google account.',
+            'agent_mode' => 'personal',
+            'rbac_roles' => ['admin'],
+            'confirmation_mode' => 'none',
+            'requires_connector' => true,
         ],
     ];
 }

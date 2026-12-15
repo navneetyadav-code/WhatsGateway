@@ -32,7 +32,7 @@ $isSupportMode = $ctx['isSupportMode'];
 $section = (string) ($page ?? ($_GET['page'] ?? 'dashboard'));
 
 // REST API & Webhooks Only Guard: Redirect away if user visits AI or live chat pages
-if ($isApiOnly && in_array($section, ['live-chat', 'chatbot', 'ai-agent', 'support-bot', 'personal-assistant', 'knowledge', 'escalations', 'feedback', 'rules', 'tools', 'memory', 'app-store', 'presets', 'ai-credentials', 'ai-keys', 'campaigns'], true)) {
+if ($isApiOnly && in_array($section, ['live-chat', 'chatbot', 'ai-agent', 'support-bot', 'personal-assistant', 'knowledge', 'escalations', 'feedback', 'rules', 'tools', 'connectors', 'memory', 'app-store', 'presets', 'ai-credentials', 'ai-keys', 'campaigns'], true)) {
     flash('info', 'AI Agent Studio and Live Chat are disabled in REST API & Webhooks mode. You can switch your workspace mode in Settings.');
     redirect_to('index.php?page=api-keys');
 }
@@ -78,6 +78,7 @@ $sections = [
     'personal-assistant' => ['data' => 'personal-assistant.data.php', 'view' => 'personal-assistant.php'],
     'knowledge'   => ['data' => 'knowledge.data.php',   'view' => 'knowledge.php'],
     'tools'       => ['data' => 'tools.data.php',       'view' => 'tools.php'],
+    'connectors'  => ['data' => 'connectors.data.php',  'view' => 'connectors.php'],
     'app-store'   => ['data' => 'app-store.data.php',   'view' => 'app-store.php'],
     'presets'     => ['data' => 'app-store.data.php',   'view' => 'app-store.php'],
     'escalations' => ['data' => 'escalations.data.php', 'view' => 'escalations.php'],
