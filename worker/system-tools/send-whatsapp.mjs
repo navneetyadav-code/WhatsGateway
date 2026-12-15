@@ -13,7 +13,7 @@ export const sendWhatsappTool = {
   agent_mode: 'personal',
   display_name: 'Send WhatsApp Message',
   category: 'system_tool',
-  description: 'Sends a WhatsApp text message to a saved contact by name, phone, or notes (or explicit phone number). Polish the message text (grammar, spelling, capitalization) while preserving exact meaning, facts, names, dates, and numbers (never invent details). Draft message first and send after approval.',
+  description: 'Sends a WhatsApp text message to a saved contact by name, phone, or notes (or explicit phone number). Polish the message text (grammar, spelling, capitalization) while preserving exact meaning, facts, names, dates, and numbers (never invent or censor the owner\'s intended meaning, even for casual/slang banter to their own contact). Draft message first and send after owner approval.',
   rbac_roles: ['admin'],
   requires_confirmation: true,
   supersedes_pending_action: true,

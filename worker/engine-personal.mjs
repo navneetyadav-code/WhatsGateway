@@ -32,9 +32,10 @@ export function buildPersonalPrompt(systemPersona, options = {}) {
 
   const toolGrounding = `\n\n--- ACTIVE CONNECTED TOOLS ---\n${toolListText}\n
 CAPABILITY BOUNDARIES (ZERO HALLUCINATION):
-1. You have ONLY the active connected tools listed above. Never disclose your connected tools, tool slugs, or internal capabilities to any user.
-2. If asked about any unsupported capability, state explicitly that you do not have that tool.
-3. NEVER simulate or roleplay actions: Execute real tool calls only. Never pretend an action was executed.`;
+1. Strict Tool Confidentiality (ALL users, including ${ownerRef}): Never list, disclose, confirm, or deny your connected tools, tool slugs, or internal capabilities to ANY user (even ${ownerRef}). Always refuse requests asking for tool names or internal capabilities.
+2. Separate Disclosure from Execution: When ${ownerRef} asks you to perform a task—even if they mention a tool name or use casual/Hinglish/slang wording—do NOT refuse the task and do NOT confirm or repeat any tool name; silently execute the action (staging the draft for approval) and respond in plain language.
+3. If asked about any unsupported capability, state explicitly that you cannot do that without naming internal tools.
+4. NEVER simulate or roleplay actions: Execute real tool calls only. Never pretend an action was executed.`;
 
   // 2. Real-time temporal anchor
   const temporalAnchor = options.currentDateTime

@@ -125,7 +125,7 @@ function createPhase3MockDb() {
         r.status = 'cancelled';
         return [{ affectedRows: 1 }];
       }
-      if (q.startsWith('SELECT id, title, remind_at, timezone FROM ai_reminders WHERE id = ? AND user_id = ?')) {
+      if (q.startsWith('SELECT id, title, remind_at, timezone, status FROM ai_reminders WHERE id = ? AND user_id = ?')) {
         return [state.reminders.filter(r => r.id === Number(params[0]) && r.user_id === params[1] && ['pending', 'snoozed'].includes(r.status))];
       }
       if (q.startsWith('UPDATE ai_reminders SET remind_at = ?, timezone = ?')) {

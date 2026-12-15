@@ -2,6 +2,8 @@ import {
   DEFAULT_TIMEZONE,
   DEFAULT_SNOOZE_MINUTES,
   parseRemindAt,
+  parseRelativeOffsetMinutes,
+  computeRelativeRescheduleMs,
   normalizeRepeatRule,
   resolveOriginRecipient,
   createReminder,
@@ -77,7 +79,11 @@ export const remindersTool = {
       },
       remind_at: {
         type: 'STRING',
-        description: 'ISO-8601 datetime string in the future (e.g. "2026-12-15T18:30:00+05:30"). Required for create and reschedule.'
+        description: 'ISO-8601 datetime string in the future (e.g. "2026-12-15T18:30:00+05:30"). Required for create, and for reschedule unless relative_minutes is provided.'
+      },
+      relative_minutes: {
+        type: 'INTEGER',
+        description: 'Optional relative shift in minutes for reschedule (e.g. 10 for "10 min baad", 30 for "aadha ghanta aage", -60 for "1 ghanta pehle").'
       },
       timezone: {
         type: 'STRING',
@@ -286,9 +292,6 @@ export const remindersTool = {
       }
 
       const tz = String(args.timezone || DEFAULT_TIMEZONE).trim() || DEFAULT_TIMEZONE;
-      const parsed = parseRemindAt(args.remind_at, tz, nowMs);
-      if (parsed.error) return { error: parsed.error };
-
       const listRes = await listActiveReminders(db, userId, ctx);
       if (listRes.error) return { error: listRes.error };
       const reminders = listRes.reminders || [];
@@ -306,12 +309,20 @@ export const remindersTool = {
         return { error: reminderNumber ? `Reminder #${reminderNumber} not found.` : 'No matching active reminder found to reschedule.' };
       }
 
+      const relMins = (args.relative_minutes !== undefined && args.relative_minutes !== null && args.relative_minutes !== '')
+        ? Number(args.relative_minutes)
+        : parseRelativeOffsetMinutes(args.remind_at);
+      const parsed = (relMins !== null && Number.isFinite(relMins))
+        ? computeRelativeRescheduleMs({ ...target, timezone: tz }, relMins, nowMs)
+        : parseRemindAt(args.remind_at, tz, nowMs);
+      if (parsed.error) return { error: parsed.error };
+
       return {
         preparedArgs: {
           action: 'reschedule',
           reminder_id: target.id,
           ...(reminderNumber ? { reminder_number: reminderNumber } : {}),
-          remind_at: args.remind_at,
+          remind_at: new Date(parsed.utcMs).toISOString(),
           timezone: parsed.timezone,
           ...(args.repeat_rule !== undefined ? { repeat_rule: args.repeat_rule } : {})
         },
@@ -431,7 +442,8 @@ export const remindersTool = {
       const res = await rescheduleReminder(db, userId, {
         reminderId: args.reminder_id || null,
         number: args.reminder_number || null,
-        remindAt: args.remind_at,
+        remindAt: args.remind_at || null,
+        relativeMinutes: args.relative_minutes ?? null,
         timezone: args.timezone || DEFAULT_TIMEZONE,
         repeatRule: args.repeat_rule,
         nowMs,
