@@ -20,6 +20,7 @@ import {
 } from '../worker/auth-state-sync.mjs';
 
 const serverSource = readFileSync(new URL('../worker/server.mjs', import.meta.url), 'utf8');
+const sessionHelpersSource = readFileSync(new URL('../worker/session-helpers.mjs', import.meta.url), 'utf8');
 const schemaSql = readFileSync(new URL('../schema.sql', import.meta.url), 'utf8');
 const prodSchemaSql = readFileSync(new URL('../prod/schema_production.sql', import.meta.url), 'utf8');
 
@@ -207,8 +208,8 @@ test('Issue #42: clearAuthState only clears DB when clearDb is explicitly true',
   }
 });
 
-test('Issue #42: worker/server.mjs enforces fail-closed lease, loggedOut-only DB clear, QR guard, and auth-gated startup', () => {
-  assert.match(serverSource, /failing closed to prevent split-brain session[\s\S]*?return false;/);
+test('Issue #42: worker/server.mjs and worker/session-helpers.mjs enforce fail-closed lease, loggedOut-only DB clear, QR guard, and auth-gated startup', () => {
+  assert.match(sessionHelpersSource, /failing closed to prevent split-brain session[\s\S]*?return false;/);
   assert.match(serverSource, /const shouldClearDb = isLoggedOut;/);
   assert.match(serverSource, /if \(isQrExpired\)[\s\S]*?validateLocalAuthDir\(authDir\)[\s\S]*?if \(!local\.registered\)/);
   assert.match(serverSource, /startSession\(req\.params\.userId,\s*\{\s*restart,\s*resetAuth:\s*false\s*\},\s*false\)/);

@@ -15,26 +15,8 @@ require_once dirname(__DIR__) . '/src/bootstrap.php';
 echo "Running SSRF test console security tests (SEC-03)...\n";
 
 $testIndexPath = dirname(__DIR__) . '/test/index.php';
-test_assert(file_exists($testIndexPath), 'test/index.php must exist');
-$testIndexContent = (string) file_get_contents($testIndexPath);
-
-// 1. Verify bootstrap and auth requirements are present in test/index.php
-test_assert(
-    str_contains($testIndexContent, 'bootstrap.php'),
-    'test/index.php must require bootstrap.php'
-);
-test_assert(
-    str_contains($testIndexContent, 'require_auth()'),
-    'test/index.php must enforce require_auth() for remote requests'
-);
-test_assert(
-    str_contains($testIndexContent, 'verify_csrf()'),
-    'test/index.php must enforce verify_csrf() for remote requests'
-);
-test_assert(
-    str_contains($testIndexContent, 'csrf_token()'),
-    'test/index.php must include CSRF token in the HTML form'
-);
+test_assert(!file_exists($testIndexPath), 'Legacy test/index.php console must remain removed');
+test_assert(!is_dir(dirname(__DIR__) . '/test'), 'Legacy test/ directory must remain removed');
 
 // 2. Unit testing SSRF URL filtering logic
 function evaluate_target_ssrf(string $apiUrl, bool $isLocal = false): bool
@@ -102,9 +84,9 @@ test_assert(
     'Private IP 172.16-31.x.x target must be blocked for remote requests'
 );
 
-// Valid public endpoint must pass
+// Valid public endpoint must pass (deterministic public IP literal, no DNS flakiness)
 test_assert(
-    !evaluate_target_ssrf('https://api.github.com/zen', false),
+    !evaluate_target_ssrf('https://1.1.1.1/zen', false),
     'Valid public HTTPS endpoint must be allowed'
 );
 
