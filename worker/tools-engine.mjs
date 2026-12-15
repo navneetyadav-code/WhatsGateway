@@ -985,10 +985,47 @@ export class UniversalToolsRegistry {
     }
 
     // 3. Two-Phase Action Confirmation Interceptor:
-    // If the tool is configured to require user approval, stage into ai_pending_actions
-    const needsConfirmation = typeof tool.requires_confirmation === 'function'
-      ? Boolean(tool.requires_confirmation(args))
-      : Boolean(tool.requires_confirmation);
+    // If the tool is configured to require user approval (and is not reversible), stage into ai_pending_actions
+    const isReversible = typeof tool.is_reversible === 'function'
+      ? Boolean(tool.is_reversible(args))
+      : Boolean(tool.is_reversible);
+    const needsConfirmation = !isReversible && (
+      typeof tool.requires_confirmation === 'function'
+        ? Boolean(tool.requires_confirmation(args))
+        : Boolean(tool.requires_confirmation)
+    );
+    let effectiveArgs = args;
+    if (isReversible && !context.skipConfirmation && typeof tool.prepare === 'function') {
+      try {
+        const prep = await withToolTimeout(
+          tool.prepare(args || {}, {
+            userId,
+            db,
+            callerRole,
+            callerPhone: context.callerPhone || null,
+            callerJid: context.callerJid || null,
+            ownerNotifyPhones: context.ownerNotifyPhones || null,
+            agentMode: context.agentMode || null,
+            conversationId: context.conversationId || 0,
+            ...(context.aiSettings ? { aiSettings: context.aiSettings } : {}),
+            ...(context.userText ? { userText: context.userText } : {}),
+            ...(context.lang ? { lang: context.lang } : {}),
+            ...(context.nowMs !== undefined ? { nowMs: context.nowMs } : {})
+          }),
+          Number(tool.timeout_ms) || 15000,
+          `${toolName}.prepare`
+        );
+        if (prep?.error) {
+          await UniversalToolsRegistry.logInvocation(db, userId, context.callerPhone, callerRole, toolName, args, prep, Date.now() - startTime, 'error');
+          return prep;
+        }
+        if (prep?.preparedArgs) effectiveArgs = prep.preparedArgs;
+      } catch (prepErr) {
+        const errPayload = { error: `Tool "${toolName}" preparation failed: ${prepErr.message}` };
+        await UniversalToolsRegistry.logInvocation(db, userId, context.callerPhone, callerRole, toolName, args, errPayload, Date.now() - startTime, 'error');
+        return errPayload;
+      }
+    }
     if (needsConfirmation && !context.skipConfirmation) {
       // Flaw 12: Prevent multi-draft lie in the same turn (DB only holds one active pending action per conversation)
       if (context.__turnTracker && Number(context.__turnTracker.stagedCount || 0) >= 1) {
@@ -1141,7 +1178,7 @@ export class UniversalToolsRegistry {
     try {
       const execPromise = (async () => {
         if (typeof tool.execute === 'function') {
-          return await tool.execute(args, {
+          return await tool.execute(effectiveArgs, {
             userId,
             db,
             callerRole,

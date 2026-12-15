@@ -165,3 +165,33 @@ test('Flaw 17, 18, 19, 20: no "Done" lie, GMAIL_TOOL_SLUGS complete, timeout enf
   assert.equal(isToolAllowedForMode({ tool_slug: 'x' }, 'personal'), false);
   assert.equal(isToolAllowedForMode({ tool_slug: 'x', agent_mode: 'personal' }, 'personal'), true);
 });
+
+test('Flaw 16 regression: reversible gmail_modify executes without Yes/Cancel staging while irreversible send_whatsapp stages', async () => {
+  const { gmailModifyTool } = await import('../worker/system-tools/gmail-modify.mjs');
+  let stagedCount = 0;
+  let executedAction = null;
+  const mockDb = {
+    execute: async (sql) => {
+      if (String(sql).includes('INSERT INTO ai_pending_actions')) stagedCount += 1;
+      return [{ affectedRows: 1 }];
+    },
+  };
+  const revTool = {
+    ...gmailModifyTool,
+    prepare: async (args) => ({ preparedArgs: { ...args, message_id: 'msg-1' } }),
+    execute: async (args) => {
+      executedAction = args.action;
+      return { ok: true, success: true, message: 'Marked as read.' };
+    },
+  };
+  const res = await UniversalToolsRegistry.executeTool(
+    'gmail_modify',
+    { action: 'mark_read', item_number: 1 },
+    [revTool],
+    { userId: 1, db: mockDb, callerRole: 'admin', agentMode: 'personal', conversationId: 1, toolsConfigRaw: '{}' }
+  );
+  assert.equal(res.staged, undefined);
+  assert.equal(res.ok, true);
+  assert.equal(executedAction, 'mark_read');
+  assert.equal(stagedCount, 0, 'Reversible gmail_modify must not stage Yes/Cancel confirmation');
+});

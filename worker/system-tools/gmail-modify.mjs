@@ -47,6 +47,10 @@ export const gmailModifyTool = {
     'Organizes ONE existing Gmail message after confirmation: mark read/unread, archive, star/unstar, mark important, or apply a label. Use when the owner refers to a numbered mail from the last summary (e.g. "25 wala read mark karo", "archive mail 3", "3 number wale ko star kar do", "us promo ko inbox se hata do", "5 wale pe Khana label laga do") or gives a message_id from search. item_number is the number from the last summary — never invent a number; if the owner did not give one, ask which mail. Interpret Hinglish/slang yourself and emit the canonical action: "padha hua dikha/seen kar" = mark_read, "bina padha dikha" = mark_unread, "inbox se hata/chhupa/uda de" = archive, "pin/star laga" = star, "zaroori nishan" = important, "folder/label me daal" = label with label_name. This stages a draft for Yes/Cancel confirmation and never deletes or trashes mail; if asked to delete, say delete is not available and offer archive instead.',
   rbac_roles: ['admin'],
   requires_confirmation: true,
+  is_reversible: (args) => {
+    const act = normalizeModifyAction(args?.action);
+    return Boolean(act && act !== 'delete' && act !== 'trash');
+  },
   supersedes_pending_action: true,
   skip_followup_llm_on_stage: true,
   skip_followup_llm_on_confirm: true,
