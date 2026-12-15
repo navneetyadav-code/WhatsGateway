@@ -162,10 +162,15 @@ if ($action === 'status') {
     $stmt->execute([$userId]);
     $dbSession = $stmt->fetch() ?: [];
 
-    json_response([
-        'ok' => !empty($response['ok']),
+    $isWorkerOk = !empty($response['ok']);
+    $payload = [
+        'ok' => $isWorkerOk,
         'session' => array_merge($dbSession, $response['session'] ?? []),
-    ]);
+    ];
+    if (!$isWorkerOk) {
+        $payload['error'] = (string) ($response['error'] ?? 'WhatsApp worker is offline or unreachable.');
+    }
+    json_response($payload);
 }
 
 if ($action === 'queue-status') {

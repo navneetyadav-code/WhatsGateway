@@ -36,7 +36,8 @@ import { ChatFactMemory } from './chat-fact-memory.mjs';
 import { ChatPresenceManager } from './chat-presence.mjs';
 import { ChatResolutionEngine } from './chat-resolution.mjs';
 import { detectIntents, composeSkillsAndTools, getRelevantTrainingExamples } from './intent-router.mjs';
-import { UniversalToolsRegistry, isSystemToolEnabled } from './tools-engine.mjs';
+import { UniversalToolsRegistry } from './tools-engine.mjs';
+import { isSystemToolEnabled } from './system-tools/index.mjs';
 import { decryptCredential, signWebhookPayload } from './crypto-helper.mjs';
 import { normalizeVoiceConfig, transcribeAudio } from './voice-transcriber.mjs';
 import {

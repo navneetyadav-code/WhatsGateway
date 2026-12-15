@@ -418,4 +418,22 @@ test('Connectors Phase 2 Global LLM-First Rules: Hinglish/slang variants auto-ge
     gmailDisconnectedCue: true,
   });
   assert.ok(composed.skillDirectives.some((d) => /GMAIL CONNECTOR STATUS/i.test(d) && /Connectors/i.test(d)));
+
+  // Worker ESM import smoke check in isolated child process (catches missing named exports like isSystemToolEnabled)
+  const { spawnSync } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const { dirname, resolve } = await import('node:path');
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const impCheck = spawnSync(
+    process.execPath,
+    ['-e', "import('./worker/server.mjs').then(() => process.exit(0)).catch(e => { console.error(e); process.exit(1); })"],
+    { cwd: rootDir, encoding: 'utf8', timeout: 8000 }
+  );
+  assert.equal(impCheck.status, 0, `worker/server.mjs ESM import failed: ${impCheck.stderr}`);
+
+  // Device status error handling: session.php forwards worker error and dashboard.js never renders "(200)"
+  const sessionPhp = readFileSync(new URL('../public/session.php', import.meta.url), 'utf8');
+  assert.match(sessionPhp, /\$payload\['error'\]/);
+  const dashboardJs = readFileSync(new URL('../public/assets/dashboard.js', import.meta.url), 'utf8');
+  assert.match(dashboardJs, /response\.ok\s*\?\s*'WhatsApp worker is offline or unreachable\.'/);
 });

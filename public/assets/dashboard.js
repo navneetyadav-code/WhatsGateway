@@ -46,7 +46,10 @@ async function callSession(action, options = {}) {
 
     const data = await parseJsonSafe(response);
     if (!response.ok || data.ok === false) {
-        throw new Error(data.error || `Session request failed (${response.status})`);
+        const fallbackMsg = response.ok
+            ? 'WhatsApp worker is offline or unreachable.'
+            : `Session request failed (${response.status})`;
+        throw new Error(data.error || fallbackMsg);
     }
     return data;
 }
