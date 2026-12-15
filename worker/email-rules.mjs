@@ -70,13 +70,31 @@ async function queueOwnerMessage(db, userId, recipient, bodyText, { sendReplyFn 
   }
 }
 
+// Format normalization of the LLM's action value only (not intent parsing):
+// slang/synonym values the model may emit map to the canonical allowed set.
+// 'delete'/'auto_send' deliberately stay unmapped (null): rules never
+// delete or auto-send; slang like 'uda de' is interpreted by the LLM /
+// fallback as archive and shown as archive in the draft preview.
+const RULE_ACTION_ALIASES = {
+  mark_as_read: 'mark_read', read: 'mark_read', markread: 'mark_read',
+  seen: 'mark_read', mark_seen: 'mark_read', mark_as_seen: 'mark_read',
+  read_mark: 'mark_read', padha_hua: 'mark_read',
+  notify: 'notify_owner', alert: 'notify_owner', notify_me: 'notify_owner',
+  ping: 'notify_owner', ping_me: 'notify_owner', inform: 'notify_owner',
+  reply: 'draft_reply', draft: 'draft_reply', auto_reply_draft: 'draft_reply',
+  reply_draft: 'draft_reply', draft_a_reply: 'draft_reply',
+  remove_from_inbox: 'archive', skip_inbox: 'archive', auto_archive: 'archive',
+  archive_emails: 'archive', hide: 'archive', hata_do: 'archive', uda_do: 'archive',
+  pin: 'star', starred: 'star', mark_star: 'star', favourite: 'star', favorite: 'star',
+  mark_important: 'important', imp: 'important', zaroori: 'important',
+  move_to_label: 'label', apply_label: 'label', tag: 'label', folder: 'label',
+  move_to_folder: 'label',
+};
+
 export function normalizeRuleActionType(actionType) {
   const raw = String(actionType || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
-  if (raw === 'mark_as_read' || raw === 'read') return 'mark_read';
-  if (raw === 'notify' || raw === 'alert') return 'notify_owner';
-  if (raw === 'reply' || raw === 'draft') return 'draft_reply';
   if (ALLOWED_RULE_ACTIONS.has(raw)) return raw;
-  return null;
+  return RULE_ACTION_ALIASES[raw] || null;
 }
 
 export async function createEmailRule(db, userId, {

@@ -12,14 +12,17 @@ import {
   toggleEmailRule,
 } from '../email-rules.mjs';
 
+// Last-resort fallback only, when neither the main LLM call nor the
+// field-generation call produced an action. The LLM is the primary
+// interpreter of slang (see tool description); this never overrides it.
 function inferRuleActionFromText(text = '') {
   const s = String(text || '').toLowerCase();
-  if (/\b(?:archive|archieve|hide|chhupa)\b/.test(s)) return 'archive';
-  if (/\b(?:mark\s*read|read\s+mark|seen)\b|\bmark\b.*\bas\s+read\b/.test(s)) return 'mark_read';
-  if (/\b(?:star|starred)\b/.test(s)) return 'star';
-  if (/\b(?:important|imp)\b/.test(s)) return 'important';
-  if (/\b(?:notify|alert|whatsapp\s+pe\s+bata|ping)\b/.test(s)) return 'notify_owner';
-  if (/\b(?:draft\s*reply|reply\s+draft)\b/.test(s)) return 'draft_reply';
+  if (/\b(?:draft\s*reply|reply\s+draft|jawab\s+(?:ka\s+)?draft|draft\s+bana)\b/.test(s)) return 'draft_reply';
+  if (/\b(?:mark\s*read|read\s+mark|seen|padha\s+hua|read\s+dikha)\b|\bmark\b.*\bas\s+read\b/.test(s)) return 'mark_read';
+  if (/\b(?:archive|archieve|hide|chhupa|hata|uda|nikal|ghusne\s+mat|inbox\s+se\s+(?:hata|nikal|uda))\b/.test(s)) return 'archive';
+  if (/\b(?:star|starred|pin)\b/.test(s)) return 'star';
+  if (/\b(?:important|imp|zaroori)\b/.test(s)) return 'important';
+  if (/\b(?:notify|alert|ping|bata\s+diya|bata\s+dena|whatsapp\s+pe\s+bata)\b/.test(s)) return 'notify_owner';
   if (/\b(?:label|tag|folder)\b/.test(s)) return 'label';
   return null;
 }
@@ -70,6 +73,7 @@ async function autoGenerateRuleFields(args = {}, ctx = {}) {
     try {
       const sysPrompt =
         'Convert the user email automation request into strict JSON ONLY (no markdown):\n' +
+        'Interpret slang/Hinglish: hata/uda/ghusne mat de=archive, padha hua/seen=mark_read, bata diya kar/ping=notify_owner, pin/star=star, zaroori=important, jawab draft=draft_reply, folder me daal=label.\n' +
         '{"name":"short 2-5 word rule title","condition_text":"plain-language description of which emails match","action_type":"archive|label|mark_read|star|important|draft_reply|notify_owner","action_value":null,"include_patterns":["optional sender/domain/keyword"],"exclude_patterns":[]}';
       const llm = await dispatchLlmCascade(
         ctx.aiSettings,
@@ -119,7 +123,7 @@ export const gmailRulesTool = {
   display_name: 'Gmail AI Rules',
   category: 'system_tool',
   description:
-    'Creates, lists, toggles (on/off), deletes, evaluates, or checks status of plain-language Gmail automation rules (e.g. "GitHub notifications archive kar do", "Ek rule banao yrr ye sare GitHub ke emails ko archive kr do", "X ke mail hamesha important mark karo"). Allowed actions: archive, label, mark_read, star, important, draft_reply (stages draft for confirmation), notify_owner. Never auto-sends or deletes emails. IMPORTANT: For action="create", ALWAYS auto-generate a short rule name, plain-language condition_text, and include_patterns directly from the user\'s message — NEVER ask the user for rule name, condition_text, or any internal field names. Creating or deleting a rule stages a draft for confirmation.',
+    'Creates, lists, toggles (on/off), deletes, evaluates, or checks status of plain-language Gmail automation rules (e.g. "GitHub notifications archive kar do", "Ek rule banao yrr ye sare GitHub ke emails ko archive kr do", "X ke mail hamesha important mark karo"). Allowed actions: archive, label, mark_read, star, important, draft_reply (stages draft for confirmation), notify_owner. Never auto-sends or deletes emails. Interpret slang/Hinglish yourself and always emit the canonical action_type: "inbox me ghusne mat de / hata diya kar / uda de / chhupa de" = archive, "padha hua dikha de / seen kar de" = mark_read, "mujhe bata diya kar / ping kar" = notify_owner, "pin/star laga de" = star, "zaroori/important nishan" = important, "jawab ka draft bana diya kar" = draft_reply, "X folder/label me daal de" = label with action_value X. Do not ask the user to rephrase slang. IMPORTANT: For action="create", ALWAYS auto-generate a short rule name, plain-language condition_text, and include_patterns directly from the user\'s message — NEVER ask the user for rule name, condition_text, or any internal field names. Creating or deleting a rule stages a draft for confirmation.',
   rbac_roles: ['admin'],
   read_only_actions: ['list', 'status'],
   requires_confirmation: (args) => {
