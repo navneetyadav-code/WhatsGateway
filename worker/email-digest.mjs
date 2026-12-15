@@ -398,7 +398,7 @@ export function buildShortSummaryMessage({
   const bulletByKey = new Map();
   for (const it of importantRaw) {
     const sum = cleanDigestText(it.summary || it.shortSubject, 130);
-    const key = `${String(it.senderName || '').toLowerCase()}::${sum.toLowerCase().replace(/\s+/g, ' ').trim()}`;
+    const key = `${String(it.senderName || '').toLowerCase()}::${sum.toLowerCase().replace(/#\d+/g, '#').replace(/\b[0-9a-f]{7,40}\b/g, '').replace(/\s+/g, ' ').trim()}`;
     const existing = bulletByKey.get(key);
     if (existing) {
       existing.duplicateCount += it.duplicateCount || 1;

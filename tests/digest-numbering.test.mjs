@@ -36,6 +36,21 @@ test('short summary: duplicate-looking bullets collapse into one with xN', () =>
   assert.match(ciLines[0], /\(×2\)/);
 });
 
+test('short summary: bullets differing only by PR/issue number collapse', () => {
+  const titles = { 16: 'feat: alpha thing', 19: 'fix: beta thing', 23: 'chore: gamma thing' };
+  const prs = [16, 19, 23].map((n) => ({
+    id: `pr_${n}`,
+    from: 'Sanjeet Yadav <notifications@github.com>',
+    subject: `Re: [repo] ${titles[n]} (PR #${n})`,
+    category: 'important',
+    summary: `sanjeetyadav007 left a comment (repo#${n}) This was only a test PR.`,
+  }));
+  const msg = buildShortSummaryMessage({ items: prs, totalFetched: 3, promoSpamCount: 0, lang: 'en' });
+  const lines = msg.split('\n').filter((l) => l.includes('left a comment'));
+  assert.equal(lines.length, 1, `expected one collapsed bullet, got:\n${msg}`);
+  assert.match(lines[0], /\(×3\)/);
+});
+
 test('short summary: distinct summaries from same sender stay separate', () => {
   const distinct = [
     { id: 'a1', from: 'GitHub <notifications@github.com>', subject: 'PR merged', category: 'important', summary: 'PR 72 merged' },
