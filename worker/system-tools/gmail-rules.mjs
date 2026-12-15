@@ -1,5 +1,4 @@
 import { hasActiveGoogleGmailConnector } from '../google-connector.mjs';
-import { dispatchLlmCascade } from '../llm-dispatcher.mjs';
 import { detectUserLanguage } from '../digest-i18n.mjs';
 import {
   createEmailRule,
@@ -67,31 +66,6 @@ async function autoGenerateRuleFields(args = {}, ctx = {}) {
         if (!actionValue && out.action_value) actionValue = String(out.action_value).trim();
         if (inc.length === 0 && Array.isArray(out.include_patterns)) inc = out.include_patterns.filter(Boolean).map(String);
         if (exc.length === 0 && Array.isArray(out.exclude_patterns)) exc = out.exclude_patterns.filter(Boolean).map(String);
-      }
-    } catch { /* fallback below */ }
-  } else if (needsLlm && ctx.aiSettings && userText) {
-    try {
-      const sysPrompt =
-        'Convert the user email automation request into strict JSON ONLY (no markdown):\n' +
-        'Interpret slang/Hinglish: hata/uda/ghusne mat de=archive, padha hua/seen=mark_read, bata diya kar/ping=notify_owner, pin/star=star, zaroori=important, jawab draft=draft_reply, folder me daal=label.\n' +
-        '{"name":"short 2-5 word rule title","condition_text":"plain-language description of which emails match","action_type":"archive|label|mark_read|star|important|draft_reply|notify_owner","action_value":null,"include_patterns":["optional sender/domain/keyword"],"exclude_patterns":[]}';
-      const llm = await dispatchLlmCascade(
-        ctx.aiSettings,
-        sysPrompt,
-        `User request: ${userText}\nPartial fields: ${JSON.stringify({ name, conditionText, action_type: args.action_type, include_patterns: inc })}`,
-        [],
-        { scopedTools: [] }
-      );
-      const rawJson = String(llm || '').trim();
-      const jsonMatch = rawJson.match(/\{[\s\S]*\}/);
-      const parsed = jsonMatch ? JSON.parse(jsonMatch[0]) : null;
-      if (parsed && typeof parsed === 'object') {
-        if (!name && parsed.name) name = String(parsed.name).trim();
-        if (!conditionText && parsed.condition_text) conditionText = String(parsed.condition_text).trim();
-        if (!normalizedAction && parsed.action_type) normalizedAction = normalizeRuleActionType(parsed.action_type);
-        if (!actionValue && parsed.action_value) actionValue = String(parsed.action_value).trim();
-        if (inc.length === 0 && Array.isArray(parsed.include_patterns)) inc = parsed.include_patterns.filter(Boolean).map(String);
-        if (exc.length === 0 && Array.isArray(parsed.exclude_patterns)) exc = parsed.exclude_patterns.filter(Boolean).map(String);
       }
     } catch { /* deterministic fallback below */ }
   }

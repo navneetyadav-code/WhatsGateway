@@ -1012,3 +1012,57 @@ test('Connectors Phase 1 Language, Short Summary, DB Cache Hit (0 API calls), Fr
   assert.ok(gmailFetchCalls > prevGmailCalls);
   assert.match(freshRes.replyText, /Fresh e1/);
 });
+
+test('Flaw 5 regression: processEmailRefs batches emails into <=10 per LLM call instead of 1 call per email', async () => {
+  const { processEmailRefs } = await import('../worker/email-digest.mjs');
+  const refs = Array.from({ length: 25 }, (_, i) => ({ id: `b_${i}` }));
+  let llmBatchCalls = 0;
+  const mockFetch = async (url, opts = {}) => {
+    const s = String(url);
+    if (s.includes('/messages/b_')) {
+      const id = s.split('/messages/')[1].split('?')[0];
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          id,
+          labelIds: ['INBOX'],
+          snippet: `Body for ${id}`,
+          payload: { headers: [{ name: 'From', value: 'sender@example.com' }, { name: 'Subject', value: `Subj ${id}` }] },
+        }),
+      };
+    }
+    // LLM batch call (Groq/OpenAI-compatible)
+    if (s.includes('groq.com')) {
+      llmBatchCalls += 1;
+      const body = JSON.parse(opts.body);
+      const userContent = body.messages.find(m => m.role === 'user')?.content || '';
+      const ids = [...userContent.matchAll(/ID:\s*(b_\d+)/g)].map(m => m[1]);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{
+            message: {
+              content: JSON.stringify({
+                items: ids.map(id => ({ id, category: 'updates', summary: `Batched ${id}` }))
+              })
+            }
+          }]
+        }),
+      };
+    }
+    throw new Error(`Unexpected URL: ${s}`);
+  };
+
+  const out = await processEmailRefs({
+    accessToken: 'fake-token',
+    refs,
+    aiSettings: { groq_api_key: 'gsk-test', provider_priority: 'groq' },
+    fetchImpl: mockFetch,
+    lang: 'en',
+  });
+  assert.equal(out.items.length, 25);
+  assert.equal(llmBatchCalls, 3, '25 emails must take 3 batch calls (10+10+5), not 25 calls');
+  assert.equal(out.items[0].summary, 'Batched b_0');
+});

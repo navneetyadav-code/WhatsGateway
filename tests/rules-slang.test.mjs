@@ -44,3 +44,27 @@ test('genuinely empty rule request still asks one honest question', async () => 
   assert.ok(r.error);
   assert.doesNotMatch(r.error, /action_type|condition_text|gmail_rules/i);
 });
+
+test('Flaw 6 regression: rule creation auto-derives name & condition_text without a second LLM call', async () => {
+  let fetchCalled = false;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => { fetchCalled = true; throw new Error('Should not call LLM'); };
+  try {
+    const r = await gmailRulesTool.prepare(
+      { action: 'create', action_type: 'archive', include_patterns: ['newsletter@example.com'] },
+      {
+        db: { execute: async () => [[]] },
+        userId: 1,
+        agentMode: 'personal',
+        isAdminCaller: true,
+        userText: 'newsletter@example.com wale mail archive kar do',
+        aiSettings: { groq_api_key: 'gsk-test' },
+      }
+    );
+    assert.equal(r.error, undefined);
+    assert.ok(r.preparedArgs.name && r.preparedArgs.condition_text);
+    assert.equal(fetchCalled, false, 'Must not make a second LLM call for name/condition_text');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
