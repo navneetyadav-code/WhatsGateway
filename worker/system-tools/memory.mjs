@@ -7,6 +7,7 @@ export const memoryTool = {
   category: 'system_tool',
   description: 'Saves, searches, or deletes personal facts and notes (e.g. document locations, preferences, key details). Delete requires confirmation.',
   rbac_roles: ['admin'],
+  read_only_actions: ['search'],
   requires_confirmation: (args) => String(args?.action || '').trim().toLowerCase() === 'delete',
   confirmation_prompt: 'Please confirm deleting this saved memory note. Reply "Yes" to delete or "Cancel" to keep it.',
   semantic_keywords: 'remember memory note save recall search forget delete',
@@ -47,7 +48,7 @@ export const memoryTool = {
 
     const action = String(args.action || '').trim().toLowerCase();
     if (action === 'save') {
-      return ChatFactMemory.upsertUserFact(
+      const saved = await ChatFactMemory.upsertUserFact(
         db,
         userId,
         args.key,
@@ -57,14 +58,31 @@ export const memoryTool = {
         ctx.conversationId || null,
         ''
       );
+      if (saved?.success) {
+        return { ...saved, message: `🧠 Saved: ${String(saved.key).replace(/_/g, ' ')} — ${saved.value}` };
+      }
+      return saved;
     }
 
     if (action === 'search') {
-      return ChatFactMemory.searchUserFacts(db, userId, args.query || args.key || '');
+      const found = await ChatFactMemory.searchUserFacts(db, userId, args.query || args.key || '');
+      if (!found?.success) return found;
+      if (!found.facts || found.facts.length === 0) {
+        return { ...found, message: '🧠 Nothing saved in memory matches that yet.' };
+      }
+      const lines = found.facts.map(f => {
+        const label = String(f.memory_key || '').replace(/_/g, ' ').trim();
+        return label ? `• *${label}:* ${f.memory_value}` : `• ${f.memory_value}`;
+      });
+      return { ...found, message: `🧠 ${lines.join('\n')}` };
     }
 
     if (action === 'delete') {
-      return ChatFactMemory.deleteUserFact(db, userId, args.key);
+      const deleted = await ChatFactMemory.deleteUserFact(db, userId, args.key);
+      if (deleted?.deleted) {
+        return { ...deleted, message: `🗑️ Deleted saved memory: ${String(deleted.key).replace(/_/g, ' ')}` };
+      }
+      return deleted;
     }
 
     return { error: 'Unsupported memory request. You can save, search, or delete a note.' };

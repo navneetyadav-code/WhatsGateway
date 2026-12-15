@@ -99,7 +99,10 @@ async function executeToolWithAcl(fnName, fnArgs, userTools, toolsContext) {
   // Only mutating executions block cascade retry: a read-only lookup
   // (e.g. contacts search) followed by a provider timeout must still
   // fall through to the next provider, not die silently.
-  if (toolsContext?.__turnTracker && !toolObj?.read_only) {
+  const actionName = String(fnArgs?.action || '').trim().toLowerCase();
+  const isReadOnlyCall = Boolean(toolObj?.read_only)
+    || (Array.isArray(toolObj?.read_only_actions) && toolObj.read_only_actions.includes(actionName));
+  if (toolsContext?.__turnTracker && !isReadOnlyCall) {
     toolsContext.__turnTracker.executedCount += 1;
   }
   const __toolStart = Date.now();
@@ -194,6 +197,40 @@ export function formatAfterToolFallbackReply(toolResult) {
   if (raw.staged && raw.summary) {
     const prompt = String(raw.prompt || 'Reply *Yes* to confirm, or *Cancel* to discard.').trim();
     return scrubSecrets(`${String(raw.summary).trim()}\n\n${prompt}`);
+  }
+  // Data-bearing read results must reach the user even when the follow-up
+  // LLM turn failed; a bare "Done." after a recall/search is a lost answer.
+  if (Array.isArray(raw.facts)) {
+    if (raw.facts.length === 0) {
+      return '🧠 Nothing saved in memory matches that yet.';
+    }
+    const lines = raw.facts.slice(0, 10).map(f => {
+      const label = String(f.memory_key || '').replace(/_/g, ' ').trim();
+      return label ? `• *${label}:* ${f.memory_value}` : `• ${f.memory_value}`;
+    });
+    return scrubSecrets(`🧠 ${lines.join('\n')}`);
+  }
+  if (Array.isArray(raw.contacts)) {
+    if (raw.contacts.length === 0) return 'No matching contacts found.';
+    const lines = raw.contacts.slice(0, 20).map((c, i) =>
+      `${i + 1}. ${c.name}${c.phone_masked ? ` (${c.phone_masked})` : ''}`);
+    return scrubSecrets(lines.join('\n'));
+  }
+  if (raw.contact && typeof raw.contact === 'object') {
+    const c = raw.contact;
+    return scrubSecrets(`${c.name}${c.phone_masked ? ` (${c.phone_masked})` : ''}${c.notes ? `\n${c.notes}` : ''}`);
+  }
+  if (Array.isArray(raw.messages)) {
+    if (raw.messages.length === 0) return '📧 No matching emails found.';
+    const lines = raw.messages.slice(0, 10).map((m, i) =>
+      `${i + 1}. *${m.subject || '(no subject)'}* — ${m.from || ''}${m.snippet ? `\n${m.snippet}` : ''}`);
+    return scrubSecrets(lines.join('\n'));
+  }
+  if (raw.deleted && raw.key) {
+    return scrubSecrets(`🗑️ Deleted saved memory: ${String(raw.key).replace(/_/g, ' ')}`);
+  }
+  if (raw.success && raw.key && raw.value) {
+    return scrubSecrets(`🧠 Saved: ${String(raw.key).replace(/_/g, ' ')} — ${raw.value}`);
   }
   return '✅ Done.';
 }

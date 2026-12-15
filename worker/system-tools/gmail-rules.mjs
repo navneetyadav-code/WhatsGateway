@@ -121,6 +121,7 @@ export const gmailRulesTool = {
   description:
     'Creates, lists, toggles (on/off), deletes, evaluates, or checks status of plain-language Gmail automation rules (e.g. "GitHub notifications archive kar do", "Ek rule banao yrr ye sare GitHub ke emails ko archive kr do", "X ke mail hamesha important mark karo"). Allowed actions: archive, label, mark_read, star, important, draft_reply (stages draft for confirmation), notify_owner. Never auto-sends or deletes emails. IMPORTANT: For action="create", ALWAYS auto-generate a short rule name, plain-language condition_text, and include_patterns directly from the user\'s message — NEVER ask the user for rule name, condition_text, or any internal field names. Creating or deleting a rule stages a draft for confirmation.',
   rbac_roles: ['admin'],
+  read_only_actions: ['list', 'status'],
   requires_confirmation: (args) => {
     const act = String(args?.action || '').trim().toLowerCase();
     return act === 'create' || act === 'delete';

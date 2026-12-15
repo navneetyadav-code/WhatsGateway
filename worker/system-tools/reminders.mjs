@@ -54,6 +54,7 @@ export const remindersTool = {
   category: 'system_tool',
   description: 'Creates, lists, reschedules, cancels, stops repeat, or snoozes personal WhatsApp reminders. Convert natural language (including Hinglish like "kal subah 9 baje", "roz subah 9 baje", "har Monday", "mahine ki 1 tarikh", "mere reminders dikhao", "2 wala cancel karo", "time badal do") into structured actions, ISO-8601 datetimes (default timezone Asia/Calcutta), and repeat_rule ("daily", "weekdays", "weekly", "weekly:mon".."weekly:sun", "monthly"). For action-linked reminders to message someone later (e.g. "message Shivam that meeting is tomorrow" -> action_type="send_whatsapp", action_recipient_name="Shivam", action_message="Meeting is tomorrow"; or "Shivam ko message karna ki kal meeting hai" -> action_type="send_whatsapp", action_recipient_name="Shivam", action_message="Kal meeting hai"), ALWAYS populate action_type, action_recipient_name/action_phone, and action_message so a WhatsApp draft is staged at fire time. Creating, cancelling, stopping repeat, or rescheduling stages a draft for confirmation.',
   rbac_roles: ['admin'],
+  read_only_actions: ['list'],
   requires_confirmation: (args) => {
     const action = String(args?.action || 'create').trim().toLowerCase();
     if (action === 'create') return Boolean(args?.action_type);
