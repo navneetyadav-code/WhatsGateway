@@ -381,8 +381,33 @@ export function buildShortSummaryMessage({
     year: 'numeric',
   });
   const deduped = groupDuplicateDigestItems(items.filter((i) => i.category !== 'spam_promo'));
-  const important = deduped.filter((it) => it.category === 'important' || it.category === 'action_needed');
+  const importantRaw = deduped.filter((it) => it.category === 'important' || it.category === 'action_needed');
   const computedSpam = promoSpamCount || items.filter((i) => i.category === 'spam_promo').length;
+
+  // Global digest numbers (same numbering buildFormattedDigest persists to
+  // ai_email_digest_items) so a bullet can be opened directly by its number,
+  // e.g. "2 wala mail padho", without first asking for a category list.
+  const { numberedItems } = buildFormattedDigest({ items, totalFetched, promoSpamCount, nowMs });
+  const numberById = new Map(numberedItems.map((n) => [String(n.id), n.number]));
+
+  // Collapse duplicate-looking bullets: same sender + identical summary text
+  // (subjects may differ only by branch/workflow, so subject grouping missed
+  // them). Presentation only — every mail stays numbered/openable in the
+  // full and category lists.
+  const important = [];
+  const bulletByKey = new Map();
+  for (const it of importantRaw) {
+    const sum = cleanDigestText(it.summary || it.shortSubject, 130);
+    const key = `${String(it.senderName || '').toLowerCase()}::${sum.toLowerCase().replace(/\s+/g, ' ').trim()}`;
+    const existing = bulletByKey.get(key);
+    if (existing) {
+      existing.duplicateCount += it.duplicateCount || 1;
+    } else {
+      const bullet = { ...it, summaryLine: sum, duplicateCount: it.duplicateCount || 1 };
+      bulletByKey.set(key, bullet);
+      important.push(bullet);
+    }
+  }
 
   const lines = [
     `📬 *Today Email Summary* (${dateStr})`,
@@ -395,8 +420,9 @@ export function buildShortSummaryMessage({
   } else {
     for (const it of important.slice(0, 6)) {
       const dupBadge = it.duplicateCount > 1 ? ` (×${it.duplicateCount})` : '';
-      const sum = cleanDigestText(it.summary || it.shortSubject, 130);
-      lines.push(`- ${it.senderName}${dupBadge} - ${sum}`);
+      const num = numberById.get(String(it.id));
+      const prefix = Number.isInteger(num) ? `${num}. ` : '- ';
+      lines.push(`${prefix}${it.senderName}${dupBadge} - ${it.summaryLine}`);
     }
     if (important.length > 6) {
       lines.push(`- +${important.length - 6} more important`);
@@ -1120,6 +1146,18 @@ export async function handleDigestStatusCommand({
  * - "<sender> ka summary" / "summary from <sender>"
  * - "fresh summary" / "refresh summary"
  */
+/**
+ * Category/sender lists show global digest numbers (non-contiguous, e.g.
+ * Updates may start at 5). Quote the exact shown number in the hint so the
+ * user opens by that number, not by position in the list ("1 wala" would
+ * open a different mail).
+ */
+function openByNumberHint(lang, firstNumber) {
+  return lang === 'en'
+    ? `💡 _To read one, quote its exact number: "${firstNumber} wala mail padho"_`
+    : `💡 _Kisi mail ko padhne ke liye usi number se bolein: "${firstNumber} wala mail padho"_`;
+}
+
 export async function getDigestFollowupReply({
   db,
   userId,
@@ -1169,7 +1207,7 @@ export async function getDigestFollowupReply({
       return `🔍 No emails matching "${senderKeyword.trim()}" in today's summary.`;
     }
     const lines = filtered.slice(0, 10).map((it) => `${it.number}. *${it.sender}* — ${it.subject}`);
-    return `📬 *Emails matching "${senderKeyword.trim()}" (${filtered.length})*\n${lines.join('\n')}`;
+    return `📬 *Emails matching "${senderKeyword.trim()}" (${filtered.length})*\n${lines.join('\n')}\n\n${openByNumberHint(lang, filtered[0].number)}`;
   }
 
   const filterMap = {
@@ -1186,7 +1224,7 @@ export async function getDigestFollowupReply({
   }
   const lines = matching.slice(0, 15).map((it) => `${it.number}. *${it.sender}* — ${it.subject}`);
   const extra = matching.length > 15 ? `\n_+${matching.length - 15} more_` : '';
-  return `${title} (${matching.length})\n${lines.join('\n')}${extra}`;
+  return `${title} (${matching.length})\n${lines.join('\n')}${extra}\n\n${openByNumberHint(lang, matching[0].number)}`;
 }
 
 export async function handleDigestFollowupCommand({

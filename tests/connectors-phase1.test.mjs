@@ -921,7 +921,7 @@ test('Connectors Phase 1 Language, Short Summary, DB Cache Hit (0 API calls), Fr
   assert.match(first.message, /Total mails received: 3/);
   assert.match(first.message, /Total Spam\/Not Important: 1/);
   assert.match(first.message, /Important messages:/);
-  assert.match(first.message, /- Bank - Summary e1/);
+  assert.match(first.message, /1\. Bank - Summary e1/); // numbered bullet: openable directly by global digest number
   assert.match(first.message, /GitHub - 1/);
   assert.match(first.message, /Updates - 1/);
   assert.doesNotMatch(first.message, /🔵 \*Updates\*/);

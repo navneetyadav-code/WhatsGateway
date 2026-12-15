@@ -33,7 +33,7 @@ export const gmailDailySummaryTool = {
       },
       item_number: {
         type: 'INTEGER',
-        description: 'For action="open_email": 1-based email number from the summary list.'
+        description: 'For action="open_email": the exact global number printed beside the email in the summary/category list (category lists are non-contiguous, e.g. Updates may start at 5). Never use the position within a category list: if the user says first/pehla/dusra referring to a list you showed, pass the number printed beside that entry, not 1/2.'
       },
       keyword: {
         type: 'STRING',
