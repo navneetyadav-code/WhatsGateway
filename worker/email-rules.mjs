@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { getValidGoogleAccessToken, hasActiveGoogleGmailConnector, hasActiveGoogleGmailModifyConnector } from './google-connector.mjs';
+import { ensureGmailLabelId, getValidGoogleAccessToken, hasActiveGoogleGmailConnector, hasActiveGoogleGmailModifyConnector, modifyGmailLabels } from './google-connector.mjs';
 import { fenceUntrustedData, sanitizeUntrustedText, UNTRUSTED_DATA_RULE } from './prompt-guard.mjs';
 import { dispatchLlmCascade } from './llm-dispatcher.mjs';
 import { BOT_SUPERIOR_PRIORITY } from './queue-priority.mjs';
@@ -260,57 +260,6 @@ export function matchRulePatterns(emailMeta, includePatterns = [], excludePatter
     return { matched: hit, needsSemantic: false };
   }
   return { matched: false, needsSemantic: true };
-}
-
-async function modifyGmailLabels(accessToken, messageId, { addLabelIds = [], removeLabelIds = [], fetchImpl = fetch } = {}) {
-  const resp = await fetchImpl(`${GMAIL_API_BASE}/messages/${encodeURIComponent(messageId)}/modify`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ addLabelIds, removeLabelIds }),
-    signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(15000) : undefined,
-  });
-  if (!resp.ok) {
-    throw new Error(`Gmail modify failed with HTTP ${resp.status}`);
-  }
-}
-
-async function ensureGmailLabelId(accessToken, labelName, { fetchImpl = fetch } = {}) {
-  const target = String(labelName || '').trim();
-  if (!target) throw new Error('Label name is empty.');
-
-  const listResp = await fetchImpl(`${GMAIL_API_BASE}/labels`, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-    signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(15000) : undefined,
-  });
-  if (listResp.ok) {
-    const data = await listResp.json().catch(() => ({}));
-    const existing = (Array.isArray(data.labels) ? data.labels : []).find(
-      (l) => String(l.name || '').toLowerCase() === target.toLowerCase()
-    );
-    if (existing?.id) return existing.id;
-  }
-
-  const createResp = await fetchImpl(`${GMAIL_API_BASE}/labels`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      name: target,
-      labelListVisibility: 'labelShow',
-      messageListVisibility: 'show',
-    }),
-    signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(15000) : undefined,
-  });
-  if (!createResp.ok) {
-    throw new Error(`Could not create Gmail label "${target}" (HTTP ${createResp.status})`);
-  }
-  const created = await createResp.json().catch(() => ({}));
-  return created.id;
 }
 
 async function evaluateRuleConditionSemantically(rule, emailMeta, {

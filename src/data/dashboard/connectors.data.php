@@ -16,7 +16,7 @@ if ($connectorRow && !empty($connectorRow['client_id_enc'])) {
     }
 }
 
-$gmailToolSlugs = ['gmail_search', 'gmail_read', 'gmail_send', 'gmail_daily_summary', 'gmail_rules'];
+$gmailToolSlugs = ['gmail_search', 'gmail_read', 'gmail_send', 'gmail_daily_summary', 'gmail_rules', 'gmail_modify'];
 $systemCatalog = system_tools_catalog();
 $rawToolsConfig = null;
 if ($userId > 0) {

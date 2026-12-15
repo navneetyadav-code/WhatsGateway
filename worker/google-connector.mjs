@@ -534,6 +534,100 @@ export async function gmailSendMessage(db, userId, {
 }
 
 /**
+ * Low-level Gmail label modify with an already-resolved access token.
+ * Throws on HTTP failure so callers decide how to report it.
+ */
+export async function modifyGmailLabels(accessToken, messageId, { addLabelIds = [], removeLabelIds = [], fetchImpl = fetch } = {}) {
+  const resp = await fetchImpl(`${GMAIL_API_BASE}/messages/${encodeURIComponent(messageId)}/modify`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ addLabelIds, removeLabelIds }),
+    signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(15000) : undefined,
+  });
+  if (!resp.ok) {
+    throw new Error(`Gmail modify failed with HTTP ${resp.status}`);
+  }
+}
+
+/**
+ * Returns the Gmail label id for a name, creating the label when missing.
+ */
+export async function ensureGmailLabelId(accessToken, labelName, { fetchImpl = fetch } = {}) {
+  const target = String(labelName || '').trim();
+  if (!target) throw new Error('Label name is empty.');
+
+  const listResp = await fetchImpl(`${GMAIL_API_BASE}/labels`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(15000) : undefined,
+  });
+  if (listResp.ok) {
+    const data = await listResp.json().catch(() => ({}));
+    const existing = (Array.isArray(data.labels) ? data.labels : []).find(
+      (l) => String(l.name || '').toLowerCase() === target.toLowerCase()
+    );
+    if (existing?.id) return existing.id;
+  }
+
+  const createResp = await fetchImpl(`${GMAIL_API_BASE}/labels`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      name: target,
+      labelListVisibility: 'labelShow',
+      messageListVisibility: 'show',
+    }),
+    signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(15000) : undefined,
+  });
+  if (!createResp.ok) {
+    throw new Error(`Could not create Gmail label "${target}" (HTTP ${createResp.status})`);
+  }
+  const created = await createResp.json().catch(() => ({}));
+  return created.id;
+}
+
+/**
+ * Modifies one Gmail message's labels for the connected owner.
+ * Enforces gmail.modify scope before any API call; never deletes/trashes.
+ * Pass labelName to resolve/create a user label and add it.
+ */
+export async function gmailModifyMessage(db, userId, {
+  messageId,
+  addLabelIds = [],
+  removeLabelIds = [],
+  labelName = null,
+  fetchImpl = fetch,
+  nowMs = Date.now(),
+} = {}) {
+  const id = String(messageId || '').trim();
+  if (!id) return { error: 'message_id is required to modify an email.' };
+
+  const hasModifyScope = await hasActiveGoogleGmailModifyConnector(db, userId);
+  if (!hasModifyScope) {
+    return { error: 'Gmail modify permission is not connected yet. Please open the Connectors page and Reconnect Google so mark-read/archive actions can work.' };
+  }
+
+  const auth = await getValidGoogleAccessToken(db, userId, { fetchImpl, nowMs });
+  if (auth.error) return { error: auth.error };
+
+  try {
+    const add = [...addLabelIds];
+    if (labelName) {
+      add.push(await ensureGmailLabelId(auth.accessToken, labelName, { fetchImpl }));
+    }
+    await modifyGmailLabels(auth.accessToken, id, { addLabelIds: add, removeLabelIds, fetchImpl });
+  } catch (err) {
+    return { error: err.message || 'Gmail modify failed.' };
+  }
+  return { success: true, message_id: id };
+}
+
+/**
  * Classifies whether a user message is asking for Gmail/email summary, search, read, or send.
  * Returns { matched: true, isSendOnly: boolean } or null.
  */

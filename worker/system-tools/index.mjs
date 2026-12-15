@@ -8,6 +8,7 @@ import { gmailReadTool } from './gmail-read.mjs';
 import { gmailSendTool } from './gmail-send.mjs';
 import { gmailDailySummaryTool } from './gmail-daily-summary.mjs';
 import { gmailRulesTool } from './gmail-rules.mjs';
+import { gmailModifyTool } from './gmail-modify.mjs';
 
 export const SYSTEM_TOOLS = [
   sendMailTool,
@@ -19,7 +20,8 @@ export const SYSTEM_TOOLS = [
   gmailReadTool,
   gmailSendTool,
   gmailDailySummaryTool,
-  gmailRulesTool
+  gmailRulesTool,
+  gmailModifyTool
 ];
 
 export const SYSTEM_TOOL_SLUGS = new Set(SYSTEM_TOOLS.map(t => t.tool_slug));
