@@ -108,8 +108,11 @@ function createConnectorsMockDb({
         return [{ affectedRows: 1 }];
       }
       if (q.startsWith('INSERT INTO message_queue')) {
-        const [userId, recipient, body, priority] = params;
-        state.queuedMessages.push({ user_id: userId, recipient, body, priority });
+        if (!q.includes("'queued'")) {
+          throw new Error(`Invalid message_queue status ENUM in SQL: ${q}`);
+        }
+        const [userId, recipient, normalizedRecipient, body, payload, priority] = params;
+        state.queuedMessages.push({ user_id: userId, recipient, normalized_recipient: normalizedRecipient, body, payload, priority, status: 'queued' });
         return [{ insertId: state.queuedMessages.length }];
       }
       if (q.startsWith("UPDATE ai_pending_actions SET status = 'cancelled'")) {

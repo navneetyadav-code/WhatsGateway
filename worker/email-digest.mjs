@@ -93,6 +93,7 @@ export async function fetchPaginatedMessageRefs(accessToken, {
 
     const resp = await fetchImpl(`${GMAIL_API_BASE}/messages?${params.toString()}`, {
       headers: { Authorization: `Bearer ${accessToken}` },
+      signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(15000) : undefined,
     });
     if (!resp.ok) {
       const err = new Error(`Gmail list failed with HTTP ${resp.status}`);
@@ -269,16 +270,25 @@ export function buildGroupedDigestMessages({
   return messages;
 }
 
-async function deliverDigestMessage(db, userId, origin, bodyText, { sendReplyFn = null, triggerQueue = null } = {}) {
+async function deliverDigestMessage(db, userId, origin, bodyText, { sendReplyFn = null, triggerQueue = null, conversationId = null } = {}) {
   if (typeof sendReplyFn === 'function') {
     await sendReplyFn({ recipientJid: origin.recipientJid, recipientPhone: origin.recipientPhone, body: bodyText });
     return;
   }
   const recipient = origin.recipientJid || origin.recipientPhone;
+  const normalizedRecipient = String(recipient || '').includes('@lid')
+    ? String(recipient)
+    : String(recipient || '').replace(/@s\.whatsapp\.net$/i, '').replace(/[^\d]/g, '') || String(recipient || '');
+  const payload = JSON.stringify({
+    source: 'email_digest',
+    conversation_id: conversationId || null,
+    type: 'text',
+  });
   await db.execute(
-    `INSERT INTO message_queue (user_id, recipient, body, status, priority, available_at)
-     VALUES (?, ?, ?, 'pending', ?, NOW())`,
-    [userId, recipient, bodyText, BOT_SUPERIOR_PRIORITY]
+    `INSERT INTO message_queue
+     (user_id, api_key_id, recipient, normalized_recipient, message_type, body, payload, priority, status, available_at)
+     VALUES (?, NULL, ?, ?, 'text', ?, ?, ?, 'queued', NOW())`,
+    [userId, recipient, normalizedRecipient, bodyText, payload, BOT_SUPERIOR_PRIORITY]
   );
   if (typeof triggerQueue === 'function') {
     try { triggerQueue(userId); } catch { /* ignore */ }
@@ -301,6 +311,7 @@ async function processEmailRefs({
   const metaResults = await mapWithConcurrency(refs, DIGEST_CONCURRENCY, async (ref) => {
     const resp = await fetchImpl(`${GMAIL_API_BASE}/messages/${encodeURIComponent(ref.id)}?format=full`, {
       headers: { Authorization: `Bearer ${accessToken}` },
+      signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(15000) : undefined,
     });
     if (!resp.ok) {
       throw new Error(`HTTP ${resp.status}`);
@@ -468,7 +479,7 @@ export async function runDailyEmailDigest(db, userId, {
       });
 
       for (const chunk of messages) {
-        await deliverDigestMessage(db, userId, origin, chunk, { sendReplyFn, triggerQueue });
+        await deliverDigestMessage(db, userId, origin, chunk, { sendReplyFn, triggerQueue, conversationId });
       }
 
       await db.execute(
@@ -487,12 +498,13 @@ export async function runDailyEmailDigest(db, userId, {
           [errMsg, jobId]
         );
       } catch { /* ignore */ }
+      console.error('[EmailDigest] Background job failed:', { userId, jobId, error: errMsg });
       await deliverDigestMessage(
         db,
         userId,
         origin,
         `⚠️ Email summary banate waqt error aa gaya: ${errMsg}. Kripya thodi der baad dubara try karein.`,
-        { sendReplyFn, triggerQueue }
+        { sendReplyFn, triggerQueue, conversationId }
       );
     }
   })();
