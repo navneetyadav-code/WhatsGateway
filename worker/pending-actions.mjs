@@ -90,3 +90,30 @@ export async function findRecentlyExpiredPendingAction(db, userId, conversationI
     return null;
   }
 }
+
+/**
+ * Flaw 49: Bounded retention cleanup for old expired pending actions (>7d) and audit logs (>30d).
+ */
+export async function pruneOldOperationalRecords(db) {
+  if (!db) return { prunedPending: 0, prunedInvocations: 0 };
+  let prunedPending = 0;
+  let prunedInvocations = 0;
+  try {
+    const [pRes] = await db.execute(
+      `DELETE FROM ai_pending_actions
+       WHERE status IN ('expired', 'cancelled', 'confirmed')
+         AND updated_at < DATE_SUB(NOW(), INTERVAL 7 DAY)
+       LIMIT 500`
+    );
+    prunedPending = Number(pRes?.affectedRows || 0);
+  } catch { /* non-fatal */ }
+  try {
+    const [iRes] = await db.execute(
+      `DELETE FROM ai_tool_invocations
+       WHERE created_at < DATE_SUB(NOW(), INTERVAL 30 DAY)
+       LIMIT 1000`
+    );
+    prunedInvocations = Number(iRes?.affectedRows || 0);
+  } catch { /* non-fatal */ }
+  return { prunedPending, prunedInvocations };
+}
