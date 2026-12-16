@@ -829,6 +829,13 @@ function seo_meta(?string $page): array {
         case 'api-keys':
             $defaults['title'] = 'REST API Keys & Authentication | Free WhatsApp API';
             break;
+        case 'connectors':
+            $defaults['title'] = 'Connectors | WhatsGateway';
+            $defaults['description'] = 'Connect Gmail and other apps to your WhatsGateway personal assistant.';
+            break;
+        case 'settings':
+            $defaults['title'] = 'Settings & Security | WhatsGateway';
+            break;
         case 'security':
             $defaults['title'] = 'Security & Authentication | WhatsGateway';
             $defaults['description'] = 'Manage account authentication, configure RFC 6238 two-factor authentication, and link login providers.';
