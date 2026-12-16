@@ -982,10 +982,13 @@ const initQueueLivePolling = () => {
         isPolling = true;
 
         try {
+            if (document.hidden) return;
             const urlParams = new URLSearchParams(window.location.search);
             const currentPage = urlParams.get('p') || '1';
+            const statusParam = urlParams.get('status') || 'all';
+            const searchParam = urlParams.get('q') || '';
 
-            const queueRel = `session.php?action=queue-status&p=${encodeURIComponent(currentPage)}`;
+            const queueRel = `session.php?action=queue-status&p=${encodeURIComponent(currentPage)}&status=${encodeURIComponent(statusParam)}&q=${encodeURIComponent(searchParam)}`;
             const queueUrl = (window.WGCore && typeof window.WGCore.url === 'function')
                 ? window.WGCore.url(queueRel)
                 : queueRel;
@@ -1006,11 +1009,11 @@ const initQueueLivePolling = () => {
             if (failedBadge && data.stats) failedBadge.textContent = data.stats.failed;
 
             // Update full queue table (rows must mirror server-rendered
-            // queue.php rows exactly: 5 cells, same classes/hooks)
+            // queue.php rows exactly: 6 cells incl. Timestamp, same classes/hooks)
             if (tableBody) {
-                const noFilterRow = '<tr id="noQueueFilterRow" class="hidden whitespace-normal"><td colspan="5" class="px-5 py-8 text-center text-xs text-slate-500">No messages match your filter.</td></tr>';
+                const noFilterRow = '<tr id="noQueueFilterRow" class="hidden whitespace-normal"><td colspan="6" class="px-5 py-8 text-center text-xs text-slate-500">No messages match your filter.</td></tr>';
                 if (!data.messages || data.messages.length === 0) {
-                    tableBody.innerHTML = '<tr class="whitespace-normal"><td colspan="5" class="px-5 py-10 text-center text-xs text-slate-500"><p class="font-semibold text-slate-700">No messages in queue</p><p class="text-[11px] text-slate-400 mt-1">Sent and queued messages will appear here.</p></td></tr>' + noFilterRow;
+                    tableBody.innerHTML = '<tr class="whitespace-normal"><td colspan="6" class="px-5 py-10 text-center text-xs text-slate-500"><p class="font-semibold text-slate-700">No messages match this filter</p><p class="text-[11px] text-slate-500 mt-1">Try a different status or search.</p></td></tr>' + noFilterRow;
                 } else {
                     const rowsHtml = data.messages.map(msg => {
                         const sc = statusColors[msg.status] || 'bg-slate-100 text-slate-700 border-slate-200';
@@ -1032,7 +1035,7 @@ const initQueueLivePolling = () => {
                             message_type: String(msg.message_type || 'text'),
                             body: String(msg.body || ''),
                             error_message: String(msg.error_message || ''),
-                            created_at: String(msg.created_at || '')
+                            created_at: String(msg.created_at_display || msg.created_at || '')
                         }));
 
                         return `<tr id="queueRow-${safeId}" class="queue-row hover:bg-slate-50/70 transition-colors" data-status="${esc(rawStatus)}" data-search="${searchText}">
@@ -1047,6 +1050,7 @@ const initQueueLivePolling = () => {
                             <td class="px-4 py-2.5 text-xs text-slate-600">
                                 <div class="truncate" title="${safeBody}">${safeBody}</div>
                             </td>
+                            <td class="px-4 py-2.5 text-xs font-mono text-slate-500 tabular-nums whitespace-nowrap">${esc(msg.created_at_display || '')}</td>
                             <td class="px-4 py-2.5 text-right">
                                 <button type="button" class="queue-view-btn inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer" data-item="${modalItem}" onclick="openQueueDetailModal(JSON.parse(this.dataset.item))">
                                     <i data-lucide="eye" class="w-3 h-3 text-slate-500"></i>
@@ -1083,7 +1087,7 @@ const initQueueLivePolling = () => {
                         const safeRecipient = esc(msg.recipient || '');
                         const safeBody = esc(msg.body || '');
                         const previewBody = safeBody.length > 48 ? safeBody.substring(0, 48) + '...' : safeBody;
-                        const time = esc(msg.created_at ? msg.created_at.substring(11, 19) : '');
+                        const time = esc(msg.created_time_display || '');
 
                         return `<tr class="hover:bg-slate-50/70 transition-colors group cursor-default">
                             <td class="px-5 py-2.5">${badge}</td>

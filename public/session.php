@@ -174,14 +174,24 @@ if ($action === 'status') {
 }
 
 if ($action === 'queue-status') {
-    $pdo = Database::pdo();
     $page = max(1, (int) ($_GET['p'] ?? 1));
     $perPage = 20;
+    // Optional presentation filter, same groups as the queue page pills.
+    // Defaults (all, no search) return exactly what this endpoint always did.
+    $queueStatus = (string) ($_GET['status'] ?? 'all');
+    if (!in_array($queueStatus, ['all', 'queued', 'sent', 'failed'], true)) {
+        $queueStatus = 'all';
+    }
+    $queueSearch = trim((string) ($_GET['q'] ?? ''));
 
     $stats = message_stats($userId);
-    $totalMessages = count_messages($userId);
-    $totalPages = max(1, (int) ceil($totalMessages / $perPage));
-    $queueMessages = paginate_messages($userId, $page, $perPage);
+    [$queueMessages, $totalMessages, $totalPages, $page] = queue_list_page($userId, $queueStatus, $queueSearch, $page, $perPage);
+    foreach ($queueMessages as &$queueMessage) {
+        // Pre-formatted in the user's timezone so JS never renders raw UTC.
+        $queueMessage['created_at_display'] = format_user_time($queueMessage['created_at'] ?? '', 'M j, Y H:i:s T', $user);
+        $queueMessage['created_time_display'] = format_user_time($queueMessage['created_at'] ?? '', 'H:i:s T', $user);
+    }
+    unset($queueMessage);
 
     json_response([
         'ok' => true,

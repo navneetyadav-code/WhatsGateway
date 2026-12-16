@@ -6,8 +6,20 @@ $queuedCount = (int) ($stats['queued'] ?? 0);
 $processingCount = (int) ($stats['processing'] ?? 0);
 $failedCount = (int) ($stats['failed'] ?? 0);
 
-$queuePage = max(1, (int) ($_GET['p'] ?? 1));
+// Status filter + search run server-side over the whole queue, not just
+// the 20 rows on the current page. Filter state lives in the URL so
+// pagination and reloads keep it.
+$queueStatus = (string) ($_GET['status'] ?? 'all');
+if (!in_array($queueStatus, ['all', 'queued', 'sent', 'failed'], true)) {
+    $queueStatus = 'all';
+}
+$queueSearch = trim((string) ($_GET['q'] ?? ''));
+
 $queuePerPage = 20;
-$totalQueueMessages = count_messages((int) $user['id']);
-$totalPages = max(1, (int) ceil($totalQueueMessages / $queuePerPage));
-$queueMessages = paginate_messages((int) $user['id'], $queuePage, $queuePerPage);
+[$queueMessages, $totalQueueMessages, $totalPages, $queuePage] = queue_list_page(
+    (int) $user['id'],
+    $queueStatus,
+    $queueSearch,
+    max(1, (int) ($_GET['p'] ?? 1)),
+    $queuePerPage
+);

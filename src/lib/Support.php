@@ -1608,3 +1608,49 @@ function parse_api_media_payload(array $data, array $files = []): ?array
 function ensure_user_timezone_column(?PDO $pdo = null): void { Timezone::ensureColumns($pdo); }
 function user_timezone(?array $user = null): string { return Timezone::userTimezone($user); }
 function format_user_time($value, string $format = 'M j, Y H:i:s T', ?array $user = null): string { return Timezone::format($value, $format, $user); }
+
+// Queue list presentation filter (dashboard queue page + its polling
+// endpoint). Read-only: builds a WHERE fragment for listing messages,
+// never touches queue processing. Status groups match the filter pills:
+// Queued = queued+processing, Sent = sent+delivered+read.
+function queue_list_filter(int $userId, string $status, string $search): array {
+    $groups = [
+        'queued' => ['queued', 'processing'],
+        'sent'   => ['sent', 'delivered', 'read'],
+        'failed' => ['failed'],
+    ];
+    $where = 'message_queue.user_id = ?';
+    $params = [$userId];
+    if (isset($groups[$status])) {
+        $where .= ' AND message_queue.status IN (' . implode(',', array_fill(0, count($groups[$status]), '?')) . ')';
+        $params = array_merge($params, $groups[$status]);
+    }
+    $search = trim($search);
+    if ($search !== '') {
+        $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search) . '%';
+        $where .= ' AND (message_queue.recipient LIKE ? OR message_queue.normalized_recipient LIKE ? OR message_queue.body LIKE ?)';
+        $params = array_merge($params, [$like, $like, $like]);
+    }
+    return [$where, $params];
+}
+
+function queue_list_page(int $userId, string $status, string $search, int $page, int $perPage): array {
+    [$where, $params] = queue_list_filter($userId, $status, $search);
+    $pdo = Database::pdo();
+    $countStmt = $pdo->prepare('SELECT COUNT(*) FROM message_queue WHERE ' . $where);
+    $countStmt->execute($params);
+    $total = (int) $countStmt->fetchColumn();
+    $totalPages = max(1, (int) ceil($total / $perPage));
+    $page = max(1, min($page, $totalPages));
+    $offset = ($page - 1) * $perPage;
+    $stmt = $pdo->prepare(
+        'SELECT message_queue.*, api_keys.key_prefix
+         FROM message_queue
+         LEFT JOIN api_keys ON api_keys.id = message_queue.api_key_id
+         WHERE ' . $where . '
+         ORDER BY message_queue.id DESC
+         LIMIT ' . (int) $perPage . ' OFFSET ' . (int) $offset
+    );
+    $stmt->execute($params);
+    return [$stmt->fetchAll(), $total, $totalPages, $page];
+}
