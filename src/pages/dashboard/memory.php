@@ -54,7 +54,7 @@ declare(strict_types=1);
         <!-- Metric 1: Saved Notes -->
         <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
             <div class="flex items-center justify-between">
-                <span class="text-meta font-bold uppercase tracking-wider text-slate-500">Saved Notes</span>
+                <span class="text-meta font-bold text-slate-500">Saved Notes</span>
                 <span class="flex items-center justify-center w-7 h-7 rounded-lg bg-slate-100 text-slate-700 border border-slate-200">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                 </span>
@@ -73,7 +73,7 @@ declare(strict_types=1);
         <!-- Metric 2: Example Answers -->
         <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
             <div class="flex items-center justify-between">
-                <span class="text-meta font-bold uppercase tracking-wider text-slate-500">Example Q&amp;As</span>
+                <span class="text-meta font-bold text-slate-500">Example Q&amp;As</span>
                 <span class="flex items-center justify-center w-7 h-7 rounded-lg bg-slate-50 text-slate-600 border border-slate-100">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
                 </span>
@@ -90,7 +90,7 @@ declare(strict_types=1);
         <!-- Metric 3: In-Chat Commands -->
         <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
             <div class="flex items-center justify-between">
-                <span class="text-meta font-bold uppercase tracking-wider text-slate-500">Chat Commands</span>
+                <span class="text-meta font-bold text-slate-500">Chat Commands</span>
                 <span class="flex items-center justify-center w-7 h-7 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-100">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
                 </span>
@@ -107,7 +107,7 @@ declare(strict_types=1);
         <!-- Metric 4: Assistant Mode -->
         <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
             <div class="flex items-center justify-between">
-                <span class="text-meta font-bold uppercase tracking-wider text-slate-500">Assistant Scope</span>
+                <span class="text-meta font-bold text-slate-500">Assistant Scope</span>
                 <span class="flex items-center justify-center w-7 h-7 rounded-lg bg-sky-50 text-sky-700 border border-sky-100">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
                 </span>
@@ -288,7 +288,7 @@ declare(strict_types=1);
                              data-cat="<?= e($t['category'] ?? 'general') ?>">
                             
                             <div class="flex items-center justify-between gap-2">
-                                <span class="text-meta font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200">
+                                <span class="text-meta font-bold px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200">
                                     <?= e($t['category'] ?? 'General') ?>
                                 </span>
                                 
@@ -304,19 +304,19 @@ declare(strict_types=1);
 
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                                 <div class="bg-slate-50 p-3 rounded-lg border border-slate-200/80">
-                                    <span class="text-meta font-bold text-slate-500 uppercase tracking-wider block mb-1">When Customer Asks:</span>
+                                    <span class="text-meta font-bold text-slate-500 block mb-1">When Customer Asks:</span>
                                     <p class="font-medium text-slate-900 leading-relaxed"><?= e($t['user_query']) ?></p>
                                 </div>
 
                                 <div class="bg-emerald-50/70 p-3 rounded-lg border border-emerald-200/80">
-                                    <span class="text-meta font-bold text-emerald-700 uppercase tracking-wider block mb-1">Approved Response:</span>
+                                    <span class="text-meta font-bold text-emerald-700 block mb-1">Approved Response:</span>
                                     <p class="text-emerald-950 font-normal leading-relaxed"><?= e($t['ideal_response']) ?></p>
                                 </div>
                             </div>
 
                             <?php if (!empty($t['negative_constraint'])): ?>
                                 <div class="bg-amber-50/80 p-2.5 rounded-lg border border-amber-200/80 flex items-center gap-2 text-xs text-amber-900">
-                                    <span class="text-meta font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-600 text-white shrink-0">Rule / Avoid</span>
+                                    <span class="text-meta font-bold px-1.5 py-0.5 rounded bg-amber-600 text-white shrink-0">Rule / Avoid</span>
                                     <span><?= e($t['negative_constraint']) ?></span>
                                 </div>
                             <?php endif; ?>
@@ -344,19 +344,19 @@ declare(strict_types=1);
             <input type="hidden" id="memInputId" name="id" value="">
 
             <div>
-                <label class="block text-meta font-bold uppercase tracking-wider text-slate-700 mb-1">Note Topic / Name</label>
+                <label class="block text-meta font-bold text-slate-700 mb-1">Note Topic / Name</label>
                 <input type="text" id="memInputKey" name="key" required placeholder="e.g. office_hours, refund_policy, wifi_password" class="w-full text-xs font-mono px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-700">
                 <span class="text-meta text-slate-500 mt-0.5 block">Short name to identify this note (letters, numbers, underscore).</span>
             </div>
 
             <div>
-                <label class="block text-meta font-bold uppercase tracking-wider text-slate-700 mb-1">Note Details</label>
+                <label class="block text-meta font-bold text-slate-700 mb-1">Note Details</label>
                 <textarea id="memInputVal" name="value" required rows="3" placeholder="e.g. Our business hours are Monday to Saturday, 9:30 AM to 6:30 PM IST. Closed on Sundays." class="w-full text-xs px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-700 resize-none"></textarea>
             </div>
 
             <div class="grid grid-cols-2 gap-2">
                 <div>
-                    <label class="block text-meta font-bold uppercase tracking-wider text-slate-700 mb-1">Applies To</label>
+                    <label class="block text-meta font-bold text-slate-700 mb-1">Applies To</label>
                     <select id="memInputScope" onchange="toggleCustomerPhoneField(this.value)" class="w-full text-xs px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 cursor-pointer">
                         <option value="owner">General (All Chats)</option>
                         <option value="customer">Specific Customer</option>
@@ -364,7 +364,7 @@ declare(strict_types=1);
                 </div>
 
                 <div id="memPhoneWrap" class="hidden">
-                    <label class="block text-meta font-bold uppercase tracking-wider text-slate-700 mb-1">Customer Phone</label>
+                    <label class="block text-meta font-bold text-slate-700 mb-1">Customer Phone</label>
                     <input type="text" id="memInputPhone" name="contact_phone" placeholder="919876543210" class="w-full text-xs px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg">
                 </div>
             </div>
@@ -402,17 +402,17 @@ declare(strict_types=1);
             <input type="hidden" id="trainInputId" name="id" value="">
 
             <div>
-                <label class="block text-meta font-bold uppercase tracking-wider text-slate-700 mb-1">When Customer Asks:</label>
+                <label class="block text-meta font-bold text-slate-700 mb-1">When Customer Asks:</label>
                 <input type="text" id="trainInputQuery" name="user_query" required placeholder="e.g. Can you give me a discount on bulk orders?" class="w-full text-xs px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-700">
             </div>
 
             <div>
-                <label class="block text-meta font-bold uppercase tracking-wider text-slate-700 mb-1">Approved Response:</label>
+                <label class="block text-meta font-bold text-slate-700 mb-1">Approved Response:</label>
                 <textarea id="trainInputResp" name="ideal_response" required rows="3" placeholder="e.g. We offer a 10% discount on orders of 5 units or more. Contact sales@company.com for larger orders." class="w-full text-xs px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-700 resize-none"></textarea>
             </div>
 
             <div>
-                <label class="block text-meta font-bold uppercase tracking-wider text-slate-700 mb-1">Rule or Things to Avoid (Optional):</label>
+                <label class="block text-meta font-bold text-slate-700 mb-1">Rule or Things to Avoid (Optional):</label>
                 <input type="text" id="trainInputConst" name="negative_constraint" placeholder="e.g. Never offer discounts above 10% without manager approval" class="w-full text-xs px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg">
             </div>
 

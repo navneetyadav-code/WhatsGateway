@@ -4,7 +4,7 @@
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-200/80">
         <div>
             <div class="flex items-center gap-2 mb-1">
-                <span class="px-2 py-0.5 rounded text-meta font-bold uppercase tracking-wider bg-rose-50 text-rose-800 border border-rose-200/80">
+                <span class="px-2 py-0.5 rounded text-meta font-bold bg-rose-50 text-rose-800 border border-rose-200/80">
                     Human Escalation Queue
                 </span>
                 <span class="text-xs text-slate-500 font-mono">Customer Support Desk</span>
@@ -23,7 +23,7 @@
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
         <div class="bg-white rounded-xl border border-slate-200/80 p-4 shadow-subtle flex items-center justify-between">
             <div>
-                <p class="text-meta font-semibold text-slate-500 uppercase tracking-wider">Active Alarms</p>
+                <p class="text-meta font-semibold text-slate-500">Active Alarms</p>
                 <p class="text-2xl font-bold <?= $activeCount > 0 ? 'text-rose-600 animate-pulse' : 'text-slate-900' ?> font-mono mt-0.5"><?= $activeCount ?></p>
             </div>
             <div class="w-10 h-10 rounded-lg <?= $activeCount > 0 ? 'bg-rose-50 border border-rose-200 text-rose-600' : 'bg-slate-50 border border-slate-200 text-slate-500' ?> flex items-center justify-center text-lg">
@@ -33,7 +33,7 @@
 
         <div class="bg-white rounded-xl border border-slate-200/80 p-4 shadow-subtle flex items-center justify-between">
             <div>
-                <p class="text-meta font-semibold text-slate-500 uppercase tracking-wider">Resolved Incidents</p>
+                <p class="text-meta font-semibold text-slate-500">Resolved Incidents</p>
                 <p class="text-2xl font-bold text-slate-900 font-mono mt-0.5"><?= $resolvedCount ?></p>
             </div>
             <div class="w-10 h-10 rounded-lg bg-emerald-50 border border-emerald-200/60 flex items-center justify-center text-emerald-700 text-lg">
@@ -43,7 +43,7 @@
 
         <div class="bg-white rounded-xl border border-slate-200/80 p-4 shadow-subtle flex items-center justify-between">
             <div>
-                <p class="text-meta font-semibold text-slate-500 uppercase tracking-wider">Total Recorded</p>
+                <p class="text-meta font-semibold text-slate-500">Total Recorded</p>
                 <p class="text-2xl font-bold text-slate-900 font-mono mt-0.5"><?= count($escalationsList) ?></p>
             </div>
             <div class="w-10 h-10 rounded-lg bg-slate-50 border border-slate-200/60 flex items-center justify-center text-slate-600 text-lg">

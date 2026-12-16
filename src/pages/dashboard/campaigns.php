@@ -246,7 +246,7 @@ if (!in_array($tab, ['ledger', 'create', 'test'], true)) {
         <div>
             <div class="flex items-center gap-2">
                 <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">New Broadcast Studio</h1>
-                <span class="px-2 py-0.5 text-meta font-bold uppercase tracking-wider rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/80">Composer</span>
+                <span class="px-2 py-0.5 text-meta font-bold rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/80">Composer</span>
             </div>
             <p class="text-body-sm text-slate-500 mt-0.5 font-medium">Design bulk announcements with real-time phone preview, rich media attachments, and scheduled delivery.</p>
         </div>
@@ -360,7 +360,7 @@ if (!in_array($tab, ['ledger', 'create', 'test'], true)) {
                     
                     <!-- Date Pill -->
                     <div class="text-center">
-                        <span class="px-2.5 py-0.5 text-meta font-medium bg-white/80 rounded-md text-slate-600 shadow-sm uppercase tracking-wider font-mono">Today</span>
+                        <span class="px-2.5 py-0.5 text-meta font-medium bg-white/80 rounded-md text-slate-600 shadow-sm font-mono">Today</span>
                     </div>
 
                     <!-- WhatsApp Outgoing Chat Bubble -->
@@ -399,7 +399,7 @@ if (!in_array($tab, ['ledger', 'create', 'test'], true)) {
         <div>
             <div class="flex items-center gap-2">
                 <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Test Dispatch Sandbox</h1>
-                <span class="px-2 py-0.5 text-meta font-bold uppercase tracking-wider rounded-md bg-amber-50 text-amber-700 border border-amber-200/80">Sandbox</span>
+                <span class="px-2 py-0.5 text-meta font-bold rounded-md bg-amber-50 text-amber-700 border border-amber-200/80">Sandbox</span>
             </div>
             <p class="text-body-sm text-slate-500 mt-0.5 font-medium">Send an isolated, high-priority test broadcast to your physical WhatsApp number before publishing to all contacts.</p>
         </div>

@@ -30,7 +30,7 @@
         <!-- Active Rules Column -->
         <div class="lg:col-span-2 space-y-4">
             <div class="flex items-center justify-between pb-1">
-                <h2 class="text-sm font-bold text-slate-800 uppercase tracking-wider">Active Triggers & Rules</h2>
+                <h2 class="text-sm font-bold text-slate-800">Active Triggers & Rules</h2>
                 <span class="text-xs font-mono text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200"><?= count($chatbotRules) ?> total</span>
             </div>
 
@@ -39,10 +39,10 @@
                     <div class="flex justify-between items-start mb-3">
                         <div class="flex items-center gap-2">
                             <?php if ($rule['match_type'] === 'catch_all'): ?>
-                                <span class="bg-slate-50 text-slate-600 text-meta font-bold px-2 py-0.5 rounded border border-slate-200 uppercase tracking-wider">Catch All</span>
+                                <span class="bg-slate-50 text-slate-600 text-meta font-bold px-2 py-0.5 rounded border border-slate-200">Catch All</span>
                                 <h3 class="font-bold text-slate-900 text-sm">Default Fallback Reply</h3>
                             <?php else: ?>
-                                <span class="bg-blue-50 text-blue-700 text-meta font-bold px-2 py-0.5 rounded border border-blue-200 uppercase tracking-wider"><?= e(str_replace('_', ' ', $rule['match_type'])) ?></span>
+                                <span class="bg-blue-50 text-blue-700 text-meta font-bold px-2 py-0.5 rounded border border-blue-200"><?= e(str_replace('_', ' ', $rule['match_type'])) ?></span>
                                 <h3 class="font-bold text-slate-900 text-sm">"<?= e($rule['keyword']) ?>"</h3>
                             <?php endif; ?>
                         </div>
@@ -67,7 +67,7 @@
                     </div>
                     
                     <div class="bg-slate-50/80 border border-slate-200/70 rounded-lg p-3">
-                        <div class="text-meta font-bold text-slate-500 uppercase tracking-wider mb-1">Automated Response</div>
+                        <div class="text-meta font-bold text-slate-500 mb-1">Automated Response</div>
                         <p class="text-xs text-slate-800 whitespace-pre-wrap font-sans leading-relaxed"><?= e($rule['reply_text']) ?></p>
                     </div>
                 </div>

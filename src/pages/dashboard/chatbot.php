@@ -78,7 +78,7 @@ $activeMode = $aiSettings['agent_mode'] ?? 'support';
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z"/></svg>
                             </span>
                             <div>
-                                <h3 class="text-xs font-bold uppercase tracking-wider text-slate-800">Engine Status</h3>
+                                <h3 class="text-xs font-bold text-slate-800">Engine Status</h3>
                                 <span id="masterStatusBadge" class="text-meta font-semibold <?= !empty($aiSettings['enabled']) ? 'text-emerald-700' : 'text-slate-500' ?>">
                                     <?= !empty($aiSettings['enabled']) ? 'Active & Ready' : 'Paused' ?>
                                 </span>
@@ -92,7 +92,7 @@ $activeMode = $aiSettings['agent_mode'] ?? 'support';
 
                     <!-- Mode Segmented Control -->
                     <div class="space-y-1.5">
-                        <label class="block text-meta font-bold uppercase tracking-wider text-slate-600">Operating Mode</label>
+                        <label class="block text-meta font-bold text-slate-600">Operating Mode</label>
                         <div class="grid grid-cols-2 p-1 bg-slate-100/90 rounded-lg gap-1 border border-slate-200/80">
                             <!-- Support Option -->
                             <label id="btnModeSupport" class="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-md text-xs font-semibold transition-colors cursor-pointer <?= $activeMode === 'support' ? 'bg-white text-slate-900 shadow-sm font-bold border border-slate-200/80' : 'text-slate-600 hover:text-slate-900' ?>">
@@ -140,7 +140,7 @@ $activeMode = $aiSettings['agent_mode'] ?? 'support';
                 <!-- Card 2: Priority Failover Cascade -->
                 <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-2.5">
                     <div class="flex items-center justify-between">
-                        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-800">Priority Failover</h3>
+                        <h3 class="text-xs font-bold text-slate-800">Priority Failover</h3>
                         <span id="cascadeSummaryPill" class="text-meta font-medium text-slate-500 bg-slate-50 px-2 py-0.5 rounded border border-slate-200">
                             <?= $pNames[$pOrder[0]] ?> → <?= $pNames[$pOrder[1]] ?> → <?= $pNames[$pOrder[2]] ?>
                         </span>
@@ -199,7 +199,7 @@ $activeMode = $aiSettings['agent_mode'] ?? 'support';
 
                 <!-- Card 3: Parameters (Temperature, Max Output, Autonomous) -->
                 <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-3">
-                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-800">Generation Controls</h3>
+                    <h3 class="text-xs font-bold text-slate-800">Generation Controls</h3>
                     
                     <div class="grid grid-cols-2 gap-3 items-center">
                         <!-- Temperature -->
@@ -236,7 +236,7 @@ $activeMode = $aiSettings['agent_mode'] ?? 'support';
                 <!-- Prompt Toolbar -->
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100">
                     <div class="flex items-center gap-2">
-                        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-800">System Prompt</h3>
+                        <h3 class="text-xs font-bold text-slate-800">System Prompt</h3>
                         <span id="promptStats" class="text-meta font-mono text-slate-500 bg-slate-100 px-2 py-0.5 rounded">0 chars</span>
                     </div>
 
