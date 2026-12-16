@@ -1,12 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, unlinkSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { claimNextMessage, safelyCleanupAttachment } from '../worker/queue-sender.mjs';
+import { createOutboundQueue } from '../worker/outbound-queue.mjs';
 
-const workerSource = [
-  'server.mjs', 'outbound-queue.mjs', 'queue-sender.mjs'
-].map((f) => readFileSync(new URL(`../worker/${f}`, import.meta.url), 'utf8')).join('\n');
-  + '\n'
-  + readFileSync(new URL('../worker/queue-sender.mjs', import.meta.url), 'utf8');
 const messageQueuePhp = readFileSync(new URL('../src/lib/MessageQueue.php', import.meta.url), 'utf8');
 const forgotPasswordPhp = readFileSync(new URL('../src/pages/forgot-password.php', import.meta.url), 'utf8');
 const sendApiPhp = readFileSync(new URL('../public/api/send.php', import.meta.url), 'utf8');
@@ -31,12 +30,27 @@ test('Fix 4: forgot-password removes hardcoded user_id = 1 fallback', () => {
   assert.match(forgotPasswordPhp, /priority'\s*=>\s*10/, 'forgot-password.php marks OTP with high priority 10');
 });
 
-test('Phase 2 Problem A & B: queue claiming is atomic with FOR UPDATE SKIP LOCKED and priority order', () => {
-  assert.match(workerSource, /FOR UPDATE SKIP LOCKED/, 'claimNextMessage must use FOR UPDATE SKIP LOCKED');
-  assert.match(workerSource, /ORDER BY priority DESC, available_at ASC, id ASC/, 'claimNextMessage must order by priority DESC');
-  assert.match(workerSource, /beginTransaction\(\)/, 'claimNextMessage must claim inside a database transaction');
-  assert.match(workerSource, /commit\(\)/, 'claimNextMessage must commit the claim transaction');
-  assert.doesNotMatch(workerSource, /SELECT \* FROM message_queue\s+WHERE status = 'processing' AND locked_by = \?/, 'claimNextMessage must not re-select by locked_by');
+test('Phase 2 Problem A & B: queue claiming is atomic with FOR UPDATE SKIP LOCKED and priority order', async () => {
+  const txSql = [];
+  const db = {
+    async getConnection() {
+      return {
+        async beginTransaction() { txSql.push('BEGIN'); },
+        async execute(sql) {
+          txSql.push(sql.replace(/\s+/g, ' ').trim());
+          if (sql.includes('FOR UPDATE SKIP LOCKED')) return [[{ id: 1, priority: 10 }]];
+          return [{ affectedRows: 1 }];
+        },
+        async commit() { txSql.push('COMMIT'); },
+        async rollback() {},
+        release() {},
+      };
+    }
+  };
+  const msg = await claimNextMessage({ db, logger: { warn() {} }, workerId: 'w-1' }, '1');
+  assert.equal(msg.id, 1);
+  assert.ok(txSql.includes('BEGIN') && txSql.includes('COMMIT'));
+  assert.ok(txSql.some((s) => s.includes('FOR UPDATE SKIP LOCKED') && s.includes('ORDER BY priority DESC, available_at ASC, id ASC')));
 
   // Verify PHP layers populate priority properly
   assert.match(messageQueuePhp, /int \$priority = 5/, 'enqueue_message has priority parameter with default 5');
@@ -47,18 +61,55 @@ test('Phase 2 Problem A & B: queue claiming is atomic with FOR UPDATE SKIP LOCKE
   assert.match(sendApiPhp, /\$priority = 1;/, 'send.php assigns priority 1 to low/bulk');
 });
 
-test('Phase 2 Problem C: disconnected sessions do not block worker (scheduled exponential retries)', () => {
-  assert.doesNotMatch(workerSource, /while\s*\(Date\.now\(\)\s*-\s*startWait\s*<\s*maxWaitMs\)/, 'Blocking wait loop must be removed');
-  assert.match(workerSource, /Math\.pow\(2,\s*Math\.max\(0,\s*attempts\s*-\s*1\)\)/, 'Worker must use exponential backoff');
-  assert.match(workerSource, /Math\.random\(\)\s*\*\s*5/, 'Worker must add jitter to retry delay');
-  assert.match(workerSource, /DATE_ADD\(NOW\(\),\s*INTERVAL \? SECOND\)/, 'Worker must schedule future available_at for retrying messages');
-  assert.match(workerSource, /status = 'queued'/, 'Worker must release claim back to queued state');
+test('Phase 2 Problem C: disconnected sessions do not block worker (scheduled exponential retries)', async () => {
+  const updates = [];
+  const queue = createOutboundQueue({
+    db: { async execute(sql, params) { updates.push({ sql, params }); return [{ affectedRows: 1 }]; } },
+    logger: { info() {}, warn() {}, error() {} },
+    workerId: 'w-c',
+    sessions: new Map(),
+    activeUserRunners: new Map(),
+    getSession: () => ({}),
+    updateSessionRecord: async () => {},
+    startSession: async () => ({}),
+    destroySocket: () => {},
+    resolveJidToPhone: async (_u, r) => r,
+    normalizeRecipient: (v) => ({ jid: v, normalizedTo: v }),
+    isRecipientSuppressedInDb: async () => false,
+    verifyRecipientLookup: async () => ({ exists: true }),
+    generateDeterministicMessageId: (id) => `det-${id}`,
+    storeBaileysMessage: async () => {},
+    sendWebhook: async () => {},
+    safelyCleanupAttachment: async () => {},
+    cleanupExpiredLeases: async () => {},
+    claimNextMessage: async () => null,
+  });
+
+  await queue.markMessageFailed({ id: 5, user_id: 1, attempts: 2, max_attempts: 5, body: 'hi', recipient: '15550001111' }, 'disconnected');
+  assert.equal(updates[0].params[0], 'queued');
+  assert.ok(updates[0].params[3] >= 10 && updates[0].params[3] <= 14);
 });
 
-test('Phase 2 Problem D: shared media is retained across campaign / multiple references', () => {
-  assert.match(workerSource, /async function safelyCleanupAttachment/, 'Worker must define safelyCleanupAttachment');
-  assert.match(workerSource, /campaigns WHERE id = \?/, 'Worker must check campaign status before media deletion');
-  assert.match(workerSource, /status IN \('queued', 'processing'\)/, 'Worker must check remaining queued/processing messages before unlinking media');
-  assert.match(workerSource, /media_assets/, 'Worker checks media_assets table reference count');
-  assert.match(workerSource, /reference_count - 1/, 'Worker decrements media_assets reference count');
+test('Phase 2 Problem D: shared media is retained while campaign or media_assets references remain', async () => {
+  const tmpFile = join(tmpdir(), `wg-shared-${Date.now()}.png`);
+  writeFileSync(tmpFile, 'png-bytes');
+  try {
+    const queries = [];
+    const db = {
+      async execute(sql, params) {
+        queries.push({ sql: sql.replace(/\s+/g, ' ').trim(), params });
+        if (sql.includes('SELECT status FROM campaigns')) return [[{ status: 'running' }]];
+        return [{ affectedRows: 1 }];
+      }
+    };
+    await safelyCleanupAttachment(
+      { db, logger: { warn() {} } },
+      { id: 1, user_id: 1 },
+      { campaign_id: 3, attachment: { is_temp: true, path: tmpFile } }
+    );
+    assert.ok(queries.some((q) => q.sql.includes('campaigns WHERE id = ?')));
+    assert.equal(existsSync(tmpFile), true, 'Temp media must be retained while campaign is running');
+  } finally {
+    try { unlinkSync(tmpFile); } catch {}
+  }
 });

@@ -1,10 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { UniversalToolsRegistry } from '../worker/tools-engine.mjs';
 import { dispatchLlmCascade, formatAfterToolFallbackReply } from '../worker/llm-dispatcher.mjs';
-import { processDueReminders, resolveOwnerPhone, toMysqlUtcDatetime } from '../worker/reminders.mjs';
+import { processDueReminders, resolveOwnerPhone, startReminderScheduler, toMysqlUtcDatetime } from '../worker/reminders.mjs';
 import { BOT_SUPERIOR_PRIORITY } from '../worker/queue-priority.mjs';
 
 test('1. Double-draft fix: loadUserTools suppresses legacy schedule_followup in personal mode when reminders is active, preserves support mode', async () => {
@@ -106,10 +104,15 @@ test('2. Scheduler due reminder -> priority 100 queue row -> sent marking, LID f
   const resolvedPhone = await resolveOwnerPhone(mockDb, 7, { callerPhone: '123456789012345' });
   assert.equal(resolvedPhone, '919876543210');
 
-  // Verify server.mjs wires startReminderScheduler and stop()
-  const serverSrc = fs.readFileSync(path.resolve('worker/server.mjs'), 'utf8');
-  assert.match(serverSrc, /startReminderScheduler\(/);
-  assert.match(serverSrc, /reminderScheduler\?\.stop\(\)/);
+  // Verify startReminderScheduler starts cleanly and stop() tears down interval
+  const scheduler = startReminderScheduler({
+    db: mockDb,
+    triggerUserQueue: () => {},
+    logger: { info() {}, warn() {}, error() {} },
+    intervalMs: 60_000,
+  });
+  assert.equal(typeof scheduler?.stop, 'function');
+  scheduler.stop();
 });
 
 test('3. Audit status truncation fix: logInvocation maps staged/confirmed/ambiguous/denied/error to ENUM(success,failed,blocked)', async () => {

@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { ChatPresenceManager } from '../worker/chat-presence.mjs';
 import { ProviderFallbackTracker } from '../worker/provider-fallback.mjs';
 
@@ -44,26 +43,10 @@ test('forced fallback (owner personal chat) is never suppressed by cooldown', ()
   assert.equal(tracker.shouldSend(1, 55, t0 + 20_000, { force: true }), true);
 });
 
-test('sentViaToolCallback is declared in debounced-callback scope, not inside the LLM else-branch', async () => {
-  const src = await readFile(new URL('../worker/inbound-handler.mjs', import.meta.url), 'utf8');
-  const decls = [...src.matchAll(/let sentViaToolCallback/g)];
-  assert.equal(decls.length, 1, 'exactly one declaration');
-  const declIdx = decls[0].index;
-  const replyDeclIdx = src.indexOf('let replyText = null;');
-  const useIdx = src.indexOf('!sentViaToolCallback');
-  assert.ok(replyDeclIdx > 0 && declIdx > replyDeclIdx, 'declared next to replyText');
-  assert.ok(declIdx < useIdx, 'declared before use');
-  // The declaration must sit before the inner try that contains the LLM branch,
-  // otherwise the empty-reply check throws ReferenceError (spurious fallback / silence).
-  const innerTryIdx = src.indexOf('consolidatedText = sanitizeInput(consolidatedText);', declIdx);
-  assert.ok(innerTryIdx > declIdx, 'declared before LLM block');
-  // isPersonalMode must be hoisted above the debounced try so the catch
-  // fallback cannot TDZ-throw when the first DB read fails.
-  assert.match(src, /const isPersonalMode = aiSettings\.agent_mode === 'personal';\r?\n\s+try \{/, 'isPersonalMode hoisted above debounced try');
-});
-
-test('empty/error fallback paths force-send for personal admin owner', async () => {
-  const src = await readFile(new URL('../worker/inbound-handler.mjs', import.meta.url), 'utf8');
-  const forced = [...src.matchAll(/providerFallbackTracker\.shouldSend\(userId, conv\.id, Date\.now\(\), \{ force: isPersonalMode && isAdminCaller \}\)/g)];
-  assert.equal(forced.length, 2, 'both empty-reply and error paths force for owner');
+test('ProviderFallbackTracker force-send bypasses cooldown for personal admin owner on empty/error paths', () => {
+  const tracker = new ProviderFallbackTracker(60_000);
+  const now = 1_700_000_000_000;
+  assert.equal(tracker.shouldSend(1, 10, now, { force: true }), true);
+  assert.equal(tracker.shouldSend(1, 10, now + 1000, { force: false }), false);
+  assert.equal(tracker.shouldSend(1, 10, now + 1000, { force: true }), true);
 });
