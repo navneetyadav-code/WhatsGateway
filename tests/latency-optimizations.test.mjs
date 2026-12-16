@@ -556,12 +556,13 @@ test('Flaws 3 & 7 regression: history deduplicates debounced user turns, enforce
   assert.ok(trimmed.length < 5 && trimmed.length >= 2);
   assert.ok(trimmed[trimmed.length - 1].body.startsWith('Turn 19:'));
 
-  // Flaw 3b: buildPersonalPrompt does not duplicate 300-char tool descriptions into system prompt
+  // Flaw 3b & Scope F: buildPersonalPrompt omits duplicate tool descriptions and slug list while keeping confidentiality
   const prompt = buildPersonalPrompt('', {
     agentMode: 'personal',
     isAdminCaller: true,
     availableTools: [{ tool_slug: 'gmail_read', display_name: 'Gmail Read', description: 'UNIQUE_LONG_DESCRIPTION_SHOULD_NOT_BE_DUPLICATED' }],
   });
   assert.ok(!prompt.includes('UNIQUE_LONG_DESCRIPTION_SHOULD_NOT_BE_DUPLICATED'));
-  assert.ok(prompt.includes('gmail_read'));
+  assert.ok(!prompt.includes('gmail_read'));
+  assert.ok(prompt.includes('Strict Tool Confidentiality'));
 });

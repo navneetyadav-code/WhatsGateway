@@ -196,22 +196,34 @@ export function composeSkillsAndTools(intents = [], allTools = [], isPersonalMod
 
   let candidateTools = activeTools;
 
-  // Semantic Ranking Fast-Path threshold
-  const MAX_DIRECT_TOOLS = 15;
+  // Semantic Ranking Fast-Path threshold: rank when > 6 tools, with low-confidence fallback to all tools
+  const MAX_DIRECT_TOOLS = 6;
   if (activeTools.length > MAX_DIRECT_TOOLS && context.userMessage) {
     const tokens = tokenizeText(context.userMessage);
-    const scored = activeTools.map(tool => ({
-      tool,
-      score: scoreToolRelevance(tokens, tool)
-    }));
+    if (tokens.length > 0) {
+      const scored = activeTools.map(tool => ({
+        tool,
+        score: scoreToolRelevance(tokens, tool)
+      }));
 
-    // Sort descending by relevance score
-    scored.sort((a, b) => b.score - a.score);
+      // Sort descending by relevance score
+      scored.sort((a, b) => b.score - a.score);
 
-    // Pick top 6 or any tool with score > 0.5
-    candidateTools = scored
-      .filter((s, idx) => idx < 6 || s.score > 0.5)
-      .map(s => s.tool);
+      const topScore = scored[0]?.score || 0;
+      if (topScore >= 0.2) {
+        const selected = scored
+          .filter((s, idx) => s.score >= 0.15 && (idx < 6 || s.score >= 0.35))
+          .map(s => s.tool);
+        if (selected.length > 0) {
+          const pendingSlug = context?.pendingAction?.tool_slug;
+          if (pendingSlug && !selected.some(t => t.tool_slug === pendingSlug)) {
+            const pendingTool = activeTools.find(t => t.tool_slug === pendingSlug);
+            if (pendingTool) selected.push(pendingTool);
+          }
+          candidateTools = selected;
+        }
+      }
+    }
   }
 
   const isOwnerCaller = !context?.callerRole || context.callerRole === 'admin';

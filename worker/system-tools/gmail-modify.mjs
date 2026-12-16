@@ -44,7 +44,7 @@ export const gmailModifyTool = {
   display_name: 'Organize Gmail Message',
   category: 'system_tool',
   description:
-    'Organizes ONE existing Gmail message after confirmation: mark read/unread, archive, star/unstar, mark important, or apply a label. Use when the owner refers to a numbered mail from the last summary (e.g. "25 wala read mark karo", "archive mail 3", "3 number wale ko star kar do", "us promo ko inbox se hata do", "5 wale pe Khana label laga do") or gives a message_id from search. item_number is the number from the last summary — never invent a number; if the owner did not give one, ask which mail. Interpret Hinglish/slang yourself and emit the canonical action: "padha hua dikha/seen kar" = mark_read, "bina padha dikha" = mark_unread, "inbox se hata/chhupa/uda de" = archive, "pin/star laga" = star, "zaroori nishan" = important, "folder/label me daal" = label with label_name. This stages a draft for Yes/Cancel confirmation and never deletes or trashes mail; if asked to delete, say delete is not available and offer archive instead.',
+    'Organizes ONE Gmail message after confirmation: mark_read, mark_unread, archive (remove from inbox), star, unstar, important, or label (with label_name). Use item_number from the last summary (never invent; ask if missing) or message_id from search. Never deletes or trashes mail; offer archive if asked to delete.',
   rbac_roles: ['admin'],
   requires_confirmation: true,
   is_reversible: (args) => {

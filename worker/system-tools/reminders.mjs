@@ -167,7 +167,7 @@ export const remindersTool = {
   agent_mode: 'personal',
   display_name: 'Reminders',
   category: 'system_tool',
-  description: 'Creates, lists, reschedules, cancels, stops repeat, or snoozes personal WhatsApp reminders. Convert natural language (including Hinglish like "kal subah 9 baje", "roz subah 9 baje", "har Monday", "mahine ki 1 tarikh", "mere reminders dikhao", "2 wala cancel karo", "time badal do") into structured actions, ISO-8601 datetimes (default timezone Asia/Calcutta), and repeat_rule ("daily", "weekdays", "weekly", "weekly:mon".."weekly:sun", "monthly"). For action-linked reminders to message someone later (e.g. "message Shivam that meeting is tomorrow" -> action_type="send_whatsapp", action_recipient_name="Shivam", action_message="Meeting is tomorrow"; or "Shivam ko message karna ki kal meeting hai" -> action_type="send_whatsapp", action_recipient_name="Shivam", action_message="Kal meeting hai"), ALWAYS populate action_type, action_recipient_name/action_phone, and action_message so a WhatsApp draft is staged at fire time. When the user asks for multiple reminders in one message (e.g. "kal 9 baje gym, 11 baje meeting aur shaam 6 baje dawai yaad dilana"), you MUST pass EVERY reminder in the "reminders" array of ONE create call - never create only the first one and never drop any. Cancelling, stopping repeat, or action-linked reminders stage a draft for confirmation; plain create and reschedule execute directly.',
+  description: 'Creates, lists, reschedules, cancels, stops repeat, or snoozes WhatsApp reminders. Convert natural language into ISO-8601 datetimes (default Asia/Calcutta) and repeat_rule ("daily", "weekdays", "weekly", "weekly:mon".."weekly:sun", "monthly"). For action-linked reminders to message someone later, populate action_type="send_whatsapp", action_recipient_name/action_phone, and action_message. For multiple reminders in one message, pass EVERY item in the `reminders` array of ONE create call. Plain create/reschedule execute directly; cancel, stop_repeat, or action-linked reminders stage confirmation.',
   rbac_roles: ['admin'],
   read_only_actions: ['list'],
   requires_confirmation: (args) => {
@@ -254,20 +254,20 @@ export const remindersTool = {
       },
       reminders: {
         type: 'ARRAY',
-        description: 'For action="create" when the user asks for MULTIPLE reminders in one message: list EVERY reminder here in this single call (max 10), each with its own title and remind_at. Never drop any. For a single reminder use the top-level title/remind_at instead.',
+        description: 'Batch list for multiple reminders in one create call (max 10; same fields as top-level create).',
         items: {
           type: 'OBJECT',
           required: ['title', 'remind_at'],
           properties: {
-            title: { type: 'STRING', description: 'Short clear reminder title.' },
-            remind_at: { type: 'STRING', description: 'ISO-8601 datetime string in the future (e.g. "2026-12-15T18:30:00+05:30").' },
-            message: { type: 'STRING', description: 'Optional extra note or details.' },
-            repeat_rule: { type: 'STRING', description: 'Optional repeat rule: "daily", "weekdays", "weekly", "weekly:mon".."weekly:sun", "monthly".' },
-            timezone: { type: 'STRING', description: 'IANA timezone (defaults to "Asia/Calcutta").' },
-            action_type: { type: 'STRING', description: 'Optional fire-time action: "send_whatsapp".' },
-            action_recipient_name: { type: 'STRING', description: 'Contact name for action_type="send_whatsapp".' },
-            action_phone: { type: 'STRING', description: 'Explicit phone number for action_type="send_whatsapp" when contact is not saved.' },
-            action_message: { type: 'STRING', description: 'Message text to stage when action_type="send_whatsapp".' }
+            title: { type: 'STRING' },
+            remind_at: { type: 'STRING' },
+            message: { type: 'STRING' },
+            repeat_rule: { type: 'STRING' },
+            timezone: { type: 'STRING' },
+            action_type: { type: 'STRING' },
+            action_recipient_name: { type: 'STRING' },
+            action_phone: { type: 'STRING' },
+            action_message: { type: 'STRING' }
           }
         }
       }

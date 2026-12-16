@@ -108,7 +108,7 @@ async function executeToolWithAcl(fnName, fnArgs, userTools, toolsContext) {
   const __toolStart = Date.now();
   const rawResult = await UniversalToolsRegistry.executeTool(fnName, fnArgs, userTools, toolsContext);
   logBotActivity({ userId: toolsContext?.userId ?? null, conversationId: toolsContext?.conversationId ?? null, eventType: 'tool_call', actor: 'bot', summary: String(fnName || '').slice(0, 200), durationMs: Date.now() - __toolStart, status: rawResult?.error ? 'error' : 'ok' });
-  const fenced = truncateToolOutput(rawResult, 8000);
+  const fenced = truncateToolOutput(rawResult, 3000);
   if (fenced && typeof fenced === 'object') {
     Object.defineProperty(fenced, '__rawToolResult', {
       value: rawResult,
@@ -511,6 +511,26 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
 }
 
 /**
+ * Compute remaining character budget for conversation history while accounting for
+ * system prompt, native tool declarations, current user message, and output reserve.
+ */
+export function computeHistoryCharBudget({
+  systemPrompt = '',
+  userMessage = '',
+  openAiTools = [],
+  maxTokens = 1200,
+  totalCharBudget = 26000,
+} = {}) {
+  const systemChars = String(systemPrompt || '').length;
+  const userChars = String(userMessage || '').length;
+  const toolsChars = Array.isArray(openAiTools) && openAiTools.length > 0
+    ? JSON.stringify(openAiTools).length
+    : 0;
+  const outputReserveChars = Math.max(Number(maxTokens) || 1200, 1000) * 4;
+  return Math.max(0, totalCharBudget - systemChars - userChars - toolsChars - outputReserveChars);
+}
+
+/**
  * Shared OpenAI-compatible Chat Completions caller with autonomous tool calling
  * (used by both Groq and Custom/OpenRouter providers).
  */
@@ -530,9 +550,6 @@ async function callOpenAiCompatible({
 }) {
   const turnTracker = { executedCount: 0 };
   const scopedCtx = toolsContext ? { ...toolsContext, __turnTracker: turnTracker } : null;
-  const maxHistoryBudget = Math.max(1500, 24000 - String(systemPrompt || '').length - String(userMessage || '').length);
-  const budgetedHistory = ChatMemoryEngine.trimHistoryToBudget(conversationHistory, maxHistoryBudget);
-  const messages = ChatMemoryEngine.buildOpenAiMessages(systemPrompt, budgetedHistory, userMessage);
   const { userTools, declarations } = await loadToolDeclarations(scopedCtx, providerLabel);
   const openAiTools = declarations.map(decl => ({
     type: 'function',
@@ -542,6 +559,14 @@ async function callOpenAiCompatible({
       parameters: sanitizeJsonSchemaForOpenAi(decl.parameters)
     }
   }));
+  const maxHistoryBudget = computeHistoryCharBudget({
+    systemPrompt,
+    userMessage,
+    openAiTools,
+    maxTokens,
+  });
+  const budgetedHistory = ChatMemoryEngine.trimHistoryToBudget(conversationHistory, maxHistoryBudget);
+  const messages = ChatMemoryEngine.buildOpenAiMessages(systemPrompt, budgetedHistory, userMessage);
 
   const maxTurns = 4;
   let turn = 0;

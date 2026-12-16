@@ -14,7 +14,7 @@ export const gmailDailySummaryTool = {
   display_name: 'Gmail Daily Summary',
   category: 'system_tool',
   description:
-    'Handles all daily Gmail summary & digest queries in any language or slang: (1) "summary" / "fresh_summary": generates or returns cached daily digest; (2) "status": checks progress/status of a running or recent digest job; (3) "show_category": lists emails in a category (updates, personal, important, spam_promo, github, all); (4) "open_email": opens a full email from today\'s summary by number or keyword/sender; (5) "count_unread" / "count_reply_pending" / "count_spam": returns today\'s counts; (6) "sender_summary": filters today\'s summary by sender; (7) "show_more": lists all numbered emails from today\'s summary.',
+    'Handles daily Gmail summary & digest queries: "summary"/"fresh_summary" (cached/fresh digest), "status" (digest progress), "show_category" (updates/personal/important/spam_promo/github/all), "open_email" (full email by number or keyword), "count_unread"/"count_reply_pending"/"count_spam", "sender_summary", and "show_more".',
   rbac_roles: ['admin'],
   requires_confirmation: false,
   semantic_keywords: 'gmail email mail summary digest today aaj ke mails important updates spam newsletters github unread status open padho',
@@ -33,7 +33,7 @@ export const gmailDailySummaryTool = {
       },
       item_number: {
         type: 'INTEGER',
-        description: 'For action="open_email": the exact global number printed beside the email in the summary/category list (category lists are non-contiguous, e.g. Updates may start at 5). Never use the position within a category list: if the user says first/pehla/dusra referring to a list you showed, pass the number printed beside that entry, not 1/2.'
+        description: 'For open_email: exact printed number beside the email (not list position).'
       },
       keyword: {
         type: 'STRING',
@@ -57,7 +57,7 @@ export const gmailDailySummaryTool = {
       },
       ack_text: {
         type: 'STRING',
-        description: 'Short wait/ack message in the user exact language and tone, written by you in this same call. No separate call will be made.'
+        description: 'Short wait/ack text in the user language and tone.'
       },
       fresh: {
         type: 'BOOLEAN',
