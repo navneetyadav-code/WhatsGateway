@@ -30,6 +30,9 @@ test('Phase 3: UI provides enable toggle, customizable timeout, and required ope
   assert.match(uiSrc, /min="15"/, 'UI enforces minimum bound in HTML');
   assert.match(uiSrc, /max="86400"/, 'UI enforces maximum bound in HTML');
   assert.match(uiSrc, /wakes automatically when sending or receiving/i, 'UI documents auto-wake behavior');
+  assert.match(uiSrc, /Inbound &amp; Chatbot|Inbound & Chatbot/, 'UI warns that inbound processing and chatbot responses are paused during sleep');
+  assert.match(uiSrc, /anti-ban guarantee/, 'UI clarifies auto-sleep is not an anti-ban guarantee');
+  assert.match(uiSrc, /Operational Independence/, 'UI clarifies auto-sleep is separate from business hours and campaign scheduling');
 });
 
 test('Phase 3: Backend handler validates bounds and updates database and worker', () => {

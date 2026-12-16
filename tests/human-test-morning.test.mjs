@@ -220,20 +220,11 @@ test('Bug A: relative reschedule (+10m/+30m/-1h, after fire/snooze, past rejecte
       nowMs
     };
 
-    // 1. "Isko 10 min baad kr do" -> stages draft for 08:20 IST (02:50 UTC)
-    const stage1 = await handleReminderChatCommand({ ...baseCtx, consolidatedText: 'Isko 10 min baad kr do' });
-    assert.equal(stage1.handled, true);
-    assert.match(stage1.replyText, /Reschedule reminder "Drink water"/);
-    assert.match(stage1.replyText, /8:20/i);
-
-    const pending1 = db.state.pendingActions.find(p => p.status === 'pending');
-    const conf1 = await handlePendingClarificationOrHelp({
-      db, userId: 1, conversationId: 10, activeAgentMode: 'personal',
-      pendingAction: pending1, consolidatedText: 'Yes',
-      tools: [remindersTool], toolsContext: { userId: 1, db, callerRole: 'admin', agentMode: 'personal', nowMs }
-    });
-    assert.equal(conf1.handled, true);
-    assert.match(conf1.replyText, /Reminder Rescheduled/);
+    // 1. "Isko 10 min baad kr do" -> reschedules directly to 08:20 IST (02:50 UTC) without confirmation
+    const res1 = await handleReminderChatCommand({ ...baseCtx, consolidatedText: 'Isko 10 min baad kr do' });
+    assert.equal(res1.handled, true);
+    assert.match(res1.replyText, /Reminder Rescheduled/i);
+    assert.match(res1.replyText, /8:20/i);
     assert.equal(db.state.reminders[0].remind_at, '2026-12-15 02:50:00');
 
     // 2. "1 ghanta pehle kar do" on 08:20 IST at 08:05 IST -> 07:20 IST (past!) -> clear Hinglish/English error
@@ -272,17 +263,18 @@ test('Bug A: relative reschedule (+10m/+30m/-1h, after fire/snooze, past rejecte
     assert.equal(afterFire.handled, true);
     assert.match(afterFire.replyText, /8:15/i);
 
-    // 5. remindersTool action="reschedule" with relative_minutes never triggers action_type error
+    // 5. remindersTool action="reschedule" with relative_minutes never triggers action_type error and executes directly
     db.state.reminders[0].status = 'pending';
     db.state.reminders[0].remind_at = '2026-12-15 02:40:00';
-    const toolStage = await UniversalToolsRegistry.executeTool(
+    const toolResched = await UniversalToolsRegistry.executeTool(
       'reminders',
       { action: 'reschedule', reminder_number: 1, relative_minutes: 10 },
       [remindersTool],
       { userId: 1, conversationId: 10, db, callerRole: 'admin', callerPhone: '15550002222', callerJid: '15550002222@s.whatsapp.net', agentMode: 'personal', nowMs }
     );
-    assert.equal(toolStage.staged, true);
-    assert.match(toolStage.summary, /8:20/i);
+    assert.equal(toolResched.success, true);
+    assert.equal(toolResched.staged, undefined);
+    assert.match(toolResched.message, /8:20/i);
 
     // Support/guest isolation
     const sup = await handleReminderChatCommand({ ...baseCtx, activeAgentMode: 'support', consolidatedText: 'Isko 10 min baad kr do' });
@@ -371,24 +363,15 @@ test('Regression: @lid origin reschedule confirm updates same row (9:00 -> 9:10)
   };
 
   // 1. "Isko 10 min baad kr do" -> stages reschedule draft for 9:10 AM IST
-  const stageRes = await handleReminderChatCommand({
+  // 1. Owner reschedules directly from @lid chat ("Isko 10 min baad kr do") -> updates #11 to 9:10 AM IST
+  const resRes = await handleReminderChatCommand({
     db, userId: 1, conversationId: 30, activeAgentMode: 'personal', isAdminCaller: true,
     pendingAction: null, consolidatedText: 'Isko 10 min baad kr do',
     callerJid: lidJid, callerPhone: '123456789012345', nowMs
   });
-  assert.equal(stageRes.handled, true);
-  assert.match(stageRes.replyText, /9:10/i);
-
-  // 2. Owner replies "Yes" -> confirm_pending_action -> remindersTool.execute MUST receive callerJid and update #11 to 9:10 AM IST
-  const pending1 = db.state.pendingActions.find(p => p.status === 'pending');
-  const confRes = await handlePendingClarificationOrHelp({
-    db, userId: 1, conversationId: 30, activeAgentMode: 'personal',
-    pendingAction: pending1, consolidatedText: 'Yes',
-    tools: [remindersTool], toolsContext: toolsCtx
-  });
-  assert.equal(confRes.handled, true);
-  assert.match(confRes.replyText, /Reminder Rescheduled/);
-  assert.match(confRes.replyText, /9:10/i);
+  assert.equal(resRes.handled, true);
+  assert.match(resRes.replyText, /Reminder Rescheduled/i);
+  assert.match(resRes.replyText, /9:10/i);
   assert.equal(db.state.reminders[0].remind_at, '2026-12-16 03:40:00');
   assert.equal(db.state.reminders[0].status, 'pending');
 
@@ -405,7 +388,7 @@ test('Regression: @lid origin reschedule confirm updates same row (9:00 -> 9:10)
     [remindersTool],
     toolsCtx
   );
-  assert.match(wrongRes.error, /No matching active reminder found/i);
+  assert.match(wrongRes.error, /No active reminder found/i);
   assert.equal(db.state.reminders[0].remind_at, '2026-12-16 03:40:00');
   assert.equal(db.state.reminders[0].status, 'pending');
 });
@@ -443,13 +426,28 @@ test('Regression: reschedule updates same row (no duplicate), cancel keeps 9:00,
   assert.equal(db.state.reminders.length, 1);
   const originalId = db.state.reminders[0].id;
 
-  // 2. "Isko 10 min baad" -> "Cancel" keeps only 9:00
-  const stageCancel = await handleReminderChatCommand({
+  // 2. "Isko 10 min baad" executes directly, updates SAME row to 9:10, preserves repeat_rule & action_type, count stays 1
+  const reschedRes = await handleReminderChatCommand({
     db, userId: 1, conversationId: 40, activeAgentMode: 'personal', isAdminCaller: true,
     pendingAction: null, consolidatedText: 'Isko 10 min baad',
     callerJid: jid, callerPhone: '15550002222', nowMs
   });
-  assert.equal(stageCancel.handled, true);
+  assert.equal(reschedRes.handled, true);
+  assert.match(reschedRes.replyText, /9:10/i);
+  assert.equal(db.state.reminders.length, 1);
+  assert.equal(db.state.reminders[0].id, originalId);
+  assert.equal(db.state.reminders[0].remind_at, '2026-12-16 03:40:00');
+  assert.equal(db.state.reminders[0].repeat_rule, 'daily');
+  assert.equal(db.state.reminders[0].action_type, 'send_whatsapp');
+
+  // 3. Cancel requires confirmation: staging cancel + replying "Cancel" keeps reminder intact
+  const stageCancel = await UniversalToolsRegistry.executeTool(
+    'reminders',
+    { action: 'cancel', reminder_number: 1 },
+    [remindersTool],
+    toolsCtx
+  );
+  assert.equal(stageCancel.staged, true);
   const pCancel = db.state.pendingActions.find(p => p.status === 'pending');
   const cancelConf = await handlePendingClarificationOrHelp({
     db, userId: 1, conversationId: 40, activeAgentMode: 'personal',
@@ -458,28 +456,7 @@ test('Regression: reschedule updates same row (no duplicate), cancel keeps 9:00,
   });
   assert.equal(cancelConf.handled, true);
   assert.equal(db.state.reminders.length, 1);
-  assert.equal(db.state.reminders[0].remind_at, '2026-12-16 03:30:00');
-
-  // 3. "Isko 10 min baad" -> "Yes" updates SAME row to 9:10, preserves repeat_rule & action_type, count stays 1
-  const stageResched = await handleReminderChatCommand({
-    db, userId: 1, conversationId: 40, activeAgentMode: 'personal', isAdminCaller: true,
-    pendingAction: null, consolidatedText: 'Isko 10 min baad',
-    callerJid: jid, callerPhone: '15550002222', nowMs
-  });
-  assert.equal(stageResched.handled, true);
-  const pResched = db.state.pendingActions.find(p => p.status === 'pending');
-  const reschedConf = await handlePendingClarificationOrHelp({
-    db, userId: 1, conversationId: 40, activeAgentMode: 'personal',
-    pendingAction: pResched, consolidatedText: 'Yes',
-    tools: [remindersTool], toolsContext: toolsCtx
-  });
-  assert.equal(reschedConf.handled, true);
-  assert.match(reschedConf.replyText, /9:10/i);
-  assert.equal(db.state.reminders.length, 1);
-  assert.equal(db.state.reminders[0].id, originalId);
-  assert.equal(db.state.reminders[0].remind_at, '2026-12-16 03:40:00');
-  assert.equal(db.state.reminders[0].repeat_rule, 'daily');
-  assert.equal(db.state.reminders[0].action_type, 'send_whatsapp');
+  assert.equal(db.state.reminders[0].status, 'pending');
 
   const listAfter = await UniversalToolsRegistry.executeTool('reminders', { action: 'list' }, [remindersTool], toolsCtx);
   assert.equal(listAfter.count, 1);

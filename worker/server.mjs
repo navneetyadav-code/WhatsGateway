@@ -54,6 +54,7 @@ import { checkStaleDigestJobs } from './email-digest.mjs';
 import { pollEmailRulesForAllUsers } from './email-rules.mjs';
 import { mapBaileysStatus } from './status-update.mjs';
 import { ProviderFallbackTracker } from './provider-fallback.mjs';
+import { pruneOldOperationalRecords } from './pending-actions.mjs';
 
 const providerFallbackTracker = new ProviderFallbackTracker();
 import {
@@ -749,6 +750,7 @@ async function startWorker() {
   let reminderScheduler = null;
   let staleDigestTimer = null;
   let emailRulesTimer = null;
+  let retentionPruneTimer = null;
   const server = app.listen(PORT, '127.0.0.1', () => {
     console.info(`[worker] listener=http://127.0.0.1:${PORT} health_route=GET /health database=ready`);
     // Adaptive queue polling loop (legacy compatibility: setInterval(processQueueOnce, QUEUE_POLL_MS))
@@ -761,6 +763,12 @@ async function startWorker() {
     emailRulesTimer = setInterval(() => {
       pollEmailRulesForAllUsers(db, { triggerQueue: triggerUserQueue }).catch(() => {});
     }, 120_000);
+    // Flaw 49: Periodic bounded retention cleanup for expired pending actions (>7d) and audit logs (>30d)
+    setTimeout(() => { pruneOldOperationalRecords(db).catch(() => {}); }, 30_000).unref?.();
+    retentionPruneTimer = setInterval(() => {
+      pruneOldOperationalRecords(db).catch(() => {});
+    }, 6 * 60 * 60 * 1000);
+    retentionPruneTimer.unref?.();
   });
   attachClientErrorDiagnostics(server, logger);
 
@@ -771,6 +779,7 @@ async function startWorker() {
       reminderScheduler?.stop();
       if (staleDigestTimer) clearInterval(staleDigestTimer);
       if (emailRulesTimer) clearInterval(emailRulesTimer);
+      if (retentionPruneTimer) clearInterval(retentionPruneTimer);
     } catch (e) {}
     try {
       await globalDebouncer.flushAll();

@@ -49,6 +49,9 @@ export function createOutboundQueue(deps) {
         scheduleNextQueuePoll();
       }
     }, delay);
+    if (typeof queuePollTimer.unref === 'function') {
+      queuePollTimer.unref();
+    }
   }
 
   function wakeQueuePoller(userId = null) {

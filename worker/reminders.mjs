@@ -1353,42 +1353,19 @@ export async function handleReminderChatCommand({
       return { handled: true, replyText: `⚠️ ${computed.error}` };
     }
 
-    const convId = conversationId || 0;
-    const actionCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-    const expiresAt = getPendingActionExpiresAt(nowMs);
-    const previewSummary = `Reschedule reminder "${target.title}" to ${computed.formattedIst}`;
-    const stagedArgs = {
-      action: 'reschedule',
-      reminder_id: target.id,
-      remind_at: new Date(computed.utcMs).toISOString(),
-      timezone: computed.timezone
-    };
-
-    await db.execute(
-      `UPDATE ai_pending_actions
-       SET status = 'cancelled', updated_at = NOW()
-       WHERE user_id = ? AND conversation_id = ? AND status = 'pending'`,
-      [userId, convId]
-    );
-    await db.execute(
-      `INSERT INTO ai_pending_actions
-       (user_id, conversation_id, action_code, tool_slug, tool_arguments, preview_summary, status, expires_at)
-       VALUES (?, ?, ?, 'reminders', ?, ?, 'pending', ?)`,
-      [userId, convId, actionCode, JSON.stringify(stagedArgs), previewSummary, expiresAt]
-    );
-
-    const directReply = formatDirectToolReply({
-      staged: true,
-      requires_confirmation: true,
-      action_code: actionCode,
-      summary: previewSummary,
-      draft: { reminder_id: target.id, title: target.title, remind_at_ist: computed.formattedIst },
-      skip_followup_llm: true,
-      prompt: 'Please review this reminder. Reply "Yes" to confirm, or "Cancel" to discard.'
+    const res = await rescheduleReminder(db, userId, {
+      reminderId: target.id,
+      remindAt: new Date(computed.utcMs).toISOString(),
+      timezone: computed.timezone,
+      nowMs,
+      ctx: originCtx
     });
+    if (res.error) {
+      return { handled: true, replyText: `⚠️ ${res.error}` };
+    }
     return {
       handled: true,
-      replyText: directReply || `${previewSummary}\n\nPlease review this reminder. Reply "Yes" to confirm, or "Cancel" to discard.`
+      replyText: `🕒 *Reminder Rescheduled*\n"${res.title}" moved to *${res.formattedIst}*.`
     };
   }
 

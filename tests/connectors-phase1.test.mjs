@@ -226,7 +226,7 @@ function makeConnectedRow(overrides = {}) {
     client_secret_enc: encryptCredential('csec-1'),
     access_token_enc: encryptCredential('ya29.valid-access'),
     refresh_token_enc: encryptCredential('1//valid-refresh'),
-    token_expires_at: '2026-12-16 00:00:00',
+    token_expires_at: new Date(Date.now() + 3600_000).toISOString().slice(0, 19).replace('T', ' '),
     scopes: `${GOOGLE_GMAIL_READONLY_SCOPE} ${GOOGLE_GMAIL_SEND_SCOPE}`,
     connected_email: 'owner@example.com',
     status: 'connected',

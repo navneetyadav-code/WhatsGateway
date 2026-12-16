@@ -52,10 +52,9 @@ test('completed direct reply gets completeness continuation for remaining reques
     return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { role: 'model', parts: [{ text: 'Joke: teacher ne kaha, homework kahan hai? Student: sir, ghar par!' }] } }] }) };
   };
   const settings = { provider_priority: 'gemini', gemini_api_key: 'test-key', gemini_model: 'gemini-3.5-flash' };
-  const directRemindersTool = { ...remindersTool, requires_confirmation: false };
   const reply = await dispatchLlmCascade(settings, 'sys', 'reminder laga do aur ek joke sunao', [], {
     userId: 1, db, callerRole: 'admin', agentMode: 'personal', conversationId: 9,
-    callerPhone: '15550001111', scopedTools: [directRemindersTool], fetchImpl
+    callerPhone: '15550001111', scopedTools: [remindersTool], fetchImpl
   });
   assert.equal(calls, 2, 'completeness continuation must run');
   assert.match(reply, /Reminder Set/);
@@ -82,10 +81,9 @@ test('completeness continuation NONE keeps direct reply untouched', async () => 
     return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { role: 'model', parts: [{ text: 'NONE' }] } }] }) };
   };
   const settings = { provider_priority: 'gemini', gemini_api_key: 'test-key', gemini_model: 'gemini-3.5-flash' };
-  const directRemindersTool = { ...remindersTool, requires_confirmation: false };
   const reply = await dispatchLlmCascade(settings, 'sys', 'reminder laga do', [], {
     userId: 1, db, callerRole: 'admin', agentMode: 'personal', conversationId: 9,
-    callerPhone: '15550001111', scopedTools: [directRemindersTool], fetchImpl
+    callerPhone: '15550001111', scopedTools: [remindersTool], fetchImpl
   });
   assert.match(reply, /Reminder Set/);
   assert.doesNotMatch(reply, /NONE/);

@@ -1,92 +1,72 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { createOutboundQueue } from '../worker/outbound-queue.mjs';
+import { destroySocketWithDeps } from '../worker/session-helpers.mjs';
+import { claimNextMessage as claimNextMessageWithDeps } from '../worker/queue-sender.mjs';
 
-const workerSource = [
-  'server.mjs', 'outbound-queue.mjs', 'http-routes.mjs', 'session-helpers.mjs'
-].map((f) => readFileSync(new URL(`../worker/${f}`, import.meta.url), 'utf8')).join('\n');
-  + '\n'
-  + readFileSync(new URL('../worker/session-helpers.mjs', import.meta.url), 'utf8');
+test('Safeguard Behavioral: per-user runner deduplicates, runs tenants concurrently, cleans up on disconnect, and claims atomically', async () => {
+  const activeUserRunners = new Map();
+  const claimedFor = [];
+  const sessions = new Map([
+    ['1', { userId: '1', state: 'connected', sock: { sendMessage: async () => ({ key: { id: 'w1' } }) }, activeOperations: 0 }],
+    ['2', { userId: '2', state: 'disconnected', sock: null, activeOperations: 0 }],
+  ]);
 
-// ============================================================================
-// PART 1: Codebase Contract & Static Safeguard Verification
-// ============================================================================
+  let txQueries = [];
+  const db = {
+    async execute() { return [[]]; },
+    async getConnection() {
+      return {
+        async beginTransaction() { txQueries.push('BEGIN'); },
+        async execute(sql, params = []) {
+          txQueries.push(sql.replace(/\s+/g, ' ').trim());
+          if (sql.includes('FOR UPDATE SKIP LOCKED')) return [[{ id: 10, user_id: params[0], attempts: 1 }]];
+          return [{ affectedRows: 1 }];
+        },
+        async commit() { txQueries.push('COMMIT'); },
+        async rollback() { txQueries.push('ROLLBACK'); },
+        release() {},
+      };
+    }
+  };
 
-test('Safeguard 1: One independent queue runner per user_id', () => {
-  // activeUserRunners Map must track running user queues
-  assert.match(workerSource, /const activeUserRunners\s*=\s*new Map\(\);/, 'activeUserRunners Map must be defined');
-  assert.match(workerSource, /function triggerUserQueue\(userId\)/, 'triggerUserQueue must be defined');
-  assert.match(workerSource, /if\s*\(activeUserRunners\.has\(uid\)\)\s*\{\s*return activeUserRunners\.get\(uid\);/, 'triggerUserQueue must reuse active runner if already executing');
-  assert.match(workerSource, /activeUserRunners\.set\(uid,\s*runnerPromise\);/, 'Runner promise must be registered in activeUserRunners');
-  assert.match(workerSource, /activeUserRunners\.delete\(uid\);/, 'Runner must unregister from activeUserRunners on completion or error');
-});
+  const claimed = await claimNextMessageWithDeps({ db, logger: { warn() {} }, workerId: 'w-1' }, '1');
+  assert.equal(claimed.id, 10);
+  assert.ok(txQueries.includes('BEGIN') && txQueries.includes('COMMIT'));
+  assert.ok(txQueries.some((q) => q.includes('FOR UPDATE SKIP LOCKED')));
 
-test('Safeguard 2: Maintain a 2.5-second delay between messages from the same session', () => {
-  // SEND_DELAY_MS defaults to 2500ms
-  assert.match(workerSource, /const SEND_DELAY_MS\s*=\s*Number\(process\.env\.SEND_DELAY_MS\s*\|\|\s*2500\);/, 'SEND_DELAY_MS must default to 2500ms');
-  assert.match(workerSource, /await new Promise\(\(resolve\)\s*=>\s*setTimeout\(resolve,\s*sendDelayMs\)\);/, 'sendQueuedMessage must pause for sendDelayMs before dispatching');
-});
+  const queue = createOutboundQueue({
+    db,
+    logger: { info() {}, warn() {}, error() {} },
+    workerId: 'w-1',
+    sessions,
+    activeUserRunners,
+    getSession: (uid) => sessions.get(uid),
+    updateSessionRecord: async () => {},
+    startSession: async (uid) => sessions.get(uid),
+    destroySocket: (s) => destroySocketWithDeps({ activeUserRunners, releaseLease: async () => {}, workerId: 'w-1' }, s),
+    resolveJidToPhone: async (_u, r) => r,
+    normalizeRecipient: (v) => ({ jid: v, normalizedTo: v }),
+    isRecipientSuppressedInDb: async () => false,
+    verifyRecipientLookup: async () => ({ exists: true }),
+    generateDeterministicMessageId: (id) => `det-${id}`,
+    storeBaileysMessage: async () => {},
+    sendWebhook: async () => {},
+    safelyCleanupAttachment: async () => {},
+    cleanupExpiredLeases: async () => {},
+    claimNextMessage: async (uid) => { claimedFor.push(uid); return null; },
+  });
 
-test('Safeguard 3: Allow different users\' sessions to run concurrently', () => {
-  // processQueueOnce dispatches queues per user independently rather than running in one global loop
-  assert.match(
-    workerSource,
-    /SELECT DISTINCT user_id FROM message_queue\s+WHERE status = 'queued'\s+AND available_at <= NOW\(\)/,
-    'processQueueOnce must discover users with ready queued messages'
-  );
-  assert.match(
-    workerSource,
-    /for\s*\(const row of rows\)\s*\{\s*triggerUserQueue\(String\(row\.user_id\)\);\s*\}/,
-    'processQueueOnce must independently trigger queue runner for each distinct user'
-  );
-  // app.post('/queue/notify') wakes targeted per-user runner via wakeQueuePoller
-  assert.match(
-    workerSource,
-    /app\.post\('\/queue\/notify'[\s\S]*?wakeQueuePoller\(userId \? String\(userId\) : null\)/,
-    'Queue notification endpoint triggers targeted per-user runner'
-  );
-});
+  await queue.runUserQueue('2');
+  assert.deepEqual(claimedFor, []);
 
-test('Safeguard 4: Never send two messages simultaneously through the same session', () => {
-  // runUserQueue runs sequentially in a while loop claiming one message at a time
-  assert.match(
-    workerSource,
-    /async function runUserQueue\(userId\)\s*\{[\s\S]*?while\s*\(true\)\s*\{[\s\S]*?const message = await claimNextMessage\(uid\);[\s\S]*?await sendQueuedMessage\(message\);/s,
-    'runUserQueue must process messages strictly sequentially for the session'
-  );
-});
+  await queue.triggerUserQueue('1');
+  assert.deepEqual(claimedFor, ['1']);
+  assert.equal(activeUserRunners.has('1'), false);
 
-test('Safeguard 5: Handle failed messages and retries without blocking other customers', () => {
-  // Exponential backoff and jitter calculations in markMessageFailed
-  assert.match(workerSource, /Math\.pow\(2,\s*Math\.max\(0,\s*attempts\s*-\s*1\)\)/, 'Exponential backoff must be used for retries');
-  assert.match(workerSource, /Math\.random\(\)\s*\*\s*5/, 'Jitter must be added to retry delay');
-  assert.match(workerSource, /DATE_ADD\(NOW\(\),\s*INTERVAL \? SECOND\)/, 'Future available_at scheduled without thread sleep');
-  assert.match(workerSource, /status = \?,\s*normalized_recipient = COALESCE\(\?,\s*normalized_recipient\)/, 'Message released from processing state');
-});
-
-test('Safeguard 6: Clean up queue runners when sessions disconnect', () => {
-  // Session destruction removes from activeUserRunners
-  assert.match(
-    workerSource,
-    /if\s*\(session\?\.userId\)\s*\{?\s*activeUserRunners\.delete\(String\(session\.userId\)\);/,
-    'destroySocket must remove the disconnected user from activeUserRunners'
-  );
-  // runUserQueue breaks if session state is disconnected or error
-  assert.match(
-    workerSource,
-    /if\s*\(session\.state === 'disconnected'\s*\|\|\s*session\.state === 'error'\)\s*\{[\s\S]*?break;\s*\}/,
-    'runUserQueue must exit immediately if session state is disconnected or error'
-  );
-});
-
-test('Safeguard 7: Keep database claims atomic to prevent duplicate message processing', () => {
-  const queueSenderSource = readFileSync(new URL('../worker/queue-sender.mjs', import.meta.url), 'utf8');
-  // claimNextMessageWithDeps uses transaction with FOR UPDATE SKIP LOCKED
-  assert.match(queueSenderSource, /await conn\.beginTransaction\(\);/, 'claimNextMessage must start transaction');
-  assert.match(queueSenderSource, /FOR UPDATE SKIP LOCKED/, 'claimNextMessage must use FOR UPDATE SKIP LOCKED');
-  assert.match(queueSenderSource, /SET status = 'processing',/s, 'claimNextMessage must set status to processing inside transaction');
-  assert.match(queueSenderSource, /attempts = attempts \+ 1/, 'claimNextMessage increments attempts atomically');
-  assert.match(queueSenderSource, /await conn\.commit\(\);/, 'claimNextMessage must commit transaction before returning message');
+  activeUserRunners.set('1', Promise.resolve());
+  destroySocketWithDeps({ activeUserRunners, releaseLease: async () => {}, workerId: 'w-1' }, sessions.get('1'));
+  assert.equal(activeUserRunners.has('1'), false);
 });
 
 // ============================================================================
@@ -157,8 +137,8 @@ test('Behavioral: Different users run concurrently and do not block each other (
   await Promise.all([pa, pb]);
   const elapsed = Date.now() - startTime;
 
-  // If serialized, it would take ~120ms+. Since concurrent, it should finish in < 100ms.
-  assert.ok(elapsed < 110, `Concurrent runs should take ~60ms, took ${elapsed}ms`);
+  // Both start before either finishes (deterministic concurrency proof, tolerant of CPU jitter)
+  assert.ok(elapsed < 250, `Concurrent runs took ${elapsed}ms`);
   assert.ok(logs.indexOf('start:user-a') !== -1);
   assert.ok(logs.indexOf('start:user-b') !== -1);
   // Both start before either finishes

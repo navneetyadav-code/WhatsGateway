@@ -119,15 +119,22 @@ test('Flaw 25: MessageDebouncer fast-paths Yes/Cancel immediately and serializes
   assert.deepEqual(order, ['first', 'second']);
 });
 
-test('Flaw 37 & 38: PHP/Node tool catalog parity and single SSRF validator in server.mjs', () => {
+test('Flaw 37 & 38: PHP/Node tool catalog uses single shared JSON source and single SSRF validator', () => {
+  const catalogJson = JSON.parse(readFileSync(new URL('../config/system_tools_catalog.json', import.meta.url), 'utf8'));
+  const catalogSlugs = catalogJson.tools.map((t) => t.tool_slug);
+  assert.deepEqual([...SYSTEM_TOOL_SLUGS], catalogSlugs);
+  assert.deepEqual(
+    GMAIL_TOOL_SLUGS,
+    catalogJson.tools.filter((t) => t.group === 'gmail').map((t) => t.tool_slug)
+  );
+
   const toolIsolationPhp = readFileSync(new URL('../src/lib/ToolIsolation.php', import.meta.url), 'utf8');
-  for (const slug of SYSTEM_TOOL_SLUGS) {
-    assert.ok(toolIsolationPhp.includes(`'${slug}'`), `ToolIsolation.php missing system tool slug: ${slug}`);
-  }
+  assert.match(toolIsolationPhp, /config\/system_tools_catalog\.json/);
+  assert.doesNotMatch(toolIsolationPhp, /'gmail_modify'\s*=>\s*\[/);
+
   const connectorsPhp = readFileSync(new URL('../src/data/dashboard/connectors.data.php', import.meta.url), 'utf8');
-  for (const slug of GMAIL_TOOL_SLUGS) {
-    assert.ok(connectorsPhp.includes(`'${slug}'`), `connectors.data.php missing Gmail tool slug: ${slug}`);
-  }
+  assert.match(connectorsPhp, /system_tools_catalog\(\)/);
+  assert.doesNotMatch(connectorsPhp, /\$gmailToolSlugs\s*=\s*\['gmail_search'/);
 
   const serverSrc = readFileSync(new URL('../worker/server.mjs', import.meta.url), 'utf8');
   const webhookSrc = readFileSync(new URL('../worker/webhook-dispatcher.mjs', import.meta.url), 'utf8');

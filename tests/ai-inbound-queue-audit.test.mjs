@@ -1,106 +1,108 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { createInboundHandlers } from '../worker/inbound-handler.mjs';
+import { createOutboundQueue } from '../worker/outbound-queue.mjs';
+import { BOT_SUPERIOR_PRIORITY } from '../worker/queue-priority.mjs';
 
-const workerSource = [
-  'server.mjs', 'inbound-handler.mjs', 'outbound-queue.mjs'
-].map((f) => readFileSync(new URL(`../worker/${f}`, import.meta.url), 'utf8')).join('\n');
-const statusUpdateSource = readFileSync(new URL('../worker/status-update.mjs', import.meta.url), 'utf8');
+test('Audit 1.1: queueBotReply inserts chat_messages, updates conversation, enqueues priority 100, and triggers user queue', async () => {
+  const queries = [];
+  const triggered = [];
+  const db = {
+    async execute(sql, params = []) {
+      queries.push({ sql: sql.replace(/\s+/g, ' ').trim(), params });
+      if (sql.includes('INSERT INTO chat_messages')) return [{ insertId: 77 }];
+      if (sql.includes('INSERT INTO message_queue')) return [{ insertId: 888 }];
+      return [{ affectedRows: 1 }];
+    }
+  };
+  const { queueBotReply } = createInboundHandlers({
+    db,
+    logger: { info() {}, warn() {}, error() {} },
+    enqueueWebhookEvent: async () => {},
+    storeBaileysMessage: async () => {},
+    resolveJidToPhone: async (_u, r) => r,
+    triggerUserQueue: (uid) => triggered.push(uid),
+    chatbotReplyTracker: new Map(),
+    providerFallbackTracker: { shouldSend: () => false },
+  });
 
-// ============================================================================
-// PART 1: Code Contract Verification (Source Code Audit)
-// ============================================================================
+  const res = await queueBotReply(12, '15550001111@s.whatsapp.net', '15550001111', 'Hello from AI', 44, 'sess-uuid', 'AI Assistant', { incrementConsecutive: true });
+  assert.deepEqual(res, { chatMessageId: 77, queueId: 888 });
+  assert.deepEqual(triggered, ['12']);
 
-test('Audit 1.1: queueBotReply helper exists and routes through message_queue with priority 10', () => {
-  assert.match(
-    workerSource,
-    /async\s+function\s+queueBotReply\s*\(/,
-    'queueBotReply helper must be defined in worker/server.mjs'
-  );
-  assert.match(
-    workerSource,
-    /INSERT\s+INTO\s+message_queue[\s\S]*?BOT_SUPERIOR_PRIORITY\s*\]/,
-    'queueBotReply must enqueue outgoing bot/AI responses into message_queue with BOT_SUPERIOR_PRIORITY'
-  );
-  assert.match(
-    workerSource,
-    /triggerUserQueue\(String\(userId\)\)/,
-    'queueBotReply must trigger the per-user queue runner immediately upon enqueueing'
-  );
+  const qInsert = queries.find((q) => q.sql.includes('INSERT INTO message_queue'));
+  assert.ok(qInsert, 'Must insert into message_queue');
+  assert.equal(qInsert.params[qInsert.params.length - 1], BOT_SUPERIOR_PRIORITY);
+  const payload = JSON.parse(qInsert.params[4]);
+  assert.equal(payload.chat_message_id, 77);
+  assert.equal(payload.conversation_id, 44);
 });
 
-test('Audit 1.2: Autonomous multi-turn AI reply routes through queueBotReply instead of direct sock.sendMessage', () => {
-  const startIdx = workerSource.indexOf('replyText = await generateAiReply');
-  assert.ok(startIdx !== -1, 'generateAiReply call must exist in workerSource');
-  const aiReplyBlock = workerSource.slice(startIdx, startIdx + 800);
+test('Audit 1.2: handleMessageStatusUpdate, markMessageSent, and markMessageFailed synchronize chat_messages', async () => {
+  const queries = [];
+  const webhooks = [];
+  const db = {
+    async execute(sql, params = []) {
+      const q = sql.replace(/\s+/g, ' ').trim();
+      queries.push({ sql: q, params });
+      if (q.startsWith('SELECT payload FROM message_queue')) {
+        return [[{ payload: JSON.stringify({ chat_message_id: 77 }) }]];
+      }
+      if (q.startsWith('SELECT id, user_id, recipient')) {
+        return [[{ id: 888, user_id: 12, recipient: '15550001111', normalized_recipient: '15550001111', status: 'sent', delivered_at: null, read_at: null }]];
+      }
+      return [{ affectedRows: 1 }];
+    }
+  };
 
-  // Multi-turn AI response generation must NOT call sock.sendMessage directly
-  assert.ok(
-    !aiReplyBlock.includes('sock.sendMessage') && !aiReplyBlock.includes('session.sock.sendMessage'),
-    'Autonomous AI replies must not call sock.sendMessage directly'
-  );
-  assert.ok(
-    aiReplyBlock.includes('await queueBotReply('),
-    'Autonomous AI reply must call queueBotReply with high priority and correlation details'
-  );
-  assert.ok(
-    aiReplyBlock.includes('incrementConsecutive: true'),
-    'Autonomous AI reply must track consecutive bot replies'
-  );
-});
+  const queue = createOutboundQueue({
+    db,
+    logger: { info() {}, warn() {}, error() {} },
+    workerId: 'w-audit',
+    sessions: new Map(),
+    activeUserRunners: new Map(),
+    getSession: () => ({}),
+    updateSessionRecord: async () => {},
+    startSession: async () => ({}),
+    destroySocket: () => {},
+    resolveJidToPhone: async (_u, r) => r,
+    normalizeRecipient: (v) => ({ jid: v, normalizedTo: v }),
+    isRecipientSuppressedInDb: async () => false,
+    verifyRecipientLookup: async () => ({ exists: true }),
+    generateDeterministicMessageId: (id) => `det-${id}`,
+    storeBaileysMessage: async () => {},
+    sendWebhook: async (u, p) => webhooks.push({ u, p }),
+    safelyCleanupAttachment: async () => {},
+    cleanupExpiredLeases: async () => {},
+    claimNextMessage: async () => null,
+  });
 
-test('Audit 1.3: Autonomous bot triggers route through queueBotReply', () => {
-  // Greeting cache intercept
-  assert.match(
-    workerSource,
-    /greetingCheck\.shouldIntercept[\s\S]*?await\s+queueBotReply\s*\(\s*userId,\s*msg\.key\.remoteJid/,
-    'Repeated greeting intercept must route through queueBotReply'
+  await queue.markMessageSent(
+    { id: 888, user_id: 12, body: 'Hello from AI', payload: JSON.stringify({ chat_message_id: 77 }) },
+    { key: { id: 'wa-msg-888' } },
+    '15550001111'
   );
-  // Session closure message
-  assert.match(
-    workerSource,
-    /ChatResolutionEngine\.getClosureMessage\(\)[\s\S]*?await\s+queueBotReply\s*\(\s*userId,\s*msg\.key\.remoteJid/,
-    'Session closure message must route through queueBotReply'
-  );
-  // Topic reset greeting (/clear, /new, /reset)
-  assert.match(
-    workerSource,
-    /isTopicResetTrigger[\s\S]*?await\s+queueBotReply\s*\(\s*userId,\s*msg\.key\.remoteJid/,
-    'Topic reset message must route through queueBotReply'
-  );
-  // Welcome start message (/start)
-  assert.match(
-    workerSource,
-    /isWakeupTrigger[\s\S]*?await\s+queueBotReply\s*\(\s*userId,\s*msg\.key\.remoteJid/,
-    'Start welcome message must route through queueBotReply'
-  );
-  // Human handover message
-  assert.match(
-    workerSource,
-    /handoverMsg[\s\S]*?await\s+queueBotReply\s*\(\s*userId,\s*msg\.key\.remoteJid/,
-    'Human escalation handover message must route through queueBotReply'
-  );
-});
+  assert.ok(queries.some((q) => q.sql.includes('UPDATE chat_messages SET wa_message_id = ?') && q.params[0] === 'wa-msg-888'));
 
-test('Audit 1.4: chat_messages correlation and lifecycle synchronization', () => {
-  // Queue payload embeds chat_message_id
-  assert.match(
-    workerSource,
-    /chat_message_id:\s*chatMessageId/,
-    'Queue payload must correlate chat_message_id for delivery receipt reconciliation'
+  await queue.markMessageFailed(
+    { id: 889, user_id: 12, attempts: 3, max_attempts: 3, body: 'Fail test', recipient: '15550001111', payload: JSON.stringify({ chat_message_id: 78 }) },
+    'Recipient opted out'
   );
-  // markMessageSent updates chat_messages
-  assert.match(
-    statusUpdateSource,
-    /UPDATE\s+chat_messages\s+SET\s+status\s*=\s*\?,\s*wa_message_id\s*=\s*\?\s+WHERE\s+id\s*=\s*\?\s+AND\s+user_id\s*=\s*\?/,
-    'markMessageSent must synchronize the confirmed Baileys ID to chat_messages'
-  );
-  // markMessageFailed updates chat_messages on permanent failure
-  assert.match(
-    workerSource + '\n' + statusUpdateSource,
-    /UPDATE\s+chat_messages\s+SET\s+status\s*=\s*["']failed["']\s+WHERE\s+id\s*=\s*\?\s+AND\s+user_id\s*=\s*\?/,
-    'markMessageFailed must update chat_messages status to failed when final attempt fails'
-  );
+  assert.ok(queries.some((q) => q.sql.includes('UPDATE chat_messages SET status = "failed"') && q.params[0] === 78));
+
+  const { handleMessageStatusUpdate } = createInboundHandlers({
+    db,
+    logger: { info() {}, warn() {}, error() {} },
+    enqueueWebhookEvent: async (_u, event, payload) => webhooks.push({ event, payload }),
+    storeBaileysMessage: async () => {},
+    resolveJidToPhone: async (_u, r) => r,
+    triggerUserQueue: () => {},
+    chatbotReplyTracker: new Map(),
+    providerFallbackTracker: { shouldSend: () => false },
+  });
+
+  await handleMessageStatusUpdate(12, 'wa-msg-888', 'delivered', 1700000100);
+  assert.ok(webhooks.some((w) => w.event === 'message.delivered'));
 });
 
 // ============================================================================

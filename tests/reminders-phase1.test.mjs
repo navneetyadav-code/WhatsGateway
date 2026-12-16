@@ -308,28 +308,23 @@ test('Reminders tool: create -> stage draft (IST) -> confirm -> cancel by refere
     nowMs
   };
 
-  // 1. Stage create
-  const stageRes = await UniversalToolsRegistry.executeTool(
+  // 1. Direct create (no confirmation required for plain create)
+  assert.equal(remindersTool.requires_confirmation({ action: 'create', title: 'Call Mom', remind_at: '2026-12-15T20:00:00' }), false);
+  assert.equal(remindersTool.requires_confirmation({ action: 'reschedule', reminder_id: 1, remind_at: '2026-12-15T21:00:00' }), false);
+  assert.equal(remindersTool.requires_confirmation({ action: 'cancel', reference: 'Mom' }), true);
+  assert.equal(remindersTool.requires_confirmation({ action: 'stop_repeat', reminder_id: 1 }), true);
+
+  const createRes = await UniversalToolsRegistry.executeTool(
     'reminders',
     { action: 'create', title: 'Call Mom', remind_at: '2026-12-15T20:00:00' },
     [remindersTool],
     ctx
   );
-  assert.equal(stageRes.staged, true);
-  assert.equal(stageRes.requires_confirmation, true);
-  assert.match(stageRes.summary, /Call Mom/);
-  assert.match(stageRes.summary, /8:00/i);
-  assert.match(stageRes.summary, /IST/);
-  assert.equal(db.state.reminders.length, 0);
-
-  // 2. Confirm staged action
-  const confirmRes = await UniversalToolsRegistry.executeTool(
-    'confirm_pending_action',
-    { action_code: stageRes.action_code },
-    [remindersTool],
-    ctx
-  );
-  assert.equal(confirmRes.success, true);
+  assert.equal(createRes.success, true);
+  assert.equal(createRes.staged, undefined);
+  assert.match(createRes.message, /Call Mom/);
+  assert.match(createRes.message, /8:00/i);
+  assert.match(createRes.message, /IST/);
   assert.equal(db.state.reminders.length, 1);
   assert.equal(db.state.reminders[0].status, 'pending');
   assert.equal(db.state.reminders[0].remind_at, '2026-12-15 14:30:00'); // 20:00 IST = 14:30 UTC
@@ -373,9 +368,10 @@ test('Reminders tool: discard draft on cancel_pending_action & reject past time'
   );
   assert.match(pastRes.error, /must be in the future/i);
 
+  // Action-linked create stages draft and can be discarded via cancel_pending_action
   const stageRes = await UniversalToolsRegistry.executeTool(
     'reminders',
-    { action: 'create', title: 'Pay rent', remind_at: '2026-12-16T09:00:00' },
+    { action: 'create', title: 'Pay rent', remind_at: '2026-12-16T09:00:00', action_type: 'send_whatsapp', action_phone: '15550002222', action_message: 'Rent paid' },
     [remindersTool],
     ctx
   );
@@ -595,16 +591,16 @@ test('Human behaviour: change of mind supersedes prior draft, long text + emoji,
     nowMs
   };
 
-  // Change of mind: first draft superseded by second draft
+  // Change of mind: first action-linked draft superseded by second action-linked draft
   const draft1 = await UniversalToolsRegistry.executeTool(
     'reminders',
-    { action: 'create', title: 'Buy milk', remind_at: '2026-12-15T18:00:00' },
+    { action: 'create', title: 'Buy milk', remind_at: '2026-12-15T18:00:00', action_type: 'send_whatsapp', action_phone: '15550002222', action_message: 'Buy milk' },
     [remindersTool],
     ctx
   );
   const draft2 = await UniversalToolsRegistry.executeTool(
     'reminders',
-    { action: 'create', title: '💊 Take meds!', remind_at: '2026-12-15T19:00:00' },
+    { action: 'create', title: '💊 Take meds!', remind_at: '2026-12-15T19:00:00', action_type: 'send_whatsapp', action_phone: '15550002222', action_message: 'Take meds!' },
     [remindersTool],
     ctx
   );
@@ -619,21 +615,15 @@ test('Human behaviour: change of mind supersedes prior draft, long text + emoji,
   );
   assert.equal(conf2.success, true);
 
-  // Very long title (>255 chars) + duplicate same timestamp
+  // Very long title (>255 chars) + duplicate same timestamp (plain create executes directly)
   const longTitle = 'A'.repeat(300);
-  const draft3 = await UniversalToolsRegistry.executeTool(
+  const res3 = await UniversalToolsRegistry.executeTool(
     'reminders',
     { action: 'create', title: longTitle, message: 'Full details preserved', remind_at: '2026-12-15T19:00:00' },
     [remindersTool],
     ctx
   );
-  const conf3 = await UniversalToolsRegistry.executeTool(
-    'confirm_pending_action',
-    { action_code: draft3.action_code },
-    [remindersTool],
-    ctx
-  );
-  assert.equal(conf3.success, true);
+  assert.equal(res3.success, true);
   assert.equal(db.state.reminders.length, 2);
   assert.equal(db.state.reminders[1].title.length, 255);
   assert.equal(db.state.reminders[1].message, 'Full details preserved');

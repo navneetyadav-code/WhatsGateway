@@ -1,239 +1,184 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { createOutboundQueue } from '../worker/outbound-queue.mjs';
+import { createInboundHandlers } from '../worker/inbound-handler.mjs';
+import { generateDeterministicMessageId } from '../worker/baileys-helpers.mjs';
+import { BOT_SUPERIOR_PRIORITY } from '../worker/queue-priority.mjs';
 
-const workerSource = [
-  'server.mjs', 'outbound-queue.mjs', 'inbound-handler.mjs', 'baileys-helpers.mjs', 'http-routes.mjs'
-].map((f) => readFileSync(new URL(`../worker/${f}`, import.meta.url), 'utf8')).join('\n');
-const statusUpdateSource = readFileSync(new URL('../worker/status-update.mjs', import.meta.url), 'utf8');
+test('Audit 1.1: processQueueOnce dispatches multiple tenants concurrently without a global queueBusy lock', async () => {
+  const claimed = [];
+  const activeUserRunners = new Map();
+  const db = {
+    async execute(sql) {
+      if (sql.includes('SELECT DISTINCT user_id FROM message_queue')) {
+        return [[{ user_id: 10 }, { user_id: 20 }]];
+      }
+      return [[]];
+    }
+  };
+  const queue = createOutboundQueue({
+    db,
+    logger: { info() {}, warn() {}, error() {} },
+    workerId: 'w-concurrent',
+    sessions: new Map(),
+    activeUserRunners,
+    getSession: (uid) => ({ userId: uid, state: 'connected', activeOperations: 0 }),
+    updateSessionRecord: async () => {},
+    startSession: async (uid) => ({ userId: uid, state: 'connected', sock: {} }),
+    destroySocket: () => {},
+    resolveJidToPhone: async (_u, r) => r,
+    normalizeRecipient: (v) => ({ jid: v, normalizedTo: v }),
+    isRecipientSuppressedInDb: async () => false,
+    verifyRecipientLookup: async () => ({ exists: true }),
+    generateDeterministicMessageId,
+    storeBaileysMessage: async () => {},
+    sendWebhook: async () => {},
+    safelyCleanupAttachment: async () => {},
+    cleanupExpiredLeases: async () => {},
+    claimNextMessage: async (uid) => { claimed.push(uid); return null; },
+  });
 
-// ============================================================================
-// AUDIT ITEM 1: De-serialize Queue Processing (Per-Session Dispatch)
-// ============================================================================
-
-test('Audit 1.1.A: Global queueBusy lock is completely eliminated from queue processing', () => {
-  // Global queueBusy lock must not exist in worker/server.mjs
-  assert.doesNotMatch(
-    workerSource,
-    /let\s+queueBusy\s*=\s*(false|true)/,
-    'Global let queueBusy flag must be removed to prevent global gateway serialization'
-  );
-  assert.doesNotMatch(
-    workerSource,
-    /if\s*\(\s*queueBusy\s*\)\s*return/,
-    'processQueueOnce must not be guarded by a global queueBusy flag'
-  );
+  await queue.processQueueOnce();
+  await Promise.all([...activeUserRunners.values()]);
+  assert.deepEqual(claimed.sort(), ['10', '20']);
 });
 
-test('Audit 1.1.B: Per-session runner map maintains independent concurrent queues', () => {
-  assert.match(
-    workerSource,
-    /const\s+activeUserRunners\s*=\s*new\s+Map\(\);/,
-    'activeUserRunners map must be instantiated for per-session queue dispatch'
-  );
-  assert.match(
-    workerSource,
-    /function\s+triggerUserQueue\s*\(\s*userId\s*\)/,
-    'triggerUserQueue function must exist to manage deduplicated per-user runners'
-  );
-  assert.match(
-    workerSource,
-    /async\s+function\s+runUserQueue\s*\(\s*userId\s*\)/,
-    'runUserQueue function must exist to process queue per tenant session'
-  );
-  assert.match(
-    workerSource,
-    /claimNextMessage\s*\(\s*uid\s*\)/,
-    'runUserQueue must claim messages scoped strictly to the given tenant user_id'
-  );
+test('Audit 1.2: runUserQueue classifies ECONNRESET as uncertain retry, backs off exponentially, and fails permanent errors immediately', async () => {
+  const updates = [];
+  let claimCalls = 0;
+  const db = {
+    async execute(sql, params = []) {
+      updates.push({ sql: sql.replace(/\s+/g, ' ').trim(), params });
+      return [{ affectedRows: 1 }];
+    }
+  };
+  const queue = createOutboundQueue({
+    db,
+    logger: { info() {}, warn() {}, error() {} },
+    workerId: 'w-retry',
+    sessions: new Map(),
+    activeUserRunners: new Map(),
+    getSession: (uid) => ({ userId: uid, state: 'connected', activeOperations: 0 }),
+    updateSessionRecord: async () => {},
+    startSession: async () => { const e = new Error('socket hang up'); e.code = 'ECONNRESET'; throw e; },
+    destroySocket: () => {},
+    resolveJidToPhone: async (_u, r) => r,
+    normalizeRecipient: (v) => ({ jid: v, normalizedTo: v }),
+    isRecipientSuppressedInDb: async () => false,
+    verifyRecipientLookup: async () => ({ exists: true }),
+    generateDeterministicMessageId,
+    storeBaileysMessage: async () => {},
+    sendWebhook: async () => {},
+    safelyCleanupAttachment: async () => {},
+    cleanupExpiredLeases: async () => {},
+    claimNextMessage: async () => {
+      claimCalls++;
+      return claimCalls === 1 ? { id: 1, user_id: 5, attempts: 1, max_attempts: 3, recipient: '15550001111', body: 'hi', payload: '{}' } : null;
+    },
+  });
+
+  await queue.runUserQueue('5');
+  const qUpdate = updates.find((u) => u.sql.startsWith('UPDATE message_queue SET status = ?'));
+  assert.equal(qUpdate.params[0], 'queued');
+  assert.match(qUpdate.params[2], /Uncertain outcome/);
+
+  updates.length = 0;
+  await queue.markMessageFailed({ id: 2, user_id: 5, attempts: 1, max_attempts: 3, body: 'hi', recipient: '15550001111' }, 'Invalid recipient.', '15550001111', false);
+  const pUpdate = updates.find((u) => u.sql.startsWith('UPDATE message_queue SET status = ?'));
+  assert.equal(pUpdate.params[0], 'failed');
 });
 
-test('Audit 1.1.C: processQueueOnce dispatches tenants in parallel and /queue/notify wakes per user', () => {
-  assert.match(
-    workerSource,
-    /SELECT\s+DISTINCT\s+user_id\s+FROM\s+message_queue[\s\S]*?triggerUserQueue\(String\(row\.user_id\)\)/,
-    'processQueueOnce must discover pending tenants and trigger their queue runners concurrently'
-  );
-  assert.match(
-    workerSource,
-    /app\.post\('\/queue\/notify'[\s\S]*?wakeQueuePoller\(/,
-    '/queue/notify must immediately wake the specific tenant runner'
-  );
+test('Audit 1.3: sendQueuedMessage persists deterministic messageId before send and passes it to Baileys', async () => {
+  const sentCalls = [];
+  const persistedIds = [];
+  let skipSend = false;
+  const db = {
+    async execute(sql, params = []) {
+      const q = sql.replace(/\s+/g, ' ').trim();
+      if (q.includes('SELECT sleeping')) return [[{ sleeping: 0, auto_sleep_enabled: 0 }]];
+      if (q.includes('SELECT status, provider_message_id, delivered_at, read_at')) {
+        return [[{ status: skipSend ? 'read' : 'processing', provider_message_id: null }]];
+      }
+      if (q.startsWith('UPDATE message_queue SET provider_message_id = ?')) {
+        persistedIds.push(params[0]);
+      }
+      return [[{ status: 'processing' }]];
+    }
+  };
+  const queue = createOutboundQueue({
+    db,
+    logger: { info() {}, warn() {}, error() {} },
+    workerId: 'w-idemp',
+    sessions: new Map(),
+    activeUserRunners: new Map(),
+    getSession: (uid) => ({ userId: uid, state: 'connected', activeOperations: 0 }),
+    updateSessionRecord: async () => {},
+    startSession: async (uid) => ({
+      userId: uid,
+      state: 'connected',
+      sock: {
+        sendMessage: async (jid, msg, opts) => {
+          sentCalls.push({ jid, msg, opts });
+          return { key: { id: opts.messageId } };
+        }
+      }
+    }),
+    destroySocket: () => {},
+    resolveJidToPhone: async (_u, r) => r,
+    normalizeRecipient: (v) => ({ jid: `${v}@s.whatsapp.net`, normalizedTo: v, isGroup: false, isLid: false }),
+    isRecipientSuppressedInDb: async () => false,
+    verifyRecipientLookup: async () => ({ exists: true }),
+    generateDeterministicMessageId,
+    storeBaileysMessage: async () => {},
+    sendWebhook: async () => {},
+    safelyCleanupAttachment: async () => {},
+    cleanupExpiredLeases: async () => {},
+    claimNextMessage: async () => null,
+    sendDelayMs: 0,
+  });
+
+  await queue.sendQueuedMessage({ id: 77, user_id: 5, recipient: '15550001111', body: 'Hello', payload: '{}' });
+  const expectedId = generateDeterministicMessageId(77);
+  assert.deepEqual(persistedIds, [expectedId]);
+  assert.equal(sentCalls.length, 1);
+  assert.equal(sentCalls[0].opts.messageId, expectedId);
+
+  skipSend = true;
+  await queue.sendQueuedMessage({ id: 77, user_id: 5, recipient: '15550001111', body: 'Hello', payload: '{}' });
+  assert.equal(sentCalls.length, 1, 'Already-read message must not be re-sent');
 });
 
-// ============================================================================
-// AUDIT ITEM 2: Prevent Premature Message Failure on Flaky Networks
-// ============================================================================
+test('Audit 1.4: queueBotReply and handleMessageStatusUpdate synchronize chat_messages and message_queue at BOT_SUPERIOR_PRIORITY', async () => {
+  const queries = [];
+  const db = {
+    async execute(sql, params = []) {
+      const q = sql.replace(/\s+/g, ' ').trim();
+      queries.push({ sql: q, params });
+      if (q.startsWith('INSERT INTO chat_messages')) return [{ insertId: 12 }];
+      if (q.startsWith('INSERT INTO message_queue')) return [{ insertId: 34 }];
+      if (q.startsWith('SELECT payload FROM message_queue')) return [[{ payload: JSON.stringify({ chat_message_id: 12 }) }]];
+      if (q.startsWith('SELECT id, user_id, recipient')) {
+        return [[{ id: 34, user_id: 5, recipient: '15550001111', normalized_recipient: '15550001111', status: 'sent', delivered_at: null, read_at: null }]];
+      }
+      return [{ affectedRows: 1 }];
+    }
+  };
+  const { queueBotReply, handleMessageStatusUpdate } = createInboundHandlers({
+    db,
+    logger: { info() {}, warn() {}, error() {} },
+    enqueueWebhookEvent: async () => {},
+    storeBaileysMessage: async () => {},
+    resolveJidToPhone: async (_u, r) => r,
+    triggerUserQueue: () => {},
+    chatbotReplyTracker: new Map(),
+    providerFallbackTracker: { shouldSend: () => false },
+  });
 
-test('Audit 1.2.A: ECONNRESET, socket drops, and timeouts do not force finalFail on attempt 1', () => {
-  // Must NOT do: const finalFail = isUncertain || ...
-  assert.doesNotMatch(
-    workerSource,
-    /finalFail\s*=\s*isUncertain/,
-    'isUncertain must NOT directly cause finalFail'
-  );
-  assert.match(
-    workerSource,
-    /finalFail\s*=\s*isPermanent\s*\|\|\s*attempts\s*>=\s*maxAttempts/,
-    'finalFail must only trigger on permanent errors or when attempts >= maxAttempts'
-  );
-});
+  const res = await queueBotReply(5, '15550001111@s.whatsapp.net', '15550001111', 'Reply', 9, 's-1');
+  assert.deepEqual(res, { chatMessageId: 12, queueId: 34 });
+  const qIns = queries.find((q) => q.sql.startsWith('INSERT INTO message_queue'));
+  assert.equal(qIns.params[qIns.params.length - 1], BOT_SUPERIOR_PRIORITY);
 
-test('Audit 1.2.B: Retries use exponential backoff with jitter up to max_attempts', () => {
-  // Math.min(300, 5 * Math.pow(2, Math.max(0, attempts - 1))) + jitter
-  assert.match(
-    workerSource,
-    /Math\.min\(300,\s*5\s*\*\s*Math\.pow\(2,\s*Math\.max\(0,\s*attempts\s*-\s*1\)\)\)/,
-    'Worker must calculate exponential backoff using base 5 and factor 2 capped at 300s'
-  );
-  assert.match(
-    workerSource,
-    /const\s+jitter\s*=\s*Math\.floor\(Math\.random\(\)\s*\*\s*5\);/,
-    'Worker must add a random jitter between 0 and 4 seconds'
-  );
-  assert.match(
-    workerSource,
-    /DATE_ADD\(NOW\(\),\s*INTERVAL\s+\?\s+SECOND\)/,
-    'Worker must reschedule retry in message_queue using available_at'
-  );
-});
-
-test('Audit 1.2.C: Transient network blips re-queue while permanent errors fail immediately', () => {
-  assert.match(
-    workerSource,
-    /isPermanent\s*=\s*errString\.includes\('not registered'\)/,
-    'Unregistered WhatsApp recipient is correctly categorized as permanent error'
-  );
-  assert.match(
-    workerSource,
-    /errString\.includes\('Invalid recipient'\)/,
-    'Invalid recipient phone number is categorized as permanent error'
-  );
-  assert.match(
-    workerSource,
-    /errString\.includes\('opted out'\)/,
-    'Suppressed/opted-out recipient is categorized as permanent error'
-  );
-});
-
-// ============================================================================
-// AUDIT ITEM 3: Implement Deterministic Baileys Idempotency
-// ============================================================================
-
-test('Audit 1.3.A: Deterministic messageId is generated and passed to Baileys sendMessage options', () => {
-  assert.match(
-    workerSource,
-    /generateMessageID/,
-    'Baileys generateMessageID must be imported'
-  );
-  assert.match(
-    workerSource,
-    /sendMessage\(recipient\.jid,\s*outgoingMessage,\s*\{\s*messageId:\s*clientMessageId\s*\}\)/,
-    'sendMessage must pass { messageId: clientMessageId } to Baileys for stanza deduplication'
-  );
-});
-
-test('Audit 1.3.B: Idempotency key is persisted to database before socket transmission', () => {
-  assert.match(
-    workerSource,
-    /UPDATE\s+message_queue\s+SET\s+provider_message_id\s*=\s*\?\s+WHERE\s+id\s*=\s*\?\s+AND\s+provider_message_id\s+IS\s+NULL/,
-    'provider_message_id must be written to MySQL before sending to preserve key across crashes'
-  );
-  assert.match(
-    workerSource,
-    /let\s+clientMessageId\s*=\s*message\.provider_message_id\s*\|\|\s*currentQueueStatus\[0\]\?\.provider_message_id/,
-    'Subsequent retry attempts must reuse the exact same provider_message_id'
-  );
-});
-
-test('Audit 1.3.C: Pre-flight reconciliation prevents duplicate resends if ACK arrived during backoff', () => {
-  assert.match(
-    workerSource,
-    /\['sent',\s*'delivered',\s*'read'\]\.includes\(currentQueueStatus\[0\]\.status\)/,
-    'Pre-flight check must verify if WhatsApp already acknowledged message via async receipts'
-  );
-  assert.match(
-    workerSource,
-    /skipping redundant resend/,
-    'Worker must log and abort send if pre-flight check detects confirmed status'
-  );
-});
-
-// ============================================================================
-// AUDIT ITEM 4: Queue Autonomous AI Inbound Replies
-// ============================================================================
-
-test('Audit 1.4.A: Autonomous multi-turn AI responses route through message_queue with Priority 10', () => {
-  assert.match(
-    workerSource,
-    /async\s+function\s+queueBotReply\s*\(/,
-    'queueBotReply helper must be defined in worker/server.mjs'
-  );
-  assert.match(
-    workerSource,
-    /INSERT\s+INTO\s+message_queue[\s\S]*?BOT_SUPERIOR_PRIORITY\s*\]/,
-    'queueBotReply must insert into message_queue with BOT_SUPERIOR_PRIORITY'
-  );
-  const startIdx = workerSource.indexOf('replyText = await generateAiReply');
-  assert.ok(startIdx !== -1, 'generateAiReply must exist in worker');
-  const aiBlock = workerSource.slice(startIdx, startIdx + 800);
-  assert.ok(
-    !aiBlock.includes('sock.sendMessage') && !aiBlock.includes('session.sock.sendMessage'),
-    'generateAiReply block must NOT call sock.sendMessage directly'
-  );
-  assert.ok(
-    aiBlock.includes('await queueBotReply('),
-    'generateAiReply block must call queueBotReply'
-  );
-});
-
-test('Audit 1.4.B: All automated bot triggers route through message_queue', () => {
-  // Repeated greeting intercept
-  assert.match(
-    workerSource,
-    /greetingCheck\.shouldIntercept[\s\S]*?await\s+queueBotReply\s*\(\s*userId,\s*msg\.key\.remoteJid/,
-    'Repeated greeting intercept routes through queueBotReply'
-  );
-  // Session resolution closure
-  assert.match(
-    workerSource,
-    /ChatResolutionEngine\.getClosureMessage\(\)[\s\S]*?await\s+queueBotReply\s*\(\s*userId,\s*msg\.key\.remoteJid/,
-    'Session closure routes through queueBotReply'
-  );
-  // Topic reset (/clear, /new)
-  assert.match(
-    workerSource,
-    /isTopicResetTrigger[\s\S]*?await\s+queueBotReply\s*\(\s*userId,\s*msg\.key\.remoteJid/,
-    'Topic reset routes through queueBotReply'
-  );
-  // Welcome start (/start)
-  assert.match(
-    workerSource,
-    /isWakeupTrigger[\s\S]*?await\s+queueBotReply\s*\(\s*userId,\s*msg\.key\.remoteJid/,
-    'Welcome greeting routes through queueBotReply'
-  );
-  // Human handover message
-  assert.match(
-    workerSource,
-    /handoverMsg[\s\S]*?await\s+queueBotReply\s*\(\s*userId,\s*msg\.key\.remoteJid/,
-    'Escalation handover routes through queueBotReply'
-  );
-});
-
-test('Audit 1.4.C: chat_messages and message_queue statuses remain synchronized', () => {
-  assert.match(
-    workerSource,
-    /chat_message_id:\s*chatMessageId/,
-    'Payload must correlate chat_message_id'
-  );
-  assert.match(
-    statusUpdateSource,
-    /UPDATE\s+chat_messages\s+SET\s+status\s*=\s*\?,\s*wa_message_id\s*=\s*\?\s+WHERE\s+id\s*=\s*\?\s+AND\s+user_id\s*=\s*\?/,
-    'markMessageSent must synchronize the confirmed Baileys ID to chat_messages'
-  );
-  assert.match(
-    workerSource + '\n' + statusUpdateSource,
-    /UPDATE\s+chat_messages\s+SET\s+status\s*=\s*["']failed["']\s+WHERE\s+id\s*=\s*\?\s+AND\s+user_id\s*=\s*\?/,
-    'markMessageFailed must update chat_messages status to failed when all retries fail'
-  );
+  await handleMessageStatusUpdate(5, 'wa-34', 'read', 1700000000);
+  assert.ok(queries.some((q) => q.sql.includes('UPDATE chat_messages SET status = ?') && q.params[0] === 'read'));
 });

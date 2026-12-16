@@ -25,6 +25,16 @@ test('Phase 2.1: Direct send endpoint routes through centralized message_queue w
   );
   assert.match(
     workerSource,
+    /UPDATE message_queue[\s\S]*?SET status = 'sent'[\s\S]*?sent_at = NOW\(\)/,
+    'Queue worker marks dispatched message_queue rows as sent with sent_at'
+  );
+  assert.match(
+    workerSource,
+    /INSERT INTO message_logs/,
+    'Queue worker records audit log into message_logs on dispatch'
+  );
+  assert.match(
+    workerSource,
     /queueId = insertResult\.insertId/,
     'Direct send endpoint returns queueId for correlation'
   );

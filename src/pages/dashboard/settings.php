@@ -264,9 +264,14 @@ declare(strict_types=1);
                 </div>
 
                 <div class="max-w-xs">
-                    <label for="autoSleepTimeoutSettings" class="block text-[11px] font-semibold text-slate-700 mb-1">Inactivity Timeout (seconds)</label>
+                    <label for="autoSleepTimeoutSettings" class="block text-xs font-semibold text-slate-700 mb-1">Inactivity Timeout (seconds)</label>
                     <input type="number" id="autoSleepTimeoutSettings" name="auto_sleep_timeout_seconds" min="15" max="86400" value="<?= (int) ($session['auto_sleep_timeout_seconds'] ?? 60) ?>" required class="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white shadow-subtle font-mono tabular-nums">
                     <p class="text-[10px] text-slate-400 mt-1">Default: 60s. Allowed range: 15 to 86,400s (24h).</p>
+                </div>
+
+                <div class="rounded-lg bg-slate-50 border border-slate-200/80 p-3 text-[11px] text-slate-600 space-y-1">
+                    <p><strong>Inbound &amp; Chatbot:</strong> Live inbound message listening and chatbot auto-responses are paused while the socket is asleep.</p>
+                    <p><strong>Operational Independence:</strong> Auto-sleep manages idle socket power separately from business hours and campaign scheduling, and is not an anti-ban guarantee.</p>
                 </div>
 
                 <div class="pt-2 flex justify-end border-t border-slate-100">

@@ -154,23 +154,32 @@ export function prepareCreateItem(item = {}, { nowMs = Date.now(), origin = {} }
   };
 }
 
+function isActionLinkedReminderItem(item) {
+  if (!item || typeof item !== 'object') return false;
+  if (item.action_type || item.action_message || item.action_recipient_name || item.action_phone || item.action_payload) {
+    return true;
+  }
+  return Boolean(inferWhatsAppActionFromText(String(item.title || '').trim(), String(item.message || '').trim()));
+}
+
 export const remindersTool = {
   tool_slug: 'reminders',
   agent_mode: 'personal',
   display_name: 'Reminders',
   category: 'system_tool',
-  description: 'Creates, lists, reschedules, cancels, stops repeat, or snoozes personal WhatsApp reminders. Convert natural language (including Hinglish like "kal subah 9 baje", "roz subah 9 baje", "har Monday", "mahine ki 1 tarikh", "mere reminders dikhao", "2 wala cancel karo", "time badal do") into structured actions, ISO-8601 datetimes (default timezone Asia/Calcutta), and repeat_rule ("daily", "weekdays", "weekly", "weekly:mon".."weekly:sun", "monthly"). For action-linked reminders to message someone later (e.g. "message Shivam that meeting is tomorrow" -> action_type="send_whatsapp", action_recipient_name="Shivam", action_message="Meeting is tomorrow"; or "Shivam ko message karna ki kal meeting hai" -> action_type="send_whatsapp", action_recipient_name="Shivam", action_message="Kal meeting hai"), ALWAYS populate action_type, action_recipient_name/action_phone, and action_message so a WhatsApp draft is staged at fire time. When the user asks for multiple reminders in one message (e.g. "kal 9 baje gym, 11 baje meeting aur shaam 6 baje dawai yaad dilana"), you MUST pass EVERY reminder in the "reminders" array of ONE create call - never create only the first one and never drop any. Creating, cancelling, stopping repeat, or rescheduling stages a draft for confirmation.',
+  description: 'Creates, lists, reschedules, cancels, stops repeat, or snoozes personal WhatsApp reminders. Convert natural language (including Hinglish like "kal subah 9 baje", "roz subah 9 baje", "har Monday", "mahine ki 1 tarikh", "mere reminders dikhao", "2 wala cancel karo", "time badal do") into structured actions, ISO-8601 datetimes (default timezone Asia/Calcutta), and repeat_rule ("daily", "weekdays", "weekly", "weekly:mon".."weekly:sun", "monthly"). For action-linked reminders to message someone later (e.g. "message Shivam that meeting is tomorrow" -> action_type="send_whatsapp", action_recipient_name="Shivam", action_message="Meeting is tomorrow"; or "Shivam ko message karna ki kal meeting hai" -> action_type="send_whatsapp", action_recipient_name="Shivam", action_message="Kal meeting hai"), ALWAYS populate action_type, action_recipient_name/action_phone, and action_message so a WhatsApp draft is staged at fire time. When the user asks for multiple reminders in one message (e.g. "kal 9 baje gym, 11 baje meeting aur shaam 6 baje dawai yaad dilana"), you MUST pass EVERY reminder in the "reminders" array of ONE create call - never create only the first one and never drop any. Cancelling, stopping repeat, or action-linked reminders stage a draft for confirmation; plain create and reschedule execute directly.',
   rbac_roles: ['admin'],
   read_only_actions: ['list'],
   requires_confirmation: (args) => {
     const action = String(args?.action || 'create').trim().toLowerCase();
+    if (action === 'cancel' || action === 'stop_repeat') return true;
     if (action === 'create') {
       if (Array.isArray(args?.reminders) && args.reminders.length > 0) {
-        return args.reminders.some((r) => Boolean(r?.action_type || r?.action_message || r?.action_recipient_name || r?.action_phone));
+        return args.reminders.some((r) => isActionLinkedReminderItem(r));
       }
-      return true;
+      return isActionLinkedReminderItem(args);
     }
-    return action === 'cancel' || action === 'stop_repeat' || action === 'reschedule';
+    return false;
   },
   supersedes_pending_action: true,
   skip_followup_llm_on_stage: true,

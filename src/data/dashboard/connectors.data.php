@@ -16,8 +16,12 @@ if ($connectorRow && !empty($connectorRow['client_id_enc'])) {
     }
 }
 
-$gmailToolSlugs = ['gmail_search', 'gmail_read', 'gmail_send', 'gmail_daily_summary', 'gmail_rules', 'gmail_modify'];
 $systemCatalog = system_tools_catalog();
+$gmailToolSlugs = array_keys(array_filter(
+    $systemCatalog,
+    static fn(array $meta, string $slug): bool => (($meta['group'] ?? '') === 'gmail') || str_starts_with($slug, 'gmail_'),
+    ARRAY_FILTER_USE_BOTH
+));
 $rawToolsConfig = null;
 if ($userId > 0) {
     try {

@@ -743,7 +743,7 @@ export function createInboundHandlers(deps) {
                       durationMs: sttResult.durationMs
                     }, 'Voice note transcribed successfully');
                     await db.execute(
-                      'UPDATE messages SET body = ? WHERE user_id = ? AND wa_message_id = ?',
+                      'UPDATE chat_messages SET body = ? WHERE user_id = ? AND wa_message_id = ?',
                       [`[Voice] ${sttResult.text}`, userId, norm.messageId]
                     ).catch(() => {});
                   } else {
