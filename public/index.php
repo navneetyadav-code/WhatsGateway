@@ -1556,6 +1556,32 @@ if ($page === 'settings-storage-driver' && $_SERVER['REQUEST_METHOD'] === 'POST'
     redirect_to('index.php?page=settings');
 }
 
+if ($page === 'settings-profile' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $user = require_auth();
+    verify_csrf();
+    $pdo = Database::pdo();
+    Profile::ensureColumn($pdo);
+    $name = trim((string) ($_POST['name'] ?? ''));
+    if ($name === '' || mb_strlen($name) > 80) {
+        flash('error', 'Please enter a display name (80 characters max).');
+        redirect_to('index.php?page=settings');
+    }
+    try {
+        if (!empty($_POST['remove_photo'])) {
+            $pdo->prepare('UPDATE users SET name = ?, avatar_data = NULL WHERE id = ?')->execute([$name, (int) $user['id']]);
+        } elseif (!empty($_FILES['photo']) && ($_FILES['photo']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            $avatar = Profile::processUpload($_FILES['photo']);
+            $pdo->prepare('UPDATE users SET name = ?, avatar_data = ? WHERE id = ?')->execute([$name, $avatar, (int) $user['id']]);
+        } else {
+            $pdo->prepare('UPDATE users SET name = ? WHERE id = ?')->execute([$name, (int) $user['id']]);
+        }
+        flash('success', 'Profile updated.');
+    } catch (Throwable $e) {
+        flash('error', $e->getMessage());
+    }
+    redirect_to('index.php?page=settings');
+}
+
 if ($page === 'settings-timezone' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();

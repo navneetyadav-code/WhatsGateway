@@ -52,9 +52,13 @@ $title = $pageLabels[$page ?? ($_GET['page'] ?? 'dashboard')] ?? 'Overview';
 
         <!-- User Identity Ribbon Mini -->
         <div class="flex items-center gap-2 pl-2 border-l border-slate-200">
-            <div class="w-7 h-7 rounded-lg bg-slate-900 text-white flex items-center justify-center text-[10px] font-bold font-mono shadow-xs">
+            <?php if (!empty($avatar)): ?>
+            <img src="<?= e($avatar) ?>" alt="" class="w-7 h-7 rounded-lg object-cover shadow-subtle">
+            <?php else: ?>
+            <div class="w-7 h-7 rounded-lg bg-slate-900 text-white flex items-center justify-center text-[10px] font-bold font-mono shadow-subtle">
                 <?= e($initials ?? 'AD') ?>
             </div>
+            <?php endif; ?>
             <span class="hidden lg:inline text-xs font-semibold text-slate-800"><?= e($userForLayout['name'] ?? 'Admin') ?></span>
         </div>
     </div>

@@ -7,6 +7,7 @@ $seo = seo_meta($currentPage);
 $isPublicDocs = !$isAuthed && $currentPage === 'docs';
 $ctx = DashboardContext::forUser($userForLayout);
 $initials = $ctx['initials'];
+$avatar = $ctx['avatar'] ?? '';
 $agentMode = $ctx['agentMode'];
 $workspaceMode = $ctx['workspaceMode'];
 $isPersonalMode = $ctx['isPersonalMode'];

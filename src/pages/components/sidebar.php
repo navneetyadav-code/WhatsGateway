@@ -571,9 +571,13 @@ $renderItem = static function (array $item, string $type = 'normal') use ($isAct
     <!-- User Profile Footer -->
     <div class="sidebar-footer p-3 border-t border-slate-200/70 bg-[#F8FAFC] shrink-0">
         <div class="sidebar-user-card flex items-center gap-3 px-3 py-2.5 rounded-xl bg-white border border-slate-200/80 shadow-subtle transition-all" data-tooltip="<?= e($userForSidebar['name'] ?? 'Admin') ?>">
+            <?php if (!empty($avatar)): ?>
+            <img src="<?= e($avatar) ?>" alt="" class="w-8 h-8 rounded-lg object-cover shrink-0" title="<?= e($userForSidebar['name'] ?? 'Admin') ?>">
+            <?php else: ?>
             <div class="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center text-[10px] font-bold font-mono shrink-0" title="<?= e($userForSidebar['name'] ?? 'Admin') ?>">
                 <?= e($initials) ?>
             </div>
+            <?php endif; ?>
             <div class="sidebar-user-meta flex-1 truncate min-w-0">
                 <p class="text-[12px] font-semibold text-slate-900 truncate leading-tight">
                     <?= e($userForSidebar['name'] ?? 'Admin') ?>
