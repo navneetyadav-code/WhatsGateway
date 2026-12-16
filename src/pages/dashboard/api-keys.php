@@ -133,7 +133,11 @@
                         $isExpired = !empty($key['expires_at']) && strtotime((string) $key['expires_at'] . ' UTC') <= time();
                         $isActiveKey = !$isRevoked && !$isExpired;
                         $statusLabel = $isExpired ? 'Expired' : (!empty($key['revoked_at']) ? 'Revoked' : ucfirst((string) $key['status']));
-                        $scopesText = (($key['scopes'] ?? '*') === '*') ? 'all (*)' : (string) $key['scopes'];
+                        $rawScopes = trim((string) ($key['scopes'] ?? '*'));
+                        $scopeList = array_values(array_filter(array_map('trim', explode(',', $rawScopes))));
+                        $allScopes = ['send', 'read', 'chat', 'memory', 'tools', 'contacts', 'groups'];
+                        $hasAllScopes = $rawScopes === '*' || (count($scopeList) >= count($allScopes) && array_diff($allScopes, $scopeList) === []);
+                        $scopesText = $hasAllScopes ? 'all (*)' : $rawScopes;
                         $modalPayload = [
                             'id' => (int) $key['id'],
                             'name' => (string) $key['name'],
