@@ -12,11 +12,11 @@
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
             <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">WhatsApp Device</h1>
-            <p class="text-body-sm text-slate-500 mt-0.5 font-medium">Link, monitor, and configure your WhatsApp Web Baileys multi-device socket session.</p>
+            <p class="text-body-sm text-slate-500 mt-0.5 font-medium">Link your number and check the connection.</p>
         </div>
         <div class="flex gap-2">
             <button type="button" id="disconnectBtn" data-session-action="logout" class="px-3.5 py-1.5 text-xs font-semibold text-rose-700 bg-white border border-rose-200 rounded-lg shadow-subtle hover:bg-rose-50 focus:outline-none focus:ring-2 focus:ring-rose-200 transition text-center btn-tactile active:scale-[0.98] <?= $deviceConnected ? '' : 'hidden' ?>">
-                Logout Device
+                Disconnect number
             </button>
         </div>
     </div>
@@ -36,11 +36,11 @@
         </div>
         <div class="flex-1">
             <div class="flex items-center gap-2">
-                <h3 class="text-sm font-bold text-rose-900 tracking-tight">WhatsApp Reachout Restriction Active (Anti-Ban Protection Engaged)</h3>
-                <span class="px-2 py-0.5 text-meta font-bold rounded-full bg-rose-200 text-rose-800 uppercase tracking-wide">Timelock</span>
+                <h3 class="text-sm font-bold text-rose-900 tracking-tight">WhatsApp has limited this number</h3>
+                <span class="px-2 py-0.5 text-meta font-bold rounded-full bg-rose-200 text-rose-800 uppercase tracking-wide">Limited</span>
             </div>
             <p class="text-xs text-rose-700 mt-1 leading-relaxed">
-                WhatsApp has placed a temporary <strong>Reachout Timelock</strong> on this phone number. You are restricted from messaging new contacts until 
+                WhatsApp has temporarily limited this number. You can't message new contacts until 
                 <strong><?= $timelockEndsAt ? date('M d, Y h:i A', $timelockEndsAt) : 'further notice' ?></strong>.
             </p>
             <div class="mt-2 text-meta font-medium text-rose-600 bg-white/60 px-3 py-1.5 rounded-lg border border-rose-200/60 inline-flex items-center gap-1.5">
@@ -56,7 +56,7 @@
         <div class="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-slate-100">
             <div class="p-4 flex items-center justify-between">
                 <div>
-                    <div class="text-meta font-semibold text-slate-500 tracking-tight">Gateway Socket State</div>
+                    <div class="text-meta font-semibold text-slate-500 tracking-tight">Connection</div>
                     <div class="flex items-center gap-2 mt-1">
                         <span id="statusIndicator" class="relative flex h-2.5 w-2.5">
                             <span class="animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 <?= $deviceConnected ? ($deviceSleeping ? 'bg-amber-400' : 'bg-emerald-400') : 'bg-slate-400' ?>"></span>
@@ -64,7 +64,7 @@
                         </span>
                         <h3 class="text-xl font-bold text-slate-900 tracking-tight" id="statusText"><?= $deviceConnected ? ($deviceSleeping ? 'Sleeping' : 'Online') : 'Offline' ?></h3>
                     </div>
-                    <div class="text-meta text-slate-500 mt-0.5">WebSocket session heartbeat</div>
+                    <div class="text-meta text-slate-500 mt-0.5">Live connection status</div>
                 </div>
                 <div class="w-8 h-8 rounded-lg <?= $deviceConnected ? 'bg-emerald-50 text-emerald-700 border border-emerald-100' : 'bg-slate-50 text-slate-500 border border-slate-100' ?> flex items-center justify-center shrink-0">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg>
@@ -82,8 +82,8 @@
             </div>
             <div class="p-4 flex items-center justify-between">
                 <div>
-                    <div class="text-meta font-semibold text-slate-500 tracking-tight">Baileys Engine Protocol</div>
-                    <div class="text-xl font-bold text-slate-900 tracking-tight mt-0.5">Multi-Device v2</div>
+                    <div class="text-meta font-semibold text-slate-500 tracking-tight">Linked as</div>
+                    <div class="text-xl font-bold text-slate-900 tracking-tight mt-0.5">Linked device</div>
                     <div class="text-meta text-slate-500 mt-0.5">End-to-end encrypted protocol</div>
                 </div>
                 <div class="w-8 h-8 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center text-slate-500 shrink-0">
@@ -161,7 +161,7 @@
 
                 <button id="sleepBtn" type="button" data-session-action="sleep" class="<?= !$deviceConnected || $deviceSleeping ? 'hidden' : '' ?> px-3 py-1.5 text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg shadow-subtle hover:bg-amber-100 transition flex items-center gap-1.5 btn-tactile active:scale-[0.98]">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path></svg>
-                    <span>Sleep Connection</span>
+                    <span>Pause connection</span>
                 </button>
                 
                 <button id="resetBtn" type="button" data-session-action="logout" data-confirm="Are you sure you want to reset the WhatsApp session? This will force a logout." class="px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg shadow-subtle hover:bg-rose-100 transition flex items-center gap-1.5 btn-tactile active:scale-[0.98]">
@@ -171,7 +171,7 @@
                 
                 <button id="wakeupBtn" type="button" data-session-action="wake" class="<?= !$deviceConnected || !$deviceSleeping ? 'hidden' : '' ?> px-3 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg shadow-subtle hover:bg-emerald-100 transition flex items-center gap-1.5 btn-tactile active:scale-[0.98]">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
-                    <span>Wake Up Connection</span>
+                    <span>Resume connection</span>
                 </button>
             </div>
         </section>
@@ -242,7 +242,7 @@
                         
                         <button type="submit" id="requestPairCodeBtn" class="w-full py-2 px-4 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-subtle transition flex items-center justify-center gap-2 btn-tactile active:scale-[0.98] cursor-pointer">
                             <svg id="pairCodeBtnSpinner" class="animate-spin h-3.5 w-3.5 text-white hidden" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
-                            <span id="pairCodeBtnText">Get 8-Digit Code</span>
+                            <span id="pairCodeBtnText">Get pairing code</span>
                         </button>
                     </form>
 

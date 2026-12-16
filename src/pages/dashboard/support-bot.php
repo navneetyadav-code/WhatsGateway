@@ -13,7 +13,7 @@ $providerNames = [
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
         <div>
             <h1 class="text-base sm:text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
-                <span>Customer Support Studio</span>
+                <span>Customer support</span>
                 <?php if ($deviceConnected): ?>
                     <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-meta font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
@@ -26,7 +26,7 @@ $providerNames = [
                     </span>
                 <?php endif; ?>
             </h1>
-            <p class="text-xs text-slate-500 mt-0.5">Automate customer inquiries with verified knowledge retrieval and customizable system directives.</p>
+            <p class="text-xs text-slate-500 mt-0.5">Answers customers from your knowledge base, hands over to you when stuck.</p>
         </div>
 
         <div class="flex items-center gap-2">
@@ -63,7 +63,7 @@ $providerNames = [
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg>
                             </span>
                             <div>
-                                <h3 class="text-xs font-bold text-slate-800">Support Engine Status</h3>
+                                <h3 class="text-xs font-bold text-slate-800">Status</h3>
                                 <span class="text-meta font-semibold <?= !empty($aiSettings['enabled']) ? 'text-emerald-700' : 'text-slate-500' ?>">
                                     <?= !empty($aiSettings['enabled']) ? 'Active & Auto-Replying' : 'Paused' ?>
                                 </span>
@@ -92,7 +92,7 @@ $providerNames = [
                     <!-- Escalation & Surveys -->
                     <div class="space-y-2 pt-1">
                         <label class="flex items-center justify-between p-2 rounded-lg bg-slate-50 border border-slate-200/80 cursor-pointer">
-                            <span class="text-meta font-semibold text-slate-700">Auto-Escalate on Customer Frustration</span>
+                            <span class="text-meta font-semibold text-slate-700">Hand over when a customer is frustrated</span>
                             <input type="checkbox" name="auto_reply_enabled" value="1" <?= !empty($aiSettings['auto_reply_enabled']) ? 'checked' : '' ?> class="w-3.5 h-3.5 rounded text-blue-600 focus:ring-blue-500">
                         </label>
                         <label class="flex items-center justify-between p-2 rounded-lg bg-slate-50 border border-slate-200/80 cursor-pointer">
@@ -106,7 +106,7 @@ $providerNames = [
                 <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-3.5">
                     <h3 class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                         <svg class="w-3.5 h-3.5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                        <span>Model & Priority Cascade</span>
+                        <span>Model</span>
                     </h3>
 
                     <div>
@@ -142,7 +142,7 @@ $providerNames = [
                         <div>
                             <h3 class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                                 <svg class="w-3.5 h-3.5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
-                                <span>External Persona & Brand Voice</span>
+                                <span>How the bot introduces itself</span>
                             </h3>
                             <p class="text-meta text-slate-500">Defines who your assistant is, brand voice, and greeting style.</p>
                         </div>

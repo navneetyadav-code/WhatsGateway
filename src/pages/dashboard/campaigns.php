@@ -10,19 +10,19 @@ if (!in_array($tab, ['ledger', 'create', 'test'], true)) {
     <div class="inline-flex items-center gap-1 p-1 bg-slate-100/90 rounded-xl border border-slate-200/80 shadow-sm">
         <a href="<?= e(base_url('index.php?page=campaigns&tab=ledger')) ?>" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors inline-flex items-center gap-2 <?= $tab === 'ledger' ? 'bg-white text-slate-900 shadow-card font-bold border border-slate-200/60' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50' ?>">
             <svg class="w-4 h-4 <?= $tab === 'ledger' ? 'text-emerald-700' : 'text-slate-500' ?>" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path></svg>
-            <span>Dispatch Ledger</span>
+            <span>Campaigns</span>
             <span class="px-1.5 py-0.5 text-meta rounded-md font-mono <?= $tab === 'ledger' ? 'bg-slate-100 text-slate-800' : 'bg-slate-200/80 text-slate-500' ?>"><?= count($campaigns) ?></span>
         </a>
 
         <a href="<?= e(base_url('index.php?page=campaigns&tab=create')) ?>" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors inline-flex items-center gap-2 <?= $tab === 'create' ? 'bg-white text-slate-900 shadow-card font-bold border border-slate-200/60' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50' ?>">
             <svg class="w-4 h-4 <?= $tab === 'create' ? 'text-emerald-700' : 'text-slate-500' ?>" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 4v16m8-8H4"></path></svg>
-            <span>New Broadcast Studio</span>
-            <span class="px-1.5 py-0.5 text-meta rounded-md font-bold font-mono bg-emerald-50 text-emerald-700 border border-emerald-200/60">Studio</span>
+            <span>New campaign</span>
+            <span class="px-1.5 py-0.5 text-meta rounded-md font-bold font-mono bg-emerald-50 text-emerald-700 border border-emerald-200/60">New</span>
         </a>
 
         <a href="<?= e(base_url('index.php?page=campaigns&tab=test')) ?>" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors inline-flex items-center gap-2 <?= $tab === 'test' ? 'bg-white text-slate-900 shadow-card font-bold border border-slate-200/60' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50' ?>">
             <svg class="w-4 h-4 <?= $tab === 'test' ? 'text-emerald-700' : 'text-slate-500' ?>" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg>
-            <span>Test Dispatch Sandbox</span>
+            <span>Send a test</span>
         </a>
     </div>
 
@@ -43,8 +43,8 @@ if (!in_array($tab, ['ledger', 'create', 'test'], true)) {
     <!-- Page Header -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
-            <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Campaign Dispatch Ledger</h1>
-            <p class="text-body-sm text-slate-500 mt-0.5 font-medium">Real-time status tracking, lifecycle controls, and queue history across all registered broadcasts.</p>
+            <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Campaigns</h1>
+            <p class="text-body-sm text-slate-500 mt-0.5 font-medium">Every campaign you've sent or scheduled, and where it stands.</p>
         </div>
         <div class="flex items-center gap-2">
             <span class="px-2.5 py-1 text-meta font-semibold rounded-md bg-white border border-slate-200/80 text-slate-700 shadow-subtle">
@@ -59,9 +59,9 @@ if (!in_array($tab, ['ledger', 'create', 'test'], true)) {
         <div class="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-slate-100">
             <div class="p-4 flex items-center justify-between">
                 <div>
-                    <div class="text-meta font-semibold text-slate-500 tracking-tight">Total Broadcast Campaigns</div>
+                    <div class="text-meta font-semibold text-slate-500 tracking-tight">Campaigns</div>
                     <div class="text-xl font-bold text-slate-900 font-mono tabular-nums tracking-tight mt-0.5"><?= count($campaigns) ?></div>
-                    <div class="text-meta text-slate-500 mt-0.5">Campaigns registered in ledger</div>
+                    <div class="text-meta text-slate-500 mt-0.5">All time</div>
                 </div>
                 <div class="w-8 h-8 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center text-slate-500 shrink-0">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z"></path></svg>
@@ -71,7 +71,7 @@ if (!in_array($tab, ['ledger', 'create', 'test'], true)) {
                 <div>
                     <div class="text-meta font-semibold text-slate-500 tracking-tight">Verified Opt-In Audience</div>
                     <div class="text-xl font-bold text-emerald-700 font-mono tabular-nums tracking-tight mt-0.5"><?= $optedInCount ?></div>
-                    <div class="text-meta text-slate-500 mt-0.5">Contacts eligible for broadcast dispatches</div>
+                    <div class="text-meta text-slate-500 mt-0.5">Can receive campaigns</div>
                 </div>
                 <div class="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-700 shrink-0">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
@@ -94,7 +94,7 @@ if (!in_array($tab, ['ledger', 'create', 'test'], true)) {
     <section class="bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden mb-8">
         <div class="px-5 py-4 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
             <div class="flex items-center gap-2">
-                <h2 class="text-sm font-bold text-slate-900 tracking-tight">Campaign Dispatch Records</h2>
+                <h2 class="text-sm font-bold text-slate-900 tracking-tight">All campaigns</h2>
                 <span class="text-meta font-mono text-slate-500 bg-white border border-slate-200 px-2 py-0.5 rounded"><?= count($campaigns) ?> entries</span>
             </div>
         </div>
@@ -170,7 +170,7 @@ if (!in_array($tab, ['ledger', 'create', 'test'], true)) {
                                         </form>
 
                                         <!-- Cancel Action -->
-                                        <form method="post" action="<?= e(base_url('index.php?page=campaign-cancel')) ?>" class="inline" onsubmit="return confirm('Cancel this campaign and abort all pending dispatches?');">
+                                        <form method="post" action="<?= e(base_url('index.php?page=campaign-cancel')) ?>" class="inline" onsubmit="return confirm('Cancel this campaign? Messages not sent yet will be stopped.');">
                                             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                             <input type="hidden" name="campaign_id" value="<?= (int) $campaign['id'] ?>">
                                             <button type="submit" class="px-2 py-1 text-meta font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200/80 rounded-md shadow-subtle transition inline-flex items-center gap-1 active:scale-95" title="Abort pending dispatches">
@@ -191,7 +191,7 @@ if (!in_array($tab, ['ledger', 'create', 'test'], true)) {
                                         </form>
 
                                         <!-- Cancel Action -->
-                                        <form method="post" action="<?= e(base_url('index.php?page=campaign-cancel')) ?>" class="inline" onsubmit="return confirm('Cancel this campaign and abort all pending dispatches?');">
+                                        <form method="post" action="<?= e(base_url('index.php?page=campaign-cancel')) ?>" class="inline" onsubmit="return confirm('Cancel this campaign? Messages not sent yet will be stopped.');">
                                             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                             <input type="hidden" name="campaign_id" value="<?= (int) $campaign['id'] ?>">
                                             <button type="submit" class="px-2 py-1 text-meta font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200/80 rounded-md shadow-subtle transition inline-flex items-center gap-1 active:scale-95" title="Abort pending dispatches">
@@ -202,7 +202,7 @@ if (!in_array($tab, ['ledger', 'create', 'test'], true)) {
 
                                     <?php else: ?>
                                         <!-- Resend Action -->
-                                        <form method="post" action="<?= e(base_url('index.php?page=campaign-resend')) ?>" class="inline" onsubmit="return confirm('Duplicate and re-queue this broadcast for opted-in contacts?');">
+                                        <form method="post" action="<?= e(base_url('index.php?page=campaign-resend')) ?>" class="inline" onsubmit="return confirm('Send this campaign again to opted-in contacts?');">
                                             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                             <input type="hidden" name="campaign_id" value="<?= (int) $campaign['id'] ?>">
                                             <button type="submit" class="px-2 py-1 text-meta font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200/80 rounded-md shadow-subtle transition inline-flex items-center gap-1 active:scale-95" title="Duplicate & re-dispatch">
@@ -222,10 +222,10 @@ if (!in_array($tab, ['ledger', 'create', 'test'], true)) {
                                     <div class="w-10 h-10 rounded-full bg-slate-100 text-slate-500 mx-auto flex items-center justify-center">
                                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z"></path></svg>
                                     </div>
-                                    <div class="text-body-sm font-semibold text-slate-700">No campaigns launched yet</div>
-                                    <p class="text-xs text-slate-500">Queue a personalized announcement or promotional broadcast to your opted-in contacts directory.</p>
+                                    <div class="text-body-sm font-semibold text-slate-700">No campaigns yet</div>
+                                    <p class="text-xs text-slate-500">Send one message to your opted-in contacts.</p>
                                     <a href="<?= e(base_url('index.php?page=campaigns&tab=create')) ?>" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors btn-tactile">
-                                        <span>Create First Broadcast</span>
+                                        <span>Create your first campaign</span>
                                     </a>
                                 </div>
                             </td>
@@ -245,7 +245,7 @@ if (!in_array($tab, ['ledger', 'create', 'test'], true)) {
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
             <div class="flex items-center gap-2">
-                <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">New Broadcast Studio</h1>
+                <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">New campaign</h1>
                 <span class="px-2 py-0.5 text-meta font-bold rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/80">Composer</span>
             </div>
             <p class="text-body-sm text-slate-500 mt-0.5 font-medium">Design bulk announcements with real-time phone preview, rich media attachments, and scheduled delivery.</p>
@@ -253,7 +253,7 @@ if (!in_array($tab, ['ledger', 'create', 'test'], true)) {
         <div class="flex items-center gap-2">
             <a href="<?= e(base_url('index.php?page=campaigns&tab=ledger')) ?>" class="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg shadow-subtle hover:bg-slate-50 transition-colors inline-flex items-center gap-1.5 btn-tactile active:scale-[0.98]">
                 <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path></svg>
-                <span>Back to Ledger</span>
+                <span>Back to campaigns</span>
             </a>
         </div>
     </div>
@@ -265,13 +265,13 @@ if (!in_array($tab, ['ledger', 'create', 'test'], true)) {
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>
             </div>
             <div>
-                <div class="text-body-sm font-bold text-slate-900 tracking-tight">Active Target Pool: <?= $optedInCount ?> Verified Recipients</div>
-                <div class="text-meta text-slate-500">Every message is paced with humanized randomized inter-packet jitter to protect account health.</div>
+                <div class="text-body-sm font-bold text-slate-900 tracking-tight">Sending to <?= $optedInCount ?> opted-in contacts</div>
+                <div class="text-meta text-slate-500">Messages go out with random gaps, like a person typing, to lower ban risk.</div>
             </div>
         </div>
         <div class="flex items-center gap-2 shrink-0">
-            <span class="px-2 py-0.5 text-meta font-mono font-semibold rounded bg-slate-100 text-slate-600">Anti-Ban Pacing Active</span>
-            <span class="px-2 py-0.5 text-meta font-mono font-semibold rounded bg-emerald-50 text-emerald-700 border border-emerald-200">Consent Verified</span>
+            <span class="px-2 py-0.5 text-meta font-mono font-semibold rounded bg-slate-100 text-slate-600">Paced sending on</span>
+            <span class="px-2 py-0.5 text-meta font-mono font-semibold rounded bg-emerald-50 text-emerald-700 border border-emerald-200">Opted-in only</span>
         </div>
     </div>
 
@@ -281,7 +281,7 @@ if (!in_array($tab, ['ledger', 'create', 'test'], true)) {
         <!-- Left Column: The Composer Form (7 cols) -->
         <div class="lg:col-span-7 space-y-4">
             <section class="bg-white rounded-xl border border-slate-200/80 shadow-card p-5 sm:p-6">
-                <h2 class="text-sm font-bold text-slate-900 tracking-tight mb-1">Broadcast Details & Content</h2>
+                <h2 class="text-sm font-bold text-slate-900 tracking-tight mb-1">Message</h2>
                 <p class="text-xs text-slate-500 mb-4">Formulate your announcement text and configure timing options.</p>
 
                 <form method="post" action="<?= e(base_url('index.php?page=campaign-create')) ?>" enctype="multipart/form-data" class="space-y-4">
@@ -312,7 +312,7 @@ if (!in_array($tab, ['ledger', 'create', 'test'], true)) {
                     <div>
                         <label class="block text-xs font-semibold text-slate-700 mb-1">Schedule Timing (Optional)</label>
                         <input type="datetime-local" name="scheduled_at" min="<?= date('Y-m-d\TH:i') ?>" class="block w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white shadow-subtle focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-colors text-slate-700 font-mono">
-                        <p class="text-meta text-slate-500 mt-1">Leave empty to queue broadcast immediately. Future dates will be held safely in queue until the selected timestamp.</p>
+                        <p class="text-meta text-slate-500 mt-1">Leave empty to send now. Pick a time to schedule it.</p>
                     </div>
 
                     <!-- Media Attachment -->
@@ -325,13 +325,13 @@ if (!in_array($tab, ['ledger', 'create', 'test'], true)) {
                             <span class="text-meta font-mono text-slate-500">JPG, PNG, PDF, MP4 &le; 15MB</span>
                         </div>
                         <input id="media-upload-input" type="file" name="attachment" accept="image/*,video/*,audio/*,application/pdf" class="block w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-meta file:font-semibold file:bg-white file:text-slate-700 file:border file:border-slate-200 hover:file:bg-slate-100 cursor-pointer" onchange="previewMedia(this)">
-                        <p class="text-meta text-slate-500 mt-1.5">When attached, your template message is dispatched as the rich media caption.</p>
+                        <p class="text-meta text-slate-500 mt-1.5">Your message becomes the caption.</p>
                     </div>
 
                     <div class="pt-2">
                         <button type="submit" class="w-full sm:w-auto px-5 py-2.5 text-body-sm font-semibold text-white bg-slate-900 rounded-lg shadow-subtle hover:bg-slate-800 transition btn-tactile active:scale-[0.98] inline-flex items-center justify-center gap-2">
                             <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"></path></svg>
-                            <span>Queue Broadcast Dispatch</span>
+                            <span>Send campaign</span>
                         </button>
                     </div>
                 </form>
@@ -398,18 +398,18 @@ if (!in_array($tab, ['ledger', 'create', 'test'], true)) {
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
             <div class="flex items-center gap-2">
-                <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Test Dispatch Sandbox</h1>
-                <span class="px-2 py-0.5 text-meta font-bold rounded-md bg-amber-50 text-amber-700 border border-amber-200/80">Sandbox</span>
+                <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Send a test</h1>
+                <span class="px-2 py-0.5 text-meta font-bold rounded-md bg-amber-50 text-amber-700 border border-amber-200/80">Test</span>
             </div>
-            <p class="text-body-sm text-slate-500 mt-0.5 font-medium">Send an isolated, high-priority test broadcast to your physical WhatsApp number before publishing to all contacts.</p>
+            <p class="text-body-sm text-slate-500 mt-0.5 font-medium">Send this to your own number first to check it.</p>
         </div>
         <div class="flex items-center gap-2">
             <a href="<?= e(base_url('index.php?page=campaigns&tab=ledger')) ?>" class="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg shadow-subtle hover:bg-slate-50 transition-colors inline-flex items-center gap-1.5 btn-tactile active:scale-[0.98]">
                 <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path></svg>
-                <span>Back to Ledger</span>
+                <span>Back to campaigns</span>
             </a>
             <a href="<?= e(base_url('index.php?page=campaigns&tab=create')) ?>" class="px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg shadow-subtle hover:bg-slate-800 transition-colors inline-flex items-center gap-1.5 btn-tactile active:scale-[0.98]">
-                <span>New Broadcast</span>
+                <span>New campaign</span>
             </a>
         </div>
     </div>
@@ -421,8 +421,8 @@ if (!in_array($tab, ['ledger', 'create', 'test'], true)) {
         <div class="lg:col-span-7">
             <section class="bg-white rounded-xl border border-slate-200/80 shadow-card p-5 sm:p-6">
                 <div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100">
-                    <h2 class="text-sm font-bold text-slate-900 tracking-tight">Instant Single Dispatch Console</h2>
-                    <span class="px-2 py-0.5 text-meta font-semibold font-mono text-emerald-700 bg-emerald-50 rounded border border-emerald-200">Priority 10 Queue</span>
+                    <h2 class="text-sm font-bold text-slate-900 tracking-tight">Test message</h2>
+                    <span class="px-2 py-0.5 text-meta font-semibold font-mono text-emerald-700 bg-emerald-50 rounded border border-emerald-200">Goes first</span>
                 </div>
 
                 <form method="post" action="<?= e(base_url('index.php?page=campaign-test-send')) ?>" enctype="multipart/form-data" class="space-y-4">
@@ -455,7 +455,7 @@ if (!in_array($tab, ['ledger', 'create', 'test'], true)) {
                     <div class="pt-2">
                         <button type="submit" class="px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg shadow-subtle hover:bg-slate-800 transition btn-tactile active:scale-[0.98] inline-flex items-center gap-1.5">
                             <svg class="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"></path></svg>
-                            <span>Dispatch Priority Test Message</span>
+                            <span>Send test</span>
                         </button>
                     </div>
                 </form>
@@ -467,7 +467,7 @@ if (!in_array($tab, ['ledger', 'create', 'test'], true)) {
             <section class="bg-white rounded-xl border border-slate-200/80 shadow-card p-5">
                 <h3 class="text-body-sm font-bold text-slate-900 tracking-tight mb-2 flex items-center gap-2">
                     <svg class="w-4 h-4 text-emerald-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                    <span>Pre-Flight Launch Checklist</span>
+                    <span>Before you send</span>
                 </h3>
                 <ul class="space-y-2.5 text-xs text-slate-600">
                     <li class="flex items-start gap-2">
@@ -484,7 +484,7 @@ if (!in_array($tab, ['ledger', 'create', 'test'], true)) {
                     </li>
                     <li class="flex items-start gap-2">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0 mt-1.5"></span>
-                        <span><strong>Delivery Confirmation:</strong> Confirm your phone receives the socket push within 3–5 seconds before triggering bulk dispatches.</span>
+                        <span><strong>Test arrived:</strong> Make sure the test message reached your phone before sending to everyone.</span>
                     </li>
                 </ul>
             </section>

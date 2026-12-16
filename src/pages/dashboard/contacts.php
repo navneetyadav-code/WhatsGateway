@@ -103,7 +103,7 @@
 
                 <div class="inline-flex items-center p-0.5 bg-slate-100 rounded-lg text-meta font-medium shrink-0">
                     <button type="button" data-filter="all" class="contact-filter-btn px-2.5 py-1 rounded-md text-slate-800 bg-white shadow-sm font-semibold transition-colors cursor-pointer">All</button>
-                    <button type="button" data-filter="opted-in" class="contact-filter-btn px-2.5 py-1 rounded-md text-slate-500 hover:text-slate-800 transition-colors cursor-pointer">Opted In</button>
+                    <button type="button" data-filter="opted-in" class="contact-filter-btn px-2.5 py-1 rounded-md text-slate-500 hover:text-slate-800 transition-colors cursor-pointer">Opted in</button>
                 </div>
             </div>
         </div>
@@ -157,7 +157,7 @@
                             <td class="px-4 sm:px-5 py-3">
                                 <span class="px-2 py-0.5 text-meta font-semibold rounded-md border inline-flex items-center gap-1.5 <?= $isOptedIn ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80' : 'bg-slate-100 text-slate-600 border-slate-200/80' ?>">
                                     <span class="w-1.5 h-1.5 rounded-full <?= $isOptedIn ? 'bg-emerald-500' : 'bg-slate-400' ?>"></span>
-                                    <?= $isOptedIn ? 'Opted In' : 'No Opt-In' ?>
+                                    <?= $isOptedIn ? 'Opted in' : 'No Opt-In' ?>
                                 </span>
                             </td>
                             <td class="px-4 sm:px-5 py-3 text-right">

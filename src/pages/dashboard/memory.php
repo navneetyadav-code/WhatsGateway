@@ -17,7 +17,7 @@ declare(strict_types=1);
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200/90">
         <div>
             <div class="flex items-center gap-2.5">
-                <h1 class="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">Agent Memory &amp; Knowledge</h1>
+                <h1 class="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">Memory</h1>
                 <?php if ($deviceConnected): ?>
                     <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-meta font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
@@ -173,7 +173,7 @@ declare(strict_types=1);
                 <?php if (empty($userMemories)): ?>
                     <div id="memoryEmptyState" class="col-span-full py-12 text-center text-slate-500 text-xs bg-slate-50/50 rounded-xl border border-dashed border-slate-200">
                         <svg class="w-10 h-10 text-slate-300 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-                        <p class="font-bold text-slate-700 text-sm">No saved notes yet</p>
+                        <p class="font-bold text-slate-700 text-sm">No notes yet</p>
                         <p class="text-xs text-slate-500 mt-1 max-w-sm mx-auto">Add business information or let the assistant learn automatically during WhatsApp conversations.</p>
                         <button type="button" onclick="openMemoryModal()" class="mt-3.5 inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-sm transition active:scale-[0.98] cursor-pointer">
                             + Add Your First Note
@@ -272,7 +272,7 @@ declare(strict_types=1);
                 <?php if (empty($trainingExamples)): ?>
                     <div id="trainingEmptyState" class="py-12 text-center text-slate-500 text-xs bg-slate-50/50 rounded-xl border border-dashed border-slate-200">
                         <svg class="w-10 h-10 text-slate-300 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
-                        <p class="font-bold text-slate-700 text-sm">No example Q&amp;As added yet</p>
+                        <p class="font-bold text-slate-700 text-sm">No examples yet</p>
                         <p class="text-xs text-slate-500 mt-1 max-w-sm mx-auto">Add your first example question and answer to guide how the assistant handles common requests.</p>
                         <button type="button" onclick="openTrainingModal()" class="mt-3.5 inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-sm transition active:scale-[0.98] cursor-pointer">
                             + Add First Example Q&amp;A

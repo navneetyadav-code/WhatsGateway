@@ -11,13 +11,13 @@
         <div>
             <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
                 <svg class="w-6 h-6 text-amber-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                <span>Keyword Automation Rules</span>
+                <span>Keyword replies</span>
             </h1>
-            <p class="text-body-sm text-slate-500 mt-0.5 font-medium">Configure deterministic keyword triggers, exact matches, pattern rules, and default fallbacks for WhatsApp.</p>
+            <p class="text-body-sm text-slate-500 mt-0.5 font-medium">Reply automatically when a message matches a word or phrase.</p>
         </div>
         <div class="flex items-center gap-2">
             <a href="<?= e(base_url('index.php?page=chatbot&tab=ai-agent')) ?>" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white shadow-sm transition active:scale-[0.98]">
-                <span>🤖 Open AI Agent Studio</span>
+                <span>🤖 Open AI assistant</span>
             </a>
             <a href="<?= e(base_url('index.php?page=live-chat')) ?>" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-700 hover:bg-emerald-800 text-white shadow-sm transition active:scale-[0.98]">
                 <span>💬 Live Chat</span>
@@ -40,7 +40,7 @@
                         <div class="flex items-center gap-2">
                             <?php if ($rule['match_type'] === 'catch_all'): ?>
                                 <span class="bg-slate-50 text-slate-600 text-meta font-bold px-2 py-0.5 rounded border border-slate-200">Catch All</span>
-                                <h3 class="font-bold text-slate-900 text-sm">Default Fallback Reply</h3>
+                                <h3 class="font-bold text-slate-900 text-sm">Reply when nothing matches</h3>
                             <?php else: ?>
                                 <span class="bg-blue-50 text-blue-700 text-meta font-bold px-2 py-0.5 rounded border border-blue-200"><?= e(str_replace('_', ' ', $rule['match_type'])) ?></span>
                                 <h3 class="font-bold text-slate-900 text-sm">"<?= e($rule['keyword']) ?>"</h3>
@@ -56,7 +56,7 @@
                                     <?= $rule['status'] === 'active' ? 'Pause' : 'Resume' ?>
                                 </button>
                             </form>
-                            <form method="post" action="<?= e(base_url('index.php?page=chatbot-delete')) ?>" onsubmit="return confirm('Delete this keyword trigger?');">
+                            <form method="post" action="<?= e(base_url('index.php?page=chatbot-delete')) ?>" onsubmit="return confirm('Delete this rule?');">
                                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                 <input type="hidden" name="id" value="<?= (int) $rule['id'] ?>">
                                 <button type="submit" class="text-rose-500 hover:text-rose-700 hover:bg-rose-50 p-1.5 rounded-lg transition-colors" title="Delete rule">
@@ -78,8 +78,8 @@
                     <div class="w-12 h-12 bg-slate-50 rounded-xl flex items-center justify-center mx-auto mb-3 border border-slate-100 text-slate-500">
                         <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
                     </div>
-                    <h3 class="text-sm font-bold text-slate-900 mb-0.5">No Keyword Rules Defined</h3>
-                    <p class="text-xs text-slate-500">Create your first keyword trigger using the form on the right to automate instant WhatsApp replies.</p>
+                    <h3 class="text-sm font-bold text-slate-900 mb-0.5">No rules yet</h3>
+                    <p class="text-xs text-slate-500">Add one on the right — for example, reply to "price" with your price list.</p>
                 </div>
             <?php endif; ?>
         </div>
@@ -89,7 +89,7 @@
             <div class="bg-white rounded-xl border border-slate-200/80 p-5 shadow-card sticky top-6">
                 <h2 class="text-sm font-bold text-slate-900 mb-4 flex items-center gap-2">
                     <svg class="w-4 h-4 text-emerald-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path></svg>
-                    Create Keyword Trigger
+                    Add rule
                 </h2>
                 <form method="post" action="<?= e(base_url('index.php?page=chatbot-create')) ?>" class="space-y-4">
                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
@@ -100,7 +100,7 @@
                             <option value="exact">Exact Match (e.g. "pricing")</option>
                             <option value="contains">Contains (e.g. "what is your pricing")</option>
                             <option value="starts_with">Starts With (e.g. "price ...")</option>
-                            <option value="catch_all">Catch All (Default Fallback)</option>
+                            <option value="catch_all">Catch all (nothing else matched)</option>
                         </select>
                     </div>
 

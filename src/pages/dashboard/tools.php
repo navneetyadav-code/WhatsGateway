@@ -241,8 +241,8 @@
             <div class="w-10 h-10 rounded-lg bg-slate-100 text-slate-500 flex items-center justify-center mx-auto mb-2.5">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
             </div>
-            <h3 class="text-xs font-bold text-slate-900 mb-1">No Tools Configured</h3>
-            <p class="text-xs text-slate-500 max-w-sm mx-auto mb-4">Add a custom REST endpoint or import a ZIP package to get started.</p>
+            <h3 class="text-xs font-bold text-slate-900 mb-1">No custom tools yet</h3>
+            <p class="text-xs text-slate-500 max-w-sm mx-auto mb-4">Add one, or install from the tools store.</p>
             <div class="flex items-center justify-center gap-2">
                 <button type="button" onclick="openCustomToolDrawer()" class="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors cursor-pointer">
                     + Add Tool
@@ -304,11 +304,11 @@
                 <table class="w-full text-left text-xs border-collapse">
                     <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase text-meta tracking-wider">
                         <tr>
-                            <th class="px-4 py-2.5 whitespace-nowrap w-16">S.No</th>
+                            <th class="px-4 py-2.5 whitespace-nowrap w-16">#</th>
                             <th class="px-4 py-2.5 whitespace-nowrap">Caller</th>
                             <th class="px-4 py-2.5 whitespace-nowrap">Tool</th>
                             <th class="px-4 py-2.5 whitespace-nowrap">Status</th>
-                            <th class="px-4 py-2.5 text-right whitespace-nowrap">Action</th>
+                            <th class="px-4 py-2.5 text-right whitespace-nowrap">Actions</th>
                         </tr>
                     </thead>
                     <tbody id="invocationsTableBody" class="divide-y divide-slate-100 text-xs">

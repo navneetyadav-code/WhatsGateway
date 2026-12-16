@@ -2,12 +2,12 @@
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
             <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">API Request Audit Log</h1>
-            <p class="text-body-sm text-slate-500 mt-0.5 font-medium">Forensic inspection of incoming HTTP requests, API key authentication, and rate limiting outcomes.</p>
+            <p class="text-body-sm text-slate-500 mt-0.5 font-medium">Every API call, which key it used, and whether it was allowed.</p>
         </div>
         <div class="flex items-center gap-2">
             <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-meta font-semibold bg-white border border-slate-200/80 text-slate-700 shadow-subtle">
                 <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                <span>Audit Telemetry Active</span>
+                <span>Logging on</span>
             </span>
         </div>
     </div>
@@ -19,7 +19,7 @@
                 <div>
                     <div class="text-meta font-semibold text-slate-500 tracking-tight">Total Recorded Requests</div>
                     <div class="text-xl font-bold text-slate-900 font-mono tabular-nums tracking-tight mt-0.5"><?= number_format($apiRequestCount) ?></div>
-                    <div class="text-meta text-slate-500 mt-0.5">Lifetime ingested traffic</div>
+                    <div class="text-meta text-slate-500 mt-0.5">All time</div>
                 </div>
                 <div class="w-8 h-8 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center text-slate-500 shrink-0">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
@@ -27,7 +27,7 @@
             </div>
             <div class="p-4 flex items-center justify-between">
                 <div>
-                    <div class="text-meta font-semibold text-slate-500 tracking-tight">Trailing 24-Hour Ingestion</div>
+                    <div class="text-meta font-semibold text-slate-500 tracking-tight">Last 24 hours</div>
                     <div class="text-xl font-bold text-blue-600 font-mono tabular-nums tracking-tight mt-0.5">
                         <?= number_format($auditLast24hCount) ?>
                     </div>
@@ -55,7 +55,7 @@
     <!-- Data Table -->
     <section class="bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden mb-8">
         <div class="px-5 py-4 border-b border-slate-100 bg-slate-50/50 flex justify-between items-center">
-            <h2 class="text-sm font-bold text-slate-900 tracking-tight">Request Stream Ledger</h2>
+            <h2 class="text-sm font-bold text-slate-900 tracking-tight">Requests</h2>
         </div>
         <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse whitespace-nowrap">
@@ -63,8 +63,8 @@
                     <tr class="bg-slate-50/70 text-meta font-semibold text-slate-500 uppercase tracking-wider border-b border-slate-100">
                         <th class="px-5 py-3 font-semibold">Response Status</th>
                         <th class="px-5 py-3 font-semibold">API Endpoint</th>
-                        <th class="px-5 py-3 font-semibold">Credentials Token</th>
-                        <th class="px-5 py-3 font-semibold">Client Remote IP</th>
+                        <th class="px-5 py-3 font-semibold">API key</th>
+                        <th class="px-5 py-3 font-semibold">IP address</th>
                         <th class="px-5 py-3 font-semibold text-right">Timestamp</th>
                     </tr>
                 </thead>

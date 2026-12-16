@@ -100,7 +100,7 @@
                     Queue backlog
                 </span>
                 <span id="railQueueBadge" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-meta font-semibold font-mono <?= $queueDepth === 0 ? 'bg-slate-100 text-slate-600' : 'bg-amber-50 text-amber-700' ?>">
-                    <?= $queueDepth === 0 ? 'Drain: 0ms' : 'Active Backlog' ?>
+                    <?= $queueDepth === 0 ? 'Queue clear' : 'Sending' ?>
                 </span>
             </div>
             
@@ -116,7 +116,7 @@
             </div>
             
             <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-meta">
-                <span class="text-slate-500 font-mono text-meta">Worker: Loopback</span>
+                <span class="text-slate-500 font-mono text-meta">Worker running on this server</span>
                 <a href="<?= e(base_url('index.php?page=queue')) ?>" class="font-semibold text-slate-700 hover:text-slate-900 transition-colors">
                     Queue Log &rarr;
                 </a>
@@ -160,12 +160,12 @@
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div class="border-l-2 border-emerald-500 pl-3">
                 <div class="text-meta font-mono font-semibold text-slate-500">
-                    Telemetry &amp; Throughput
+                    Messages
                 </div>
                 <h2 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight leading-snug mt-0.5">
                     Message Traffic &amp; Analytics
                 </h2>
-                <p class="text-meta text-slate-500 font-medium">Message volume, payload distribution, and active chats</p>
+                <p class="text-meta text-slate-500 font-medium">Sent, received, and failed</p>
             </div>
 
             <!-- Segmented Pill Period Selector (24h / 7d / 30d) -->
@@ -187,7 +187,7 @@
                 <div>
                     <h3 class="text-body-sm font-bold text-slate-900 tracking-tight flex flex-wrap items-center gap-2">
                         <span>Messages Over Time</span>
-                        <span id="timeSeriesPeriodLabel" class="text-meta font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">7 Days Volume (Daily)</span>
+                        <span id="timeSeriesPeriodLabel" class="text-meta font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">Last 7 days</span>
                     </h3>
                     <p class="text-meta text-slate-500 mt-0.5">API calls, messages sent, and failed deliveries</p>
                 </div>
@@ -203,7 +203,7 @@
                     <div class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center mb-1.5">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
                     </div>
-                    <p class="text-xs font-semibold text-slate-700">No message traffic in this period</p>
+                    <p class="text-xs font-semibold text-slate-700">No messages in this period</p>
                     <p class="text-meta text-slate-500">Incoming and outgoing messages will appear here live.</p>
                 </div>
             </div>
@@ -216,7 +216,7 @@
             <div class="px-4 sm:px-5 py-3 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-white">
                 <div class="flex flex-wrap items-center gap-2 min-w-0">
                     <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
-                    <h2 class="text-body-sm font-bold text-slate-900 tracking-tight">API Quickstart Integration</h2>
+                    <h2 class="text-body-sm font-bold text-slate-900 tracking-tight">Send your first message</h2>
                     <span class="text-meta font-mono font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">POST /api/send.php</span>
                 </div>
                 
@@ -238,7 +238,7 @@
             <div id="quickstartContent" class="p-4 flex-1 flex flex-col justify-between space-y-3">
                 <div class="space-y-1.5">
                     <div class="flex items-center justify-between text-meta">
-                        <span class="text-slate-500 font-mono text-meta">Request payload example:</span>
+                        <span class="text-slate-500 font-mono text-meta">Example request:</span>
                         <button id="copyQuickstartBtn" type="button" class="text-meta font-semibold text-emerald-700 hover:text-emerald-700 flex items-center gap-1 cursor-pointer">
                             <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
                             <span id="copyQuickstartLabel">Copy Code</span>
@@ -265,9 +265,9 @@
     <div class="bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden">
         <div class="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white">
             <div class="flex items-center gap-2.5">
-                <h2 class="text-body-sm font-bold text-slate-900 tracking-tight">Queue Event Ledger</h2>
+                <h2 class="text-body-sm font-bold text-slate-900 tracking-tight">Recent messages</h2>
                 <span class="text-meta font-mono text-slate-500">&bull;</span>
-                <span class="text-meta text-slate-500 font-medium">Live message dispatch queue</span>
+                <span class="text-meta text-slate-500 font-medium">Latest from the queue</span>
             </div>
             <div class="flex items-center gap-2">
                 <a href="<?= e(base_url('index.php?page=queue')) ?>" class="text-meta font-semibold text-slate-600 hover:text-slate-900 px-2.5 py-1.5 rounded bg-slate-50 hover:bg-slate-100 border border-slate-200/70 transition-colors touch-manipulation">
@@ -339,7 +339,7 @@
                                     <div class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 mx-auto flex items-center justify-center">
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"></path></svg>
                                     </div>
-                                    <p class="text-body-sm font-semibold text-slate-700">No message transactions yet</p>
+                                    <p class="text-body-sm font-semibold text-slate-700">No messages yet</p>
                                     <p class="text-meta text-slate-500">Queue your first WhatsApp message via REST API or the dashboard.</p>
                                     <a href="<?= e(base_url('index.php?page=message')) ?>" class="inline-block mt-2 text-meta font-semibold text-emerald-700 hover:text-emerald-700">
                                         Compose Message &rarr;
@@ -547,7 +547,7 @@
 
             const entries = Object.entries(byTypeObj || {});
             if (entries.length === 0) {
-                container.innerHTML = '<span class="text-slate-500">No payload types</span>';
+                container.innerHTML = '<span class="text-slate-500">Nothing sent yet</span>';
                 return;
             }
 
@@ -651,7 +651,7 @@
 
             if (periodLabel) {
                 if (currentPeriod === '24h') periodLabel.textContent = '24h Hourly Velocity';
-                else if (currentPeriod === '7d') periodLabel.textContent = '7 Days Volume (Daily)';
+                else if (currentPeriod === '7d') periodLabel.textContent = 'Last 7 days';
                 else periodLabel.textContent = '30 Days Volume (Daily)';
             }
 
@@ -817,7 +817,7 @@
                     const snippet = snippets[currentLang] || snippets.curl;
                     WGCore.copyText(snippet.raw, null, `${currentLang.toUpperCase()} snippet copied to clipboard!`).then((ok) => {
                         if (!ok) return;
-                        if (copyLabel) copyLabel.textContent = 'Copied!';
+                        if (copyLabel) copyLabel.textContent = 'Copied';
                         setTimeout(() => {
                             if (copyLabel) copyLabel.textContent = 'Copy Code';
                         }, 2000);
@@ -881,7 +881,7 @@
             const elProc = document.getElementById('railProcessingCount');
             const elQueued = document.getElementById('railQueuedCount');
             if (elQueueBadge) {
-                elQueueBadge.textContent = t.queueDepth === 0 ? 'Drain: 0ms' : 'Active Backlog';
+                elQueueBadge.textContent = t.queueDepth === 0 ? 'Queue clear' : 'Sending';
                 elQueueBadge.className = `inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-meta font-semibold font-mono ${t.queueDepth === 0 ? 'bg-slate-100 text-slate-600' : 'bg-amber-50 text-amber-700'}`;
             }
             if (elQueueDepth) {

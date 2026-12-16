@@ -58,7 +58,7 @@
     }, 4000);
   }
 
-  async function copyText(text, triggerBtn = null, toastMessage = 'Copied to clipboard!') {
+  async function copyText(text, triggerBtn = null, toastMessage = 'Copied!') {
     try {
       await navigator.clipboard.writeText(String(text ?? ''));
       if (triggerBtn) {

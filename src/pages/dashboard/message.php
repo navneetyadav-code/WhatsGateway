@@ -1,6 +1,6 @@
     <!-- Page Header -->
     <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
-        <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Compose Message</h1>
+        <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">New message</h1>
         <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-meta font-semibold bg-white border border-slate-200/80 text-slate-700 shadow-subtle">
             <span class="w-1.5 h-1.5 rounded-full <?= $deviceConnected ? 'bg-emerald-500' : 'bg-slate-400' ?>"></span>
             <span><?= $deviceConnected ? ($deviceSleeping ? 'Standby (Auto-Wake)' : 'Gateway Active') : 'Gateway Offline' ?></span>
@@ -16,7 +16,7 @@
                 <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
                     <!-- Target Selection -->
                     <div>
-                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">Target Recipient</label>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">Send to</label>
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                             <div class="relative">
                                 <select name="recipient_mode" id="recipientMode" data-message-mode-select class="block w-full pl-3 pr-8 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white appearance-none transition-colors shadow-subtle font-medium text-slate-700 cursor-pointer">
@@ -35,7 +35,7 @@
                                 <div data-message-panel="contact" <?= (isset($_GET['group']) ? 'hidden' : '') ?>>
                                     <div class="relative">
                                         <select name="contact_id" class="block w-full pl-3 pr-8 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white appearance-none transition-colors shadow-subtle text-slate-700 font-medium cursor-pointer">
-                                            <option value="">-- Choose recipient --</option>
+                                            <option value="">Choose a recipient</option>
                                             <?php foreach ($contactOptions as $contact): ?>
                                                 <option value="<?= (int) $contact['id'] ?>"><?= e($contact['name']) ?> &middot; <?= e($contact['phone']) ?></option>
                                             <?php endforeach; ?>
@@ -91,7 +91,7 @@
                     <!-- Attachment Upload -->
                     <div>
                         <div class="flex items-center justify-between mb-1.5">
-                            <label class="block text-xs font-semibold text-slate-700">Media Attachments <span class="text-slate-500 font-normal">(Optional)</span></label>
+                            <label class="block text-xs font-semibold text-slate-700">Attach a file <span class="text-slate-500 font-normal">(Optional)</span></label>
                             <span class="text-meta text-slate-500 font-mono">Max 15MB</span>
                         </div>
                         <div class="relative group border border-dashed border-slate-300 hover:border-emerald-500 rounded-lg px-3 py-2 bg-slate-50/50 hover:bg-emerald-50/20 transition-colors cursor-pointer flex items-center gap-3">
@@ -110,7 +110,7 @@
                 <!-- Message Body -->
                 <div class="pt-4 border-t border-slate-100">
                     <div class="flex items-center justify-between gap-2 mb-2">
-                        <label for="messageBodyInput" class="block text-xs font-semibold text-slate-700">Message Content</label>
+                        <label for="messageBodyInput" class="block text-xs font-semibold text-slate-700">Message</label>
                         <span id="messageCharCount" class="text-meta font-mono text-slate-500 tabular-nums">0 chars</span>
                     </div>
                     <textarea id="messageBodyInput" name="message" data-presets='["{name}", "{phone}"]' rows="5" class="wa-editor block w-full px-3.5 py-3 min-h-[130px] text-sm sm:text-[15px] border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white transition-colors shadow-subtle placeholder:text-slate-500 font-sans leading-relaxed" placeholder="Write your message... Use *bold*, _italic_, or {name} / {phone}"></textarea>
@@ -121,7 +121,7 @@
                     <label class="flex items-center gap-2.5 cursor-pointer group">
                         <input type="checkbox" name="humanize" value="1" checked class="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-500 focus:ring-offset-0 transition-colors cursor-pointer">
                         <span class="text-xs font-semibold text-slate-700 group-hover:text-slate-900 transition-colors">
-                            Humanized delivery
+                            Paced sending
                         </span>
                     </label>
                     <div class="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">

@@ -202,8 +202,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <?php else: ?>
             <!-- Header -->
             <div class="mb-4">
-                <h2 class="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">Welcome Back</h2>
-                <p class="text-xs sm:text-sm text-gray-500 mt-1 font-medium">Log in to manage your API integrations.</p>
+                <h2 class="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">Welcome back</h2>
+                <p class="text-xs sm:text-sm text-gray-500 mt-1 font-medium">Sign in to your dashboard.</p>
             </div>
 
             <!-- Login Form -->
@@ -227,7 +227,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 
                 <!-- Email Field -->
                 <div>
-                    <label for="email" class="block text-sm font-semibold text-gray-700 mb-1.5">Work Email</label>
+                    <label for="email" class="block text-sm font-semibold text-gray-700 mb-1.5">Email</label>
                     <input type="email" id="email" name="email" 
                            class="w-full px-3.5 py-2 text-sm rounded-xl border border-gray-200 bg-gray-50 focus:bg-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-wa_light/10 focus:border-brand-wa_light transition-colors duration-200" 
                            placeholder="name@company.com" 
@@ -263,7 +263,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 <!-- Submit Button -->
                 <button type="submit" class="w-full bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm py-2.5 rounded-xl transition duration-200 shadow-sm shadow-emerald-700/20 active:scale-[0.98] flex justify-center items-center gap-2">
-                    Log In
+                    Sign in
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>
                 </button>
             </form>

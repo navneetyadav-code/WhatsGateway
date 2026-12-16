@@ -249,7 +249,7 @@ It expires in 15 minutes.";
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>WhatsGateway - Forgot Password</title>
+    <title>WhatsGateway - Forgot your password?</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -326,11 +326,11 @@ It expires in 15 minutes.";
                     Back to login
                 </a>
                 
-                <h2 class="text-2xl font-bold text-gray-900 tracking-tight">Forgot Password</h2>
+                <h2 class="text-2xl font-bold text-gray-900 tracking-tight">Forgot your password?</h2>
                 <p class="text-sm text-gray-500 mt-1.5 font-medium leading-relaxed">Enter your registered email address, and we'll send a 6-digit OTP to your linked phone via WhatsApp.</p>
             </div>
 
-            <!-- Forgot Password Form -->
+            <!-- Forgot your password? Form -->
             <form id="forgotPasswordForm" onsubmit="handleReset(event)" class="space-y-5">
                 <div id="errorAlert" class="hidden p-3 text-sm rounded-xl bg-red-50 text-red-700"></div>
                 
@@ -383,7 +383,7 @@ It expires in 15 minutes.";
             <!-- Footer (Contact Support option if needed) -->
             <p class="mt-8 text-center text-sm font-medium text-gray-500">
                 Having trouble? 
-                <a href="<?= e(base_url('index.php?page=login')) ?>" class="font-semibold text-brand-wa_med hover:text-brand-wa_dark transition-colors">Log In</a>
+                <a href="<?= e(base_url('index.php?page=login')) ?>" class="font-semibold text-brand-wa_med hover:text-brand-wa_dark transition-colors">Sign in</a>
             </p>
 
             <div class="mt-6 pt-4 border-t border-gray-100 text-center space-y-1">

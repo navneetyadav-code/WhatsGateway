@@ -50,7 +50,7 @@ $googleLinkedEmail = $sec['google_email'] ?: $securityEmail;
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
                         Download (.txt)
                     </button>
-                    <span id="copyFeedback" class="text-xs font-semibold text-emerald-700 hidden">Copied to clipboard!</span>
+                    <span id="copyFeedback" class="text-xs font-semibold text-emerald-700 hidden">Copied!</span>
                 </div>
             </div>
         </div>
@@ -196,7 +196,7 @@ $googleLinkedEmail = $sec['google_email'] ?: $securityEmail;
                                 <button type="button" onclick="copySecretKey()" class="px-2 py-1 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-md shadow-sm transition-colors cursor-pointer">
                                     Copy
                                 </button>
-                                <span id="secretCopiedFb" class="text-xs font-semibold text-emerald-700 hidden">Copied!</span>
+                                <span id="secretCopiedFb" class="text-xs font-semibold text-emerald-700 hidden">Copied</span>
                             </div>
                         </div>
 

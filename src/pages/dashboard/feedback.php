@@ -16,13 +16,13 @@ declare(strict_types=1);
                 <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> 5-Star Ratings
             </span>
         </div>
-        <p class="text-body-sm text-slate-500 mt-0.5 font-medium">Automatic post-chat WhatsApp satisfaction ratings and reviews gathered upon closing conversations.</p>
+        <p class="text-body-sm text-slate-500 mt-0.5 font-medium">Ratings customers leave after a chat closes.</p>
     </div>
 
     <div class="flex items-center gap-2">
         <a href="<?= e(base_url('index.php?page=live-chat')) ?>" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 transition-colors shadow-sm">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path></svg>
-            <span>Live Chat Studio</span>
+            <span>Live chat</span>
         </a>
     </div>
 </div>
@@ -36,7 +36,7 @@ declare(strict_types=1);
     <div class="flex-1">
         <h3 class="text-xs font-bold text-amber-900">Customer Feedback Disabled in Personal Assistant Mode</h3>
         <p class="text-xs text-amber-700 mt-0.5 leading-relaxed">
-            Your AI Agent is currently operating in <strong>Personal Executive Assistant mode</strong>. In this mode, post-chat satisfaction surveys are automatically disabled to prevent bothering your personal contacts with customer support ratings.
+            Your AI Agent is currently operating in <strong>Personal Assistant mode</strong>. In this mode, post-chat satisfaction surveys are automatically disabled to prevent bothering your personal contacts with customer support ratings.
         </p>
         <div class="mt-2.5 flex items-center gap-3">
             <a href="<?= e(base_url('index.php?page=chatbot')) ?>" class="text-meta font-bold text-amber-800 hover:text-amber-950 underline underline-offset-2">
@@ -74,22 +74,22 @@ declare(strict_types=1);
         </div>
     </div>
 
-    <!-- KPI 2: Total Feedbacks Collected -->
+    <!-- KPI 2: Total reviews Collected -->
     <div class="bg-white rounded-xl border border-slate-200/80 shadow-subtle p-4 flex flex-col justify-between">
         <div class="flex items-center justify-between mb-2">
-            <span class="text-meta font-semibold text-slate-500 tracking-tight">Total Feedbacks</span>
+            <span class="text-meta font-semibold text-slate-500 tracking-tight">Total reviews</span>
             <span class="p-1.5 rounded-lg bg-blue-50 text-blue-600 border border-blue-100">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"></path></svg>
             </span>
         </div>
         <div class="text-2xl font-bold font-mono text-slate-900 tracking-tight"><?= number_format($feedbackTotal) ?></div>
-        <div class="mt-2 text-meta text-slate-500 font-medium">Via Baileys auto-feedback loop</div>
+        <div class="mt-2 text-meta text-slate-500 font-medium">Asked automatically after chats</div>
     </div>
 
     <!-- KPI 3: 5-Star Reviews Ratio -->
     <div class="bg-white rounded-xl border border-slate-200/80 shadow-subtle p-4 flex flex-col justify-between">
         <div class="flex items-center justify-between mb-2">
-            <span class="text-meta font-semibold text-slate-500 tracking-tight">5-Star Excellence</span>
+            <span class="text-meta font-semibold text-slate-500 tracking-tight">5-star reviews</span>
             <span class="p-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-100 font-mono text-xs font-bold"><?= $count5 ?></span>
         </div>
         <div class="text-2xl font-bold font-mono text-emerald-700 tracking-tight"><?= $pct5 ?>%</div>
@@ -101,7 +101,7 @@ declare(strict_types=1);
     <!-- KPI 4: Positive Satisfaction (4-5 Stars) -->
     <div class="bg-white rounded-xl border border-slate-200/80 shadow-subtle p-4 flex flex-col justify-between">
         <div class="flex items-center justify-between mb-2">
-            <span class="text-meta font-semibold text-slate-500 tracking-tight">Satisfaction Rate</span>
+            <span class="text-meta font-semibold text-slate-500 tracking-tight">Rated 4-5 stars</span>
             <span class="p-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-100">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M14 10h4.764a2 2 0 011.789 2.894l-3.5 7A2 2 0 0115.263 21h-4.017c-.163 0-.326-.02-.485-.06L7 20m7-10V5a2 2 0 00-2-2h-.095c-.5 0-.905.405-.905.905 0 .714-.211 1.412-.608 2.006L7 11v9m7-10h-2M7 20H5a2 2 0 01-2-2v-6a2 2 0 012-2h2.5"></path></svg>
             </span>
@@ -167,14 +167,14 @@ declare(strict_types=1);
             <div class="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-100 mx-auto mb-3 flex items-center justify-center text-amber-500">
                 <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"></path></svg>
             </div>
-            <h3 class="text-sm font-bold text-slate-800 mb-1">No feedback entries found</h3>
+            <h3 class="text-sm font-bold text-slate-800 mb-1">No reviews yet</h3>
             <p class="text-xs text-slate-500 max-w-sm mx-auto mb-4">
                 <?= ($feedbackQuery !== '' || $filterRating !== null) 
                     ? 'No ratings matched your current search filters. Try adjusting or resetting filters.' 
                     : 'When you close a support conversation in Live Chat, WhatsApp automatically requests a 5-star rating from the customer.' ?>
             </p>
             <a href="<?= e(base_url('index.php?page=live-chat')) ?>" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold shadow-sm transition-colors">
-                <span>Go to Live Chat Studio</span>
+                <span>Go to Live chat</span>
             </a>
         </div>
     <?php else: ?>
@@ -187,7 +187,7 @@ declare(strict_types=1);
                         <th class="px-5 py-3 font-semibold">Rating</th>
                         <th class="px-5 py-3 font-semibold">Feedback Message</th>
                         <th class="px-5 py-3 font-semibold">Date & Time</th>
-                        <th class="px-5 py-3 font-semibold text-right">Action</th>
+                        <th class="px-5 py-3 font-semibold text-right">Actions</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100 text-xs">

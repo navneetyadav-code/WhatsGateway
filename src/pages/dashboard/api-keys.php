@@ -101,7 +101,7 @@
     <!-- Credentials Table -->
     <section class="bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden">
         <div class="px-4 sm:px-5 py-3.5 border-b border-slate-100 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <h2 class="text-body-sm font-bold text-slate-900 tracking-tight">Credentials</h2>
+            <h2 class="text-body-sm font-bold text-slate-900 tracking-tight">Your keys</h2>
 
             <div class="flex flex-wrap items-center gap-2">
                 <div class="relative flex-1 sm:flex-initial sm:w-56 min-w-[160px]">
@@ -120,7 +120,7 @@
             <table class="w-full text-left border-collapse whitespace-nowrap">
                 <thead>
                     <tr class="bg-slate-50/70 text-meta font-bold text-slate-500 uppercase tracking-widest border-b border-slate-100 font-mono">
-                        <th class="px-4 py-3 w-14">S.No</th>
+                        <th class="px-4 py-3 w-14">#</th>
                         <th class="px-4 py-3">Key</th>
                         <th class="px-4 py-3">Scopes / Status</th>
                         <th class="px-4 py-3">Expires</th>
@@ -252,15 +252,15 @@
 
                     <div class="grid grid-cols-3 gap-2.5">
                         <label class="block">
-                            <span class="block text-meta font-medium text-slate-600 mb-1">Per Min</span>
+                            <span class="block text-meta font-medium text-slate-600 mb-1">Per minute</span>
                             <input name="rate_per_minute" id="akModalRateMin" type="number" min="1" max="300" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white font-mono">
                         </label>
                         <label class="block">
-                            <span class="block text-meta font-medium text-slate-600 mb-1">Per Hour</span>
+                            <span class="block text-meta font-medium text-slate-600 mb-1">Per hour</span>
                             <input name="rate_per_hour" id="akModalRateHour" type="number" min="1" max="5000" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white font-mono">
                         </label>
                         <label class="block">
-                            <span class="block text-meta font-medium text-slate-600 mb-1">Per Day</span>
+                            <span class="block text-meta font-medium text-slate-600 mb-1">Per day</span>
                             <input name="rate_per_day" id="akModalRateDay" type="number" min="1" max="50000" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white font-mono">
                         </label>
                     </div>
@@ -356,15 +356,15 @@
 
                     <div class="grid grid-cols-3 gap-2">
                         <div>
-                            <label class="block text-meta sm:text-meta font-semibold text-slate-700 mb-1">Per Min</label>
+                            <label class="block text-meta sm:text-meta font-semibold text-slate-700 mb-1">Per minute</label>
                             <input id="rateMinuteInput" name="rate_per_minute" type="number" min="1" max="300" value="20" autocomplete="off" required class="block w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white font-mono tabular-nums">
                         </div>
                         <div>
-                            <label class="block text-meta sm:text-meta font-semibold text-slate-700 mb-1">Per Hour</label>
+                            <label class="block text-meta sm:text-meta font-semibold text-slate-700 mb-1">Per hour</label>
                             <input id="rateHourInput" name="rate_per_hour" type="number" min="1" max="5000" value="300" autocomplete="off" required class="block w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white font-mono tabular-nums">
                         </div>
                         <div>
-                            <label class="block text-meta sm:text-meta font-semibold text-slate-700 mb-1">Per Day</label>
+                            <label class="block text-meta sm:text-meta font-semibold text-slate-700 mb-1">Per day</label>
                             <input id="rateDayInput" name="rate_per_day" type="number" min="1" max="50000" value="1000" autocomplete="off" required class="block w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white font-mono tabular-nums">
                         </div>
                     </div>
@@ -683,7 +683,7 @@
                 const targetBtn = button || document.getElementById('copyNewTokenBtn');
                 if (targetBtn) {
                     const originalHtml = targetBtn.innerHTML;
-                    targetBtn.innerHTML = '<span class="text-emerald-700 font-bold">Copied!</span>';
+                    targetBtn.innerHTML = '<span class="text-emerald-700 font-bold">Copied</span>';
                     setTimeout(() => { targetBtn.innerHTML = originalHtml; }, 2000);
                 }
                 if (typeof showToast === 'function') showToast('API Key copied to clipboard!', 'success');
@@ -702,7 +702,7 @@
             const pre = btn.closest('.group').querySelector('pre');
             navigator.clipboard.writeText(pre.innerText).then(() => {
                 const orig = btn.innerText;
-                btn.innerText = 'Copied!';
+                btn.innerText = 'Copied';
                 setTimeout(() => { btn.innerText = orig; }, 2000);
             });
         }

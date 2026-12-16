@@ -125,8 +125,8 @@ $preparedAiKeys = array_map(static function (array $k): array {
         <?php if (empty($allKeys)): ?>
             <div class="py-12 text-center text-xs text-slate-500 bg-white rounded-xl border border-dashed border-slate-200 p-6">
                 <svg class="w-8 h-8 mx-auto text-slate-300 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"/></svg>
-                <p class="font-bold text-slate-700 text-sm">No AI keys configured yet</p>
-                <p class="text-slate-500 mt-1 max-w-sm mx-auto">Add your Google Gemini, Groq, or Custom API key to activate autonomous capabilities.</p>
+                <p class="font-bold text-slate-700 text-sm">No AI keys yet</p>
+                <p class="text-slate-500 mt-1 max-w-sm mx-auto">Add your Google Gemini, Groq, or Custom API key to activate replies.</p>
                 <div class="mt-4 flex items-center justify-center gap-2">
                     <button type="button" onclick="openAddAiKeyModal('gemini')" class="px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-sm cursor-pointer">
                         + Add Gemini Key
@@ -219,7 +219,7 @@ $preparedAiKeys = array_map(static function (array $k): array {
                                 <div class="action-dropdown hidden absolute left-0 right-0 z-40 mt-1.5 w-full rounded-xl bg-white border border-slate-200 shadow-lg py-1 focus:outline-none text-left">
                                     <button type="button" onclick="testAiKey(<?= $k['id'] ?>, '<?= e($k['provider']) ?>'); closeAllActionMenus();" id="btn-test-m-<?= $k['id'] ?>" class="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors cursor-pointer">
                                         <svg class="w-4 h-4 text-emerald-700 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                                        <span>Test Authentication</span>
+                                        <span>Test key</span>
                                     </button>
                                     <button type="button" onclick="toggleKeyActive(<?= $k['id'] ?>, <?= (int)$k['is_active'] === 1 ? 0 : 1 ?>); closeAllActionMenus();" class="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors cursor-pointer">
                                         <?php if ((int)$k['is_active'] === 1): ?>
@@ -263,11 +263,11 @@ $preparedAiKeys = array_map(static function (array $k): array {
                         </colgroup>
                         <thead class="bg-slate-50/80 text-meta uppercase font-bold text-slate-500 border-b border-slate-200 tracking-wider">
                             <tr>
-                                <th class="px-4 py-3">S.No</th>
+                                <th class="px-4 py-3">#</th>
                                 <th class="px-4 py-3">Name</th>
                                 <th class="px-4 py-3">Provider</th>
                                 <th class="px-4 py-3">Model</th>
-                                <th class="px-4 py-3 text-right" style="width: 110px;">Action</th>
+                                <th class="px-4 py-3 text-right" style="width: 110px;">Actions</th>
                             </tr>
                         </thead>
                         <tbody id="aiKeysTableBody" class="divide-y divide-slate-100 font-normal">
@@ -279,7 +279,7 @@ $preparedAiKeys = array_map(static function (array $k): array {
                                 $provLabel = $item['provLabel'];
                                 ?>
                                 <tr draggable="true" data-key-id="<?= (int) $k['id'] ?>" class="ai-key-row hover:bg-slate-50/60 transition-colors">
-                                    <!-- S.No (Draggable Priority Order) -->
+                                    <!-- # (Draggable Priority Order) -->
                                     <td class="px-4 py-3.5 align-middle whitespace-nowrap">
                                         <div class="flex items-center gap-1.5">
                                             <span class="ai-drag-handle cursor-grab active:cursor-grabbing text-slate-300 hover:text-slate-600 shrink-0 select-none" title="Drag to reorder">
@@ -301,7 +301,7 @@ $preparedAiKeys = array_map(static function (array $k): array {
                                                 <?php elseif ($k['status'] === 'rate_limited'): ?>
                                                     <span class="px-1 py-0.5 rounded text-[9px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 shrink-0">429</span>
                                                 <?php elseif ($k['status'] === 'error'): ?>
-                                                    <span class="px-1 py-0.5 rounded text-[9px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 shrink-0" title="<?= e($k['last_error'] ?? '') ?>">Err</span>
+                                                    <span class="px-1 py-0.5 rounded text-[9px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 shrink-0" title="<?= e($k['last_error'] ?? '') ?>">Error</span>
                                                 <?php else: ?>
                                                     <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" title="Active"></span>
                                                 <?php endif; ?>
@@ -343,7 +343,7 @@ $preparedAiKeys = array_map(static function (array $k): array {
                                             <div class="action-dropdown hidden absolute right-0 z-40 mt-1.5 w-48 origin-top-right rounded-xl bg-white border border-slate-200 shadow-lg py-1 focus:outline-none text-left">
                                                 <button type="button" onclick="testAiKey(<?= $k['id'] ?>, '<?= e($k['provider']) ?>'); closeAllActionMenus();" id="btn-test-<?= $k['id'] ?>" class="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors cursor-pointer">
                                                     <svg class="w-4 h-4 text-emerald-700 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                                                    <span>Test Authentication</span>
+                                                    <span>Test key</span>
                                                 </button>
                                                 <button type="button" onclick="toggleKeyActive(<?= $k['id'] ?>, <?= (int)$k['is_active'] === 1 ? 0 : 1 ?>); closeAllActionMenus();" class="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors cursor-pointer">
                                                     <?php if ((int)$k['is_active'] === 1): ?>
@@ -384,8 +384,8 @@ $preparedAiKeys = array_map(static function (array $k): array {
         <?php if (empty($smtpServers)): ?>
             <div class="py-12 text-center text-xs text-slate-500 bg-white rounded-xl border border-dashed border-slate-200 p-6">
                 <svg class="w-8 h-8 mx-auto text-slate-300 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
-                <p class="font-bold text-slate-700 text-sm">No SMTP mailers connected</p>
-                <p class="text-slate-500 mt-1 max-w-sm mx-auto">Connect Google Workspace, Brevo, SendGrid, or custom SMTP to enable autonomous email dispatching.</p>
+                <p class="font-bold text-slate-700 text-sm">No email account yet</p>
+                <p class="text-slate-500 mt-1 max-w-sm mx-auto">Connect Google Workspace, Brevo, SendGrid, or custom SMTP to enable sending email.</p>
                 <button type="button" onclick="openAddSmtpModal()" class="mt-4 px-3 py-1.5 text-xs font-semibold text-white bg-slate-600 hover:bg-slate-700 rounded-lg shadow-sm cursor-pointer inline-flex items-center gap-1.5">
                     + Add First SMTP Server
                 </button>
@@ -449,7 +449,7 @@ $preparedAiKeys = array_map(static function (array $k): array {
                                 <div class="action-dropdown hidden absolute left-0 right-0 z-40 mt-1.5 w-full rounded-xl bg-white border border-slate-200 shadow-lg py-1 focus:outline-none text-left">
                                     <button type="button" onclick="testSmtp(<?= $s['id'] ?>); closeAllActionMenus();" id="btn-test-smtp-m-<?= $s['id'] ?>" class="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors cursor-pointer">
                                         <svg class="w-4 h-4 text-slate-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                                        <span>Test Connection Handshake</span>
+                                        <span>Test connection</span>
                                     </button>
                                     <button type="button" onclick="promptSendTestEmail(<?= $s['id'] ?>, '<?= e($s['from_email']) ?>'); closeAllActionMenus();" class="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors cursor-pointer">
                                         <svg class="w-4 h-4 text-slate-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
@@ -493,17 +493,17 @@ $preparedAiKeys = array_map(static function (array $k): array {
                         </colgroup>
                         <thead class="bg-slate-50/80 text-meta uppercase font-bold text-slate-500 border-b border-slate-200 tracking-wider">
                             <tr>
-                                <th class="px-4 py-3">S.No</th>
+                                <th class="px-4 py-3">#</th>
                                 <th class="px-4 py-3">Name</th>
                                 <th class="px-4 py-3">Transport</th>
                                 <th class="px-4 py-3">Endpoint &amp; From</th>
-                                <th class="px-4 py-3 text-right" style="width: 110px;">Action</th>
+                                <th class="px-4 py-3 text-right" style="width: 110px;">Actions</th>
                             </tr>
                         </thead>
                         <tbody id="smtpTableBody" class="divide-y divide-slate-100 font-normal">
                             <?php foreach ($smtpServers as $idx => $s): ?>
                                 <tr draggable="true" data-smtp-id="<?= (int) $s['id'] ?>" class="smtp-row hover:bg-slate-50/60 transition-colors">
-                                    <!-- S.No (Draggable Priority Order) -->
+                                    <!-- # (Draggable Priority Order) -->
                                     <td class="px-4 py-3.5 align-middle whitespace-nowrap">
                                         <div class="flex items-center gap-1.5">
                                             <span class="cursor-grab active:cursor-grabbing text-slate-300 hover:text-slate-600 shrink-0 select-none" title="Drag to reorder">
@@ -523,9 +523,9 @@ $preparedAiKeys = array_map(static function (array $k): array {
                                                 <?php if ((int) $s['is_active'] === 0): ?>
                                                     <span class="w-1.5 h-1.5 rounded-full bg-slate-300 shrink-0" title="Paused"></span>
                                                 <?php elseif ($s['status'] === 'auth_failed'): ?>
-                                                    <span class="px-1 py-0.5 rounded text-[9px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 shrink-0" title="<?= e($s['last_error'] ?? '') ?>">Auth Err</span>
+                                                    <span class="px-1 py-0.5 rounded text-[9px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 shrink-0" title="<?= e($s['last_error'] ?? '') ?>">Auth error</span>
                                                 <?php elseif ($s['status'] === 'connection_failed'): ?>
-                                                    <span class="px-1 py-0.5 rounded text-[9px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 shrink-0" title="<?= e($s['last_error'] ?? '') ?>">Conn Err</span>
+                                                    <span class="px-1 py-0.5 rounded text-[9px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 shrink-0" title="<?= e($s['last_error'] ?? '') ?>">Connection error</span>
                                                 <?php else: ?>
                                                     <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" title="Active"></span>
                                                 <?php endif; ?>
@@ -573,7 +573,7 @@ $preparedAiKeys = array_map(static function (array $k): array {
                                             <div class="action-dropdown hidden absolute right-0 z-40 mt-1.5 w-52 origin-top-right rounded-xl bg-white border border-slate-200 shadow-lg py-1 focus:outline-none text-left">
                                                 <button type="button" onclick="testSmtp(<?= $s['id'] ?>); closeAllActionMenus();" id="btn-test-smtp-<?= $s['id'] ?>" class="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors cursor-pointer">
                                                     <svg class="w-4 h-4 text-slate-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                                                    <span>Test Connection Handshake</span>
+                                                    <span>Test connection</span>
                                                 </button>
                                                 <button type="button" onclick="promptSendTestEmail(<?= $s['id'] ?>, '<?= e($s['from_email']) ?>'); closeAllActionMenus();" class="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors cursor-pointer">
                                                     <svg class="w-4 h-4 text-slate-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>

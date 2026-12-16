@@ -29,11 +29,11 @@ declare(strict_types=1);
     <div class="flex items-center gap-2 shrink-0">
         <a href="<?= e(base_url('index.php?page=message')) ?>" class="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors inline-flex items-center gap-1.5">
             <i data-lucide="pen-line" class="w-3.5 h-3.5 text-slate-500"></i>
-            <span>Compose</span>
+            <span>New message</span>
         </a>
         <button type="button" id="refreshGroupsBtn" onclick="refreshGroupsList(true)" class="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md transition-colors inline-flex items-center gap-1.5 cursor-pointer">
             <i id="refreshSpinner" data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
-            <span>Sync</span>
+            <span>Refresh groups</span>
         </button>
     </div>
 </div>
@@ -42,9 +42,9 @@ declare(strict_types=1);
 <div id="groupsListContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 mb-6">
     <?php if (empty($groups)): ?>
         <div class="col-span-full bg-white rounded-xl border border-dashed border-slate-300 p-8 text-center" id="emptyGroupsPlaceholder">
-            <p class="text-body-sm font-semibold text-slate-900">No groups synced</p>
-            <p class="text-xs text-slate-500 mt-1 mb-4">Connect WhatsApp and sync to load your groups.</p>
-            <button type="button" onclick="refreshGroupsList(true)" class="px-4 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer">Sync Groups</button>
+            <p class="text-body-sm font-semibold text-slate-900">No groups yet</p>
+            <p class="text-xs text-slate-500 mt-1 mb-4">Connect WhatsApp, then refresh to load your groups.</p>
+            <button type="button" onclick="refreshGroupsList(true)" class="px-4 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer">Refresh groups</button>
         </div>
     <?php else: ?>
         <?php foreach ($groups as $grp):
@@ -75,13 +75,13 @@ declare(strict_types=1);
                             <h3 class="text-body-sm font-bold text-slate-900 truncate" title="<?= e($subject) ?>"><?= e($subject) ?></h3>
                             <div class="flex flex-wrap items-center gap-1.5 mt-1">
                                 <span class="px-1.5 py-0.5 rounded text-meta font-semibold bg-slate-100 text-slate-600">
-                                    <?= $members > 0 ? e((string) $members) . ' members' : 'Group' ?>
+                                    <?= $members > 0 ? e((string) $members) . ($members === 1 ? ' member' : ' members') : 'Group' ?>
                                 </span>
                                 <?php if ($isAdmin): ?>
                                     <span class="px-1.5 py-0.5 rounded text-meta font-bold bg-amber-50 text-amber-700 border border-amber-200">Admin</span>
                                 <?php endif; ?>
                                 <?php if ($isAnnounce): ?>
-                                    <span class="px-1.5 py-0.5 rounded text-meta font-medium bg-slate-50 text-slate-600">Announce</span>
+                                    <span class="px-1.5 py-0.5 rounded text-meta font-medium bg-slate-50 text-slate-600">Announcement-only</span>
                                 <?php endif; ?>
                             </div>
                         </div>
@@ -145,7 +145,7 @@ declare(strict_types=1);
 
         <div class="px-4 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2 shrink-0">
             <button type="button" onclick="closeQuickCodeModal()" class="px-3.5 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 rounded-lg transition-colors cursor-pointer">Close</button>
-            <a id="modalComposeLink" href="#" class="px-3.5 py-1.5 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors">Open in Composer</a>
+            <a id="modalComposeLink" href="#" class="px-3.5 py-1.5 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors">Message this group</a>
         </div>
     </div>
 </div>
@@ -257,7 +257,7 @@ function copyCurrentCodeSnippet(btn) {
     const code = document.getElementById('quickCodeSnippet').textContent;
     navigator.clipboard.writeText(code).then(() => {
         const orig = btn.innerHTML;
-        btn.innerHTML = '<span>Copied!</span>';
+        btn.innerHTML = '<span>Copied</span>';
         setTimeout(() => { btn.innerHTML = orig; }, 1500);
     });
 }
@@ -306,9 +306,9 @@ function renderGroupsDOM(groups) {
     if (!groups || groups.length === 0) {
         container.innerHTML = `
             <div class="col-span-full bg-white rounded-xl border border-dashed border-slate-300 p-8 text-center" id="emptyGroupsPlaceholder">
-                <p class="text-body-sm font-semibold text-slate-900">No groups synced</p>
-                <p class="text-xs text-slate-500 mt-1 mb-4">Connect WhatsApp and sync to load your groups.</p>
-                <button type="button" onclick="refreshGroupsList(true)" class="px-4 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer">Sync Groups</button>
+                <p class="text-body-sm font-semibold text-slate-900">No groups yet</p>
+                <p class="text-xs text-slate-500 mt-1 mb-4">Connect WhatsApp, then refresh to load your groups.</p>
+                <button type="button" onclick="refreshGroupsList(true)" class="px-4 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer">Refresh groups</button>
             </div>`;
         return;
     }
@@ -348,7 +348,7 @@ function renderGroupsDOM(groups) {
                                     ${members > 0 ? members + ' members' : 'Group'}
                                 </span>
                                 ${isAdmin ? '<span class="px-1.5 py-0.5 rounded text-meta font-bold bg-amber-50 text-amber-700 border border-amber-200">Admin</span>' : ''}
-                                ${isAnnounce ? '<span class="px-1.5 py-0.5 rounded text-meta font-medium bg-slate-50 text-slate-600">Announce</span>' : ''}
+                                ${isAnnounce ? '<span class="px-1.5 py-0.5 rounded text-meta font-medium bg-slate-50 text-slate-600">Announcement-only</span>' : ''}
                             </div>
                         </div>
                     </div>

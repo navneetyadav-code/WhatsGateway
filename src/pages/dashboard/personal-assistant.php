@@ -504,7 +504,7 @@ $currentProvider = (string) ($aiSettings['provider_priority'] ?? 'gemini');
             var label = document.getElementById('copyPromptBtnLabel');
             if (label) {
                 var oldText = label.textContent;
-                label.textContent = 'Copied!';
+                label.textContent = 'Copied';
                 setTimeout(function() { label.textContent = oldText; }, 2000);
             }
         });

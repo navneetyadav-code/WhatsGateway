@@ -128,7 +128,7 @@ $memoryEndpoint = public_url('api/memory.php');
                             <span class="font-bold text-slate-900 text-base sm:text-lg tracking-tight group-hover:text-brand-600 transition-colors">WhatsGateway</span>
                             <span class="inline-flex items-center px-2 py-0.5 rounded-full text-meta font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono">Docs</span>
                         </div>
-                        <span class="text-meta text-slate-500 font-medium hidden sm:block">Developer REST API & SDK Reference</span>
+                        <span class="text-meta text-slate-500 font-medium hidden sm:block">Developer REST API reference</span>
                     </div>
                 </a>
             </div>
@@ -151,7 +151,7 @@ $memoryEndpoint = public_url('api/memory.php');
                     </a>
                 <?php else: ?>
                     <a href="<?= e(base_url('register')) ?>" class="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 px-4 py-2 sm:py-2.5 rounded-xl transition-colors shadow-soft-sm hover:shadow-soft-md">
-                        <span>Get Started Free</span>
+                        <span>Get started</span>
                         <svg class="w-3.5 h-3.5 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
                     </a>
                 <?php endif; ?>
@@ -183,7 +183,7 @@ $memoryEndpoint = public_url('api/memory.php');
             <!-- Quick Filter Input (Pinned at Top of Sidebar) -->
             <div class="sticky top-0 bg-white pt-1 pb-3 z-10 mb-4 border-b border-slate-100">
                 <div class="relative">
-                <input id="doc-search" type="text" placeholder="Quick filter docs..." class="w-full text-xs px-3 py-2 pl-8 rounded-lg bg-slate-50 border border-slate-200 focus:bg-white focus:outline-none focus:ring-1 focus:ring-brand-500 focus:border-brand-500 placeholder-slate-400">
+                <input id="doc-search" type="text" placeholder="Search docs" class="w-full text-xs px-3 py-2 pl-8 rounded-lg bg-slate-50 border border-slate-200 focus:bg-white focus:outline-none focus:ring-1 focus:ring-brand-500 focus:border-brand-500 placeholder-slate-400">
                 <svg class="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
                 </div>
             </div>
@@ -1272,7 +1272,7 @@ func main() {
                             </tr>
                             <tr>
                                 <td class="p-3.5 font-mono font-bold text-rose-700">403 Forbidden</td>
-                                <td class="p-3.5 font-medium text-slate-900">IP Not Whitelisted</td>
+                                <td class="p-3.5 font-medium text-slate-900">IP not on the allowlist</td>
                                 <td class="p-3.5 font-mono text-xs">&mdash;</td>
                                 <td class="p-3.5">Your API Key has an IP restriction enabled that does not match your caller IP address.</td>
                             </tr>
@@ -1420,7 +1420,7 @@ func main() {
                     const textToCopy = targetEl.innerText || targetEl.textContent;
                     navigator.clipboard.writeText(textToCopy).then(() => {
                         const originalText = this.innerText;
-                        this.innerText = 'Copied!';
+                        this.innerText = 'Copied';
                         this.classList.add('text-emerald-800', 'font-bold');
                         setTimeout(() => {
                             this.innerText = originalText;

@@ -23,7 +23,7 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
             <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Connectors</h1>
-            <p class="text-body-sm text-slate-500 mt-0.5 font-medium">Connect your personal apps with encrypted OAuth tokens for Personal Assistant workflows.</p>
+            <p class="text-body-sm text-slate-500 mt-0.5 font-medium">Connect Gmail and other apps so your assistant can use them.</p>
         </div>
     </div>
 
@@ -63,7 +63,7 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
                             <?php elseif ($isConnected): ?>
                                 Connected to your Google account.
                             <?php else: ?>
-                                Connect your Gmail so your assistant can search, read, summarize emails, and send replies with draft confirmation.
+                                Let your assistant read and search your mail. It asks before sending anything.
                             <?php endif; ?>
                         </p>
                         <p class="text-xs text-slate-500 mt-1.5">Can: search &amp; read email, draft replies, send only with your approval. Tokens are encrypted at rest.</p>
@@ -201,9 +201,9 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
         <?php
         // Reusable connector catalog: add future connectors here, same card layout.
         $comingSoonConnectors = [
-            ['name' => 'Google Calendar', 'desc' => 'View upcoming meetings, check availability, and get daily schedule briefs from your Google account.', 'tile' => 'bg-blue-50 border-blue-100', 'icon' => '<svg class="w-7 h-7" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="3" fill="#4285F4"/><rect x="5" y="9" width="14" height="10" rx="1.5" fill="#FFFFFF"/><text x="12" y="16.5" text-anchor="middle" font-size="7" font-weight="700" fill="#1A73E8">31</text></svg>'],
-            ['name' => 'Google Drive', 'desc' => 'Smart attachment filing and document lookup inside your Google Drive.', 'tile' => 'bg-slate-50 border-slate-200', 'icon' => '<svg class="w-7 h-7" viewBox="0 0 24 24" aria-hidden="true"><path fill="#0F9D58" d="M8.5 4h7l5 8.5h-7z"/><path fill="#4285F4" d="M3.5 12.5L8.5 4l3.5 6-5 8.5z"/><path fill="#F4B400" d="M7 18.5l3.5-6h10l-3.5 6z"/></svg>'],
-            ['name' => 'Microsoft Outlook', 'desc' => 'Connect Outlook mail and calendar for unified personal assistant summaries.', 'tile' => 'bg-sky-50 border-sky-100', 'icon' => '<svg class="w-7 h-7" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="5" width="12" height="14" rx="2" fill="#0078D4"/><rect x="3" y="7" width="10" height="10" rx="1.5" fill="#0364B8"/><text x="8" y="15" text-anchor="middle" font-size="8" font-weight="700" fill="#FFFFFF">O</text></svg>'],
+            ['name' => 'Google Calendar', 'desc' => 'See your meetings and get a morning summary.', 'tile' => 'bg-blue-50 border-blue-100', 'icon' => '<svg class="w-7 h-7" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="3" fill="#4285F4"/><rect x="5" y="9" width="14" height="10" rx="1.5" fill="#FFFFFF"/><text x="12" y="16.5" text-anchor="middle" font-size="7" font-weight="700" fill="#1A73E8">31</text></svg>'],
+            ['name' => 'Google Drive', 'desc' => 'Find and file attachments in Drive.', 'tile' => 'bg-slate-50 border-slate-200', 'icon' => '<svg class="w-7 h-7" viewBox="0 0 24 24" aria-hidden="true"><path fill="#0F9D58" d="M8.5 4h7l5 8.5h-7z"/><path fill="#4285F4" d="M3.5 12.5L8.5 4l3.5 6-5 8.5z"/><path fill="#F4B400" d="M7 18.5l3.5-6h10l-3.5 6z"/></svg>'],
+            ['name' => 'Microsoft Outlook', 'desc' => 'Mail and calendar from Outlook.', 'tile' => 'bg-sky-50 border-sky-100', 'icon' => '<svg class="w-7 h-7" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="5" width="12" height="14" rx="2" fill="#0078D4"/><rect x="3" y="7" width="10" height="10" rx="1.5" fill="#0364B8"/><text x="8" y="15" text-anchor="middle" font-size="8" font-weight="700" fill="#FFFFFF">O</text></svg>'],
         ];
         ?>
         <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -320,7 +320,7 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
         } else if (c.connected) {
             summaryEl.textContent = 'Connected to your Google account.';
         } else {
-            summaryEl.textContent = 'Connect your Gmail so your assistant can search, read, summarize emails, and send replies with draft confirmation.';
+            summaryEl.textContent = 'Let your assistant read and search your mail. It asks before sending anything.';
         }
 
         toolsSection?.classList.toggle('hidden', !c.connected);

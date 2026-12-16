@@ -155,9 +155,9 @@ $activityPageUrl = static function (int $p) use ($activityStatusFilter, $activit
             </div>
             <div class="flex items-center gap-1.5">
                 <?php if ($activityPage > 1): ?>
-                    <a href="<?= e($activityPageUrl($activityPage - 1)) ?>" class="px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors">Prev</a>
+                    <a href="<?= e($activityPageUrl($activityPage - 1)) ?>" class="px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors">Previous</a>
                 <?php else: ?>
-                    <button disabled class="px-2.5 py-1 text-xs font-medium text-slate-500 bg-slate-100 border border-slate-200 rounded-md cursor-not-allowed">Prev</button>
+                    <button disabled class="px-2.5 py-1 text-xs font-medium text-slate-500 bg-slate-100 border border-slate-200 rounded-md cursor-not-allowed">Previous</button>
                 <?php endif; ?>
                 <span class="px-2 text-xs font-medium text-slate-700 font-mono tabular-nums"><?= $activityPage ?> / <?= $activityTotalPages ?></span>
                 <?php if ($activityPage < $activityTotalPages): ?>

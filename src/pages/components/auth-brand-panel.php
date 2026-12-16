@@ -28,12 +28,12 @@ $supportEmail = (string) (app_config('app.support_email') ?: 'info.assistgroupof
 
         <!-- Middle Content -->
         <div class="relative z-10 my-auto py-4">
-            <h1 class="text-3xl xl:text-4xl font-bold text-white leading-tight mb-3 xl:mb-4 tracking-tight">Connect.<br>Automate.<br>Grow.</h1>
+            <h1 class="text-3xl xl:text-4xl font-bold text-white leading-tight mb-3 xl:mb-4 tracking-tight">Your WhatsApp.<br>Your server.<br>Your rules.</h1>
             <p class="text-white/80 text-xs xl:text-sm leading-relaxed max-w-sm mb-6 xl:mb-8">
                 Independent open-source WhatsApp automation gateway powered by Baileys. Self-hosted, lightweight, and customizable.
             </p>
             <ul class="space-y-3">
-                <?php foreach (['High-volume message delivery', 'Automated workflows & routing', 'Secure E2E encryption'] as $featureText): ?>
+                <?php foreach (['Paced sending with limits you set', 'AI replies with your approval', 'Your data stays on your server'] as $featureText): ?>
                     <li class="flex items-center gap-3 text-sm font-medium text-white/90">
                         <div class="w-5 h-5 rounded-full bg-brand-wa_light/20 flex items-center justify-center text-brand-wa_light border border-brand-wa_light/30">
                             <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path></svg>
@@ -46,7 +46,7 @@ $supportEmail = (string) (app_config('app.support_email') ?: 'info.assistgroupof
 
         <!-- Bottom Footer -->
         <div class="relative z-10 text-xs text-white/70 font-medium space-y-1">
-            <div>Made with open source &bull; <a href="<?= e($repoUrl) ?>" target="_blank" rel="noopener noreferrer" class="text-white hover:underline font-semibold"><?= e($authorName) ?></a></div>
+            <div>Open source &bull; <a href="<?= e($repoUrl) ?>" target="_blank" rel="noopener noreferrer" class="text-white hover:underline font-semibold"><?= e($authorName) ?></a></div>
             <div class="text-meta text-white/60">Support / Inquiries: <a href="mailto:<?= e($supportEmail) ?>" class="text-white/80 hover:underline"><?= e($supportEmail) ?></a></div>
             <div class="text-meta text-white/40 pt-1">Independent open-source project. Not affiliated with or endorsed by Meta or WhatsApp Inc.</div>
         </div>

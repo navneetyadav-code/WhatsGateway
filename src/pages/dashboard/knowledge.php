@@ -7,14 +7,14 @@
                 <span class="px-2 py-0.5 rounded text-meta font-bold bg-emerald-50 text-emerald-800 border border-emerald-200/80">
                     Zero-Cloud RAG
                 </span>
-                <span class="text-xs text-slate-500 font-mono">BM25 Hybrid Retrieval</span>
+                <span class="text-xs text-slate-500 font-mono">Searchable</span>
             </div>
             <h1 class="text-xl font-bold text-slate-900 tracking-tight">Knowledge base</h1>
-            <p class="text-xs text-slate-500 mt-0.5">Verified company knowledge chunks used by the Business Support Bot to answer customer inquiries with 100% factual accuracy.</p>
+            <p class="text-xs text-slate-500 mt-0.5">Facts the support bot can use when answering. It should stick to these, so check its answers.</p>
         </div>
         <div class="flex items-center gap-2">
             <button type="button" onclick="openAddChunkModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold bg-emerald-700 hover:bg-emerald-800 text-white shadow-sm transition active:scale-[0.98]">
-                <span>+ Add Document Chunk</span>
+                <span>+ Add article</span>
             </button>
         </div>
     </div>
@@ -23,7 +23,7 @@
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
         <div class="bg-white rounded-xl border border-slate-200/80 p-4 shadow-subtle flex items-center justify-between">
             <div>
-                <p class="text-meta font-semibold text-slate-500">Indexed Documents</p>
+                <p class="text-meta font-semibold text-slate-500">Articles</p>
                 <p class="text-2xl font-bold text-slate-900 font-mono mt-0.5"><?= $totalChunks ?></p>
             </div>
             <div class="w-10 h-10 rounded-lg bg-emerald-50 border border-emerald-200/60 flex items-center justify-center text-emerald-700 text-lg">
@@ -43,7 +43,7 @@
 
         <div class="bg-white rounded-xl border border-slate-200/80 p-4 shadow-subtle flex items-center justify-between">
             <div>
-                <p class="text-meta font-semibold text-slate-500">Avg Chunk Size</p>
+                <p class="text-meta font-semibold text-slate-500">Avg article size</p>
                 <p class="text-2xl font-bold text-slate-900 font-mono mt-0.5"><?= number_format($avgChars) ?> <span class="text-xs font-sans text-slate-500 font-normal">chars</span></p>
             </div>
             <div class="w-10 h-10 rounded-lg bg-amber-50 border border-amber-200/60 flex items-center justify-center text-amber-700 text-lg">

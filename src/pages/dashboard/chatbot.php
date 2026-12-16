@@ -31,7 +31,7 @@ $activeMode = $aiSettings['agent_mode'] ?? 'support';
         <div class="flex items-center gap-3">
             <div>
                 <h1 class="text-base sm:text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
-                    <span>AI Assistant Studio</span>
+                    <span>AI assistant</span>
                     <?php if ($deviceConnected): ?>
                         <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-meta font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                             <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
@@ -78,7 +78,7 @@ $activeMode = $aiSettings['agent_mode'] ?? 'support';
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z"/></svg>
                             </span>
                             <div>
-                                <h3 class="text-xs font-bold text-slate-800">Engine Status</h3>
+                                <h3 class="text-xs font-bold text-slate-800">Status</h3>
                                 <span id="masterStatusBadge" class="text-meta font-semibold <?= !empty($aiSettings['enabled']) ? 'text-emerald-700' : 'text-slate-500' ?>">
                                     <?= !empty($aiSettings['enabled']) ? 'Active & Ready' : 'Paused' ?>
                                 </span>
@@ -113,7 +113,7 @@ $activeMode = $aiSettings['agent_mode'] ?? 'support';
                     <!-- Mode Modifiers: Salute, Feedback & Always-on -->
                     <div class="space-y-2 pt-1">
                         <div>
-                            <label class="block text-meta font-semibold text-slate-700 mb-1">Owner Name / Salute</label>
+                            <label class="block text-meta font-semibold text-slate-700 mb-1">Your name</label>
                             <input type="text" id="ownerNameInput" name="owner_name" value="<?= e($aiSettings['owner_name'] ?? ($user['name'] ?? 'Boss')) ?>" placeholder="e.g. <?= e($user['name'] ?? 'Boss') ?>" class="w-full text-xs px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-colors">
                         </div>
 
@@ -140,7 +140,7 @@ $activeMode = $aiSettings['agent_mode'] ?? 'support';
                 <!-- Card 2: Priority Failover Cascade -->
                 <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-2.5">
                     <div class="flex items-center justify-between">
-                        <h3 class="text-xs font-bold text-slate-800">Priority Failover</h3>
+                        <h3 class="text-xs font-bold text-slate-800">If a model fails, try next</h3>
                         <span id="cascadeSummaryPill" class="text-meta font-medium text-slate-500 bg-slate-50 px-2 py-0.5 rounded border border-slate-200">
                             <?= $pNames[$pOrder[0]] ?> → <?= $pNames[$pOrder[1]] ?> → <?= $pNames[$pOrder[2]] ?>
                         </span>
@@ -199,7 +199,7 @@ $activeMode = $aiSettings['agent_mode'] ?? 'support';
 
                 <!-- Card 3: Parameters (Temperature, Max Output, Autonomous) -->
                 <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-3">
-                    <h3 class="text-xs font-bold text-slate-800">Generation Controls</h3>
+                    <h3 class="text-xs font-bold text-slate-800">Reply style</h3>
                     
                     <div class="grid grid-cols-2 gap-3 items-center">
                         <!-- Temperature -->
@@ -222,7 +222,7 @@ $activeMode = $aiSettings['agent_mode'] ?? 'support';
                     <label class="flex items-center justify-between p-2.5 rounded-lg bg-emerald-50/50 border border-emerald-200/80 cursor-pointer">
                         <div class="flex items-center gap-2">
                             <svg class="w-4 h-4 text-emerald-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                            <span class="text-xs font-bold text-slate-900">Enable Autonomous Replies</span>
+                            <span class="text-xs font-bold text-slate-900">Reply automatically</span>
                         </div>
                         <input type="checkbox" name="auto_reply_enabled" value="1" <?= (int) ($aiSettings['auto_reply_enabled'] ?? 1) === 1 ? 'checked' : '' ?> class="w-4 h-4 rounded text-emerald-700 focus:ring-emerald-500">
                     </label>
