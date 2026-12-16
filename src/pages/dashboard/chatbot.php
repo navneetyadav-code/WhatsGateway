@@ -231,7 +231,7 @@ $activeMode = $aiSettings['agent_mode'] ?? 'support';
             </div>
 
             <!-- Right Column: System Prompt & AI Rewrite (7 cols) -->
-            <div class="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex flex-col space-y-3 min-h-[580px]">
+            <div class="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex flex-col space-y-3 lg:min-h-[580px]">
                 
                 <!-- Prompt Toolbar -->
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100">
@@ -273,7 +273,7 @@ $activeMode = $aiSettings['agent_mode'] ?? 'support';
 
                 <!-- Prompt Textarea -->
                 <div class="flex-1 flex flex-col">
-                    <textarea id="systemPromptTextarea" name="system_prompt" required class="w-full flex-1 min-h-[380px] text-xs font-mono px-3.5 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 resize-y leading-relaxed bg-slate-50/50 hover:bg-white focus:bg-white transition-colors text-slate-800"><?= e($aiSettings['system_prompt'] ?? '') ?></textarea>
+                    <textarea id="systemPromptTextarea" name="system_prompt" required class="w-full flex-1 min-h-[240px] lg:min-h-[380px] text-xs font-mono px-3.5 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 resize-y leading-relaxed bg-slate-50/50 hover:bg-white focus:bg-white transition-colors text-slate-800"><?= e($aiSettings['system_prompt'] ?? '') ?></textarea>
                 </div>
 
                 <!-- Submit Action in Panel Footer -->

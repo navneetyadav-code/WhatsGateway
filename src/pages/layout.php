@@ -71,7 +71,7 @@ $isSupportMode = $ctx['isSupportMode'];
     </script>
     
     <!-- Old CSS for backward compatibility of non-dashboard pages -->
-    <link rel="stylesheet" href="<?= e(base_url('assets/app.css')) ?>?v=<?= time() ?>">
+    <link rel="stylesheet" href="<?= e(base_url('assets/app.css')) ?>?v=<?= @filemtime(dirname(__DIR__, 2) . '/public/assets/app.css') ?: 1 ?>">
     
     <?php if ($isAuthed): ?>
     <!-- Premium Fonts: Plus Jakarta Sans (Interface) & JetBrains Mono (Technical Data) -->
@@ -688,7 +688,7 @@ $isSupportMode = $ctx['isSupportMode'];
             window.refreshLucideIcons();
         }
     </script>
-    <script src="<?= e(base_url('assets/global-alerts.js')) ?>?v=<?= time() ?>"></script>
+    <script src="<?= e(base_url('assets/global-alerts.js')) ?>?v=<?= @filemtime(dirname(__DIR__, 2) . '/public/assets/global-alerts.js') ?: 1 ?>"></script>
 <?php elseif ($isPublicDocs): ?>
     <main class="public-doc-shell">
         <div class="public-doc-topbar">

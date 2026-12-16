@@ -305,7 +305,7 @@ function renderGroupsDOM(groups) {
 
     if (!groups || groups.length === 0) {
         container.innerHTML = `
-            <div class="col-span-full bg-white rounded-xl border border-dashed border-slate-300 p-8 text-center" id="emptyGroupsPlaceholder">
+            <div class="col-span-full bg-white rounded-xl border border-dashed border-slate-300 p-8 text-center">
                 <p class="text-body-sm font-semibold text-slate-900">No groups yet</p>
                 <p class="text-xs text-slate-500 mt-1 mb-4">Connect WhatsApp, then refresh to load your groups.</p>
                 <button type="button" onclick="refreshGroupsList(true)" class="px-4 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer">Refresh groups</button>

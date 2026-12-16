@@ -66,7 +66,7 @@ declare(strict_types=1);
                     <span id="unreadFilterBadge" class="hidden text-[9px] font-mono px-1.5 py-0.5 rounded-full font-bold"></span>
                 </button>
                 <button type="button" data-filter="bot" class="chat-filter-btn px-2.5 py-1 rounded-md hover:bg-slate-200/70 text-slate-600 transition-colors font-semibold shrink-0 flex items-center gap-1" title="Conversations where the bot is actively chatting or solving queries">
-                    <span>🤖 Bot</span>
+                    <span>Bot</span>
                     <span id="botFilterBadge" class="text-[9px] font-mono text-slate-500 font-medium"></span>
                 </button>
                 <button type="button" data-filter="closed" class="chat-filter-btn px-2.5 py-1 rounded-md hover:bg-slate-200/70 text-slate-600 transition-colors font-semibold shrink-0 flex items-center gap-1" title="All closed and resolved conversations">
@@ -111,12 +111,12 @@ declare(strict_types=1);
                     <div id="chatActiveAvatar" class="w-9 h-9 rounded-full bg-slate-900 text-white font-bold text-xs flex items-center justify-center font-mono shrink-0 shadow-sm">WA</div>
                     <div class="min-w-0">
                         <div class="flex items-center gap-2">
-                            <h2 id="chatActiveName" class="text-xs font-bold text-slate-900 truncate">Recipient</h2>
+                            <h2 id="chatActiveName" class="text-xs font-bold text-slate-900 truncate"></h2>
                             <span id="chatActiveBotBadge" class="px-1.5 py-0.5 rounded text-meta font-bold font-mono"></span>
-                            <span id="chatActiveEscalatedBadge" class="hidden px-1.5 py-0.5 rounded text-meta font-bold bg-rose-100 text-rose-800 border border-rose-300 animate-pulse">🚨 ESCALATED</span>
+                            <span id="chatActiveEscalatedBadge" class="hidden px-1.5 py-0.5 rounded text-meta font-bold bg-rose-100 text-rose-800 border border-rose-300 animate-pulse">Needs a human</span>
                             <span id="chatActiveSessionBadge" class="hidden px-1.5 py-0.5 rounded text-meta font-mono font-bold bg-slate-100 text-slate-600 border border-slate-200" title="Active Ticket / Session ID"></span>
                         </div>
-                        <p id="chatActivePhone" class="text-meta text-slate-500 font-mono font-medium truncate">+91 00000 00000</p>
+                        <p id="chatActivePhone" class="text-meta text-slate-500 font-mono font-medium truncate"></p>
                     </div>
                 </div>
 

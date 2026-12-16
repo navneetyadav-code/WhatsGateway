@@ -71,12 +71,12 @@ $activityPageUrl = static function (int $p) use ($activityStatusFilter, $activit
     <!-- Filters -->
     <form method="get" action="<?= e(base_url('index.php')) ?>" class="flex flex-wrap items-center gap-2 mb-4">
         <input type="hidden" name="page" value="bot-activity">
-        <select name="status" class="px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900">
+        <select name="status" aria-label="Filter by status" class="px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900">
             <option value="all" <?= $activityStatusFilter === 'all' ? 'selected' : '' ?>>All statuses</option>
             <option value="ok" <?= $activityStatusFilter === 'ok' ? 'selected' : '' ?>>OK</option>
             <option value="error" <?= $activityStatusFilter === 'error' ? 'selected' : '' ?>>Errors only</option>
         </select>
-        <select name="event" class="px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900">
+        <select name="event" aria-label="Filter by event" class="px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900">
             <option value="all" <?= $activityEventFilter === 'all' ? 'selected' : '' ?>>All events</option>
             <?php foreach ($activityEventTypes as $eventType): ?>
                 <option value="<?= e($eventType) ?>" <?= $activityEventFilter === $eventType ? 'selected' : '' ?>><?= e($activityEventLabels[$eventType] ?? $eventType) ?></option>
@@ -92,7 +92,7 @@ $activityPageUrl = static function (int $p) use ($activityStatusFilter, $activit
     <!-- Activity Table -->
     <section class="bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden mb-8">
         <div class="overflow-x-auto">
-            <table class="w-full table-fixed text-left border-collapse">
+            <table class="w-full min-w-[640px] table-fixed text-left border-collapse">
                 <thead>
                     <tr class="bg-slate-50/70 text-meta font-semibold text-slate-500 uppercase tracking-wider border-b border-slate-100">
                         <th class="px-5 py-3 font-semibold w-40">Time</th>
