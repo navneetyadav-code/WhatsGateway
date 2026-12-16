@@ -31,14 +31,14 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
         <?php foreach (['all'=>'All','connected'=>'Connected','coming-soon'=>'Coming soon'] as $fKey=>$fLabel): ?>
         <button type="button" data-connector-filter="<?= $fKey ?>" aria-pressed="<?= $fKey==='all'?'true':'false' ?>" class="connector-filter px-3.5 py-1.5 text-[12px] font-semibold rounded-lg border transition-all btn-tactile touch-manipulation cursor-pointer <?= $fKey==='all'?'bg-slate-900 text-white border-slate-900':'bg-white text-slate-600 border-slate-200 hover:bg-slate-50' ?>"><?= $fLabel ?></button>
         <?php endforeach; ?>
-        <span class="ml-auto text-[12px] font-medium text-slate-500"><?= $isConnected ? '1' : '0' ?> connected &middot; 3 coming soon</span>
+        <span id="connectorCount" class="ml-auto text-[12px] font-medium text-slate-500"><?= $isConnected ? '1' : '0' ?> connected &middot; 3 coming soon</span>
     </div>
-    <div id="connectorFeedback" class="hidden rounded-xl border px-4 py-3 text-sm font-medium"></div>
+    <div id="connectorFeedback" role="status" aria-live="polite" class="hidden rounded-xl border px-4 py-3 text-sm font-medium"></div>
 
     <!-- Responsive Connectors Grid (full-width on mobile, multi-column on desktop) -->
     <div class="grid grid-cols-1 gap-4">
         <!-- Gmail (Google) Card -->
-        <div data-connector-card="connected" class="bg-white rounded-xl border <?= $isConnected ? 'border-emerald-200 ring-1 ring-emerald-100' : 'border-slate-200/80' ?> shadow-card overflow-hidden flex flex-col">
+        <div id="gmailConnectorCard" data-connector-card="<?= $isConnected ? 'connected' : 'available' ?>" class="bg-white rounded-xl border <?= $isConnected ? 'border-emerald-200 ring-1 ring-emerald-100' : 'border-slate-200/80' ?> shadow-card overflow-hidden flex flex-col">
             <div class="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
                 <div class="flex items-start gap-4">
                     <!-- Official-style Gmail SVG Logo -->
@@ -72,12 +72,12 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
 
                 <div class="flex items-center gap-2 shrink-0 flex-wrap">
                     <a id="googleConnectBtn" data-configured="<?= $isConfigured ? '1' : '0' ?>"
-                       href="/api/connectors/google-connect.php"
+                       href="<?= e(base_url('api/connectors/google-connect.php')) ?>"
                        class="<?= !$isConnected ? 'inline-flex' : 'hidden' ?> items-center justify-center px-4 py-2 rounded-lg text-sm font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition-colors shadow-card">
                         Connect
                     </a>
                     <a id="googleReconnectBtn"
-                       href="/api/connectors/google-connect.php"
+                       href="<?= e(base_url('api/connectors/google-connect.php')) ?>"
                        class="<?= ($isConnected || in_array($status, ['expired', 'revoked', 'error'], true)) && $isConfigured ? 'inline-flex' : 'hidden' ?> items-center justify-center px-3.5 py-2 rounded-lg text-sm font-medium border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors">
                         Reconnect
                     </a>
@@ -85,19 +85,6 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
                             type="button"
                             class="<?= $isConnected ? 'inline-flex' : 'hidden' ?> items-center justify-center px-3.5 py-2 rounded-lg text-sm font-medium border border-rose-200 text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer">
                         Disconnect
-                    </button>
-                </div>
-            </div>
-
-            <!-- Inline Disconnect Confirmation -->
-            <div id="googleDisconnectConfirm" class="hidden px-4 sm:px-5 py-3.5 bg-rose-50/70 border-t border-rose-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <p class="text-sm text-rose-800">Revoke Google access and remove stored OAuth tokens?</p>
-                <div class="flex items-center gap-2 shrink-0">
-                    <button id="googleConfirmDisconnectBtn" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 text-white hover:bg-rose-700 cursor-pointer">
-                        Confirm Disconnect
-                    </button>
-                    <button id="googleCancelDisconnectBtn" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer">
-                        Cancel
                     </button>
                 </div>
             </div>
@@ -295,9 +282,7 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
     const connectBtn = document.getElementById('googleConnectBtn');
     const reconnectBtn = document.getElementById('googleReconnectBtn');
     const disconnectBtn = document.getElementById('googleDisconnectBtn');
-    const disconnectConfirm = document.getElementById('googleDisconnectConfirm');
-    const confirmDisconnectBtn = document.getElementById('googleConfirmDisconnectBtn');
-    const cancelDisconnectBtn = document.getElementById('googleCancelDisconnectBtn');
+    const apiUrl = (p) => (window.WGCore && typeof window.WGCore.url === 'function') ? window.WGCore.url(p) : '/' + p;
     const configForm = document.getElementById('googleOAuthConfigForm');
     const setupDetails = document.getElementById('googleSetupDetails');
     const copyBtn = document.getElementById('copyRedirectUriBtn');
@@ -323,7 +308,11 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
     function applyState(c) {
         if (!c) return;
         const [label, cls] = badgeStyles[c.status] || badgeStyles.not_configured;
-        badgeEl.textContent = label;
+        badgeEl.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-current mr-1.5" aria-hidden="true"></span>' + label;
+        const gmailCard = document.getElementById('gmailConnectorCard');
+        if (gmailCard) gmailCard.setAttribute('data-connector-card', c.connected ? 'connected' : 'available');
+        const countEl = document.getElementById('connectorCount');
+        if (countEl) countEl.textContent = (c.connected ? '1' : '0') + ' connected \u00b7 3 coming soon';
         badgeEl.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ' + cls;
 
         if (c.connected && c.connected_email) {
@@ -362,7 +351,7 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
         const clientId = document.getElementById('googleClientId').value.trim();
         const clientSecret = document.getElementById('googleClientSecret').value.trim();
         try {
-            const res = await fetch('/api/connectors/google-config.php', {
+            const res = await fetch(apiUrl('api/connectors/google-config.php'), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
                 body: JSON.stringify({ client_id: clientId, client_secret: clientSecret })
@@ -380,21 +369,19 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
         }
     });
 
-    disconnectBtn?.addEventListener('click', () => {
-        disconnectConfirm.classList.remove('hidden');
-    });
-    cancelDisconnectBtn?.addEventListener('click', () => {
-        disconnectConfirm.classList.add('hidden');
-    });
-    confirmDisconnectBtn?.addEventListener('click', async () => {
+    let disconnectInFlight = false;
+    async function doDisconnect() {
+        if (disconnectInFlight) return;
+        disconnectInFlight = true;
+        const modalBtn = document.getElementById('modalConfirmDisconnectBtn');
+        if (modalBtn) modalBtn.disabled = true;
         try {
-            const res = await fetch('/api/connectors/google-disconnect.php', {
+            const res = await fetch(apiUrl('api/connectors/google-disconnect.php'), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
                 body: JSON.stringify({})
             });
             const data = await res.json();
-            disconnectConfirm.classList.add('hidden');
             if (!res.ok || !data.ok) {
                 showFeedback(false, data.error || 'Failed to disconnect Google account.');
                 return;
@@ -403,16 +390,21 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
             showFeedback(true, 'Google account disconnected and tokens removed.');
         } catch {
             showFeedback(false, 'Network error while disconnecting Google account.');
+        } finally {
+            disconnectInFlight = false;
+            if (modalBtn) modalBtn.disabled = false;
         }
-    });
+    }
 
     document.querySelectorAll('.gmail-tool-toggle').forEach((btn) => {
         btn.addEventListener('click', async () => {
+            if (btn.disabled) return;
+            btn.disabled = true;
             const slug = btn.getAttribute('data-tool-toggle');
             const wasEnabled = btn.getAttribute('aria-checked') === 'true';
             const nextEnabled = !wasEnabled;
             try {
-                const res = await fetch('/api/tools/system-toggle.php', {
+                const res = await fetch(apiUrl('api/tools/system-toggle.php'), {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
                     body: JSON.stringify({ tool_slug: slug, enabled: nextEnabled })
@@ -425,13 +417,14 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
                 btn.setAttribute('aria-checked', nextEnabled ? 'true' : 'false');
                 btn.classList.toggle('bg-emerald-600', nextEnabled);
                 btn.classList.toggle('bg-slate-300', !nextEnabled);
-                btn.classList.toggle('', !nextEnabled);
                 const knob = btn.querySelector('span');
                 knob?.classList.toggle('translate-x-5', nextEnabled);
                 knob?.classList.toggle('translate-x-0', !nextEnabled);
                 showFeedback(true, 'Tool setting updated.');
             } catch {
                 showFeedback(false, 'Network error while updating tool setting.');
+            } finally {
+                btn.disabled = false;
             }
         });
     });
@@ -463,9 +456,9 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
         const w = 520, h = 640;
         const left = Math.max(0, (window.screen.width - w) / 2);
         const top = Math.max(0, (window.screen.height - h) / 2);
-        oauthPopup = window.open('/api/connectors/google-connect.php?popup=1', 'wg-google-oauth',
+        oauthPopup = window.open(apiUrl('api/connectors/google-connect.php?popup=1'), 'wg-google-oauth',
             `width=${w},height=${h},left=${left},top=${top},menubar=no,toolbar=no,location=yes,status=no`);
-        if (!oauthPopup) { window.location.href = '/api/connectors/google-connect.php'; return; }
+        if (!oauthPopup) { window.location.href = apiUrl('api/connectors/google-connect.php'); return; }
         oauthPopup.focus();
         showFeedback(true, 'Complete Google sign-in in the popup window.');
     }
@@ -491,7 +484,7 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
         const saveBtn = document.getElementById('modalSaveBtn');
         saveBtn.disabled = true; saveBtn.textContent = 'Saving…';
         try {
-            const res = await fetch('/api/connectors/google-config.php', {
+            const res = await fetch(apiUrl('api/connectors/google-config.php'), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
                 body: JSON.stringify({ client_id: document.getElementById('modalClientId').value.trim(), client_secret: document.getElementById('modalClientSecret').value.trim() })
@@ -511,7 +504,7 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
     document.querySelectorAll('[data-close-disconnect]').forEach((el) => el.addEventListener('click', () => disconnectModal.classList.add('hidden')));
     document.getElementById('modalConfirmDisconnectBtn')?.addEventListener('click', () => {
         disconnectModal.classList.add('hidden');
-        confirmDisconnectBtn?.click();
+        doDisconnect();
     });
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') { setupModal.classList.add('hidden'); disconnectModal.classList.add('hidden'); }
