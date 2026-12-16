@@ -468,9 +468,10 @@
         // Unlock audio context on user gesture
         initAudioContext();
 
-        // Switch panels
+        // Switch panels (on mobile this swaps list -> chat pane, see app.css)
         dom.noChatSelected.classList.add('hidden');
         dom.activeChatWrapper.classList.remove('hidden');
+        document.getElementById('liveChatShell')?.classList.add('chat-open');
 
         // Find conversation details
         const conv = state.conversations.find(c => c.phone === normalized);
@@ -940,6 +941,9 @@
 
     // Attachment handlers
     dom.btnAttachFile.addEventListener('click', () => dom.chatFileInput.click());
+    document.getElementById('btnBackToChats')?.addEventListener('click', () => {
+        document.getElementById('liveChatShell')?.classList.remove('chat-open');
+    });
     dom.chatFileInput.addEventListener('change', handleFileSelected);
     dom.btnRemoveAttachment.addEventListener('click', clearAttachment);
 

@@ -9,12 +9,13 @@ declare(strict_types=1);
 ?>
 
 <!-- Main Live Chat Studio Viewport Card (Fixed Full Height, No Outer Scroll) -->
-<div class="bg-white rounded-xl border border-slate-200/90 shadow-sm overflow-hidden h-full min-h-0 flex flex-1">
+<h1 class="sr-only">Live chat</h1>
+<div id="liveChatShell" class="bg-white rounded-xl border border-slate-200/90 shadow-sm overflow-hidden h-full min-h-0 flex flex-1">
     
     <!-- ========================================== -->
     <!-- LEFT PANEL: CONVERSATION LIST & SEARCH     -->
     <!-- ========================================== -->
-    <div class="w-80 md:w-96 flex-shrink-0 border-r border-slate-200/80 flex flex-col bg-slate-50/40 min-h-0">
+    <div id="chatListPanel" class="w-full md:w-80 lg:w-96 flex-shrink-0 border-r border-slate-200/80 flex flex-col bg-slate-50/40 min-h-0">
         
         <!-- Sidebar Top Header (WhatsApp Web style: Connection Pill + New Chat) -->
         <div class="p-3 border-b border-slate-200/80 bg-white flex items-center justify-between gap-2 shrink-0">
@@ -39,7 +40,7 @@ declare(strict_types=1);
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
                     <span>New Chat</span>
                 </button>
-                <button id="btnRefreshConversations" type="button" title="Refresh inbox" class="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors">
+                <button id="btnRefreshConversations" type="button" title="Refresh inbox" aria-label="Refresh inbox" class="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
                 </button>
             </div>
@@ -52,8 +53,8 @@ declare(strict_types=1);
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
                 </div>
                 <?php $chatDefaultDial = default_country_dial_code(); ?>
-                <input type="text" id="chatSearchInput" placeholder="Search phone (+<?= e($chatDefaultDial) ?>...) or name" class="w-full pl-8 pr-7 py-1.5 bg-slate-100 border border-slate-200/90 rounded-lg text-xs focus:bg-white focus:outline-none focus:ring-1 focus:ring-slate-900 focus:border-slate-900 transition-all font-medium placeholder-slate-400">
-                <button id="chatSearchClear" type="button" class="absolute inset-y-0 right-0 pr-2 flex items-center text-slate-400 hover:text-slate-600 hidden">
+                <input type="text" id="chatSearchInput" aria-label="Search conversations" placeholder="Search phone (+<?= e($chatDefaultDial) ?>...) or name" class="w-full pl-8 pr-7 py-1.5 bg-slate-100 border border-slate-200/90 rounded-lg text-xs focus:bg-white focus:outline-none focus:ring-1 focus:ring-slate-900 focus:border-slate-900 transition-all font-medium placeholder-slate-400">
+                <button id="chatSearchClear" type="button" aria-label="Clear search" class="absolute inset-y-0 right-0 pr-2 flex items-center text-slate-400 hover:text-slate-600 hidden">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
                 </button>
             </div>
@@ -104,6 +105,9 @@ declare(strict_types=1);
             <!-- Active Chat Top Header -->
             <div class="h-14 px-4 border-b border-slate-200/80 bg-white flex items-center justify-between shrink-0 shadow-2xs z-10">
                 <div class="flex items-center gap-3 min-w-0">
+                    <button id="btnBackToChats" type="button" aria-label="Back to conversation list" class="md:hidden p-1.5 -ml-1 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors shrink-0">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path></svg>
+                    </button>
                     <div id="chatActiveAvatar" class="w-9 h-9 rounded-full bg-slate-900 text-white font-bold text-xs flex items-center justify-center font-mono shrink-0 shadow-2xs">WA</div>
                     <div class="min-w-0">
                         <div class="flex items-center gap-2">
@@ -230,4 +234,4 @@ declare(strict_types=1);
 </div>
 
 <!-- Load Live Chat Client Script -->
-<script src="<?= e(base_url('assets/live-chat.js')) ?>?v=<?= time() ?>"></script>
+<script src="<?= e(base_url('assets/live-chat.js')) ?>?v=<?= @filemtime(dirname(__DIR__, 3) . '/public/assets/live-chat.js') ?: 1 ?>"></script>

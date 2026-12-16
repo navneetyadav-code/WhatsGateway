@@ -2422,3 +2422,12 @@ code {
         width: 240px;
     }
 }
+
+/* Live chat on phones: one pane at a time. List is full-width; selecting a
+   conversation adds .chat-open to the shell and swaps to the chat pane
+   (back button returns). Desktop keeps both panes side by side. */
+@media (max-width: 767px) {
+    #chatPane { display: none; }
+    #liveChatShell.chat-open #chatPane { display: flex; }
+    #liveChatShell.chat-open #chatListPanel { display: none; }
+}
