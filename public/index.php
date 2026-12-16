@@ -1569,6 +1569,11 @@ if ($page === 'settings-profile' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         if (!empty($_POST['remove_photo'])) {
             $pdo->prepare('UPDATE users SET name = ?, avatar_data = NULL WHERE id = ?')->execute([$name, (int) $user['id']]);
+        } elseif (!empty($_POST['photo_data'])) {
+            // Browser-canvas cropped 256px JPEG (works without GD/Imagick);
+            // fully re-validated + metadata-stripped server-side.
+            $avatar = Profile::processClientData((string) $_POST['photo_data']);
+            $pdo->prepare('UPDATE users SET name = ?, avatar_data = ? WHERE id = ?')->execute([$name, $avatar, (int) $user['id']]);
         } elseif (!empty($_FILES['photo']) && ($_FILES['photo']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
             $avatar = Profile::processUpload($_FILES['photo']);
             $pdo->prepare('UPDATE users SET name = ?, avatar_data = ? WHERE id = ?')->execute([$name, $avatar, (int) $user['id']]);

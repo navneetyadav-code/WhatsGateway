@@ -69,8 +69,9 @@ declare(strict_types=1);
                 <h2 class="text-[13px] font-bold text-slate-900 tracking-tight">Profile</h2>
                 <p class="text-[11px] text-slate-500 mt-0.5">Your display name and photo, shown in the sidebar and top bar.</p>
             </div>
-            <form method="post" enctype="multipart/form-data" action="<?= e(base_url('index.php?page=settings-profile')) ?>" class="p-4 sm:p-5">
+            <form id="profileForm" method="post" enctype="multipart/form-data" action="<?= e(base_url('index.php?page=settings-profile')) ?>" class="p-4 sm:p-5">
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                <input type="hidden" name="photo_data" id="profilePhotoData" value="">
                 <div class="flex flex-col sm:flex-row sm:items-center gap-4">
                     <?php $profileAvatar = Profile::avatarDataUri($userRecord ?? []); ?>
                     <?php if ($profileAvatar !== ''): ?>
@@ -96,14 +97,78 @@ declare(strict_types=1);
                     <button type="submit" class="px-4 py-2 text-[12px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-subtle focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-600 btn-tactile active:scale-[0.98] touch-manipulation cursor-pointer">Save Profile</button>
                 </div>
             </form>
+            <p id="profilePhotoError" role="alert" class="hidden px-4 sm:px-5 pb-3 text-[12px] font-medium text-rose-600"></p>
             <script>
-            document.getElementById('profilePhoto')?.addEventListener('change', (e) => {
-                const f = e.target.files?.[0]; if (!f) return;
-                const url = URL.createObjectURL(f);
-                const prev = document.getElementById('profileAvatarPreview');
-                if (prev.tagName === 'IMG') { prev.src = url; }
-                else { const img = document.createElement('img'); img.id = 'profileAvatarPreview'; img.alt = 'Your profile photo'; img.className = 'w-16 h-16 rounded-xl object-cover border border-slate-200 shrink-0'; img.src = url; prev.replaceWith(img); }
-            });
+            // Crop/resize in the browser to a 256px JPEG so profile photos
+            // work even when the server has no GD/Imagick. The server
+            // re-validates and strips metadata; this is never trusted.
+            (() => {
+                const form = document.getElementById('profileForm');
+                const input = document.getElementById('profilePhoto');
+                const hidden = document.getElementById('profilePhotoData');
+                const errorBox = document.getElementById('profilePhotoError');
+                if (!form || !input || !hidden) return;
+                const ALLOWED = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+                const showError = (msg) => {
+                    if (!errorBox) return;
+                    errorBox.textContent = msg || '';
+                    errorBox.classList.toggle('hidden', !msg);
+                };
+                const preview = (url) => {
+                    const prev = document.getElementById('profileAvatarPreview');
+                    if (!prev) return;
+                    if (prev.tagName === 'IMG') { prev.src = url; }
+                    else { const img = document.createElement('img'); img.id = 'profileAvatarPreview'; img.alt = 'Your profile photo'; img.className = 'w-16 h-16 rounded-xl object-cover border border-slate-200 shrink-0'; img.src = url; prev.replaceWith(img); }
+                };
+                input.addEventListener('change', () => {
+                    hidden.value = '';
+                    showError('');
+                    const f = input.files?.[0];
+                    if (!f) return;
+                    if (!ALLOWED.includes(f.type)) { showError('Please choose a JPG, PNG, WebP or GIF image.'); input.value = ''; return; }
+                    if (f.size > 2 * 1024 * 1024) { showError('Photo is too large (2 MB max).'); input.value = ''; return; }
+                    preview(URL.createObjectURL(f));
+                });
+                let processing = false;
+                form.addEventListener('submit', async (e) => {
+                    const f = input.files?.[0];
+                    if (!f || hidden.value || processing) return; // normal submit
+                    e.preventDefault();
+                    processing = true;
+                    const btn = form.querySelector('button[type="submit"]');
+                    if (btn) btn.disabled = true;
+                    try {
+                        let bmp;
+                        try { bmp = await createImageBitmap(f, { imageOrientation: 'from-image' }); }
+                        catch { bmp = await createImageBitmap(f); }
+                        const side = Math.min(bmp.width, bmp.height);
+                        const canvas = document.createElement('canvas');
+                        canvas.width = canvas.height = 256;
+                        const ctx = canvas.getContext('2d');
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fillRect(0, 0, 256, 256);
+                        ctx.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, 256, 256);
+                        if (bmp.close) bmp.close();
+                        const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.82));
+                        if (!blob) throw new Error('encode');
+                        hidden.value = await new Promise((res, rej) => {
+                            const r = new FileReader();
+                            r.onload = () => res(String(r.result || ''));
+                            r.onerror = rej;
+                            r.readAsDataURL(blob);
+                        });
+                        input.value = ''; // send only the processed JPEG
+                        form.submit();
+                    } catch {
+                        // Canvas unavailable (old browser / HEIC): fall back to
+                        // the plain file upload; server handles GD/Imagick.
+                        processing = false;
+                        if (btn) btn.disabled = false;
+                        hidden.value = '';
+                        form.submit();
+                    }
+                });
+            })();
             </script>
         </section>
         <!-- Timezone Card (worldwide) -->
