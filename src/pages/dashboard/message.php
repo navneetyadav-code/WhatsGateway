@@ -20,9 +20,10 @@
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                             <div class="relative">
                                 <select name="recipient_mode" id="recipientMode" data-message-mode-select class="block w-full pl-3 pr-8 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white appearance-none transition-colors shadow-subtle font-medium text-slate-700 cursor-pointer">
-                                    <option value="contact">Saved Contact</option>
+                                    <?php $defaultRecipientMode = isset($_GET['group']) ? 'group' : (empty($contactOptions) ? 'number' : 'contact'); ?>
+                                    <option value="contact" <?= $defaultRecipientMode === 'contact' ? 'selected' : '' ?>>Saved Contact</option>
                                     <option value="campaign">Campaign Audience</option>
-                                    <option value="number">Direct Number</option>
+                                    <option value="number" <?= $defaultRecipientMode === 'number' ? 'selected' : '' ?>>Direct Number</option>
                                     <option value="group" <?= (isset($_GET['group']) ? 'selected' : '') ?>>WhatsApp Group</option>
                                 </select>
                                 <div class="absolute inset-y-0 right-0 flex items-center px-2.5 pointer-events-none text-slate-500">
@@ -50,7 +51,7 @@
                                 <div data-message-panel="campaign" hidden>
                                     <div class="relative">
                                         <select name="campaign_id" class="block w-full pl-3 pr-8 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white appearance-none transition-colors shadow-subtle text-slate-700 font-medium cursor-pointer">
-                                            <option value="">-- Choose campaign --</option>
+                                            <option value="">Choose a campaign</option>
                                             <?php foreach ($campaigns as $campaign): ?>
                                                 <option value="<?= (int) $campaign['id'] ?>">#<?= (int) $campaign['id'] ?> - <?= e($campaign['name']) ?></option>
                                             <?php endforeach; ?>
@@ -65,7 +66,7 @@
                                 <div data-message-panel="group" <?= (!isset($_GET['group']) ? 'hidden' : '') ?>>
                                     <div class="relative">
                                         <select name="group_id" id="composerGroupSelect" class="block w-full pl-3 pr-8 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white appearance-none transition-colors shadow-subtle text-slate-700 font-medium cursor-pointer">
-                                            <option value="">-- Choose WhatsApp Group --</option>
+                                            <option value="">Choose a WhatsApp group</option>
                                             <?php foreach ($groups as $grp):
                                                 $gJid = (string) ($grp['group_jid'] ?? $grp['id']);
                                                 $gName = (string) ($grp['subject'] ?? 'Unnamed Group');
@@ -81,8 +82,8 @@
                                 </div>
 
                                 <!-- Direct Number -->
-                                <div data-message-panel="number" hidden>
-                                    <input name="manual_number" type="text" placeholder="+1234567890 (E.164)" class="block w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white transition-colors shadow-subtle font-mono tabular-nums text-slate-800">
+                                <div data-message-panel="number" <?= $defaultRecipientMode === 'number' ? '' : 'hidden' ?>>
+                                    <input name="manual_number" type="text" placeholder="Phone with country code, e.g. +91 98765 43210" aria-label="Phone number with country code" class="block w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white transition-colors shadow-subtle font-mono tabular-nums text-slate-800">
                                 </div>
                             </div>
                         </div>

@@ -74,7 +74,8 @@
                     <pre class="leading-relaxed select-all">curl -X POST "<?= e(public_url('api/send.php')) ?>" \
   -H "Authorization: Bearer <?= e($newCredentials['api_key']) ?>" \
   -H "Content-Type: application/json" \
-  -d '{"to": "1234567890", "message": "Hello from API"}'</pre>
+  -d '{"to": "<?= e($ownWhatsAppNumber !== '' ? $ownWhatsAppNumber : 'YOUR_NUMBER_WITH_COUNTRY_CODE') ?>", "message": "Hello from API"}'</pre>
+                    <p class="mt-2 font-sans text-meta text-slate-400"><?= $ownWhatsAppNumber !== '' ? 'This sends to your own linked number, so you can test safely.' : 'Replace YOUR_NUMBER_WITH_COUNTRY_CODE with a number you can test on, e.g. your own.' ?></p>
                 </div>
             </div>
         </div>

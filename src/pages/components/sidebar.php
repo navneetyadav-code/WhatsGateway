@@ -156,6 +156,12 @@ if ($isPersonalMode) {
                     'pages' => ['memory', 'training'],
                     'icon' => 'memory',
                 ],
+                [
+                    'label' => 'Keyword Replies',
+                    'page' => 'rules',
+                    'pages' => ['rules', 'keyword-rules'],
+                    'icon' => 'chat',
+                ],
             ],
         ],
         'administration' => $adminCategory,
@@ -180,19 +186,19 @@ if ($isPersonalMode) {
                     'icon' => 'chat',
                 ],
                 [
-                    'label' => 'Customer Support Bot',
+                    'label' => 'Customer Support',
                     'page' => 'support-bot',
                     'pages' => ['chatbot', 'ai-agent', 'support-bot'],
                     'icon' => 'bot',
                 ],
                 [
-                    'label' => 'Company Knowledge Base',
+                    'label' => 'Knowledge Base',
                     'page' => 'knowledge',
                     'pages' => ['knowledge'],
                     'icon' => 'book',
                 ],
                 [
-                    'label' => 'Escalations & Alarms',
+                    'label' => 'Escalations',
                     'page' => 'escalations',
                     'pages' => ['escalations'],
                     'icon' => 'alert',
@@ -232,6 +238,12 @@ if ($isPersonalMode) {
                     'page' => 'memory',
                     'pages' => ['memory', 'training'],
                     'icon' => 'memory',
+                ],
+                [
+                    'label' => 'Keyword Replies',
+                    'page' => 'rules',
+                    'pages' => ['rules', 'keyword-rules'],
+                    'icon' => 'chat',
                 ],
                 [
                     'label' => 'Campaigns',

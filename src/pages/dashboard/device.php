@@ -100,7 +100,7 @@
             <div class="px-5 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
                 <div>
                     <h2 class="text-sm font-bold text-slate-900 tracking-tight">Connection Details</h2>
-                    <p class="text-xs text-slate-500 mt-0.5">Live session attributes & protocol state.</p>
+                    <p class="text-xs text-slate-500 mt-0.5">Your linked number and connection state.</p>
                 </div>
                 <span id="statusBadge" class="px-2.5 py-1 text-meta font-semibold rounded-full border shadow-subtle flex items-center gap-1.5 <?= $deviceConnected ? ($deviceSleeping ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200') : 'bg-slate-100 text-slate-700 border-slate-200' ?>"><?= $deviceConnected ? ($deviceSleeping ? 'Sleeping' : 'Connected') : 'Disconnected' ?></span>
             </div>
@@ -132,7 +132,7 @@
                     </div>
                     <div>
                         <p class="text-meta font-semibold text-slate-500 tracking-tight">Last Connected</p>
-                        <p class="text-sm font-mono text-slate-900 mt-0.5 tabular-nums" id="lastConnectedText"><?= e($session['connected_at'] ?? 'Never') ?></p>
+                        <p class="text-sm font-mono text-slate-900 mt-0.5 tabular-nums" id="lastConnectedText"><?= e(!empty($session['connected_at']) ? format_user_time($session['connected_at']) : 'Never') ?></p>
                     </div>
                 </div>
                 
@@ -166,7 +166,7 @@
                 
                 <button id="resetBtn" type="button" data-session-action="logout" data-confirm="Are you sure you want to reset the WhatsApp session? This will force a logout." class="px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg shadow-subtle hover:bg-rose-100 transition flex items-center gap-1.5 btn-tactile active:scale-[0.98]">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
-                    <span>Reset Session</span>
+                    <span>Unlink and start over</span>
                 </button>
                 
                 <button id="wakeupBtn" type="button" data-session-action="wake" class="<?= !$deviceConnected || !$deviceSleeping ? 'hidden' : '' ?> px-3 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg shadow-subtle hover:bg-emerald-100 transition flex items-center gap-1.5 btn-tactile active:scale-[0.98]">
@@ -180,11 +180,15 @@
         <section class="device-pair-card bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden flex flex-col items-center justify-center p-6 text-center h-full">
             <div id="profileContainer" class="<?= $deviceConnected ? '' : 'hidden' ?> flex flex-col items-center">
                 <div class="relative mb-4">
-                    <img id="profileImage" src="" alt="WhatsApp Profile" class="w-28 h-28 rounded-full border-2 border-emerald-500/20 shadow-card object-cover bg-slate-100">
+                    <img id="profileImage" alt="" onerror="this.style.visibility='hidden'" class="w-28 h-28 rounded-full border-2 border-emerald-500/20 shadow-card object-cover bg-slate-100">
                     <div class="absolute bottom-1 right-1 w-5 h-5 bg-emerald-500 border-2 border-white rounded-full"></div>
                 </div>
                 <h3 class="text-lg font-bold text-slate-900 tracking-tight" id="profileName"><?= e($session['push_name'] ?? 'Connected') ?></h3>
                 <p class="text-xs text-slate-500 mt-0.5">Your WhatsApp device is linked and active.</p>
+                <div class="flex flex-wrap items-center justify-center gap-2 mt-4">
+                    <a href="<?= e(base_url('index.php?page=message')) ?>" class="px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors">Send yourself a test message</a>
+                    <a href="<?= e(base_url('index.php?page=api-keys')) ?>" class="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors">Create an API key</a>
+                </div>
             </div>
 
             <div id="qrContainer" class="<?= $deviceConnected ? 'hidden' : '' ?> flex flex-col items-center w-full">
