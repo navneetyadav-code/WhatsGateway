@@ -189,37 +189,65 @@ background:url("data:image/webp;base64,UklGRpTeAQBXRUJQVlA4IIjeAQAwGgedASpABisEP
 /* --- modern code editor card --- */
 .editor{position:relative;z-index:1;width:min(82%,560px);margin-top:34px;
   background:#0E2A3D;color:#DCE9E4;border-radius:20px;
-  box-shadow:var(--shadow);border:1px solid rgba(255,255,255,.14);
+  box-shadow:var(--shadow),inset 0 1px 0 rgba(255,255,255,.12);
+  border:1px solid rgba(255,255,255,.14);
   transition:opacity .85s ease,transform .85s cubic-bezier(.3,.7,.25,1),filter .85s ease;
   animation:editorIn 1s cubic-bezier(.22,.75,.25,1) .55s backwards}
 @keyframes editorIn{from{opacity:0;transform:translate(-26px,20px) scale(.97);filter:blur(7px)}}
 .editor.editor-gone{opacity:0;transform:translateX(-44px) scale(.95);filter:blur(6px);pointer-events:none}
-.editor-bar{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;padding:10px 12px;
-  background:rgba(255,255,255,.05);border-bottom:1px solid rgba(255,255,255,.08);
+/* editor chrome: one nowrap tab row — JS file tabs left, Execute
+   right, at every width. Sizes scale with the demo column (cqw)
+   so both filenames + Execute always fit on a single row. */
+.editor-bar{display:flex;align-items:flex-end;flex-wrap:nowrap;
+  gap:clamp(6px,1.6cqw,12px);padding:8px clamp(8px,1.8cqw,12px) 0;
+  background:linear-gradient(#0A2233,#0B2638);
+  border-bottom:1px solid rgba(255,255,255,.08);
   border-radius:20px 20px 0 0}
-/* two endpoint files, switchable like editor tabs */
-.file-tabs{display:flex;gap:5px;min-width:0;flex:1 1 auto}
-.file-tab{display:inline-flex;align-items:center;gap:8px;font-family:"IBM Plex Mono",monospace;
-  font-size:.8rem;color:#93ACB9;background:transparent;cursor:pointer;
-  border:1px solid transparent;padding:6px 12px;min-height:44px;border-radius:999px;white-space:nowrap;
+/* two endpoint files, switchable like editor tabs; the active tab
+   merges into the editor body below, inactive tabs sit recessed */
+.file-tabs{display:flex;gap:4px;min-width:0;flex:1 1 auto}
+.file-tab{display:inline-flex;align-items:center;min-width:0;
+  gap:clamp(4px,1.2cqw,8px);
+  font-family:"Funnel Sans",system-ui,sans-serif;
+  font-size:clamp(.72rem,2.15cqw,.88rem);font-weight:600;letter-spacing:.01em;
+  color:#93ACB9;background:rgba(255,255,255,.04);cursor:pointer;
+  border:1px solid rgba(255,255,255,.07);border-bottom:0;
+  padding:8px clamp(7px,2cqw,14px) 10px;min-height:44px;
+  border-radius:11px 11px 0 0;white-space:nowrap;
   transition:background .2s,color .2s,border-color .2s}
-.file-tab:hover{color:#E8F4EE;background:rgba(255,255,255,.06)}
-.file-tab:active{transform:scale(.97)}
-.file-tab[aria-pressed="true"]{color:#E8F4EE;background:rgba(255,255,255,.1);
-  border-color:rgba(255,255,255,.16)}
-.file-tab .file-dot{width:7px;height:7px;border-radius:50%;background:#5B7684;flex:none;
-  transition:background .2s,box-shadow .2s}
-.file-tab[aria-pressed="true"] .file-dot{background:var(--green-bright);
-  box-shadow:0 0 0 3px rgba(37,211,102,.22)}
-.file-tab .file-kind{font-family:"Funnel Sans",sans-serif;font-size:.72rem;font-weight:600;
-  color:#7E97A5}
-.file-tab[aria-pressed="true"] .file-kind{color:var(--lime)}
-.file-tab:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
-.execute-wrap{position:relative;margin-left:auto;flex:none}
-.execute{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;
-  min-width:116px;min-height:44px;padding:8px 16px;border:0;border-radius:999px;cursor:pointer;
+.file-tab:hover{color:#E8F4EE;background:rgba(255,255,255,.09)}
+.file-tab:active{transform:scale(.98)}
+.file-tab[aria-pressed="true"]{color:#F2F8F3;background:#0E2A3D;
+  border-color:rgba(255,255,255,.12);
+  box-shadow:inset 0 2px 0 var(--green-bright),0 1px 0 #0E2A3D}
+/* the JS file symbol both tabs carry, like the old single file */
+.js-badge{flex:none;display:inline-grid;place-items:center;
+  width:clamp(15px,2.9cqw,19px);height:clamp(15px,2.9cqw,19px);
+  border-radius:4px;background:#F7DF1E;color:#1A1A1A;
+  font-size:clamp(7.5px,1.35cqw,9px);font-weight:800;letter-spacing:.02em;
+  line-height:1;opacity:.68;filter:saturate(.75);
+  transition:opacity .2s,filter .2s}
+.file-tab:hover .js-badge{opacity:.9}
+.file-tab[aria-pressed="true"] .js-badge{opacity:1;filter:none;
+  box-shadow:0 2px 8px -2px rgba(247,223,30,.55)}
+.file-name{white-space:nowrap}
+.file-tab .file-kind{font-size:.68rem;font-weight:600;line-height:1;
+  color:#8AA5B3;background:rgba(255,255,255,.07);
+  border-radius:999px;padding:3px 7px}
+.file-tab[aria-pressed="true"] .file-kind{color:var(--lime);
+  background:rgba(37,211,102,.15)}
+.file-tab:focus-visible{outline:3px solid var(--lime);outline-offset:-3px}
+/* kind chips only where the column is wide enough for them */
+@container (max-width:600px){
+  .file-tab .file-kind{display:none}
+}
+.execute-wrap{position:relative;margin-left:auto;flex:none;margin-bottom:8px}
+.execute{position:relative;display:inline-flex;align-items:center;justify-content:center;
+  gap:clamp(5px,1.2cqw,8px);
+  width:clamp(96px,19cqw,118px);min-height:44px;
+  padding:8px clamp(10px,2.4cqw,16px);border:0;border-radius:999px;cursor:pointer;
   background:var(--green-bright);color:#06351F;font:inherit;
-  font-weight:700;font-size:.9rem;
+  font-weight:700;font-size:clamp(.8rem,2.2cqw,.92rem);
   transition:background .2s,transform .16s ease}
 .execute:hover{background:#1EBE5A}
 .execute.pressed{transform:scale(.92)}
@@ -247,13 +275,18 @@ background:url("data:image/webp;base64,UklGRpTeAQBXRUJQVlA4IIjeAQAwGgedASpABisEP
 .ring-tag::after{content:"";position:absolute;left:50%;bottom:-6px;transform:translateX(-50%);
   border:7px solid transparent;border-top:7px solid var(--green-deep);border-bottom:0}
 .ring-tag.show{opacity:1;transform:none}
-.code{margin:0;padding:16px 0 12px;font-family:"IBM Plex Mono",monospace;
-  font-size:clamp(.62rem,.85vw,.74rem);line-height:1.58;overflow:hidden;min-height:25.3em}
-.code-line{display:flex;gap:14px;padding-inline:16px;white-space:pre;min-height:1.58em}
-.code-line::before{content:attr(data-line);width:1.3em;flex:none;text-align:right;
+.code{margin:0;padding:14px 0 12px;font-family:"IBM Plex Mono",monospace;
+  font-size:clamp(.68rem,1.95cqw,.8rem);line-height:1.58;overflow:hidden;min-height:25.3em}
+.code-line{display:flex;gap:11px;padding-inline:14px;white-space:pre;min-height:1.58em}
+.code-line::before{content:attr(data-line);width:1.7em;flex:none;text-align:right;
+  padding-right:11px;border-right:1px solid rgba(255,255,255,.08);
   color:#74909E;user-select:none}
+/* the line being typed, like an editor's current-line highlight */
+.code-line.is-active{background:linear-gradient(90deg,
+  rgba(37,211,102,.1),rgba(255,255,255,.03) 72%,transparent)}
+.code-line.is-active::before{color:var(--lime)}
 .tok-k{color:#8FE388}.tok-s{color:#FFD479}.tok-f{color:#7DD3FC}
-.tok-p{color:#9FB6C0}.tok-v{color:#E8F4EE}.tok-c{color:#8AA5B3}
+.tok-p{color:#9FB6C0}.tok-v{color:#E8F4EE}.tok-c{color:#8AA5B3;font-style:italic}
 .caret{display:inline-block;width:8px;height:1.05em;margin-left:2px;vertical-align:-.16em;
   background:var(--green-bright);border-radius:2px;animation:caretBlink .85s steps(1) infinite}
 @keyframes caretBlink{0%,55%{opacity:1}56%,100%{opacity:0}}
@@ -1022,7 +1055,7 @@ footer{padding:clamp(60px,8vw,110px) 0 34px;overflow:hidden}
   .brand img{width:32px;height:32px}
   .cta{padding-inline:16px!important}
   .hero{padding-top:80px}
-  .hero-grid{padding:26px 16px 80px;gap:22px}
+  .hero-grid{padding:26px 12px 80px;gap:22px}
   .hero h1{font-size:clamp(2rem,10.2vw,2.85rem);max-width:none}
   .hero-line{white-space:nowrap}
   .hero-ctas .btn{flex:1 1 100%;justify-content:center}
@@ -1036,15 +1069,17 @@ footer{padding:clamp(60px,8vw,110px) 0 34px;overflow:hidden}
     transition:opacity .7s ease,transform .7s cubic-bezier(.3,.7,.25,1),filter .7s ease,
       max-height .85s cubic-bezier(.3,.7,.25,1),margin-top .85s cubic-bezier(.3,.7,.25,1)}
   .editor.editor-gone{max-height:0;margin-top:0;overflow:hidden}
-  .editor-bar{gap:6px 8px;padding:8px 10px}
+  /* tabs + Execute stay on one row; code scales with the column
+     (cqw) so the longest line never clips, at a readable size */
+  .editor-bar{padding-top:7px}
   .demo.phone-focus .phone{transform:rotate(0) scale(1.05)}
   .file-tabs{gap:3px}
-  .file-tab{font-size:.7rem;padding:5px 8px;gap:5px}
-  .file-tab .file-dot,.file-tab .file-kind{display:none}
-  .execute{min-width:94px;padding:8px 11px;font-size:.84rem}
-  .code{font-size:clamp(.55rem,2.7vw,.72rem);line-height:1.55;padding:14px 0 10px;min-height:24.8em}
-  .code-line{gap:9px;padding-inline:11px;min-height:1.55em}
-  .terminal{font-size:.7rem;padding:11px 12px 13px}
+  .file-tab{min-height:44px;padding-block:7px 9px}
+  .execute{min-height:44px}
+  .code{font-size:clamp(.62rem,3.35cqw,.78rem);line-height:1.56;padding:13px 0 10px;min-height:24.9em}
+  .code-line{gap:9px;padding-inline:11px;min-height:1.56em}
+  .code-line::before{padding-right:9px}
+  .terminal{font-size:.72rem;padding:11px 12px 13px}
   .phone{position:relative;right:auto;bottom:auto;width:min(72vw,248px);
     margin:-18px auto 0;transform:rotate(1deg)}
   .chat-name{font-size:.73rem}
@@ -1056,6 +1091,16 @@ footer{padding:clamp(60px,8vw,110px) 0 34px;overflow:hidden}
   .band{min-height:560px}
   .band-card{margin:14px}
   .btn{padding:13px 21px;min-height:48px}
+}
+/* very narrow phones: both filenames + JS badges keep the row,
+   Execute collapses to its play icon (aria-label unchanged) */
+@media (max-width:22.5rem){
+  .file-tab{font-size:.68rem;padding-inline:6px}
+  .js-badge{width:14px;height:14px;font-size:7px}
+  .execute{width:46px;padding-inline:0}
+  .exec-labels{display:none}
+  .code{font-size:clamp(.58rem,3.35cqw,.72rem)}
+  .terminal{font-size:.66rem}
 }
 @media (hover:none){
   .hero-grid{padding-bottom:88px}
@@ -1069,7 +1114,7 @@ footer{padding:clamp(60px,8vw,110px) 0 34px;overflow:hidden}
 }
 @media (forced-colors:active){
   .hero-panel::before,.band::before,.mode-stage::before,.wind,.phone-glow{display:none}
-  .btn,.cta,.chip,.tab,.replay,.execute,.band-list li{border:1px solid ButtonText}
+  .btn,.cta,.chip,.tab,.replay,.execute,.band-list li,.js-badge,.file-tab{border:1px solid ButtonText}
   .tab[aria-selected="true"]{outline:2px solid Highlight;outline-offset:-2px}
 }
 @media print{
@@ -1133,6 +1178,9 @@ footer{padding:clamp(60px,8vw,110px) 0 34px;overflow:hidden}
       <a href="#media">Media</a>
       <a href="#privacy">Privacy</a>
       <a href="#api">API</a>
+      <!-- Auth CTA: logged in -> "Open dashboard", logged out -> "Login".
+           In the real PHP homepage this is rendered server-side from the
+           session; this static prototype checks the wg_logged_in flag. -->
       <?php if ($user !== null): ?><a class="cta" href="/dashboard">Open dashboard</a><?php else: ?><a class="cta" href="/login">Login</a><?php endif; ?>
     </nav>
   </div>
@@ -1179,8 +1227,8 @@ footer{padding:clamp(60px,8vw,110px) 0 34px;overflow:hidden}
           <div class="editor" id="editorCard">
             <div class="editor-bar">
               <div class="file-tabs" role="group" aria-label="Choose an endpoint file">
-                <button class="file-tab" type="button" data-endpoint="send" aria-pressed="false" tabindex="-1" aria-label="send.php — native flat REST endpoint"><span class="file-dot" aria-hidden="true"></span>send.php<span class="file-kind" aria-hidden="true">flat</span></button>
-                <button class="file-tab" type="button" data-endpoint="messages" aria-pressed="true" aria-label="messages.php — Meta Cloud drop-in endpoint"><span class="file-dot" aria-hidden="true"></span>messages.php<span class="file-kind" aria-hidden="true">Meta</span></button>
+                <button class="file-tab" type="button" data-endpoint="send" aria-pressed="false" tabindex="-1" aria-label="send.php — native flat REST endpoint"><span class="js-badge" aria-hidden="true">JS</span><span class="file-name">send.php</span><span class="file-kind" aria-hidden="true">flat</span></button>
+                <button class="file-tab" type="button" data-endpoint="messages" aria-pressed="true" aria-label="messages.php — Meta Cloud drop-in endpoint"><span class="js-badge" aria-hidden="true">JS</span><span class="file-name">messages.php</span><span class="file-kind" aria-hidden="true">Meta</span></button>
               </div>
               <span class="execute-wrap">
                 <button class="execute" id="executeBtn" type="button" aria-label="Execute the messages.php demo">
@@ -1197,7 +1245,7 @@ footer{padding:clamp(60px,8vw,110px) 0 34px;overflow:hidden}
                 <span class="ring-tag" id="execTag" aria-hidden="true">Hit execute</span>
               </span>
             </div>
-            <pre class="code" id="codeEl" aria-hidden="true"><span class="code-line" data-line="1"><span><span class="tok-c">// Meta Cloud drop-in — same payload</span></span></span><span class="code-line" data-line="2"><span><span class="tok-c">// or /v20.0/PHONE_NUMBER_ID/messages</span></span></span><span class="code-line" data-line="3"><span><span class="tok-k">const</span> <span class="tok-v">res</span> <span class="tok-p">=</span> <span class="tok-k">await</span> <span class="tok-f">fetch</span><span class="tok-p">(</span></span></span><span class="code-line" data-line="4"><span>  <span class="tok-s">"https://whatsgateway.onrender.com"</span> <span class="tok-p">+</span></span></span><span class="code-line" data-line="5"><span>  <span class="tok-s">"/api/messages.php"</span><span class="tok-p">,</span> <span class="tok-p">{</span></span></span><span class="code-line" data-line="6"><span>  <span class="tok-v">method</span><span class="tok-p">:</span> <span class="tok-s">"POST"</span><span class="tok-p">,</span></span></span><span class="code-line" data-line="7"><span>  <span class="tok-v">headers</span><span class="tok-p">: {</span></span></span><span class="code-line" data-line="8"><span>    <span class="tok-s">"Authorization"</span><span class="tok-p">:</span> <span class="tok-s">"Bearer wa_live_xxxx"</span><span class="tok-p">,</span></span></span><span class="code-line" data-line="9"><span>    <span class="tok-s">"Content-Type"</span><span class="tok-p">:</span> <span class="tok-s">"application/json"</span></span></span><span class="code-line" data-line="10"><span>  <span class="tok-p">},</span></span></span><span class="code-line" data-line="11"><span>  <span class="tok-v">body</span><span class="tok-p">:</span> <span class="tok-v">JSON</span><span class="tok-p">.</span><span class="tok-f">stringify</span><span class="tok-p">({</span></span></span><span class="code-line" data-line="12"><span>    <span class="tok-v">messaging_product</span><span class="tok-p">:</span> <span class="tok-s">"whatsapp"</span><span class="tok-p">,</span></span></span><span class="code-line" data-line="13"><span>    <span class="tok-v">to</span><span class="tok-p">:</span> <span class="tok-s">"919876543210"</span><span class="tok-p">,</span> <span class="tok-v">type</span><span class="tok-p">:</span> <span class="tok-s">"text"</span><span class="tok-p">,</span></span></span><span class="code-line" data-line="14"><span>    <span class="tok-v">text</span><span class="tok-p">: {</span> <span class="tok-v">body</span><span class="tok-p">:</span> <span class="tok-s">"Your OTP is 482913"</span> <span class="tok-p">}</span></span></span><span class="code-line" data-line="15"><span>  <span class="tok-p">})</span></span></span><span class="code-line" data-line="16"><span><span class="tok-p">});</span></span></span></pre>
+            <pre class="code" id="codeEl" aria-hidden="true"><span class="code-line" data-line="1"><span><span class="tok-c">// Meta Cloud drop-in — same payload</span></span></span><span class="code-line" data-line="2"><span><span class="tok-k">const</span> <span class="tok-v">res</span> <span class="tok-p">=</span> <span class="tok-k">await</span> <span class="tok-f">fetch</span><span class="tok-p">(</span></span></span><span class="code-line" data-line="3"><span>  <span class="tok-s">"https://whatsgateway.onrender.com"</span> <span class="tok-p">+</span></span></span><span class="code-line" data-line="4"><span>  <span class="tok-s">"/api/messages.php"</span><span class="tok-p">,</span> <span class="tok-p">{</span></span></span><span class="code-line" data-line="5"><span>  <span class="tok-v">method</span><span class="tok-p">:</span> <span class="tok-s">"POST"</span><span class="tok-p">,</span></span></span><span class="code-line" data-line="6"><span>  <span class="tok-v">headers</span><span class="tok-p">: {</span></span></span><span class="code-line" data-line="7"><span>    <span class="tok-s">"Authorization"</span><span class="tok-p">:</span></span></span><span class="code-line" data-line="8"><span>      <span class="tok-s">"Bearer wa_live_xxxx"</span><span class="tok-p">,</span></span></span><span class="code-line" data-line="9"><span>    <span class="tok-s">"Content-Type"</span><span class="tok-p">:</span> <span class="tok-s">"application/json"</span></span></span><span class="code-line" data-line="10"><span>  <span class="tok-p">},</span></span></span><span class="code-line" data-line="11"><span>  <span class="tok-v">body</span><span class="tok-p">:</span> <span class="tok-v">JSON</span><span class="tok-p">.</span><span class="tok-f">stringify</span><span class="tok-p">({</span></span></span><span class="code-line" data-line="12"><span>    <span class="tok-v">messaging_product</span><span class="tok-p">:</span> <span class="tok-s">"whatsapp"</span><span class="tok-p">,</span></span></span><span class="code-line" data-line="13"><span>    <span class="tok-v">to</span><span class="tok-p">:</span> <span class="tok-s">"919876543210"</span><span class="tok-p">,</span> <span class="tok-v">type</span><span class="tok-p">:</span> <span class="tok-s">"text"</span><span class="tok-p">,</span></span></span><span class="code-line" data-line="14"><span>    <span class="tok-v">text</span><span class="tok-p">: {</span> <span class="tok-v">body</span><span class="tok-p">:</span> <span class="tok-s">"Your OTP is 482913"</span> <span class="tok-p">}</span></span></span><span class="code-line" data-line="15"><span>  <span class="tok-p">})</span></span></span><span class="code-line" data-line="16"><span><span class="tok-p">});</span></span></span></pre>
             <div class="terminal" aria-hidden="true">
               <span class="term-line show" data-term="0"><span class="term-dot"></span><span class="term-text">$ fetch → POST /api/messages.php</span></span>
               <span class="term-line show" data-term="1"><span class="term-dot"></span><span class="term-text"><b>200 OK</b> · queued</span></span>
@@ -1820,13 +1868,13 @@ footer{padding:clamp(60px,8vw,110px) 0 34px;overflow:hidden}
                "delivered \u00b7 received on WhatsApp"],
         lines: [
           [["// Native endpoint \u2014 flat REST payload","tok-c"]],
-          [["// Same sender, simpler shape","tok-c"]],
           [["const","tok-k"],[" ",""],["res","tok-v"],[" = ","tok-p"],["await","tok-k"],[" ",""],["fetch","tok-f"],["(","tok-p"]],
           [["  ",""],["\"https://whatsgateway.onrender.com\"","tok-s"],[" +","tok-p"]],
           [["  ",""],["\"/api/send.php\"","tok-s"],[", {","tok-p"]],
           [["  ",""],["method","tok-v"],[": ","tok-p"],["\"POST\"","tok-s"],[",","tok-p"]],
           [["  ",""],["headers","tok-v"],[": {","tok-p"]],
-          [["    ",""],["\"X-API-Key\"","tok-s"],[": ","tok-p"],["\"wa_live_xxxx\"","tok-s"],[",","tok-p"]],
+          [["    ",""],["\"X-API-Key\"","tok-s"],[":","tok-p"]],
+          [["      ",""],["\"wa_live_xxxx\"","tok-s"],[",","tok-p"]],
           [["    ",""],["\"Content-Type\"","tok-s"],[": ","tok-p"],["\"application/json\"","tok-s"]],
           [["  ",""],["},","tok-p"]],
           [["  ",""],["body","tok-v"],[": ","tok-p"],["JSON","tok-v"],[".","tok-p"],["stringify","tok-f"],["({","tok-p"]],
@@ -1845,13 +1893,13 @@ footer{padding:clamp(60px,8vw,110px) 0 34px;overflow:hidden}
                "delivered \u00b7 received on WhatsApp"],
         lines: [
           [["// Meta Cloud drop-in \u2014 same payload","tok-c"]],
-          [["// or /v20.0/PHONE_NUMBER_ID/messages","tok-c"]],
           [["const","tok-k"],[" ",""],["res","tok-v"],[" = ","tok-p"],["await","tok-k"],[" ",""],["fetch","tok-f"],["(","tok-p"]],
           [["  ",""],["\"https://whatsgateway.onrender.com\"","tok-s"],[" +","tok-p"]],
           [["  ",""],["\"/api/messages.php\"","tok-s"],[", {","tok-p"]],
           [["  ",""],["method","tok-v"],[": ","tok-p"],["\"POST\"","tok-s"],[",","tok-p"]],
           [["  ",""],["headers","tok-v"],[": {","tok-p"]],
-          [["    ",""],["\"Authorization\"","tok-s"],[": ","tok-p"],["\"Bearer wa_live_xxxx\"","tok-s"],[",","tok-p"]],
+          [["    ",""],["\"Authorization\"","tok-s"],[":","tok-p"]],
+          [["      ",""],["\"Bearer wa_live_xxxx\"","tok-s"],[",","tok-p"]],
           [["    ",""],["\"Content-Type\"","tok-s"],[": ","tok-p"],["\"application/json\"","tok-s"]],
           [["  ",""],["},","tok-p"]],
           [["  ",""],["body","tok-v"],[": ","tok-p"],["JSON","tok-v"],[".","tok-p"],["stringify","tok-f"],["({","tok-p"]],
@@ -1926,7 +1974,10 @@ footer{padding:clamp(60px,8vw,110px) 0 34px;overflow:hidden}
     function renderCode(count, caret){
       var left = count, html = "";
       for (var i = 0; i < LINES.length; i++){
-        html += '<span class="code-line" data-line="' + (i + 1) + '"><span>';
+        var active = caret && count > 0 && count <= LINE_ENDS[i] &&
+          (i === 0 || count > LINE_ENDS[i - 1]);
+        html += '<span class="code-line' + (active ? " is-active" : "") +
+          '" data-line="' + (i + 1) + '"><span>';
         var lineLeft = left;
         for (var j = 0; j < LINES[i].length && lineLeft > 0; j++){
           var text = LINES[i][j][0], cls = LINES[i][j][1],
