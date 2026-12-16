@@ -560,9 +560,14 @@ $isSupportMode = $ctx['isSupportMode'];
         <div id="workspaceContent" class="flex-1 <?= $currentPage === 'live-chat' ? 'overflow-hidden p-2 md:p-3 flex flex-col' : 'overflow-y-auto overflow-x-hidden custom-scrollbar p-4 md:p-6 lg:p-7' ?> bg-[#FBFBFC] overscroll-contain">
             <div class="<?= $currentPage === 'live-chat' ? 'h-full flex flex-col min-h-0' : 'max-w-6xl mx-auto space-y-6' ?>">
                 <?php foreach (flashes() as $flash): ?>
-                    <div class="p-3.5 mb-4 text-[13px] font-medium rounded-lg border flex items-center justify-between <?= $flash['type'] === 'success' ? 'bg-emerald-50/80 border-emerald-200/80 text-emerald-800' : 'bg-red-50/80 border-red-200/80 text-red-800' ?>">
+                    <?php $flashStyles = [
+                        'success' => ['bg-emerald-50/80 border-emerald-200/80 text-emerald-800', 'bg-emerald-500', 'status'],
+                        'info'    => ['bg-sky-50/80 border-sky-200/80 text-sky-800', 'bg-sky-500', 'status'],
+                        'warning' => ['bg-amber-50/80 border-amber-200/80 text-amber-800', 'bg-amber-500', 'alert'],
+                    ]; $flashStyle = $flashStyles[$flash['type']] ?? ['bg-red-50/80 border-red-200/80 text-red-800', 'bg-red-500', 'alert']; ?>
+                    <div role="<?= $flashStyle[2] ?>" class="p-3.5 mb-4 text-[13px] font-medium rounded-lg border flex items-center justify-between <?= $flashStyle[0] ?>">
                         <div class="flex items-center gap-2">
-                            <span class="w-1.5 h-1.5 rounded-full <?= $flash['type'] === 'success' ? 'bg-emerald-500' : 'bg-red-500' ?>"></span>
+                            <span class="w-1.5 h-1.5 rounded-full <?= $flashStyle[1] ?>"></span>
                             <?= e($flash['message']) ?>
                         </div>
                     </div>
@@ -657,14 +662,13 @@ $isSupportMode = $ctx['isSupportMode'];
             });
         });
 
-        // Global Command Palette Shortcut (⌘K / Ctrl+K) and Sidebar Toggle (⌘B / Ctrl+B)
+        // Sidebar Toggle (Ctrl/Cmd+B)
+        // No command palette exists, so Ctrl/Cmd+K is left to the browser
+        // instead of swallowing the keystroke for a missing search box.
         document.addEventListener('keydown', (e) => {
-            if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
-                e.preventDefault();
-                const searchInput = document.getElementById('navbarSearchInput');
-                if (searchInput) searchInput.focus();
-            }
-            if ((e.metaKey || e.ctrlKey) && (e.key === 'b' || e.key === 'B')) {
+            const t = e.target;
+            const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+            if (!typing && (e.metaKey || e.ctrlKey) && (e.key === 'b' || e.key === 'B')) {
                 e.preventDefault();
                 toggleSidebar();
             }

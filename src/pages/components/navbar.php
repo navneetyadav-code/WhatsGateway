@@ -27,6 +27,12 @@ $pageLabels = [
     'ai-keys'        => 'AI Provider Keys & Routing',
     'memory'         => 'AI Memory & Smart Training',
     'training'       => 'AI Memory & Smart Training',
+    'settings'       => 'Settings',
+    'personal-assistant' => 'Personal Assistant',
+    'support-bot'    => 'Customer Support',
+    'keyword-rules'  => 'Keyword Replies',
+    'docs'           => 'API Docs',
+    'onboarding'     => 'Setup',
 ];
 $title = $pageLabels[$page ?? ($_GET['page'] ?? 'dashboard')] ?? 'Overview';
 ?>

@@ -229,12 +229,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 <!-- Terms and Conditions -->
                 <div class="pt-1 pb-0.5">
-                    <label class="flex items-start gap-2 cursor-pointer group">
-                        <input type="checkbox" required class="mt-0.5 w-3.5 h-3.5 rounded border-gray-300 text-brand-wa_light focus:ring-brand-wa_light focus:ring-offset-0 transition-colors cursor-pointer">
+                    <div class="flex items-start gap-2 group">
+                        <input id="agreeTerms" type="checkbox" required class="mt-0.5 w-3.5 h-3.5 rounded border-gray-300 text-brand-wa_light focus:ring-brand-wa_light focus:ring-offset-0 transition-colors cursor-pointer">
                         <span class="text-[11px] font-medium text-gray-600 group-hover:text-gray-800 transition-colors leading-tight">
-                            I agree to the <a href="#" class="text-brand-wa_med hover:text-brand-wa_dark transition-colors">Terms of Service</a> and <a href="#" class="text-brand-wa_med hover:text-brand-wa_dark transition-colors">Privacy Policy</a>.
+                            <label for="agreeTerms" class="cursor-pointer">I agree to the</label> <a href="<?= e(base_url('terms')) ?>" target="_blank" rel="noopener" class="text-brand-wa_med hover:text-brand-wa_dark transition-colors underline">Terms of Service</a> and <a href="<?= e(base_url('privacy')) ?>" target="_blank" rel="noopener" class="text-brand-wa_med hover:text-brand-wa_dark transition-colors underline">Privacy Policy</a>.
                         </span>
-                    </label>
+                    </div>
                 </div>
 
                 <!-- Submit Button -->
