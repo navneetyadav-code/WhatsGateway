@@ -31,7 +31,7 @@ declare(strict_types=1);
 
     <!-- Navigation Tabs -->
     <div class="border-b border-slate-200">
-        <nav class="-mb-px flex space-x-6" aria-label="Settings Tabs">
+        <nav class="-mb-px flex space-x-6 overflow-x-auto whitespace-nowrap" aria-label="Settings Tabs">
             <a href="<?= e(base_url('index.php?page=settings&tab=session')) ?>" 
                class="settings-tab-btn inline-flex items-center gap-2 py-2.5 px-1 border-b-2 text-xs sm:text-sm font-semibold transition-colors <?= $activeTab === 'session' ? 'border-slate-900 text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300' ?>">
                 <svg class="w-4 h-4 <?= $activeTab === 'session' ? 'text-slate-900' : 'text-slate-500' ?>" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -92,7 +92,7 @@ declare(strict_types=1);
                 </div>
                 <div class="pt-3 mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100">
                     <?php if ($profileAvatar !== ''): ?>
-                    <label class="inline-flex items-center gap-2 text-xs text-slate-500 cursor-pointer"><input type="checkbox" name="remove_photo" value="1" class="rounded border-slate-300 text-rose-600 focus:ring-rose-500"> Remove current photo</label>
+                    <label class="inline-flex items-center gap-2 text-xs text-slate-500 cursor-pointer"><input id="removePhoto" type="checkbox" name="remove_photo" value="1" class="h-4 w-4 shrink-0 rounded border-slate-300 text-rose-600 focus:ring-rose-500"> Remove current photo</label>
                     <?php else: ?><span></span><?php endif; ?>
                     <button type="submit" class="px-4 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-subtle focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-600 btn-tactile active:scale-[0.98] touch-manipulation cursor-pointer">Save Profile</button>
                 </div>
@@ -120,7 +120,15 @@ declare(strict_types=1);
                     if (prev.tagName === 'IMG') { prev.src = url; }
                     else { const img = document.createElement('img'); img.id = 'profileAvatarPreview'; img.alt = 'Your profile photo'; img.className = 'w-16 h-16 rounded-xl object-cover border border-slate-200 shrink-0'; img.src = url; prev.replaceWith(img); }
                 };
+                const removePhoto = document.getElementById('removePhoto');
+                // New photo and "remove current" are mutually exclusive:
+                // picking one clears the other so a save can't silently
+                // delete the photo the user just chose.
+                removePhoto?.addEventListener('change', () => {
+                    if (removePhoto.checked) { input.value = ''; hidden.value = ''; }
+                });
                 input.addEventListener('change', () => {
+                    if (input.files?.[0] && removePhoto) removePhoto.checked = false;
                     hidden.value = '';
                     showError('');
                     const f = input.files?.[0];
@@ -212,9 +220,9 @@ declare(strict_types=1);
             <div class="px-4 py-3.5 border-b border-slate-100 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 bg-slate-50/50">
                 <div>
                     <h2 class="text-body-sm font-bold text-slate-900 tracking-tight">Workspace Mode</h2>
-                    <p class="text-meta text-slate-500 mt-0.5">Customize your navigation and gateway features according to your use case.</p>
+                    <p class="text-meta text-slate-500 mt-0.5">Choose what the sidebar shows. You can change this anytime.</p>
                 </div>
-                <span class="self-start sm:self-auto px-2 py-0.5 text-meta font-semibold rounded-full border shadow-subtle <?= $workspaceMode === 'api_only' ? 'bg-sky-50 text-sky-700 border-sky-200' : ($workspaceMode === 'personal' ? 'bg-slate-50 text-slate-600 border-slate-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200') ?>">
+                <span id="activeModeBadge" class="self-start sm:self-auto px-2 py-0.5 text-meta font-semibold rounded-full border shadow-subtle bg-emerald-50 text-emerald-700 border-emerald-200">
                     Active: <?= $workspaceMode === 'api_only' ? 'REST API & Webhooks' : ($workspaceMode === 'personal' ? 'Personal Assistant' : 'Customer Support') ?>
                 </span>
             </div>
@@ -224,7 +232,7 @@ declare(strict_types=1);
 
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
                     <!-- Option 1: REST API & Webhooks Only -->
-                    <label class="relative flex flex-col p-4 rounded-xl border-2 transition-colors cursor-pointer <?= $workspaceMode === 'api_only' ? 'border-sky-600 bg-sky-50/20 shadow-sm ring-1 ring-sky-600/20' : 'border-slate-200 hover:border-slate-300 bg-white' ?>">
+                    <label class="mode-card relative flex flex-col p-4 rounded-xl border-2 transition-colors cursor-pointer <?= $workspaceMode === 'api_only' ? 'border-sky-600 bg-sky-50/20 shadow-sm ring-1 ring-sky-600/20' : 'border-slate-200 hover:border-slate-300 bg-white' ?>">
                         <div class="flex items-start justify-between gap-3">
                             <div class="flex items-center gap-2.5">
                                 <input type="radio" name="workspace_mode" value="api_only" <?= $workspaceMode === 'api_only' ? 'checked' : '' ?> class="h-4 w-4 text-sky-600 border-slate-300 focus:ring-sky-500 cursor-pointer">
@@ -237,12 +245,12 @@ declare(strict_types=1);
                             </div>
                         </div>
                         <p class="text-meta text-slate-600 mt-2.5 leading-relaxed">
-                            Pure developer gateway. Zero AI overhead. Streamlined navigation focused on API keys, webhooks, and message logs.
+                            Just the API: keys, webhooks, message log. No AI.
                         </p>
                     </label>
 
                     <!-- Option 2: Personal AI Assistant -->
-                    <label class="relative flex flex-col p-4 rounded-xl border-2 transition-colors cursor-pointer <?= $workspaceMode === 'personal' ? 'border-slate-300 bg-slate-50/20 shadow-sm ring-1 ring-slate-300/20' : 'border-slate-200 hover:border-slate-300 bg-white' ?>">
+                    <label class="mode-card relative flex flex-col p-4 rounded-xl border-2 transition-colors cursor-pointer <?= $workspaceMode === 'personal' ? 'border-slate-300 bg-slate-50/20 shadow-sm ring-1 ring-slate-300/20' : 'border-slate-200 hover:border-slate-300 bg-white' ?>">
                         <div class="flex items-start justify-between gap-3">
                             <div class="flex items-center gap-2.5">
                                 <input type="radio" name="workspace_mode" value="personal" <?= $workspaceMode === 'personal' ? 'checked' : '' ?> class="h-4 w-4 text-slate-600 border-slate-300 focus:ring-slate-300 cursor-pointer">
@@ -260,7 +268,7 @@ declare(strict_types=1);
                     </label>
 
                     <!-- Option 3: Customer Support Agent -->
-                    <label class="relative flex flex-col p-4 rounded-xl border-2 transition-colors cursor-pointer <?= $workspaceMode === 'support' ? 'border-emerald-600 bg-emerald-50/20 shadow-sm ring-1 ring-emerald-600/20' : 'border-slate-200 hover:border-slate-300 bg-white' ?>">
+                    <label class="mode-card relative flex flex-col p-4 rounded-xl border-2 transition-colors cursor-pointer <?= $workspaceMode === 'support' ? 'border-emerald-600 bg-emerald-50/20 shadow-sm ring-1 ring-emerald-600/20' : 'border-slate-200 hover:border-slate-300 bg-white' ?>">
                         <div class="flex items-start justify-between gap-3">
                             <div class="flex items-center gap-2.5">
                                 <input type="radio" name="workspace_mode" value="support" <?= $workspaceMode === 'support' ? 'checked' : '' ?> class="h-4 w-4 text-emerald-700 border-slate-300 focus:ring-emerald-500 cursor-pointer">
@@ -273,7 +281,7 @@ declare(strict_types=1);
                             </div>
                         </div>
                         <p class="text-meta text-slate-600 mt-2.5 leading-relaxed">
-                            Full business suite with automated customer replies, live chat inbox, knowledge base (RAG), and human escalation alarms.
+                            Support bot, live chat, knowledge base, and hand-over alerts.
                         </p>
                     </label>
                 </div>
@@ -290,8 +298,8 @@ declare(strict_types=1);
         <section class="bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden">
             <div class="px-4 py-3.5 border-b border-slate-100 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 bg-slate-50/50">
                 <div>
-                    <h2 class="text-body-sm font-bold text-slate-900 tracking-tight">Session Memory Storage</h2>
-                    <p class="text-meta text-slate-500 mt-0.5">Choose where WhatsApp authentication credentials are saved.</p>
+                    <h2 class="text-body-sm font-bold text-slate-900 tracking-tight">Where your WhatsApp login is stored</h2>
+                    <p class="text-meta text-slate-500 mt-0.5">Pick one. Database is easier on most hosts.</p>
                 </div>
                 <span id="activeDriverBadge" class="self-start sm:self-auto px-2 py-0.5 text-meta font-semibold rounded-full border shadow-subtle <?= $storageDriver === 'database_encrypted' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-50 text-slate-600 border-slate-200' ?>">
                     Active: <?= $storageDriver === 'database_encrypted' ? 'Encrypted Database' : 'Persistent Disk' ?>
@@ -495,6 +503,30 @@ function toggleElement(id) {
                 updateDriverCards();
             }
         });
+    });
+})();
+
+// Workspace mode cards: highlight follows the radio, badge says Selected
+// until saved (same pattern as the storage driver cards above).
+(function() {
+    const cards = document.querySelectorAll('.mode-card');
+    if (!cards.length) return;
+    const names = { api_only: 'REST API & Webhooks', personal: 'Personal Assistant', support: 'Customer Support' };
+    function updateModeCards() {
+        cards.forEach(function(card) {
+            const radio = card.querySelector('input[name="workspace_mode"]');
+            const selected = radio && radio.checked;
+            card.className = 'mode-card relative flex flex-col p-4 rounded-xl border-2 transition-colors cursor-pointer ' +
+                (selected ? 'border-emerald-600 bg-emerald-50/20 shadow-sm ring-1 ring-emerald-600/20'
+                          : 'border-slate-200 hover:border-slate-300 bg-white');
+            if (selected) {
+                const badge = document.getElementById('activeModeBadge');
+                if (badge) badge.textContent = 'Selected: ' + (names[radio.value] || radio.value);
+            }
+        });
+    }
+    cards.forEach(function(card) {
+        card.querySelector('input[name="workspace_mode"]')?.addEventListener('change', updateModeCards);
     });
 })();
 

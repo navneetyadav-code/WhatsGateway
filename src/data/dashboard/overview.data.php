@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 ['session' => $session, 'deviceSleeping' => $deviceSleeping, 'deviceHasIdentity' => $deviceHasIdentity, 'deviceConnected' => $deviceConnected] = DashboardContext::deviceSession((int) $user['id']);
 
+$ownWhatsAppNumber = preg_replace('/\D+/', '', (string) ($session['phone'] ?? ''));
 $apiKeys = list_api_keys((int) $user['id']);
 $activeApiKeyCount = count(array_filter($apiKeys, static fn (array $key): bool => ($key['status'] ?? '') === 'active'));
 

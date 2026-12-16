@@ -165,7 +165,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <!-- Full Name Field -->
                 <div>
                     <label for="fullName" class="block text-xs font-semibold text-gray-700 mb-1">Full Name</label>
-                    <input type="text" id="fullName" name="name" 
+                    <input type="text" id="fullName" name="name" autocomplete="name" 
                            class="w-full px-3.5 py-2 text-sm rounded-xl border border-gray-200 bg-gray-50 focus:bg-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-wa_light/10 focus:border-brand-wa_light transition-colors duration-200" 
                            placeholder="Your name" 
                            required>
@@ -174,7 +174,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <!-- Email Field -->
                 <div>
                     <label for="email" class="block text-xs font-semibold text-gray-700 mb-1">Email</label>
-                    <input type="email" id="email" name="email" 
+                    <input type="email" id="email" name="email" autocomplete="email" 
                            class="w-full px-3.5 py-2 text-sm rounded-xl border border-gray-200 bg-gray-50 focus:bg-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-wa_light/10 focus:border-brand-wa_light transition-colors duration-200" 
                            placeholder="name@company.com" 
                            required>
@@ -183,7 +183,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <!-- Phone Field -->
                 <div>
                     <label for="phone" class="block text-xs font-semibold text-gray-700 mb-1">Phone Number</label>
-                    <input type="tel" id="phone" name="phone" 
+                    <input type="tel" id="phone" name="phone" autocomplete="tel" 
                            class="w-full px-3.5 py-2 text-sm rounded-xl border border-gray-200 bg-gray-50 focus:bg-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-wa_light/10 focus:border-brand-wa_light transition-colors duration-200" 
                            placeholder="9876543210" 
                            required>
@@ -194,7 +194,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <div>
                         <label for="password" class="block text-xs font-semibold text-gray-700 mb-1">Password</label>
                         <div class="relative flex items-center">
-                            <input type="password" id="password" name="password" 
+                            <input type="password" id="password" name="password" autocomplete="new-password" 
                                    class="w-full px-3.5 py-2 text-sm rounded-xl border border-gray-200 bg-gray-50 focus:bg-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-wa_light/10 focus:border-brand-wa_light transition-colors duration-200 pr-9" 
                                    placeholder="Password" 
                                    required>
@@ -212,7 +212,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <div>
                         <label for="confirmPassword" class="block text-xs font-semibold text-gray-700 mb-1">Confirm Password</label>
                         <div class="relative flex items-center">
-                            <input type="password" id="confirmPassword" name="confirmPassword" 
+                            <input type="password" id="confirmPassword" name="confirmPassword" autocomplete="new-password" aria-describedby="confirmPasswordError" 
                                    class="w-full px-3.5 py-2 text-sm rounded-xl border border-gray-200 bg-gray-50 focus:bg-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-wa_light/10 focus:border-brand-wa_light transition-colors duration-200 pr-10" 
                                    placeholder="Repeat password" 
                                    required>
@@ -226,6 +226,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         </div>
                     </div>
                 </div>
+
+                <p id="confirmPasswordError" role="alert" class="hidden text-xs font-medium text-red-600">Passwords do not match. Check both fields and try again.</p>
 
                 <!-- Terms and Conditions -->
                 <div class="pt-1 pb-0.5">
@@ -293,15 +295,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
-        // Mock Register Handler
+        // Register submit: client-side password match check
                 function handleRegister(e) {
             const password = document.getElementById('password').value;
             const confirmPassword = document.getElementById('confirmPassword').value;
 
             if (password !== confirmPassword) {
                 e.preventDefault();
-                console.error('Passwords do not match');
+                const err = document.getElementById('confirmPasswordError');
+                if (err) err.classList.remove('hidden');
                 const confirmContainer = document.getElementById('confirmPassword');
+                confirmContainer.setAttribute('aria-invalid', 'true');
+                confirmContainer.focus();
                 confirmContainer.classList.remove('focus:border-brand-wa_light', 'border-gray-200');
                 confirmContainer.classList.add('border-red-500', 'focus:border-red-500');
                 setTimeout(() => {
@@ -311,7 +316,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 return;
             }
 
+            const err = document.getElementById('confirmPasswordError');
+            if (err) err.classList.add('hidden');
             const btn = e.target.querySelector('button[type="submit"]');
+            btn.disabled = true;
             btn.innerHTML = `<svg class="animate-spin h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg> Creating Account...`;
             btn.classList.add('opacity-90', 'cursor-wait');
         }

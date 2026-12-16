@@ -250,7 +250,7 @@
   -H <span class="text-amber-300">"Content-Type: application/json"</span> \
   -H <span class="text-amber-300">"X-API-Key: wa_live_YOUR_API_KEY_HERE"</span> \
   -d <span class="text-sky-300">'{
-    "to": "919876543210",
+    "to": "<?= e($ownWhatsAppNumber !== '' ? $ownWhatsAppNumber : 'YOUR_NUMBER_WITH_COUNTRY_CODE') ?>",
     "message": "Hello Test Message.",
     "humanize": true
   }'</span></code></pre>
@@ -708,14 +708,16 @@
 
         // Initialize on DOM ready
         document.addEventListener('DOMContentLoaded', function () {
-            if (typeof Chart === 'undefined') {
-                console.warn('Chart.js not loaded');
-                return;
+            // Charts are optional: if Chart.js failed to load, the
+            // quickstart tabs and copy button below must still work.
+            if (typeof Chart !== 'undefined') {
+                initTimeSeriesChart(initialStats);
+                initByTypeChart(initialStats);
+                initTopChatsChart(initialStats);
+            } else {
+                setAnalyticsStatus('Charts could not load', true);
             }
-
-            initTimeSeriesChart(initialStats);
-            initByTypeChart(initialStats);
-            initTopChatsChart(initialStats);
+            let periodRequestSeq = 0;
 
             // Bind Period Buttons
             const buttons = document.querySelectorAll('.chart-period-btn');
@@ -733,6 +735,7 @@
                     this.classList.remove('text-slate-600', 'hover:text-slate-900', 'border-transparent', 'font-semibold');
                     this.classList.add('bg-white', 'text-slate-900', 'shadow-sm', 'border-slate-200/60', 'font-bold');
 
+                    const seq = ++periodRequestSeq;
                     try {
                         const response = await fetch(`${statsApiUrl}?period=${period}`, {
                             credentials: 'same-origin',
@@ -742,6 +745,7 @@
                             }
                         });
                         const json = await response.json();
+                        if (seq !== periodRequestSeq) return; // a newer period was picked
                         if (!response.ok || !json.ok) {
                             throw new Error(json.error || `Analytics request failed (${response.status})`);
                         }
@@ -773,20 +777,20 @@
 
             const snippets = {
                 curl: {
-                    raw: `curl -X POST "${sendEndpoint}" \\\n  -H "Content-Type: application/json" \\\n  -H "X-API-Key: wa_live_YOUR_API_KEY_HERE" \\\n  -d '{\n    "to": "919876543210",\n    "message": "Hello Test Message.",\n    "humanize": true\n  }'`,
-                    html: `<code><span class="text-emerald-400">curl</span> -X POST "${sendEndpoint}" \\\n  -H <span class="text-amber-300">"Content-Type: application/json"</span> \\\n  -H <span class="text-amber-300">"X-API-Key: wa_live_YOUR_API_KEY_HERE"</span> \\\n  -d <span class="text-sky-300">'{\n    "to": "919876543210",\n    "message": "Hello Test Message.",\n    "humanize": true\n  }'</span></code>`
+                    raw: `curl -X POST "${sendEndpoint}" \\\n  -H "Content-Type: application/json" \\\n  -H "X-API-Key: wa_live_YOUR_API_KEY_HERE" \\\n  -d '{\n    "to": "<?= e($ownWhatsAppNumber !== '' ? $ownWhatsAppNumber : 'YOUR_NUMBER_WITH_COUNTRY_CODE') ?>",\n    "message": "Hello Test Message.",\n    "humanize": true\n  }'`,
+                    html: `<code><span class="text-emerald-400">curl</span> -X POST "${sendEndpoint}" \\\n  -H <span class="text-amber-300">"Content-Type: application/json"</span> \\\n  -H <span class="text-amber-300">"X-API-Key: wa_live_YOUR_API_KEY_HERE"</span> \\\n  -d <span class="text-sky-300">'{\n    "to": "<?= e($ownWhatsAppNumber !== '' ? $ownWhatsAppNumber : 'YOUR_NUMBER_WITH_COUNTRY_CODE') ?>",\n    "message": "Hello Test Message.",\n    "humanize": true\n  }'</span></code>`
                 },
                 node: {
-                    raw: `const res = await fetch('${sendEndpoint}', {\n  method: 'POST',\n  headers: { 'X-API-Key': 'wa_live_YOUR_API_KEY', 'Content-Type': 'application/json' },\n  body: JSON.stringify({ to: '+919876543210', message: 'Hello from WhatsGateway!' })\n});\nconst data = await res.json();\nconsole.log(data.message_id);`,
-                    html: `<code><span class="text-slate-600">const</span> res = <span class="text-slate-600">await</span> fetch(<span class="text-emerald-300">'${sendEndpoint}'</span>, {\n  method: <span class="text-emerald-300">'POST'</span>,\n  headers: { <span class="text-emerald-300">'X-API-Key'</span>: <span class="text-amber-300">'wa_live_YOUR_API_KEY'</span>, <span class="text-emerald-300">'Content-Type'</span>: <span class="text-emerald-300">'application/json'</span> },\n  body: JSON.stringify({ to: <span class="text-emerald-300">'+919876543210'</span>, message: <span class="text-emerald-300">'Hello from WhatsGateway!'</span> })\n});\n<span class="text-slate-600">const</span> data = <span class="text-slate-600">await</span> res.json();\nconsole.log(data.message_id);</code>`
+                    raw: `const res = await fetch('${sendEndpoint}', {\n  method: 'POST',\n  headers: { 'X-API-Key': 'wa_live_YOUR_API_KEY', 'Content-Type': 'application/json' },\n  body: JSON.stringify({ to: '<?= e($ownWhatsAppNumber !== '' ? '+' . $ownWhatsAppNumber : 'YOUR_NUMBER_WITH_COUNTRY_CODE') ?>', message: 'Hello from WhatsGateway!' })\n});\nconst data = await res.json();\nconsole.log(data.message_id);`,
+                    html: `<code><span class="text-slate-600">const</span> res = <span class="text-slate-600">await</span> fetch(<span class="text-emerald-300">'${sendEndpoint}'</span>, {\n  method: <span class="text-emerald-300">'POST'</span>,\n  headers: { <span class="text-emerald-300">'X-API-Key'</span>: <span class="text-amber-300">'wa_live_YOUR_API_KEY'</span>, <span class="text-emerald-300">'Content-Type'</span>: <span class="text-emerald-300">'application/json'</span> },\n  body: JSON.stringify({ to: <span class="text-emerald-300">'<?= e($ownWhatsAppNumber !== '' ? '+' . $ownWhatsAppNumber : 'YOUR_NUMBER_WITH_COUNTRY_CODE') ?>'</span>, message: <span class="text-emerald-300">'Hello from WhatsGateway!'</span> })\n});\n<span class="text-slate-600">const</span> data = <span class="text-slate-600">await</span> res.json();\nconsole.log(data.message_id);</code>`
                 },
                 python: {
-                    raw: `import requests\n\nres = requests.post('${sendEndpoint}', json={'to': '+919876543210', 'message': 'Hello from WhatsGateway!'}, headers={'X-API-Key': 'wa_live_YOUR_API_KEY'})\nprint(res.json())`,
-                    html: `<code><span class="text-slate-600">import</span> requests\n\nres = requests.post(<span class="text-emerald-300">'${sendEndpoint}'</span>, json={<span class="text-sky-300">'to'</span>: <span class="text-emerald-300">'+919876543210'</span>, <span class="text-sky-300">'message'</span>: <span class="text-emerald-300">'Hello from WhatsGateway!'</span>}, headers={<span class="text-sky-300">'X-API-Key'</span>: <span class="text-amber-300">'wa_live_YOUR_API_KEY'</span>})\nprint(res.json())</code>`
+                    raw: `import requests\n\nres = requests.post('${sendEndpoint}', json={'to': '<?= e($ownWhatsAppNumber !== '' ? '+' . $ownWhatsAppNumber : 'YOUR_NUMBER_WITH_COUNTRY_CODE') ?>', 'message': 'Hello from WhatsGateway!'}, headers={'X-API-Key': 'wa_live_YOUR_API_KEY'})\nprint(res.json())`,
+                    html: `<code><span class="text-slate-600">import</span> requests\n\nres = requests.post(<span class="text-emerald-300">'${sendEndpoint}'</span>, json={<span class="text-sky-300">'to'</span>: <span class="text-emerald-300">'<?= e($ownWhatsAppNumber !== '' ? '+' . $ownWhatsAppNumber : 'YOUR_NUMBER_WITH_COUNTRY_CODE') ?>'</span>, <span class="text-sky-300">'message'</span>: <span class="text-emerald-300">'Hello from WhatsGateway!'</span>}, headers={<span class="text-sky-300">'X-API-Key'</span>: <span class="text-amber-300">'wa_live_YOUR_API_KEY'</span>})\nprint(res.json())</code>`
                 },
                 php: {
-                    raw: `$payload = json_encode(['to' => '+919876543210', 'message' => 'Hello from WhatsGateway!']);\n$ch = curl_init('${sendEndpoint}');\ncurl_setopt_array($ch, [\n    CURLOPT_POST => true,\n    CURLOPT_HTTPHEADER => ['X-API-Key: wa_live_YOUR_API_KEY', 'Content-Type: application/json'],\n    CURLOPT_POSTFIELDS => $payload,\n    CURLOPT_RETURNTRANSFER => true\n]);\n$res = json_decode(curl_exec($ch), true);\ncurl_close($ch);`,
-                    html: `<code>$payload = json_encode([<span class="text-sky-300">'to'</span> => <span class="text-emerald-300">'+919876543210'</span>, <span class="text-sky-300">'message'</span> => <span class="text-emerald-300">'Hello from WhatsGateway!'</span>]);\n$ch = curl_init(<span class="text-emerald-300">'${sendEndpoint}'</span>);\ncurl_setopt_array($ch, [\n    CURLOPT_POST => <span class="text-slate-600">true</span>,\n    CURLOPT_HTTPHEADER => [<span class="text-emerald-300">'X-API-Key: wa_live_YOUR_API_KEY'</span>, <span class="text-emerald-300">'Content-Type: application/json'</span>],\n    CURLOPT_POSTFIELDS => $payload,\n    CURLOPT_RETURNTRANSFER => <span class="text-slate-600">true</span>\n]);\n$res = json_decode(curl_exec($ch), <span class="text-slate-600">true</span>);\ncurl_close($ch);</code>`
+                    raw: `$payload = json_encode(['to' => '<?= e($ownWhatsAppNumber !== '' ? '+' . $ownWhatsAppNumber : 'YOUR_NUMBER_WITH_COUNTRY_CODE') ?>', 'message' => 'Hello from WhatsGateway!']);\n$ch = curl_init('${sendEndpoint}');\ncurl_setopt_array($ch, [\n    CURLOPT_POST => true,\n    CURLOPT_HTTPHEADER => ['X-API-Key: wa_live_YOUR_API_KEY', 'Content-Type: application/json'],\n    CURLOPT_POSTFIELDS => $payload,\n    CURLOPT_RETURNTRANSFER => true\n]);\n$res = json_decode(curl_exec($ch), true);\ncurl_close($ch);`,
+                    html: `<code>$payload = json_encode([<span class="text-sky-300">'to'</span> => <span class="text-emerald-300">'<?= e($ownWhatsAppNumber !== '' ? '+' . $ownWhatsAppNumber : 'YOUR_NUMBER_WITH_COUNTRY_CODE') ?>'</span>, <span class="text-sky-300">'message'</span> => <span class="text-emerald-300">'Hello from WhatsGateway!'</span>]);\n$ch = curl_init(<span class="text-emerald-300">'${sendEndpoint}'</span>);\ncurl_setopt_array($ch, [\n    CURLOPT_POST => <span class="text-slate-600">true</span>,\n    CURLOPT_HTTPHEADER => [<span class="text-emerald-300">'X-API-Key: wa_live_YOUR_API_KEY'</span>, <span class="text-emerald-300">'Content-Type: application/json'</span>],\n    CURLOPT_POSTFIELDS => $payload,\n    CURLOPT_RETURNTRANSFER => <span class="text-slate-600">true</span>\n]);\n$res = json_decode(curl_exec($ch), <span class="text-slate-600">true</span>);\ncurl_close($ch);</code>`
                 }
             };
 
