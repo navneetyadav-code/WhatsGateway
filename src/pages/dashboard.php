@@ -33,7 +33,7 @@ $section = (string) ($page ?? ($_GET['page'] ?? 'dashboard'));
 
 // REST API & Webhooks Only Guard: Redirect away if user visits AI or live chat pages
 if ($isApiOnly && in_array($section, ['live-chat', 'chatbot', 'ai-agent', 'support-bot', 'personal-assistant', 'knowledge', 'escalations', 'feedback', 'rules', 'tools', 'connectors', 'memory', 'app-store', 'presets', 'ai-credentials', 'ai-keys', 'campaigns', 'bot-activity'], true)) {
-    flash('info', 'AI Agent Studio and Live Chat are disabled in REST API & Webhooks mode. You can switch your workspace mode in Settings.');
+    flash('info', 'AI assistant and live chat are disabled in REST API & Webhooks mode. You can switch your workspace mode in Settings.');
     redirect_to('index.php?page=api-keys');
 }
 

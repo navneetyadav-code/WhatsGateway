@@ -40,7 +40,7 @@ declare(strict_types=1);
         </p>
         <div class="mt-2.5 flex items-center gap-3">
             <a href="<?= e(base_url('index.php?page=chatbot')) ?>" class="text-meta font-bold text-amber-800 hover:text-amber-950 underline underline-offset-2">
-                Configure AI Agent Modes in Studio &rarr;
+                Configure AI assistant &rarr;
             </a>
         </div>
     </div>
