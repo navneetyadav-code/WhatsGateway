@@ -2851,7 +2851,7 @@ var count = 0, lineEnds = LINE_ENDS;
     "humanize": true
   }'` },
     php: { file: "send-otp.php", kind: "PHP", code:
-`<?php
+`<\?php
 $ch = curl_init("https://whatsgateway.onrender.com/api/send.php");
 
 curl_setopt_array($ch, [
