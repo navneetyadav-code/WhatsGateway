@@ -113,6 +113,7 @@ $presetsJson = json_encode(array_map(function ($preset) use ($installedMap, $too
 }, $catalogItems), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES);
 ?>
 
+<h1 class="sr-only">Tools store</h1>
 <div class="space-y-6 mb-10">
     <!-- Compact Toolbar (single header comes from navbar) -->
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3.5 border-b border-slate-200">

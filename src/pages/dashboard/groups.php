@@ -7,6 +7,7 @@ declare(strict_types=1);
  */
 ?>
 
+<h1 class="sr-only">WhatsApp groups</h1>
 <!-- Single Compact Toolbar (title comes from top navbar) -->
 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3.5 mb-4 border-b border-slate-200">
     <div class="flex items-center gap-2 flex-1 min-w-0">

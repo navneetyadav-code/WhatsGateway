@@ -1,4 +1,5 @@
-﻿<!-- Tools & Integrations View (Compact Toolbar, Cal.diy + Lucide Style) -->
+﻿<h1 class="sr-only">Custom tools</h1>
+<!-- Tools & Integrations View (Compact Toolbar, Cal.diy + Lucide Style) -->
 <div class="space-y-5 mb-8">
     <!-- Compact Single-Row Toolbar (title comes from top navbar) -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-slate-200">

@@ -9,7 +9,7 @@
                 </span>
                 <span class="text-xs text-slate-400 font-mono">Customer Support Desk</span>
             </div>
-            <h2 class="text-xl font-bold text-slate-900 tracking-tight">Escalations & Alarm Logs</h2>
+            <h1 class="text-xl font-bold text-slate-900 tracking-tight">Escalations</h1>
             <p class="text-xs text-slate-500 mt-0.5">Real-time incident log when customers request live human takeover or the bot encounters frustration triggers. Note: Strictly disabled in Personal Assistant mode.</p>
         </div>
         <div class="flex items-center gap-2">

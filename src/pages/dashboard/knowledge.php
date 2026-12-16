@@ -9,7 +9,7 @@
                 </span>
                 <span class="text-xs text-slate-400 font-mono">BM25 Hybrid Retrieval</span>
             </div>
-            <h2 class="text-xl font-bold text-slate-900 tracking-tight">Company Knowledge Base</h2>
+            <h1 class="text-xl font-bold text-slate-900 tracking-tight">Knowledge base</h1>
             <p class="text-xs text-slate-500 mt-0.5">Verified company knowledge chunks used by the Business Support Bot to answer customer inquiries with 100% factual accuracy.</p>
         </div>
         <div class="flex items-center gap-2">
