@@ -20,6 +20,7 @@ if (!$creds) {
 $state = bin2hex(random_bytes(32));
 $_SESSION['google_oauth_state'] = $state;
 $_SESSION['google_oauth_state_ts'] = time();
+$_SESSION['google_oauth_popup'] = (($_GET['popup'] ?? '') === '1');
 
 $redirectUri = google_oauth_redirect_uri();
 $authUrl = build_google_oauth_auth_url($creds['client_id'], $redirectUri, $state);
