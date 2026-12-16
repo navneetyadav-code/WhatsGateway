@@ -23,15 +23,15 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
             <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Connectors</h1>
-            <p class="text-[13px] text-slate-500 mt-0.5 font-medium">Connect your personal apps with encrypted OAuth tokens for Personal Assistant workflows.</p>
+            <p class="text-body-sm text-slate-500 mt-0.5 font-medium">Connect your personal apps with encrypted OAuth tokens for Personal Assistant workflows.</p>
         </div>
     </div>
 
     <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Filter connectors">
         <?php foreach (['all'=>'All','connected'=>'Connected','coming-soon'=>'Coming soon'] as $fKey=>$fLabel): ?>
-        <button type="button" data-connector-filter="<?= $fKey ?>" aria-pressed="<?= $fKey==='all'?'true':'false' ?>" class="connector-filter px-3.5 py-1.5 text-[12px] font-semibold rounded-lg border transition-all btn-tactile touch-manipulation cursor-pointer <?= $fKey==='all'?'bg-slate-900 text-white border-slate-900':'bg-white text-slate-600 border-slate-200 hover:bg-slate-50' ?>"><?= $fLabel ?></button>
+        <button type="button" data-connector-filter="<?= $fKey ?>" aria-pressed="<?= $fKey==='all'?'true':'false' ?>" class="connector-filter px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors btn-tactile touch-manipulation cursor-pointer <?= $fKey==='all'?'bg-slate-900 text-white border-slate-900':'bg-white text-slate-600 border-slate-200 hover:bg-slate-50' ?>"><?= $fLabel ?></button>
         <?php endforeach; ?>
-        <span id="connectorCount" class="ml-auto text-[12px] font-medium text-slate-500"><?= $isConnected ? '1' : '0' ?> connected &middot; 3 coming soon</span>
+        <span id="connectorCount" class="ml-auto text-xs font-medium text-slate-500"><?= $isConnected ? '1' : '0' ?> connected &middot; 3 coming soon</span>
     </div>
     <div id="connectorFeedback" role="status" aria-live="polite" class="hidden rounded-xl border px-4 py-3 text-sm font-medium"></div>
 
@@ -66,14 +66,14 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
                                 Connect your Gmail so your assistant can search, read, summarize emails, and send replies with draft confirmation.
                             <?php endif; ?>
                         </p>
-                        <p class="text-[12px] text-slate-500 mt-1.5">Can: search &amp; read email, draft replies, send only with your approval. Tokens are encrypted at rest.</p>
+                        <p class="text-xs text-slate-500 mt-1.5">Can: search &amp; read email, draft replies, send only with your approval. Tokens are encrypted at rest.</p>
                     </div>
                 </div>
 
                 <div class="flex items-center gap-2 shrink-0 flex-wrap">
                     <a id="googleConnectBtn" data-configured="<?= $isConfigured ? '1' : '0' ?>"
                        href="<?= e(base_url('api/connectors/google-connect.php')) ?>"
-                       class="<?= !$isConnected ? 'inline-flex' : 'hidden' ?> items-center justify-center px-4 py-2 rounded-lg text-sm font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition-colors shadow-card">
+                       class="<?= !$isConnected ? 'inline-flex' : 'hidden' ?> items-center justify-center px-4 py-2 rounded-lg text-sm font-semibold bg-emerald-700 text-white hover:bg-emerald-800 transition-colors shadow-card">
                         Connect
                     </a>
                     <a id="googleReconnectBtn"
@@ -124,7 +124,7 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
 
             <!-- Connected Tools List with Live Toggles -->
             <div id="gmailToolsSection" class="<?= $isConnected ? 'block' : 'hidden' ?> px-4 sm:px-5 py-4 bg-slate-50/70 border-t border-slate-100">
-                <div class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">Gmail Tools <span class="normal-case tracking-normal font-medium text-slate-400">(toggle each tool on or off)</span></div>
+                <div class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">Gmail Tools <span class="normal-case tracking-normal font-medium text-slate-500">(toggle each tool on or off)</span></div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <?php foreach ($gmailToolsForUi as $tool): ?>
                     <div class="flex items-center justify-between gap-3 rounded-lg bg-white border border-slate-200/80 px-3.5 py-2.5">
@@ -136,7 +136,7 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
                                 role="switch"
                                 aria-checked="<?= $tool['enabled'] ? 'true' : 'false' ?>"
                                 data-tool-toggle="<?= htmlspecialchars($tool['slug'], ENT_QUOTES, 'UTF-8') ?>" aria-label="<?= htmlspecialchars($tool['display_name'], ENT_QUOTES, 'UTF-8') ?>" title="<?= htmlspecialchars($tool['description'], ENT_QUOTES, 'UTF-8') ?>"
-                                class="gmail-tool-toggle relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 <?= $tool['enabled'] ? 'bg-emerald-600' : 'bg-slate-300' ?>">
+                                class="gmail-tool-toggle relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 <?= $tool['enabled'] ? 'bg-emerald-700' : 'bg-slate-300' ?>">
                             <span class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition duration-200 <?= $tool['enabled'] ? 'translate-x-5' : 'translate-x-0' ?>"></span>
                         </button>
                     </div>
@@ -148,8 +148,8 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
             <details id="googleSetupDetails" <?= !$isConfigured ? 'open' : '' ?> class="border-t border-slate-100 group">
                 <summary class="px-4 sm:px-5 py-3.5 flex items-center justify-between cursor-pointer select-none text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors">
                     <span>Setup &amp; OAuth Credentials</span>
-                    <span class="text-xs text-slate-400 group-open:hidden">Show</span>
-                    <span class="text-xs text-slate-400 hidden group-open:inline">Hide</span>
+                    <span class="text-xs text-slate-500 group-open:hidden">Show</span>
+                    <span class="text-xs text-slate-500 hidden group-open:inline">Hide</span>
                 </summary>
                 <div class="px-4 sm:px-5 pb-6 pt-3 space-y-4 border-t border-slate-100">
                     <div class="rounded-lg border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-900">
@@ -179,7 +179,7 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
                             </div>
                             <div>
                                 <label for="googleClientSecret" class="block text-xs font-medium text-slate-700 mb-1.5">
-                                    Google OAuth Client Secret <?= $isConfigured ? '<span class="text-slate-400 font-normal">(leave blank to keep existing)</span>' : '' ?>
+                                    Google OAuth Client Secret <?= $isConfigured ? '<span class="text-slate-500 font-normal">(leave blank to keep existing)</span>' : '' ?>
                                 </label>
                                 <input id="googleClientSecret" name="client_secret" type="password" <?= $isConfigured ? '' : 'required' ?>
                                        placeholder="<?= $isConfigured ? '••••••••••••••••' : 'Enter Client Secret' ?>"
@@ -189,7 +189,7 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
                         </div>
                         <div class="flex items-center justify-end">
                             <button id="saveGoogleConfigBtn" type="submit"
-                                    class="px-4 py-2 rounded-lg text-sm font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition-colors cursor-pointer">
+                                    class="px-4 py-2 rounded-lg text-sm font-semibold bg-emerald-700 text-white hover:bg-emerald-800 transition-colors cursor-pointer">
                                 Save Credentials
                             </button>
                         </div>
@@ -213,16 +213,16 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
                     <div class="w-11 h-11 rounded-lg <?= $cc['tile'] ?> border flex items-center justify-center shrink-0"><?= $cc['icon'] ?></div>
                     <div class="min-w-0">
                         <div class="flex items-center gap-2 flex-wrap">
-                            <h2 class="text-[14px] font-semibold text-slate-900"><?= htmlspecialchars($cc['name'], ENT_QUOTES, 'UTF-8') ?></h2>
-                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200">Coming soon</span>
+                            <h2 class="text-sm font-semibold text-slate-900"><?= htmlspecialchars($cc['name'], ENT_QUOTES, 'UTF-8') ?></h2>
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-meta font-medium bg-slate-100 text-slate-600 border border-slate-200">Coming soon</span>
                         </div>
-                        <p class="text-[12px] text-slate-500 mt-1 leading-relaxed"><?= htmlspecialchars($cc['desc'], ENT_QUOTES, 'UTF-8') ?></p>
+                        <p class="text-xs text-slate-500 mt-1 leading-relaxed"><?= htmlspecialchars($cc['desc'], ENT_QUOTES, 'UTF-8') ?></p>
                     </div>
                 </div>
             </div>
         <?php endforeach; ?>
         </div>
-        <p id="connectorEmptyState" class="hidden text-center text-[13px] text-slate-500 py-8">No connectors match this filter yet.</p>
+        <p id="connectorEmptyState" class="hidden text-center text-body-sm text-slate-500 py-8">No connectors match this filter yet.</p>
     </div>
 </div>
 
@@ -233,11 +233,11 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
         <div class="flex items-start justify-between gap-3">
             <div>
                 <h2 id="googleSetupTitle" class="text-[15px] font-bold text-slate-900">Connect Gmail — first-time setup</h2>
-                <p class="text-[12px] text-slate-500 mt-0.5">Save your Google OAuth Client ID and Secret once. After that, Connect opens a secure Google sign-in popup.</p>
+                <p class="text-xs text-slate-500 mt-0.5">Save your Google OAuth Client ID and Secret once. After that, Connect opens a secure Google sign-in popup.</p>
             </div>
-            <button type="button" data-close-setup aria-label="Close setup" class="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer">&times;</button>
+            <button type="button" data-close-setup aria-label="Close setup" class="text-slate-500 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer">&times;</button>
         </div>
-        <ol class="text-[12px] text-slate-600 space-y-1 list-decimal list-inside">
+        <ol class="text-xs text-slate-600 space-y-1 list-decimal list-inside">
             <li>In Google Cloud Console, create an OAuth 2.0 Client ID (Web application).</li>
             <li>Add the redirect URI shown in Setup &amp; OAuth Credentials below.</li>
             <li>Paste the Client ID and Secret here — they are encrypted before storage.</li>
@@ -252,8 +252,8 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
                 <input id="modalClientSecret" type="password" required autocomplete="new-password" placeholder="Enter Client Secret" class="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none">
             </div>
             <div class="flex items-center justify-end gap-2 pt-1">
-                <button type="button" data-close-setup class="px-3.5 py-2 rounded-lg text-[12px] font-semibold border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer">Cancel</button>
-                <button id="modalSaveBtn" type="submit" class="px-4 py-2 rounded-lg text-[12px] font-bold bg-emerald-600 text-white hover:bg-emerald-700 btn-tactile touch-manipulation cursor-pointer">Save &amp; Connect with Google</button>
+                <button type="button" data-close-setup class="px-3.5 py-2 rounded-lg text-xs font-semibold border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer">Cancel</button>
+                <button id="modalSaveBtn" type="submit" class="px-4 py-2 rounded-lg text-xs font-bold bg-emerald-700 text-white hover:bg-emerald-800 btn-tactile touch-manipulation cursor-pointer">Save &amp; Connect with Google</button>
             </div>
         </form>
     </div>
@@ -264,10 +264,10 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
     <div class="absolute inset-0 bg-slate-900/50" data-close-disconnect></div>
     <div class="relative bg-white rounded-xl shadow-card border border-slate-200 w-full max-w-md p-4 sm:p-5 space-y-4">
         <h2 id="googleDisconnectTitle" class="text-[15px] font-bold text-slate-900">Disconnect Gmail?</h2>
-        <p class="text-[13px] text-slate-500">Google access will be revoked and stored OAuth tokens removed. Your saved Client ID/Secret stay, so reconnecting later is one click.</p>
+        <p class="text-body-sm text-slate-500">Google access will be revoked and stored OAuth tokens removed. Your saved Client ID/Secret stay, so reconnecting later is one click.</p>
         <div class="flex items-center justify-end gap-2">
-            <button type="button" data-close-disconnect class="px-3.5 py-2 rounded-lg text-[12px] font-semibold border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer">Cancel</button>
-            <button id="modalConfirmDisconnectBtn" type="button" class="px-4 py-2 rounded-lg text-[12px] font-bold bg-rose-600 text-white hover:bg-rose-700 cursor-pointer">Disconnect</button>
+            <button type="button" data-close-disconnect class="px-3.5 py-2 rounded-lg text-xs font-semibold border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer">Cancel</button>
+            <button id="modalConfirmDisconnectBtn" type="button" class="px-4 py-2 rounded-lg text-xs font-bold bg-rose-600 text-white hover:bg-rose-700 cursor-pointer">Disconnect</button>
         </div>
     </div>
 </div>
@@ -415,7 +415,7 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
                     return;
                 }
                 btn.setAttribute('aria-checked', nextEnabled ? 'true' : 'false');
-                btn.classList.toggle('bg-emerald-600', nextEnabled);
+                btn.classList.toggle('bg-emerald-700', nextEnabled);
                 btn.classList.toggle('bg-slate-300', !nextEnabled);
                 const knob = btn.querySelector('span');
                 knob?.classList.toggle('translate-x-5', nextEnabled);
@@ -436,7 +436,7 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
             document.querySelectorAll('[data-connector-filter]').forEach((b) => {
                 const active = b === btn;
                 b.setAttribute('aria-pressed', active ? 'true' : 'false');
-                b.className = 'connector-filter px-3.5 py-1.5 text-[12px] font-semibold rounded-lg border transition-all btn-tactile touch-manipulation cursor-pointer ' + (active ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50');
+                b.className = 'connector-filter px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors btn-tactile touch-manipulation cursor-pointer ' + (active ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50');
             });
             let visible = 0;
             document.querySelectorAll('[data-connector-card]').forEach((card) => {

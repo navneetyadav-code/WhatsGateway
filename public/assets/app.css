@@ -1,4 +1,17 @@
 :root {
+    /* Design tokens (see no-ai-look standards): one brand green, slate
+       neutrals, status colours only for real state. Primary buttons use
+       --brand-dark / emerald-700: white on --brand is only 3.33:1. */
+    --ink-900: #0f172a;
+    --ink-600: #475569;
+    --ink-500: #64748b;
+    --line-200: #e2e8f0;
+    --danger-700: #b91c1c;
+    --warning-700: #b45309;
+    --info-700: #1d4ed8;
+    --radius-control: 6px;
+    --radius-card: 8px;
+    --radius-modal: 12px;
     --bg: #eef3f7;
     --bg-deep: #dfe8ee;
     --panel: #ffffff;
@@ -2422,6 +2435,13 @@ code {
         width: 240px;
     }
 }
+
+/* Type scale utilities. Dashboard text uses these instead of arbitrary
+   text-[Npx] values: meta 11px (badges, timestamps), body-sm 13px
+   (default table/nav/button text), kpi for the one big number. */
+.text-meta { font-size: 11px; line-height: 16px; }
+.text-body-sm { font-size: 13px; line-height: 18px; }
+.text-kpi { font-size: 28px; line-height: 32px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 
 /* Live chat on phones: one pane at a time. List is full-width; selecting a
    conversation adds .chat-open to the shell and swaps to the chat pane

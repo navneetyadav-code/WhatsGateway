@@ -35,7 +35,7 @@ $activityPageUrl = static function (int $p) use ($activityStatusFilter, $activit
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
             <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Bot Activity</h1>
-            <p class="text-[13px] text-slate-500 mt-0.5 font-medium">What your bot did, how long each action took, and where it got stuck. Delivery status lives in the Message Queue.</p>
+            <p class="text-body-sm text-slate-500 mt-0.5 font-medium">What your bot did, how long each action took, and where it got stuck. Delivery status lives in the Message Queue.</p>
         </div>
         <a href="<?= e(base_url('index.php?page=queue')) ?>" class="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors inline-flex items-center gap-1.5 shrink-0">
             <span>Message Queue</span>
@@ -46,24 +46,24 @@ $activityPageUrl = static function (int $p) use ($activityStatusFilter, $activit
     <div class="bg-white rounded-xl border border-slate-200/80 shadow-subtle mb-6 overflow-hidden">
         <div class="grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-slate-100">
             <div class="p-4">
-                <div class="text-[11px] font-semibold text-slate-500 tracking-tight">Activity (24h)</div>
+                <div class="text-meta font-semibold text-slate-500 tracking-tight">Activity (24h)</div>
                 <div class="text-xl font-bold text-slate-900 font-mono tabular-nums tracking-tight mt-0.5"><?= number_format($activityLast24hCount) ?></div>
-                <div class="text-[11px] text-slate-400 mt-0.5">Replies + actions logged</div>
+                <div class="text-meta text-slate-500 mt-0.5">Replies + actions logged</div>
             </div>
             <div class="p-4">
-                <div class="text-[11px] font-semibold text-slate-500 tracking-tight">Errors</div>
+                <div class="text-meta font-semibold text-slate-500 tracking-tight">Errors</div>
                 <div class="text-xl font-bold <?= $activityErrorCount > 0 ? 'text-rose-600' : 'text-slate-900' ?> font-mono tabular-nums tracking-tight mt-0.5"><?= number_format($activityErrorCount) ?></div>
-                <div class="text-[11px] text-slate-400 mt-0.5">Failed bot actions</div>
+                <div class="text-meta text-slate-500 mt-0.5">Failed bot actions</div>
             </div>
             <div class="p-4">
-                <div class="text-[11px] font-semibold text-slate-500 tracking-tight">Avg Action Time</div>
+                <div class="text-meta font-semibold text-slate-500 tracking-tight">Avg Action Time</div>
                 <div class="text-xl font-bold text-slate-900 font-mono tabular-nums tracking-tight mt-0.5"><?= e($activityFormatDuration($activityAvgToolMs)) ?></div>
-                <div class="text-[11px] text-slate-400 mt-0.5">Per tool action</div>
+                <div class="text-meta text-slate-500 mt-0.5">Per tool action</div>
             </div>
             <div class="p-4">
-                <div class="text-[11px] font-semibold text-slate-500 tracking-tight">Slowest Action</div>
+                <div class="text-meta font-semibold text-slate-500 tracking-tight">Slowest Action</div>
                 <div class="text-xl font-bold <?= ($activitySlowestMs !== null && $activitySlowestMs >= 15000) ? 'text-rose-600' : 'text-slate-900' ?> font-mono tabular-nums tracking-tight mt-0.5"><?= e($activityFormatDuration($activitySlowestMs)) ?></div>
-                <div class="text-[11px] text-slate-400 mt-0.5">Longest single action</div>
+                <div class="text-meta text-slate-500 mt-0.5">Longest single action</div>
             </div>
         </div>
     </div>
@@ -82,7 +82,7 @@ $activityPageUrl = static function (int $p) use ($activityStatusFilter, $activit
                 <option value="<?= e($eventType) ?>" <?= $activityEventFilter === $eventType ? 'selected' : '' ?>><?= e($activityEventLabels[$eventType] ?? $eventType) ?></option>
             <?php endforeach; ?>
         </select>
-        <input type="text" name="q" value="<?= e($activitySearch) ?>" autocomplete="off" data-lpignore="true" placeholder="Search summary..." class="flex-1 min-w-40 sm:max-w-64 px-3 py-1.5 text-xs placeholder:text-slate-400 border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900">
+        <input type="text" name="q" value="<?= e($activitySearch) ?>" autocomplete="off" data-lpignore="true" placeholder="Search summary..." class="flex-1 min-w-40 sm:max-w-64 px-3 py-1.5 text-xs placeholder:text-slate-500 border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900">
         <button type="submit" class="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md transition-colors cursor-pointer">Filter</button>
         <?php if ($activityStatusFilter !== 'all' || $activityEventFilter !== 'all' || $activitySearch !== ''): ?>
             <a href="<?= e(base_url('index.php?page=bot-activity')) ?>" class="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors">Clear</a>
@@ -94,7 +94,7 @@ $activityPageUrl = static function (int $p) use ($activityStatusFilter, $activit
         <div class="overflow-x-auto">
             <table class="w-full table-fixed text-left border-collapse">
                 <thead>
-                    <tr class="bg-slate-50/70 text-[11px] font-semibold text-slate-400 uppercase tracking-wider border-b border-slate-100">
+                    <tr class="bg-slate-50/70 text-meta font-semibold text-slate-500 uppercase tracking-wider border-b border-slate-100">
                         <th class="px-5 py-3 font-semibold w-40">Time</th>
                         <th class="px-5 py-3 font-semibold w-32">Event</th>
                         <th class="px-5 py-3 font-semibold">Summary</th>
@@ -114,7 +114,7 @@ $activityPageUrl = static function (int $p) use ($activityStatusFilter, $activit
                         <tr class="hover:bg-slate-50/60 transition-colors">
                             <td class="px-5 py-3 text-xs font-mono text-slate-500 tabular-nums whitespace-nowrap"><?= e(format_user_time($log['created_at'] ?? '')) ?></td>
                             <td class="px-5 py-3">
-                                <span class="px-2 py-0.5 text-[10px] font-semibold rounded border inline-flex items-center <?= ($log['event_type'] ?? '') === 'tool_call' ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-100 text-slate-700 border-slate-200' ?>">
+                                <span class="px-2 py-0.5 text-meta font-semibold rounded border inline-flex items-center <?= ($log['event_type'] ?? '') === 'tool_call' ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-100 text-slate-700 border-slate-200' ?>">
                                     <?= e($activityEventLabels[$log['event_type']] ?? (string) $log['event_type']) ?>
                                 </span>
                             </td>
@@ -123,7 +123,7 @@ $activityPageUrl = static function (int $p) use ($activityStatusFilter, $activit
                             </td>
                             <td class="px-5 py-3 text-xs font-mono tabular-nums text-right <?= $durationClass ?>"><?= e($activityFormatDuration($durationMs)) ?></td>
                             <td class="px-5 py-3 text-right">
-                                <span class="px-2 py-0.5 text-[10px] font-semibold rounded border inline-flex items-center gap-1.5 <?= $isError ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200' ?>">
+                                <span class="px-2 py-0.5 text-meta font-semibold rounded border inline-flex items-center gap-1.5 <?= $isError ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200' ?>">
                                     <span class="w-1.5 h-1.5 rounded-full <?= $isError ? 'bg-rose-500' : 'bg-emerald-500' ?>"></span>
                                     <?= e(ucfirst((string) ($log['status'] ?? 'ok'))) ?>
                                 </span>
@@ -134,13 +134,13 @@ $activityPageUrl = static function (int $p) use ($activityStatusFilter, $activit
                         <tr><td colspan="5" class="px-5 py-10 text-center text-xs text-slate-500">
                             <?php if ($activityTableMissing): ?>
                                 <p class="font-semibold text-slate-700">Activity logging table not ready yet</p>
-                                <p class="text-[11px] text-slate-400 mt-1">Bot activity will appear here once the database migration has run.</p>
+                                <p class="text-meta text-slate-500 mt-1">Bot activity will appear here once the database migration has run.</p>
                             <?php elseif ($activityStatusFilter !== 'all' || $activityEventFilter !== 'all' || $activitySearch !== ''): ?>
                                 <p class="font-semibold text-slate-700">No activity matches your filter</p>
-                                <p class="text-[11px] text-slate-400 mt-1">Try clearing the filter.</p>
+                                <p class="text-meta text-slate-500 mt-1">Try clearing the filter.</p>
                             <?php else: ?>
                                 <p class="font-semibold text-slate-700">No bot activity yet</p>
-                                <p class="text-[11px] text-slate-400 mt-1">Replies and actions will appear here as your bot works.</p>
+                                <p class="text-meta text-slate-500 mt-1">Replies and actions will appear here as your bot works.</p>
                             <?php endif; ?>
                         </td></tr>
                     <?php endif; ?>
@@ -157,13 +157,13 @@ $activityPageUrl = static function (int $p) use ($activityStatusFilter, $activit
                 <?php if ($activityPage > 1): ?>
                     <a href="<?= e($activityPageUrl($activityPage - 1)) ?>" class="px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors">Prev</a>
                 <?php else: ?>
-                    <button disabled class="px-2.5 py-1 text-xs font-medium text-slate-400 bg-slate-100 border border-slate-200 rounded-md cursor-not-allowed">Prev</button>
+                    <button disabled class="px-2.5 py-1 text-xs font-medium text-slate-500 bg-slate-100 border border-slate-200 rounded-md cursor-not-allowed">Prev</button>
                 <?php endif; ?>
                 <span class="px-2 text-xs font-medium text-slate-700 font-mono tabular-nums"><?= $activityPage ?> / <?= $activityTotalPages ?></span>
                 <?php if ($activityPage < $activityTotalPages): ?>
                     <a href="<?= e($activityPageUrl($activityPage + 1)) ?>" class="px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors">Next</a>
                 <?php else: ?>
-                    <button disabled class="px-2.5 py-1 text-xs font-medium text-slate-400 bg-slate-100 border border-slate-200 rounded-md cursor-not-allowed">Next</button>
+                    <button disabled class="px-2.5 py-1 text-xs font-medium text-slate-500 bg-slate-100 border border-slate-200 rounded-md cursor-not-allowed">Next</button>
                 <?php endif; ?>
             </div>
         </div>

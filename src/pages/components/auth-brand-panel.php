@@ -47,8 +47,8 @@ $supportEmail = (string) (app_config('app.support_email') ?: 'info.assistgroupof
         <!-- Bottom Footer -->
         <div class="relative z-10 text-xs text-white/70 font-medium space-y-1">
             <div>Made with open source &bull; <a href="<?= e($repoUrl) ?>" target="_blank" rel="noopener noreferrer" class="text-white hover:underline font-semibold"><?= e($authorName) ?></a></div>
-            <div class="text-[11px] text-white/60">Support / Inquiries: <a href="mailto:<?= e($supportEmail) ?>" class="text-white/80 hover:underline"><?= e($supportEmail) ?></a></div>
-            <div class="text-[10px] text-white/40 pt-1">Independent open-source project. Not affiliated with or endorsed by Meta or WhatsApp Inc.</div>
+            <div class="text-meta text-white/60">Support / Inquiries: <a href="mailto:<?= e($supportEmail) ?>" class="text-white/80 hover:underline"><?= e($supportEmail) ?></a></div>
+            <div class="text-meta text-white/40 pt-1">Independent open-source project. Not affiliated with or endorsed by Meta or WhatsApp Inc.</div>
         </div>
     </div>
 

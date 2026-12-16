@@ -13,13 +13,13 @@
                 <svg class="w-6 h-6 text-amber-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
                 <span>Keyword Automation Rules</span>
             </h1>
-            <p class="text-[13px] text-slate-500 mt-0.5 font-medium">Configure deterministic keyword triggers, exact matches, pattern rules, and default fallbacks for WhatsApp.</p>
+            <p class="text-body-sm text-slate-500 mt-0.5 font-medium">Configure deterministic keyword triggers, exact matches, pattern rules, and default fallbacks for WhatsApp.</p>
         </div>
         <div class="flex items-center gap-2">
-            <a href="<?= e(base_url('index.php?page=chatbot&tab=ai-agent')) ?>" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white shadow-xs transition-all active:scale-[0.98]">
+            <a href="<?= e(base_url('index.php?page=chatbot&tab=ai-agent')) ?>" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white shadow-sm transition active:scale-[0.98]">
                 <span>🤖 Open AI Agent Studio</span>
             </a>
-            <a href="<?= e(base_url('index.php?page=live-chat')) ?>" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs transition-all active:scale-[0.98]">
+            <a href="<?= e(base_url('index.php?page=live-chat')) ?>" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-700 hover:bg-emerald-800 text-white shadow-sm transition active:scale-[0.98]">
                 <span>💬 Live Chat</span>
             </a>
         </div>
@@ -35,15 +35,15 @@
             </div>
 
             <?php foreach ($chatbotRules as $rule): ?>
-                <div class="bg-white rounded-xl border <?= $rule['status'] === 'active' ? 'border-slate-200/80 shadow-card' : 'border-slate-200/50 opacity-60' ?> p-5 transition-all">
+                <div class="bg-white rounded-xl border <?= $rule['status'] === 'active' ? 'border-slate-200/80 shadow-card' : 'border-slate-200/50 opacity-60' ?> p-5 transition-colors">
                     <div class="flex justify-between items-start mb-3">
                         <div class="flex items-center gap-2">
                             <?php if ($rule['match_type'] === 'catch_all'): ?>
-                                <span class="bg-purple-50 text-purple-700 text-[10px] font-bold px-2 py-0.5 rounded border border-purple-200 uppercase tracking-wider">Catch All</span>
-                                <h3 class="font-bold text-slate-900 text-[14px]">Default Fallback Reply</h3>
+                                <span class="bg-slate-50 text-slate-600 text-meta font-bold px-2 py-0.5 rounded border border-slate-200 uppercase tracking-wider">Catch All</span>
+                                <h3 class="font-bold text-slate-900 text-sm">Default Fallback Reply</h3>
                             <?php else: ?>
-                                <span class="bg-blue-50 text-blue-700 text-[10px] font-bold px-2 py-0.5 rounded border border-blue-200 uppercase tracking-wider"><?= e(str_replace('_', ' ', $rule['match_type'])) ?></span>
-                                <h3 class="font-bold text-slate-900 text-[14px]">"<?= e($rule['keyword']) ?>"</h3>
+                                <span class="bg-blue-50 text-blue-700 text-meta font-bold px-2 py-0.5 rounded border border-blue-200 uppercase tracking-wider"><?= e(str_replace('_', ' ', $rule['match_type'])) ?></span>
+                                <h3 class="font-bold text-slate-900 text-sm">"<?= e($rule['keyword']) ?>"</h3>
                             <?php endif; ?>
                         </div>
                         
@@ -52,7 +52,7 @@
                                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                 <input type="hidden" name="id" value="<?= (int) $rule['id'] ?>">
                                 <input type="hidden" name="status" value="<?= $rule['status'] === 'active' ? 'disabled' : 'active' ?>">
-                                <button type="submit" class="text-[11px] font-semibold px-2.5 py-1 rounded-md border <?= $rule['status'] === 'active' ? 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100' : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100' ?> transition-colors shadow-subtle btn-tactile active:scale-[0.98]">
+                                <button type="submit" class="text-meta font-semibold px-2.5 py-1 rounded-md border <?= $rule['status'] === 'active' ? 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100' : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100' ?> transition-colors shadow-subtle btn-tactile active:scale-[0.98]">
                                     <?= $rule['status'] === 'active' ? 'Pause' : 'Resume' ?>
                                 </button>
                             </form>
@@ -67,19 +67,19 @@
                     </div>
                     
                     <div class="bg-slate-50/80 border border-slate-200/70 rounded-lg p-3">
-                        <div class="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Automated Response</div>
-                        <p class="text-[12px] text-slate-800 whitespace-pre-wrap font-sans leading-relaxed"><?= e($rule['reply_text']) ?></p>
+                        <div class="text-meta font-bold text-slate-500 uppercase tracking-wider mb-1">Automated Response</div>
+                        <p class="text-xs text-slate-800 whitespace-pre-wrap font-sans leading-relaxed"><?= e($rule['reply_text']) ?></p>
                     </div>
                 </div>
             <?php endforeach; ?>
             
             <?php if (!$chatbotRules): ?>
                 <div class="bg-white border border-slate-200/80 rounded-xl p-10 text-center shadow-card">
-                    <div class="w-12 h-12 bg-slate-50 rounded-xl flex items-center justify-center mx-auto mb-3 border border-slate-100 text-slate-400">
+                    <div class="w-12 h-12 bg-slate-50 rounded-xl flex items-center justify-center mx-auto mb-3 border border-slate-100 text-slate-500">
                         <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
                     </div>
-                    <h3 class="text-[14px] font-bold text-slate-900 mb-0.5">No Keyword Rules Defined</h3>
-                    <p class="text-[12px] text-slate-500">Create your first keyword trigger using the form on the right to automate instant WhatsApp replies.</p>
+                    <h3 class="text-sm font-bold text-slate-900 mb-0.5">No Keyword Rules Defined</h3>
+                    <p class="text-xs text-slate-500">Create your first keyword trigger using the form on the right to automate instant WhatsApp replies.</p>
                 </div>
             <?php endif; ?>
         </div>
@@ -87,16 +87,16 @@
         <!-- Sticky Create Rule Panel -->
         <div>
             <div class="bg-white rounded-xl border border-slate-200/80 p-5 shadow-card sticky top-6">
-                <h2 class="text-[14px] font-bold text-slate-900 mb-4 flex items-center gap-2">
-                    <svg class="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path></svg>
+                <h2 class="text-sm font-bold text-slate-900 mb-4 flex items-center gap-2">
+                    <svg class="w-4 h-4 text-emerald-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path></svg>
                     Create Keyword Trigger
                 </h2>
                 <form method="post" action="<?= e(base_url('index.php?page=chatbot-create')) ?>" class="space-y-4">
                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                     
                     <div>
-                        <label class="block text-[11px] font-semibold text-slate-700 mb-1">Match Type</label>
-                        <select name="match_type" onchange="document.getElementById('keyword_container').style.display = this.value === 'catch_all' ? 'none' : 'block'" class="w-full text-[12px] px-3 py-2 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 shadow-subtle transition-shadow">
+                        <label class="block text-meta font-semibold text-slate-700 mb-1">Match Type</label>
+                        <select name="match_type" onchange="document.getElementById('keyword_container').style.display = this.value === 'catch_all' ? 'none' : 'block'" class="w-full text-xs px-3 py-2 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 shadow-subtle transition-shadow">
                             <option value="exact">Exact Match (e.g. "pricing")</option>
                             <option value="contains">Contains (e.g. "what is your pricing")</option>
                             <option value="starts_with">Starts With (e.g. "price ...")</option>
@@ -105,16 +105,16 @@
                     </div>
 
                     <div id="keyword_container">
-                        <label class="block text-[11px] font-semibold text-slate-700 mb-1">Keyword Trigger</label>
-                        <input type="text" name="keyword" placeholder="e.g. pricing" class="w-full text-[12px] px-3 py-2 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 shadow-subtle transition-shadow">
+                        <label class="block text-meta font-semibold text-slate-700 mb-1">Keyword Trigger</label>
+                        <input type="text" name="keyword" placeholder="e.g. pricing" class="w-full text-xs px-3 py-2 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 shadow-subtle transition-shadow">
                     </div>
 
                     <div>
-                        <label class="block text-[11px] font-semibold text-slate-700 mb-1">Automated Response Message</label>
-                        <textarea name="reply_text" rows="4" required placeholder="Type the automated response message..." class="w-full text-[12px] px-3 py-2 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 shadow-subtle transition-shadow resize-none font-sans"></textarea>
+                        <label class="block text-meta font-semibold text-slate-700 mb-1">Automated Response Message</label>
+                        <textarea name="reply_text" rows="4" required placeholder="Type the automated response message..." class="w-full text-xs px-3 py-2 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 shadow-subtle transition-shadow resize-none font-sans"></textarea>
                     </div>
 
-                    <button type="submit" class="w-full bg-slate-900 hover:bg-slate-800 text-white text-[12px] font-bold py-2.5 px-4 rounded-lg transition-colors shadow-subtle btn-tactile active:scale-[0.98] inline-flex items-center justify-center gap-1.5">
+                    <button type="submit" class="w-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold py-2.5 px-4 rounded-lg transition-colors shadow-subtle btn-tactile active:scale-[0.98] inline-flex items-center justify-center gap-1.5">
                         <svg class="w-3.5 h-3.5 text-emerald-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
                         <span>Save Keyword Rule</span>
                     </button>

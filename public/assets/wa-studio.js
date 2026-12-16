@@ -20,7 +20,7 @@
         quote: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2H4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V20c0 1 0 1 1 1z"></path><path d="M15 21c3 0 7-1 7-8V5c0-1.25-.757-2.017-2-2h-4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V20c0 1 0 1 1 1z"></path></svg>',
         bullet: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>',
         smile: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M8 14s1.5 2 4 2 4-2 4-2"></path><line x1="9" y1="9" x2="9.01" y2="9"></line><line x1="15" y1="9" x2="15.01" y2="9"></line></svg>',
-        tag: '<svg class="w-3 h-3 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path><line x1="7" y1="7" x2="7.01" y2="7"></line></svg>',
+        tag: '<svg class="w-3 h-3 text-emerald-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path><line x1="7" y1="7" x2="7.01" y2="7"></line></svg>',
         edit: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>',
         preview: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>',
         doubleCheck: '<svg class="w-3.5 h-3.5 text-[#53bdeb] inline-block ml-1" viewBox="0 0 16 15" fill="none"><path d="M15.01 3.316l-7.79 7.79-3.21-3.21.71-.71 2.5 2.5 7.08-7.08.71.71zm-4.79 7.79l-.71.71-3.21-3.21.71-.71 3.21 3.21zm-2.5-2.5l-.71.71-3.21-3.21.71-.71 3.21 3.21z" fill="currentColor"/></svg>',
@@ -81,7 +81,7 @@
             const codeBlocks = [];
             text = text.replace(/```([\s\S]*?)```/g, function (match, codeContent) {
                 const id = '___CODEBLOCK_' + codeBlocks.length + '___';
-                codeBlocks.push('<pre class="wa-code-block font-mono bg-slate-900/10 text-slate-800 p-2 rounded my-1.5 text-[11px] overflow-x-auto whitespace-pre"><code>' + codeContent + '</code></pre>');
+                codeBlocks.push('<pre class="wa-code-block font-mono bg-slate-900/10 text-slate-800 p-2 rounded my-1.5 text-meta overflow-x-auto whitespace-pre"><code>' + codeContent + '</code></pre>');
                 return id;
             });
 
@@ -89,7 +89,7 @@
             const inlineCodes = [];
             text = text.replace(/`([^`\n]+)`/g, function (match, inlineContent) {
                 const id = '___INLINECODE_' + inlineCodes.length + '___';
-                inlineCodes.push('<code class="wa-inline-code font-mono bg-slate-900/10 text-slate-800 px-1 py-0.5 rounded text-[11px]">' + inlineContent + '</code>');
+                inlineCodes.push('<code class="wa-inline-code font-mono bg-slate-900/10 text-slate-800 px-1 py-0.5 rounded text-meta">' + inlineContent + '</code>');
                 return id;
             });
 
@@ -98,11 +98,11 @@
             const processedLines = lines.map(line => {
                 const quoteMatch = line.match(/^&gt;\s?(.*)$/);
                 if (quoteMatch) {
-                    return '<blockquote class="wa-quote border-l-2 border-emerald-600/60 pl-2.5 my-1 text-slate-600 italic text-[12px]">' + quoteMatch[1] + '</blockquote>';
+                    return '<blockquote class="wa-quote border-l-2 border-emerald-600/60 pl-2.5 my-1 text-slate-600 italic text-xs">' + quoteMatch[1] + '</blockquote>';
                 }
                 const bulletMatch = line.match(/^[-*]\s+(.*)$/);
                 if (bulletMatch) {
-                    return '<div class="wa-bullet flex items-start gap-1.5 my-0.5"><span class="text-emerald-600 font-bold select-none">•</span><span>' + bulletMatch[1] + '</span></div>';
+                    return '<div class="wa-bullet flex items-start gap-1.5 my-0.5"><span class="text-emerald-700 font-bold select-none">•</span><span>' + bulletMatch[1] + '</span></div>';
                 }
                 return line;
             });
@@ -114,7 +114,7 @@
             text = text.replace(/(?<=^|[\s\(\[\{.,!?;:])~([^~\n]+?)~(?=$|[\s\)\]\}.,!?;:])/g, '<del class="opacity-75">$1</del>');
 
             // 5. Dynamic tokens
-            text = text.replace(/\{([a-zA-Z0-9_\-]+)\}/g, '<span class="wa-token-pill inline-flex items-center px-1.5 py-0.2 rounded font-mono text-[11px] font-semibold bg-emerald-100 text-emerald-800 border-0">{$1}</span>');
+            text = text.replace(/\{([a-zA-Z0-9_\-]+)\}/g, '<span class="wa-token-pill inline-flex items-center px-1.5 py-0.5 rounded font-mono text-meta font-semibold bg-emerald-100 text-emerald-800 border-0">{$1}</span>');
 
             // Restore code
             inlineCodes.forEach((ic, index) => {
@@ -138,8 +138,8 @@
             html = html.replace(/(?<=^|[\s\(\[\{.,!?;:])\*([^\*\n]+?)\*(?=$|[\s\)\]\}.,!?;:])/g, '<b>$1</b>');
             html = html.replace(/(?<=^|[\s\(\[\{.,!?;:])_([^_\n]+?)_(?=$|[\s\)\]\}.,!?;:])/g, '<i>$1</i>');
             html = html.replace(/(?<=^|[\s\(\[\{.,!?;:])~([^~\n]+?)~(?=$|[\s\)\]\}.,!?;:])/g, '<s>$1</s>');
-            html = html.replace(/`([^`\n]+)`/g, '<code class="font-mono bg-slate-100 px-1 py-0.5 rounded text-[12px] text-slate-800">$1</code>');
-            html = html.replace(/\{([a-zA-Z0-9_\-]+)\}/g, '<span class="wa-token-chip inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-mono font-medium text-emerald-800 bg-emerald-50 select-none border-0" contenteditable="false">{$1}</span>');
+            html = html.replace(/`([^`\n]+)`/g, '<code class="font-mono bg-slate-100 px-1 py-0.5 rounded text-xs text-slate-800">$1</code>');
+            html = html.replace(/\{([a-zA-Z0-9_\-]+)\}/g, '<span class="wa-token-chip inline-flex items-center px-1.5 py-0.5 rounded text-meta font-mono font-medium text-emerald-800 bg-emerald-50 select-none border-0" contenteditable="false">{$1}</span>');
             html = html.replace(/\n/g, '<br>');
             return html;
         },
@@ -213,7 +213,7 @@
         renderChatBubble: function (text) {
             const trimmed = (text || '').trim();
             if (!trimmed) {
-                return '<div class="wa-preview-empty text-center py-6 text-slate-400 text-xs italic select-none flex flex-col items-center justify-center gap-1.5"><span class="text-slate-300 text-lg">💬</span><span>Start typing in Compose tab to preview live WhatsApp message...</span></div>';
+                return '<div class="wa-preview-empty text-center py-6 text-slate-500 text-xs italic select-none flex flex-col items-center justify-center gap-1.5"><span class="text-slate-300 text-lg">💬</span><span>Start typing in Compose tab to preview live WhatsApp message...</span></div>';
             }
 
             const formatted = this.parse(trimmed);
@@ -229,7 +229,7 @@
                 <div class="flex justify-end w-full animate-fadeIn select-text">
                     <div class="relative max-w-[92%] sm:max-w-[82%] bg-[#d9fdd3] text-slate-900 shadow-sm border border-emerald-200/60 rounded-xl rounded-tr-none px-3.5 pt-2.5 pb-2 text-[15px] sm:text-[16px] leading-relaxed break-words font-sans">
                         <div class="wa-bubble-content">${formatted}</div>
-                        <div class="flex items-center justify-end gap-1 mt-1 text-[10px] text-slate-500/80 font-sans select-none float-right ml-3">
+                        <div class="flex items-center justify-end gap-1 mt-1 text-meta text-slate-500/80 font-sans select-none float-right ml-3">
                             <span>${timeStr}</span>
                             ${ICONS.doubleCheck}
                         </div>
@@ -371,7 +371,7 @@
 
             // 1. Create main studio container
             const wrapper = document.createElement('div');
-            wrapper.className = 'wa-studio-container relative bg-white border border-slate-200 rounded-xl shadow-xs focus-within:border-slate-300 focus-within:ring-1 focus-within:ring-slate-200 transition-all flex flex-col group';
+            wrapper.className = 'wa-studio-container relative bg-white border border-slate-200 rounded-xl shadow-sm focus-within:border-slate-300 focus-within:ring-1 focus-within:ring-slate-200 transition-colors flex flex-col group';
 
             if (textarea.classList.contains('mb-6')) {
                 wrapper.classList.add('mb-6');
@@ -403,7 +403,7 @@
             formats.forEach(f => {
                 const btn = document.createElement('button');
                 btn.type = 'button';
-                btn.className = 'wa-tool-btn wa-format-btn w-7 h-7 rounded text-slate-500 hover:text-slate-900 active:scale-95 transition-all text-xs';
+                btn.className = 'wa-tool-btn wa-format-btn w-7 h-7 rounded text-slate-500 hover:text-slate-900 active:scale-95 transition text-xs';
                 btn.innerHTML = f.icon;
                 btn.title = f.title + ' (' + f.shortcut + ')';
                 btn.setAttribute('aria-label', f.title);
@@ -424,7 +424,7 @@
                             const range = sel.getRangeAt(0);
                             const selectedText = range.toString() || 'code';
                             const codeNode = document.createElement('code');
-                            codeNode.className = 'font-mono bg-slate-100 px-1 py-0.5 rounded text-[12px] text-slate-800';
+                            codeNode.className = 'font-mono bg-slate-100 px-1 py-0.5 rounded text-xs text-slate-800';
                             codeNode.textContent = selectedText;
                             range.deleteContents();
                             range.insertNode(codeNode);
@@ -448,7 +448,7 @@
             // Borderless Minimal Emoji Trigger Button
             const emojiBtn = document.createElement('button');
             emojiBtn.type = 'button';
-            emojiBtn.className = 'wa-emoji-trigger w-7 h-7 rounded text-slate-500 hover:text-amber-500 active:scale-95 transition-all';
+            emojiBtn.className = 'wa-emoji-trigger w-7 h-7 rounded text-slate-500 hover:text-amber-500 active:scale-95 transition';
             emojiBtn.innerHTML = ICONS.smile;
             emojiBtn.title = 'Add emoji';
             emojiBtn.setAttribute('aria-label', 'Open emoji picker');
@@ -464,7 +464,7 @@
                 presets.forEach(p => {
                     const tagBtn = document.createElement('button');
                     tagBtn.type = 'button';
-                    tagBtn.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-mono font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100/80 active:scale-95 transition-colors cursor-pointer border-0 shadow-none';
+                    tagBtn.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded text-meta font-mono font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100/80 active:scale-95 transition-colors cursor-pointer border-0 shadow-none';
                     tagBtn.innerHTML = ICONS.tag;
                     const tagLabel = document.createElement('span');
                     tagLabel.textContent = String(p ?? '');
@@ -481,7 +481,7 @@
                         if (sel && sel.rangeCount > 0) {
                             const range = sel.getRangeAt(0);
                             const chip = document.createElement('span');
-                            chip.className = 'wa-token-chip inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-mono font-medium text-emerald-800 bg-emerald-50 select-none border-0';
+                            chip.className = 'wa-token-chip inline-flex items-center px-1.5 py-0.5 rounded text-meta font-mono font-medium text-emerald-800 bg-emerald-50 select-none border-0';
                             chip.setAttribute('contenteditable', 'false');
                             chip.textContent = p;
 
@@ -507,16 +507,16 @@
             rightGroup.className = 'flex items-center gap-1 select-none ml-auto';
 
             const tabSwitcher = document.createElement('div');
-            tabSwitcher.className = 'inline-flex items-center p-0.5 bg-slate-100 rounded-lg text-[11px] font-medium border-0';
+            tabSwitcher.className = 'inline-flex items-center p-0.5 bg-slate-100 rounded-lg text-meta font-medium border-0';
 
             const writeTabBtn = document.createElement('button');
             writeTabBtn.type = 'button';
-            writeTabBtn.className = 'wa-tab-write px-2.5 py-0.5 rounded-md text-slate-800 bg-white shadow-xs font-semibold flex items-center gap-1 transition-all border-0';
+            writeTabBtn.className = 'wa-tab-write px-2.5 py-0.5 rounded-md text-slate-800 bg-white shadow-sm font-semibold flex items-center gap-1 transition-colors border-0';
             writeTabBtn.innerHTML = ICONS.edit + '<span>Write</span>';
 
             const previewTabBtn = document.createElement('button');
             previewTabBtn.type = 'button';
-            previewTabBtn.className = 'wa-tab-preview px-2.5 py-0.5 rounded-md text-slate-500 hover:text-slate-800 flex items-center gap-1 transition-all border-0';
+            previewTabBtn.className = 'wa-tab-preview px-2.5 py-0.5 rounded-md text-slate-500 hover:text-slate-800 flex items-center gap-1 transition-colors border-0';
             previewTabBtn.innerHTML = ICONS.preview + '<span>WA Preview</span>';
 
             tabSwitcher.appendChild(writeTabBtn);
@@ -529,14 +529,14 @@
             // 3. Scrollable & Non-Blocking Emoji Popover Drawer
             // Positioned smoothly below toolbar or floating cleanly to the side so message text remains 100% visible
             const emojiPopover = document.createElement('div');
-            emojiPopover.className = 'wa-emoji-popover hidden absolute left-2 top-full mt-1.5 bg-white border border-slate-200/90 rounded-xl shadow-xl p-3 z-40 w-72 max-w-[95vw] transition-all select-none animate-fadeIn';
+            emojiPopover.className = 'wa-emoji-popover hidden absolute left-2 top-full mt-1.5 bg-white border border-slate-200/90 rounded-xl shadow-xl p-3 z-40 w-72 max-w-[95vw] transition-colors select-none animate-fadeIn';
             
             const popoverHeader = document.createElement('div');
-            popoverHeader.className = 'flex items-center justify-between pb-1.5 mb-2 border-b border-slate-100 text-[11px] font-semibold text-slate-700';
+            popoverHeader.className = 'flex items-center justify-between pb-1.5 mb-2 border-b border-slate-100 text-meta font-semibold text-slate-700';
             popoverHeader.innerHTML = '<span>Emojis</span>';
             const closeEmojiBtn = document.createElement('button');
             closeEmojiBtn.type = 'button';
-            closeEmojiBtn.className = 'text-slate-400 hover:text-slate-700 p-0.5 rounded hover:bg-slate-100 border-0';
+            closeEmojiBtn.className = 'text-slate-500 hover:text-slate-700 p-0.5 rounded hover:bg-slate-100 border-0';
             closeEmojiBtn.innerHTML = ICONS.close;
             popoverHeader.appendChild(closeEmojiBtn);
             emojiPopover.appendChild(popoverHeader);
@@ -549,7 +549,7 @@
                 const catGroup = document.createElement('div');
 
                 const catLabel = document.createElement('div');
-                catLabel.className = 'text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1 px-0.5';
+                catLabel.className = 'text-meta font-semibold text-slate-500 uppercase tracking-wider mb-1 px-0.5';
                 catLabel.textContent = cat.name;
                 catGroup.appendChild(catLabel);
 
@@ -559,7 +559,7 @@
                 cat.emojis.forEach(emo => {
                     const emoCell = document.createElement('button');
                     emoCell.type = 'button';
-                    emoCell.className = 'wa-emoji-cell w-7 h-7 flex items-center justify-center text-base rounded hover:bg-slate-100/80 active:scale-95 transition-all cursor-pointer select-none border-0 bg-transparent';
+                    emoCell.className = 'wa-emoji-cell w-7 h-7 flex items-center justify-center text-base rounded hover:bg-slate-100/80 active:scale-95 transition cursor-pointer select-none border-0 bg-transparent';
                     emoCell.textContent = emo;
                     emoCell.title = emo;
 
@@ -650,7 +650,7 @@
 
             // WhatsApp Live Preview Pane
             const previewContainer = document.createElement('div');
-            previewContainer.className = 'wa-preview-pane hidden bg-[#efeae2]/40 p-4 min-h-[120px] max-h-[360px] overflow-y-auto transition-all flex flex-col justify-end';
+            previewContainer.className = 'wa-preview-pane hidden bg-[#efeae2]/40 p-4 min-h-[120px] max-h-[360px] overflow-y-auto transition-colors flex flex-col justify-end';
             wrapper.appendChild(previewContainer);
 
             // Tab Switching Logic
@@ -659,15 +659,15 @@
                 if (mode === 'preview') {
                     composePane.classList.add('hidden');
                     previewContainer.classList.remove('hidden');
-                    writeTabBtn.className = 'wa-tab-write px-2.5 py-0.5 rounded-md text-slate-500 hover:text-slate-800 transition-all flex items-center gap-1 border-0';
-                    previewTabBtn.className = 'wa-tab-preview px-2.5 py-0.5 rounded-md text-slate-800 bg-white shadow-xs font-semibold flex items-center gap-1 transition-all border-0';
+                    writeTabBtn.className = 'wa-tab-write px-2.5 py-0.5 rounded-md text-slate-500 hover:text-slate-800 transition-colors flex items-center gap-1 border-0';
+                    previewTabBtn.className = 'wa-tab-preview px-2.5 py-0.5 rounded-md text-slate-800 bg-white shadow-sm font-semibold flex items-center gap-1 transition-colors border-0';
                     leftGroup.classList.add('opacity-40', 'pointer-events-none');
                     updatePreview();
                 } else {
                     composePane.classList.remove('hidden');
                     previewContainer.classList.add('hidden');
-                    writeTabBtn.className = 'wa-tab-write px-2.5 py-0.5 rounded-md text-slate-800 bg-white shadow-xs font-semibold flex items-center gap-1 transition-all border-0';
-                    previewTabBtn.className = 'wa-tab-preview px-2.5 py-0.5 rounded-md text-slate-500 hover:text-slate-800 transition-all flex items-center gap-1 border-0';
+                    writeTabBtn.className = 'wa-tab-write px-2.5 py-0.5 rounded-md text-slate-800 bg-white shadow-sm font-semibold flex items-center gap-1 transition-colors border-0';
+                    previewTabBtn.className = 'wa-tab-preview px-2.5 py-0.5 rounded-md text-slate-500 hover:text-slate-800 transition-colors flex items-center gap-1 border-0';
                     leftGroup.classList.remove('opacity-40', 'pointer-events-none');
                     visualEditor.focus();
                 }
@@ -743,7 +743,7 @@
 
             // 6. Minimal Footer Status Bar
             const footer = document.createElement('div');
-            footer.className = 'wa-studio-footer bg-slate-50/30 border-t border-slate-100/70 px-3 py-1 flex items-center justify-between text-[11px] text-slate-400 font-mono select-none';
+            footer.className = 'wa-studio-footer bg-slate-50/30 border-t border-slate-100/70 px-3 py-1 flex items-center justify-between text-meta text-slate-500 font-mono select-none';
             
             const countSpan = document.createElement('span');
             countSpan.className = 'wa-char-count font-medium';
@@ -751,7 +751,7 @@
             footer.appendChild(countSpan);
 
             const segmentSpan = document.createElement('span');
-            segmentSpan.className = 'wa-segment-info text-[10px] text-slate-400';
+            segmentSpan.className = 'wa-segment-info text-meta text-slate-500';
             segmentSpan.textContent = '1 message segment';
             footer.appendChild(segmentSpan);
 

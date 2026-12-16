@@ -202,11 +202,11 @@
         if (state.buzzerMuted) {
             dom.buzzerIcon.textContent = '🔕';
             dom.buzzerLabel.textContent = 'Muted';
-            dom.btnBuzzerControl.className = 'inline-flex items-center gap-1 px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg text-xs font-semibold border border-rose-200 transition-all';
+            dom.btnBuzzerControl.className = 'inline-flex items-center gap-1 px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg text-xs font-semibold border border-rose-200 transition-colors';
         } else {
             dom.buzzerIcon.textContent = '🔔';
             dom.buzzerLabel.textContent = 'Buzzer';
-            dom.btnBuzzerControl.className = 'inline-flex items-center gap-1 px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold border border-slate-200 transition-all';
+            dom.btnBuzzerControl.className = 'inline-flex items-center gap-1 px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold border border-slate-200 transition-colors';
         }
     }
 
@@ -246,14 +246,14 @@
             </span>`;
         }
         if (status === 'delivered') {
-            return `<span class="inline-flex text-slate-400" title="Delivered">
+            return `<span class="inline-flex text-slate-500" title="Delivered">
                 <svg class="w-3.5 h-3.5" viewBox="0 0 16 15" fill="none" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M1 8.5l3.5 3.5 7.5-7.5m-5 7.5l1.5 1.5 6.5-6.5"/>
                 </svg>
             </span>`;
         }
         if (status === 'sent') {
-            return `<span class="inline-flex text-slate-400" title="Sent">
+            return `<span class="inline-flex text-slate-500" title="Sent">
                 <svg class="w-3.5 h-3.5" viewBox="0 0 16 15" fill="none" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M2.5 8.5l4 4 8-8"/>
                 </svg>
@@ -264,7 +264,7 @@
                 <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clip-rule="evenodd"></path></svg>
             </span>`;
         }
-        return `<span class="inline-flex text-slate-400" title="Sending...">
+        return `<span class="inline-flex text-slate-500" title="Sending...">
             <svg class="w-3 h-3 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
         </span>`;
     }
@@ -323,7 +323,7 @@
                 dom.conversationsContainer.innerHTML = `
                     <div class="p-6 text-center text-rose-500 text-xs">
                         <p class="font-bold mb-1">Failed to load conversations</p>
-                        <p class="text-slate-400 text-[11px]">${escapeHtml(err.message)}</p>
+                        <p class="text-slate-500 text-meta">${escapeHtml(err.message)}</p>
                     </div>`;
             }
         }
@@ -363,12 +363,12 @@
             }
 
             dom.conversationsContainer.innerHTML = `
-                <div class="p-8 text-center text-slate-400 select-none">
+                <div class="p-8 text-center text-slate-500 select-none">
                     <div class="w-10 h-10 rounded-full bg-slate-100 mx-auto mb-2 flex items-center justify-center">
                         ${emptyIcon}
                     </div>
                     <p class="text-xs font-semibold text-slate-600 mb-0.5">${emptyTitle}</p>
-                    <p class="text-[11px] text-slate-400">${emptySubtitle}</p>
+                    <p class="text-meta text-slate-500">${emptySubtitle}</p>
                 </div>`;
             return;
         }
@@ -389,25 +389,25 @@
             }
 
             return `
-                <div class="conv-item p-3 transition-all cursor-pointer flex items-center gap-3 relative select-none ${borderStyle}" data-phone="${escapeHtml(c.phone)}" data-name="${escapeHtml(c.contact_name || '')}">
-                    <div class="w-10 h-10 rounded-full ${isEscalated ? 'bg-rose-700 text-white animate-pulse' : (isSelected ? 'bg-emerald-700 text-white' : 'bg-slate-800 text-white')} flex items-center justify-center font-bold text-xs font-mono shrink-0 shadow-2xs">
+                <div class="conv-item p-3 transition-colors cursor-pointer flex items-center gap-3 relative select-none ${borderStyle}" data-phone="${escapeHtml(c.phone)}" data-name="${escapeHtml(c.contact_name || '')}">
+                    <div class="w-10 h-10 rounded-full ${isEscalated ? 'bg-rose-700 text-white animate-pulse' : (isSelected ? 'bg-emerald-700 text-white' : 'bg-slate-800 text-white')} flex items-center justify-center font-bold text-xs font-mono shrink-0 shadow-sm">
                         ${escapeHtml(initials)}
                     </div>
                     <div class="flex-1 min-w-0">
                         <div class="flex items-center justify-between mb-0.5">
                             <h4 class="text-xs font-bold ${isEscalated ? 'text-rose-950 font-black' : 'text-slate-900'} truncate">${escapeHtml(c.display_name || formatted)}</h4>
-                            <span class="text-[10px] text-slate-400 font-mono shrink-0 ml-1">${escapeHtml(c.time_ago)}</span>
+                            <span class="text-meta text-slate-500 font-mono shrink-0 ml-1">${escapeHtml(c.time_ago)}</span>
                         </div>
                         <div class="flex items-center justify-between gap-1">
                             <div class="flex items-center gap-1 min-w-0 flex-1">
-                                ${c.session_uuid ? `<span class="text-[9px] font-mono text-slate-500 bg-slate-100 border border-slate-200 px-1 py-0.2 rounded shrink-0" title="Ticket: ${escapeHtml(c.session_uuid)}">${escapeHtml(c.session_uuid)}</span>` : ''}
-                                <p class="text-[11px] ${isEscalated ? 'text-rose-700 font-semibold' : 'text-slate-500'} truncate font-medium flex-1">${escapeHtml(c.last_message || 'No messages')}</p>
+                                ${c.session_uuid ? `<span class="text-[9px] font-mono text-slate-500 bg-slate-100 border border-slate-200 px-1 py-0.5 rounded shrink-0" title="Ticket: ${escapeHtml(c.session_uuid)}">${escapeHtml(c.session_uuid)}</span>` : ''}
+                                <p class="text-meta ${isEscalated ? 'text-rose-700 font-semibold' : 'text-slate-500'} truncate font-medium flex-1">${escapeHtml(c.last_message || 'No messages')}</p>
                             </div>
                             <div class="flex items-center gap-1 shrink-0">
-                                ${isEscalated ? '<span class="px-1.5 py-0.2 rounded text-[9px] font-bold bg-rose-600 text-white shadow-2xs">🚨 ESCALATED</span>' : ''}
-                                ${c.is_auto_closed ? '<span class="px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200" title="' + escapeHtml(c.resolution_remark || 'Auto-resolved by AI') + '">✨ Auto-Closed</span>' : (isClosed ? '<span class="px-1 py-0.2 rounded text-[9px] font-bold bg-slate-100 text-slate-600 border border-slate-200">Closed</span>' : '')}
-                                ${isBotPaused && !isClosed && !isEscalated ? '<span class="px-1 py-0.2 rounded text-[9px] font-bold bg-amber-50 text-amber-700 border border-amber-200">⏸️ Takeover</span>' : ''}
-                                ${Number(c.unread_count || 0) > 0 ? `<span class="px-1.5 py-0.2 rounded-full bg-emerald-500 text-white text-[10px] font-bold font-mono shadow-2xs">${Number(c.unread_count)}</span>` : ''}
+                                ${isEscalated ? '<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-600 text-white shadow-sm">🚨 ESCALATED</span>' : ''}
+                                ${c.is_auto_closed ? '<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200" title="' + escapeHtml(c.resolution_remark || 'Auto-resolved by AI') + '">✨ Auto-Closed</span>' : (isClosed ? '<span class="px-1 py-0.5 rounded text-[9px] font-bold bg-slate-100 text-slate-600 border border-slate-200">Closed</span>' : '')}
+                                ${isBotPaused && !isClosed && !isEscalated ? '<span class="px-1 py-0.5 rounded text-[9px] font-bold bg-amber-50 text-amber-700 border border-amber-200">⏸️ Takeover</span>' : ''}
+                                ${Number(c.unread_count || 0) > 0 ? `<span class="px-1.5 py-0.5 rounded-full bg-emerald-500 text-white text-meta font-bold font-mono shadow-sm">${Number(c.unread_count)}</span>` : ''}
                             </div>
                         </div>
                     </div>
@@ -438,8 +438,8 @@
             if (unreadCount > 0) {
                 dom.unreadFilterBadge.textContent = hasEscalations ? `🚨 ${unreadCount}` : String(unreadCount);
                 dom.unreadFilterBadge.className = hasEscalations
-                    ? 'text-[9px] font-mono px-1.5 py-0.2 rounded-full bg-rose-600 text-white font-bold animate-pulse'
-                    : 'text-[9px] font-mono px-1.5 py-0.2 rounded-full bg-emerald-600 text-white font-bold';
+                    ? 'text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-rose-600 text-white font-bold animate-pulse'
+                    : 'text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-emerald-700 text-white font-bold';
                 dom.unreadFilterBadge.classList.remove('hidden');
             } else {
                 dom.unreadFilterBadge.classList.add('hidden');
@@ -502,7 +502,7 @@
 
         // Clear and show loading in messages feed
         dom.messagesContainer.innerHTML = `
-            <div class="h-full flex items-center justify-center text-slate-400 text-xs py-12">
+            <div class="h-full flex items-center justify-center text-slate-500 text-xs py-12">
                 <svg class="w-6 h-6 animate-spin text-slate-300 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
                 <span>Loading messages...</span>
             </div>`;
@@ -519,18 +519,18 @@
     function updateBotToggleUi(botPaused) {
         const isPaused = Number(botPaused) === 1;
         if (isPaused) {
-            dom.btnToggleBot.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all active:scale-[0.98] border-amber-300 text-amber-800 bg-amber-50 hover:bg-amber-100 shadow-2xs';
+            dom.btnToggleBot.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition active:scale-[0.98] border-amber-300 text-amber-800 bg-amber-50 hover:bg-amber-100 shadow-sm';
             dom.botToggleIcon.textContent = '⏸️';
             dom.botToggleLabel.textContent = 'Human Takeover';
             dom.btnToggleBot.title = 'Bot is paused. Click to resume automated AI replies.';
-            dom.chatActiveBotBadge.className = 'px-1.5 py-0.2 rounded text-[10px] font-bold font-mono bg-amber-100 text-amber-800 border border-amber-200';
+            dom.chatActiveBotBadge.className = 'px-1.5 py-0.5 rounded text-meta font-bold font-mono bg-amber-100 text-amber-800 border border-amber-200';
             dom.chatActiveBotBadge.textContent = 'Takeover';
         } else {
-            dom.btnToggleBot.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all active:scale-[0.98] border-emerald-200 text-emerald-800 bg-emerald-50 hover:bg-emerald-100 shadow-2xs';
+            dom.btnToggleBot.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition active:scale-[0.98] border-emerald-200 text-emerald-800 bg-emerald-50 hover:bg-emerald-100 shadow-sm';
             dom.botToggleIcon.textContent = '🤖';
             dom.botToggleLabel.textContent = 'Bot Active';
             dom.btnToggleBot.title = 'Bot is active. Click to pause bot and take over manually.';
-            dom.chatActiveBotBadge.className = 'px-1.5 py-0.2 rounded text-[10px] font-bold font-mono bg-emerald-100 text-emerald-800 border border-emerald-200';
+            dom.chatActiveBotBadge.className = 'px-1.5 py-0.5 rounded text-meta font-bold font-mono bg-emerald-100 text-emerald-800 border border-emerald-200';
             dom.chatActiveBotBadge.textContent = 'Bot Active';
         }
     }
@@ -732,12 +732,12 @@
     function renderAllMessages(messages) {
         if (!messages || messages.length === 0) {
             dom.messagesContainer.innerHTML = `
-                <div class="h-full flex flex-col items-center justify-center text-slate-400 text-xs py-12 select-none">
-                    <div class="w-10 h-10 rounded-full bg-white/80 border border-slate-200/60 flex items-center justify-center text-slate-400 mb-2">
+                <div class="h-full flex flex-col items-center justify-center text-slate-500 text-xs py-12 select-none">
+                    <div class="w-10 h-10 rounded-full bg-white/80 border border-slate-200/60 flex items-center justify-center text-slate-500 mb-2">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path></svg>
                     </div>
                     <p class="font-semibold text-slate-600">No message history</p>
-                    <p class="text-[11px] text-slate-400">Type a message below to start the conversation.</p>
+                    <p class="text-meta text-slate-500">Type a message below to start the conversation.</p>
                 </div>`;
             return;
         }
@@ -800,10 +800,10 @@
         return `
             <div id="msg-${msg.id}" class="flex ${isOutbound ? 'justify-end' : 'justify-start'} my-0.5">
                 <div class="max-w-[85%] sm:max-w-[70%] md:max-w-[62%] ${bubbleCorners} px-3 py-1.5 shadow-[0_1px_0.5px_rgba(11,20,26,0.13)] relative select-text ${bubbleBg}">
-                    ${isBot ? '<div class="text-[10px] font-bold text-emerald-800 uppercase tracking-wide mb-1 flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>AI Assistant</div>' : ''}
+                    ${isBot ? '<div class="text-meta font-bold text-emerald-800 uppercase tracking-wide mb-1 flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-700"></span>AI Assistant</div>' : ''}
                     ${mediaHtml}
-                    ${bodyHtml ? `<span class="text-[13px] leading-[19px] break-words whitespace-pre-wrap">${bodyHtml}</span>` : ''}
-                    <span class="float-right ml-2.5 mt-1 -mb-0.5 inline-flex items-center gap-1 text-[11px] text-slate-400 font-mono select-none">
+                    ${bodyHtml ? `<span class="text-body-sm leading-[19px] break-words whitespace-pre-wrap">${bodyHtml}</span>` : ''}
+                    <span class="float-right ml-2.5 mt-1 -mb-0.5 inline-flex items-center gap-1 text-meta text-slate-500 font-mono select-none">
                         <span>${escapeHtml(timeStr)}</span>
                         ${statusSvg}
                     </span>
@@ -834,10 +834,10 @@
         const tempBubbleHtml = `
             <div id="${optimisticId}" class="flex justify-end my-0.5 opacity-80">
                 <div class="max-w-[85%] sm:max-w-[70%] md:max-w-[62%] rounded-2xl rounded-tr-xs px-3 py-1.5 shadow-[0_1px_0.5px_rgba(11,20,26,0.13)] relative select-text bg-[#d9fdd3] text-[#111b21]">
-                    ${file ? `<div class="mb-1 text-[11px] font-mono text-slate-600">📎 Uploading ${escapeHtml(file.name)}...</div>` : ''}
-                    ${text ? `<span class="text-[13px] leading-[19px] break-words whitespace-pre-wrap">${escapeHtml(text).replace(/\n/g, '<br>')}</span>` : ''}
-                    <span class="float-right ml-2.5 mt-1 -mb-0.5 inline-flex items-center gap-1 text-[11px] text-slate-400 font-mono select-none">
-                        <svg class="w-3 h-3 animate-spin text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                    ${file ? `<div class="mb-1 text-meta font-mono text-slate-600">📎 Uploading ${escapeHtml(file.name)}...</div>` : ''}
+                    ${text ? `<span class="text-body-sm leading-[19px] break-words whitespace-pre-wrap">${escapeHtml(text).replace(/\n/g, '<br>')}</span>` : ''}
+                    <span class="float-right ml-2.5 mt-1 -mb-0.5 inline-flex items-center gap-1 text-meta text-slate-500 font-mono select-none">
+                        <svg class="w-3 h-3 animate-spin text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
                     </span>
                 </div>
             </div>`;
@@ -1006,9 +1006,9 @@
     dom.filterBtns.forEach(btn => {
         btn.addEventListener('click', () => {
             dom.filterBtns.forEach(b => {
-                b.className = 'chat-filter-btn px-2.5 py-1 rounded-md hover:bg-slate-200/70 text-slate-600 transition-all font-semibold shrink-0 flex items-center gap-1';
+                b.className = 'chat-filter-btn px-2.5 py-1 rounded-md hover:bg-slate-200/70 text-slate-600 transition-colors font-semibold shrink-0 flex items-center gap-1';
             });
-            btn.className = 'chat-filter-btn px-2.5 py-1 rounded-md bg-slate-900 text-white font-bold transition-all shadow-2xs shrink-0 flex items-center gap-1';
+            btn.className = 'chat-filter-btn px-2.5 py-1 rounded-md bg-slate-900 text-white font-bold transition-colors shadow-sm shrink-0 flex items-center gap-1';
             state.currentFilter = btn.getAttribute('data-filter') || 'unread';
             renderConversations();
         });

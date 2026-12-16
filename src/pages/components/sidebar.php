@@ -485,12 +485,12 @@ $renderItem = static function (array $item, string $type = 'normal') use ($isAct
         </a>
 
         <div class="flex items-center gap-1 shrink-0">
-            <button id="collapseSidebar" type="button" class="hidden md:flex items-center justify-center w-7 h-7 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-200/60 transition-colors cursor-pointer" aria-label="Toggle sidebar collapse" title="Collapse sidebar (Ctrl+B)">
+            <button id="collapseSidebar" type="button" class="hidden md:flex items-center justify-center w-7 h-7 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-200/60 transition-colors cursor-pointer" aria-label="Toggle sidebar collapse" title="Collapse sidebar (Ctrl+B)">
                 <svg class="sidebar-chevron w-4 h-4 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M11 19l-7-7 7-7m8 14l-7-7 7-7"/>
                 </svg>
             </button>
-            <button id="closeSidebar" type="button" class="md:hidden text-slate-400 hover:text-slate-900 p-2 -mr-1 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer" aria-label="Close navigation">
+            <button id="closeSidebar" type="button" class="md:hidden text-slate-500 hover:text-slate-900 p-2 -mr-1 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer" aria-label="Close navigation">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
                 </svg>
@@ -499,7 +499,7 @@ $renderItem = static function (array $item, string $type = 'normal') use ($isAct
     </div>
 
     <!-- Navigation List (Smoothly scrollable, categorized, accordion groups, zero count cards) -->
-    <nav id="sidebarNav" class="sidebar-scroll flex-1 min-h-0 overflow-y-auto py-5 px-3 font-medium text-[13px] space-y-5" aria-label="Primary navigation">
+    <nav id="sidebarNav" class="sidebar-scroll flex-1 min-h-0 overflow-y-auto py-5 px-3 font-medium text-body-sm space-y-5" aria-label="Primary navigation">
         <?php foreach ($navigation as $categoryKey => $category): ?>
             <?php
                 $items = $category['items'];
@@ -540,14 +540,14 @@ $renderItem = static function (array $item, string $type = 'normal') use ($isAct
                             </span>
 
                             <span class="sidebar-group-meta flex items-center shrink-0">
-                                <svg class="sidebar-chevron-down w-3.5 h-3.5 text-slate-400 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <svg class="sidebar-chevron-down w-3.5 h-3.5 text-slate-500 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
                                 </svg>
                             </span>
                         </button>
 
                         <!-- Child Sublinks -->
-                        <div class="sidebar-group-content pl-4 pr-1 space-y-0.5 mt-1 border-l-2 border-slate-200/80 ml-5 transition-all">
+                        <div class="sidebar-group-content pl-4 pr-1 space-y-0.5 mt-1 border-l-2 border-slate-200/80 ml-5 transition-colors">
                             <?php foreach ($items as $item): ?>
                                 <?= $renderItem($item, 'sub') ?>
                             <?php endforeach; ?>
@@ -555,7 +555,7 @@ $renderItem = static function (array $item, string $type = 'normal') use ($isAct
 
                         <!-- Collapsed Rail Flyout Menu -->
                         <div class="sidebar-flyout-menu hidden absolute left-[74px] top-0 w-56 bg-white rounded-xl border border-slate-200/90 shadow-xl py-2 px-1 z-50">
-                            <div class="px-3 py-2 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-100 mb-1">
+                            <div class="px-3 py-2 text-meta font-bold text-slate-500 uppercase tracking-wider border-b border-slate-100 mb-1">
                                 <?= e($category['title']) ?>
                             </div>
                             <?php foreach ($items as $item): ?>
@@ -570,25 +570,25 @@ $renderItem = static function (array $item, string $type = 'normal') use ($isAct
 
     <!-- User Profile Footer -->
     <div class="sidebar-footer p-3 border-t border-slate-200/70 bg-[#F8FAFC] shrink-0">
-        <div class="sidebar-user-card flex items-center gap-3 px-3 py-2.5 rounded-xl bg-white border border-slate-200/80 shadow-subtle transition-all" data-tooltip="<?= e($userForSidebar['name'] ?? 'Admin') ?>">
+        <div class="sidebar-user-card flex items-center gap-3 px-3 py-2.5 rounded-xl bg-white border border-slate-200/80 shadow-subtle transition-colors" data-tooltip="<?= e($userForSidebar['name'] ?? 'Admin') ?>">
             <?php if (!empty($avatar)): ?>
             <img src="<?= e($avatar) ?>" alt="" class="w-8 h-8 rounded-lg object-cover shrink-0" title="<?= e($userForSidebar['name'] ?? 'Admin') ?>">
             <?php else: ?>
-            <div class="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center text-[10px] font-bold font-mono shrink-0" title="<?= e($userForSidebar['name'] ?? 'Admin') ?>">
+            <div class="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center text-meta font-bold font-mono shrink-0" title="<?= e($userForSidebar['name'] ?? 'Admin') ?>">
                 <?= e($initials) ?>
             </div>
             <?php endif; ?>
             <div class="sidebar-user-meta flex-1 truncate min-w-0">
-                <p class="text-[12px] font-semibold text-slate-900 truncate leading-tight">
+                <p class="text-xs font-semibold text-slate-900 truncate leading-tight">
                     <?= e($userForSidebar['name'] ?? 'Admin') ?>
                 </p>
-                <p class="text-[10px] text-slate-400 truncate font-mono mt-0.5">
+                <p class="text-meta text-slate-500 truncate font-mono mt-0.5">
                     <?= $isApiOnly ? 'REST API & Webhooks' : ($isPersonalMode ? 'Personal Assistant' : 'Customer Support') ?>
                 </p>
             </div>
             <form method="post" action="<?= e(base_url('index.php?page=logout')) ?>" title="Sign out" class="sidebar-user-logout shrink-0">
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                <button type="submit" class="text-slate-400 hover:text-rose-600 p-1.5 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer" aria-label="Sign out">
+                <button type="submit" class="text-slate-500 hover:text-rose-600 p-1.5 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer" aria-label="Sign out">
                     <?= $renderIcon('logout', 'w-4 h-4') ?>
                 </button>
             </form>

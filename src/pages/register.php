@@ -143,7 +143,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <p class="text-xs text-amber-800 leading-relaxed max-w-sm mx-auto mb-5">
                         This is not allowed in current architecture. Please contact <a href="mailto:info.assistgroupofficial@gmail.com" class="font-semibold underline text-amber-950">info.assistgroupofficial@gmail.com</a>.
                     </p>
-                    <a href="<?= e(base_url('index.php?page=login')) ?>" class="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition-all shadow-sm">
+                    <a href="<?= e(base_url('index.php?page=login')) ?>" class="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition-colors shadow-sm">
                         Back to Login &rarr;
                     </a>
                 </div>
@@ -166,7 +166,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <div>
                     <label for="fullName" class="block text-xs font-semibold text-gray-700 mb-1">Full Name</label>
                     <input type="text" id="fullName" name="name" 
-                           class="w-full px-3.5 py-2 text-sm rounded-xl border border-gray-200 bg-gray-50 focus:bg-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-wa_light/10 focus:border-brand-wa_light transition-all duration-200" 
+                           class="w-full px-3.5 py-2 text-sm rounded-xl border border-gray-200 bg-gray-50 focus:bg-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-wa_light/10 focus:border-brand-wa_light transition-colors duration-200" 
                            placeholder="Navneet Yadav" 
                            required>
                 </div>
@@ -175,7 +175,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <div>
                     <label for="email" class="block text-xs font-semibold text-gray-700 mb-1">Work Email</label>
                     <input type="email" id="email" name="email" 
-                           class="w-full px-3.5 py-2 text-sm rounded-xl border border-gray-200 bg-gray-50 focus:bg-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-wa_light/10 focus:border-brand-wa_light transition-all duration-200" 
+                           class="w-full px-3.5 py-2 text-sm rounded-xl border border-gray-200 bg-gray-50 focus:bg-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-wa_light/10 focus:border-brand-wa_light transition-colors duration-200" 
                            placeholder="name@company.com" 
                            required>
                 </div>
@@ -184,7 +184,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <div>
                     <label for="phone" class="block text-xs font-semibold text-gray-700 mb-1">Phone Number</label>
                     <input type="tel" id="phone" name="phone" 
-                           class="w-full px-3.5 py-2 text-sm rounded-xl border border-gray-200 bg-gray-50 focus:bg-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-wa_light/10 focus:border-brand-wa_light transition-all duration-200" 
+                           class="w-full px-3.5 py-2 text-sm rounded-xl border border-gray-200 bg-gray-50 focus:bg-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-wa_light/10 focus:border-brand-wa_light transition-colors duration-200" 
                            placeholder="9876543210" 
                            required>
                 </div>
@@ -195,7 +195,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         <label for="password" class="block text-xs font-semibold text-gray-700 mb-1">Password</label>
                         <div class="relative flex items-center">
                             <input type="password" id="password" name="password" 
-                                   class="w-full px-3.5 py-2 text-sm rounded-xl border border-gray-200 bg-gray-50 focus:bg-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-wa_light/10 focus:border-brand-wa_light transition-all duration-200 pr-9" 
+                                   class="w-full px-3.5 py-2 text-sm rounded-xl border border-gray-200 bg-gray-50 focus:bg-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-wa_light/10 focus:border-brand-wa_light transition-colors duration-200 pr-9" 
                                    placeholder="Password" 
                                    required>
                             <!-- Toggle Password Button -->
@@ -213,7 +213,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         <label for="confirmPassword" class="block text-xs font-semibold text-gray-700 mb-1">Confirm Password</label>
                         <div class="relative flex items-center">
                             <input type="password" id="confirmPassword" name="confirmPassword" 
-                                   class="w-full px-3.5 py-2 text-sm rounded-xl border border-gray-200 bg-gray-50 focus:bg-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-wa_light/10 focus:border-brand-wa_light transition-all duration-200 pr-10" 
+                                   class="w-full px-3.5 py-2 text-sm rounded-xl border border-gray-200 bg-gray-50 focus:bg-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-wa_light/10 focus:border-brand-wa_light transition-colors duration-200 pr-10" 
                                    placeholder="confirm password" 
                                    required>
                             <!-- Toggle Confirm Password Button -->
@@ -231,14 +231,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <div class="pt-1 pb-0.5">
                     <div class="flex items-start gap-2 group">
                         <input id="agreeTerms" type="checkbox" required class="mt-0.5 w-3.5 h-3.5 rounded border-gray-300 text-brand-wa_light focus:ring-brand-wa_light focus:ring-offset-0 transition-colors cursor-pointer">
-                        <span class="text-[11px] font-medium text-gray-600 group-hover:text-gray-800 transition-colors leading-tight">
+                        <span class="text-meta font-medium text-gray-600 group-hover:text-gray-800 transition-colors leading-tight">
                             <label for="agreeTerms" class="cursor-pointer">I agree to the</label> <a href="<?= e(base_url('terms')) ?>" target="_blank" rel="noopener" class="text-brand-wa_med hover:text-brand-wa_dark transition-colors underline">Terms of Service</a> and <a href="<?= e(base_url('privacy')) ?>" target="_blank" rel="noopener" class="text-brand-wa_med hover:text-brand-wa_dark transition-colors underline">Privacy Policy</a>.
                         </span>
                     </div>
                 </div>
 
                 <!-- Submit Button -->
-                <button type="submit" class="w-full bg-brand-wa_light hover:bg-[#1DA851] text-white font-semibold text-sm py-2 rounded-xl transition-all duration-200 shadow-sm shadow-brand-wa_light/20 active:scale-[0.98] flex justify-center items-center gap-2">
+                <button type="submit" class="w-full bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm py-2 rounded-xl transition duration-200 shadow-sm shadow-emerald-700/20 active:scale-[0.98] flex justify-center items-center gap-2">
                     Create Account
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>
                 </button>
@@ -252,7 +252,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             </div>
 
             <!-- Google Signup Button -->
-            <a href="<?= e(base_url('google-auth')) ?>" class="w-full flex items-center justify-center gap-3 bg-white border border-gray-200 hover:bg-gray-50 hover:border-gray-300 text-gray-700 font-semibold text-sm py-2 rounded-xl transition-all duration-200 active:scale-[0.98]">
+            <a href="<?= e(base_url('google-auth')) ?>" class="w-full flex items-center justify-center gap-3 bg-white border border-gray-200 hover:bg-gray-50 hover:border-gray-300 text-gray-700 font-semibold text-sm py-2 rounded-xl transition duration-200 active:scale-[0.98]">
                 <svg class="w-4 h-4" viewBox="0 0 24 24">
                     <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
                     <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
