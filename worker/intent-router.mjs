@@ -122,10 +122,11 @@ export async function detectIntents(text, context = {}) {
   const clean = (text || '').trim();
   if (!clean) return ['general_assistant'];
 
-  if (context.pendingAction) {
-    return ['action_confirmation'];
-  }
-
+  // A pending action alone does not make this message a confirmation:
+  // the owner may be starting a new topic while a draft waits. Whether a
+  // reply approves, edits, cancels, or ignores the pending action is
+  // decided by the deterministic pending matcher (clear yes/cancel) and
+  // otherwise by the LLM under the pending topic guard below.
   return ['tool_invocation'];
 }
 
@@ -195,31 +196,71 @@ export function composeSkillsAndTools(intents = [], allTools = [], isPersonalMod
 
   let candidateTools = activeTools;
 
-  // Semantic Ranking Fast-Path threshold
-  const MAX_DIRECT_TOOLS = 15;
+  // Semantic Ranking Fast-Path threshold: rank when > 6 tools, with low-confidence fallback to all tools
+  const MAX_DIRECT_TOOLS = 6;
   if (activeTools.length > MAX_DIRECT_TOOLS && context.userMessage) {
     const tokens = tokenizeText(context.userMessage);
-    const scored = activeTools.map(tool => ({
-      tool,
-      score: scoreToolRelevance(tokens, tool)
-    }));
+    if (tokens.length > 0) {
+      const scored = activeTools.map(tool => ({
+        tool,
+        score: scoreToolRelevance(tokens, tool)
+      }));
 
-    // Sort descending by relevance score
-    scored.sort((a, b) => b.score - a.score);
+      // Sort descending by relevance score
+      scored.sort((a, b) => b.score - a.score);
 
-    // Pick top 6 or any tool with score > 0.5
-    candidateTools = scored
-      .filter((s, idx) => idx < 6 || s.score > 0.5)
-      .map(s => s.tool);
+      const topScore = scored[0]?.score || 0;
+      if (topScore >= 0.2) {
+        const selected = scored
+          .filter((s, idx) => s.score >= 0.15 && (idx < 6 || s.score >= 0.35))
+          .map(s => s.tool);
+        if (selected.length > 0) {
+          const pendingSlug = context?.pendingAction?.tool_slug;
+          if (pendingSlug && !selected.some(t => t.tool_slug === pendingSlug)) {
+            const pendingTool = activeTools.find(t => t.tool_slug === pendingSlug);
+            if (pendingTool) selected.push(pendingTool);
+          }
+          candidateTools = selected;
+        }
+      }
+    }
   }
 
   const isOwnerCaller = !context?.callerRole || context.callerRole === 'admin';
 
+  if (isOwnerCaller && targetMode === 'personal' && context?.gmailDisconnectedCue) {
+    skillDirectives.push(
+      'GMAIL CONNECTOR STATUS: Google Gmail is currently NOT connected. If the owner asks about Gmail/email summary, search, reading, Gmail rules, or sending Gmail emails, politely tell them in their exact language and tone to connect Google on the Dashboard -> Connectors page. Never mention internal tool names.'
+    );
+  }
+
   // Universal Two-Phase State Injection: Only for owner/admin callers
   if (isOwnerCaller && context?.pendingAction) {
     const pa = context.pendingAction;
-    candidateTools = [SYSTEM_CONFIRM_TOOL, SYSTEM_CANCEL_TOOL, ...candidateTools];
-    if (pa.tool_slug === 'send_mail' && pa.tool_arguments) {
+    const isClarification = pa.tool_slug === 'clarify_whatsapp_recipient';
+    // A contact clarification can never be "confirmed" (there is no chosen
+    // recipient yet); only cancellation is offered for it.
+    candidateTools = isClarification
+      ? [SYSTEM_CANCEL_TOOL, ...candidateTools]
+      : [SYSTEM_CONFIRM_TOOL, SYSTEM_CANCEL_TOOL, ...candidateTools];
+    if (isClarification) {
+      let clarifyArgs = {};
+      try {
+        clarifyArgs = typeof pa.tool_arguments === 'string' ? JSON.parse(pa.tool_arguments) : (pa.tool_arguments || {});
+      } catch {
+        clarifyArgs = {};
+      }
+      const candidateLines = (Array.isArray(clarifyArgs.candidates) ? clarifyArgs.candidates : [])
+        .map((c, idx) => `${idx + 1}. ${c.name || 'Contact'} (${c.phone_masked || 'number hidden'})`)
+        .join('\n');
+      skillDirectives.push(
+        'PENDING CONTACT SELECTION:\n' +
+        '• The owner was asked which contact they meant; the candidates are:\n' +
+        `${fenceUntrustedData('pending_contact_candidates', candidateLines, 1200)}\n` +
+        '• If the owner is trying to pick one but it is still unclear, ask one short question naming the options and let them reply with the number or name. Never guess the contact, never invent a phone number, and never send anything for this selection yourself.\n' +
+        `• If the owner cancels the selection, call cancel_pending_action with action_code="${pa.action_code}".`
+      );
+    } else if (pa.tool_slug === 'send_mail' && pa.tool_arguments) {
       let draftArgs = {};
       try {
         draftArgs = typeof pa.tool_arguments === 'string' ? JSON.parse(pa.tool_arguments) : (pa.tool_arguments || {});
@@ -257,6 +298,17 @@ export function composeSkillsAndTools(intents = [], allTools = [], isPersonalMod
         `• If approved (e.g. user says "yes", "confirm", "proceed", "send", "bhej do"), call confirm_pending_action with action_code="${pa.action_code}".\n` +
         `• If cancelled (e.g. user says "no", "cancel", "stop", "mat bhejo"), call cancel_pending_action with action_code="${pa.action_code}".`
       );
+    }
+    const guardFooter =
+      '\n\nPENDING ACTION NEGATION GUARD: A reply containing a negation (e.g. "nahi", "nhi", "mat", "no", "rehne do", "nahi rehne do", "mat karo", "chhod do") is NEVER approval. ' +
+      'If it refuses or drops the pending action, call cancel_pending_action. If it asks for an edit, apply the edit and re-stage for approval. ' +
+      'If you are unsure whether the owner approved, do NOT confirm: ask one short question instead. Confirm only on a clear, negation-free yes.' +
+      '\n\nPENDING ACTION TOPIC GUARD: First decide whether this message is actually about the pending item above (approving, editing, cancelling, or asking about it) or a new, unrelated request or question. ' +
+      'If it is a new topic, handle that request fully and normally: do NOT confirm, cancel, or edit the pending item, do not force the conversation back to it, and leave it waiting untouched. ' +
+      'You may add at most one short line at the end noting the earlier draft/selection is still pending, only if that is genuinely helpful. ' +
+      'A greeting, a question, or a fresh task is a new topic, not approval. Only treat the message as approval, edit, or cancellation when it clearly refers to the pending item.';
+    if (skillDirectives.length > 0) {
+      skillDirectives[skillDirectives.length - 1] += guardFooter;
     }
   }
 

@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
+import { buildOrderedProviderKeys } from '../worker/provider-keys.mjs';
 
 /**
  * Batch 2 Security Audit & Verification Suite (Node.js)
@@ -10,48 +9,21 @@ import path from 'node:path';
  * - SEC-10: Restriction of Shared Server AI Key Quota in Multi-Tenant Environments (worker/server.mjs)
  */
 
-test('SEC-10: worker/server.mjs and worker/provider-keys.mjs gate environment AI keys behind canUseGlobalAiFallback', () => {
-  const serverPath = path.resolve('worker/server.mjs');
-  const serverSource = fs.readFileSync(serverPath, 'utf8');
-  const providerKeysPath = path.resolve('worker/provider-keys.mjs');
-  const providerKeysSource = fs.readFileSync(providerKeysPath, 'utf8');
+test('SEC-10: buildOrderedProviderKeys strictly gates environment AI keys behind canUseGlobalAiFallback', () => {
+  const envKeys = {
+    GEMINI_API_KEY: 'env-gem',
+    GROQ_API_KEY: 'env-groq',
+    CUSTOM_API_KEY: 'env-custom',
+  };
+  const blocked = buildOrderedProviderKeys({ rows: [], aiSettings: {}, envKeys, canUseGlobalAiFallback: false });
+  assert.equal(blocked.gemini.length, 0);
+  assert.equal(blocked.groq.length, 0);
+  assert.equal(blocked.custom.length, 0);
 
-  // Verify server.mjs computes canUseGlobalAiFallback and passes it to buildOrderedProviderKeys
-  assert.equal(
-    serverSource.includes('const canUseGlobalAiFallback = process.env.ALLOW_GLOBAL_AI_FALLBACK === \'true\' || Number(userId) === 1;'),
-    true,
-    'worker/server.mjs must restrict fallback to admin (userId === 1) or ALLOW_GLOBAL_AI_FALLBACK'
-  );
-  assert.match(
-    serverSource,
-    /buildOrderedProviderKeys\(\{[\s\S]*?canUseGlobalAiFallback,[\s\S]*?\}\)/,
-    'worker/server.mjs must pass canUseGlobalAiFallback into buildOrderedProviderKeys'
-  );
-
-  // Verify all 3 environment variables are gated strictly inside if (canUseGlobalAiFallback) in worker/provider-keys.mjs
-  const guardIdx = providerKeysSource.indexOf('if (canUseGlobalAiFallback) {');
-  assert.ok(guardIdx !== -1, 'worker/provider-keys.mjs must gate env fallbacks behind if (canUseGlobalAiFallback)');
-  const guardedBlock = providerKeysSource.slice(guardIdx);
-  assert.equal(
-    guardedBlock.includes('envKeys.GEMINI_API_KEY'),
-    true,
-    'GEMINI_API_KEY fallback must be inside if (canUseGlobalAiFallback)'
-  );
-  assert.equal(
-    guardedBlock.includes('envKeys.GROQ_API_KEY'),
-    true,
-    'GROQ_API_KEY fallback must be inside if (canUseGlobalAiFallback)'
-  );
-  assert.equal(
-    guardedBlock.includes('envKeys.CUSTOM_API_KEY || envKeys.OPENROUTER_API_KEY'),
-    true,
-    'CUSTOM_API_KEY/OPENROUTER_API_KEY fallback must be inside if (canUseGlobalAiFallback)'
-  );
-  assert.equal(
-    providerKeysSource.slice(0, guardIdx).includes('envKeys.'),
-    false,
-    'No envKeys fallback may appear before if (canUseGlobalAiFallback)'
-  );
+  const allowed = buildOrderedProviderKeys({ rows: [], aiSettings: {}, envKeys, canUseGlobalAiFallback: true });
+  assert.equal(allowed.gemini[0].apiKey, 'env-gem');
+  assert.equal(allowed.groq[0].apiKey, 'env-groq');
+  assert.equal(allowed.custom[0].apiKey, 'env-custom');
 });
 
 test('SEC-10: AI global key fallback resolution unit tests', () => {

@@ -7,6 +7,8 @@
 
 import { ChatMemoryEngine } from './chat-memory.mjs';
 import { UniversalToolsRegistry } from './tools-engine.mjs';
+import { logBotActivity } from './activity-log.mjs';
+import { fakeDraftVerdict, FAKE_DRAFT_CORRECTION, FAKE_DRAFT_FALLBACK } from './fake-draft-guard.mjs';
 import { scrubSecrets, validateToolAcl } from './ai-security.mjs';
 import { truncateToolOutput, userAiBudget } from './prompt-guard.mjs';
 import { assertSafeWebhookUrl } from './ssrf-validator.mjs';
@@ -97,11 +99,16 @@ async function executeToolWithAcl(fnName, fnArgs, userTools, toolsContext) {
   // Only mutating executions block cascade retry: a read-only lookup
   // (e.g. contacts search) followed by a provider timeout must still
   // fall through to the next provider, not die silently.
-  if (toolsContext?.__turnTracker && !toolObj?.read_only) {
+  const actionName = String(fnArgs?.action || '').trim().toLowerCase();
+  const isReadOnlyCall = Boolean(toolObj?.read_only)
+    || (Array.isArray(toolObj?.read_only_actions) && toolObj.read_only_actions.includes(actionName));
+  if (toolsContext?.__turnTracker && !isReadOnlyCall) {
     toolsContext.__turnTracker.executedCount += 1;
   }
+  const __toolStart = Date.now();
   const rawResult = await UniversalToolsRegistry.executeTool(fnName, fnArgs, userTools, toolsContext);
-  const fenced = truncateToolOutput(rawResult, 8000);
+  logBotActivity({ userId: toolsContext?.userId ?? null, conversationId: toolsContext?.conversationId ?? null, eventType: 'tool_call', actor: 'bot', summary: String(fnName || '').slice(0, 200), durationMs: Date.now() - __toolStart, status: rawResult?.error ? 'error' : 'ok' });
+  const fenced = truncateToolOutput(rawResult, 3000);
   if (fenced && typeof fenced === 'object') {
     Object.defineProperty(fenced, '__rawToolResult', {
       value: rawResult,
@@ -112,6 +119,10 @@ async function executeToolWithAcl(fnName, fnArgs, userTools, toolsContext) {
   if (directConfirmationReply && fenced && typeof fenced === 'object') {
     Object.defineProperty(fenced, '__directConfirmationReply', {
       value: directConfirmationReply,
+      enumerable: false
+    });
+    Object.defineProperty(fenced, '__directReplyKind', {
+      value: directReplyKind(rawResult),
       enumerable: false
     });
   }
@@ -177,7 +188,7 @@ export function formatDirectToolReply(result) {
 export function formatAfterToolFallbackReply(toolResult) {
   const raw = toolResult?.__rawToolResult || toolResult;
   if (!raw || typeof raw !== 'object') {
-    return '✅ Done.';
+    return '⚠️ Tool did not confirm completion; please check and try again.';
   }
   const direct = formatDirectToolReply({ ...raw, skip_followup_llm: true });
   if (direct) return direct;
@@ -191,10 +202,132 @@ export function formatAfterToolFallbackReply(toolResult) {
     const prompt = String(raw.prompt || 'Reply *Yes* to confirm, or *Cancel* to discard.').trim();
     return scrubSecrets(`${String(raw.summary).trim()}\n\n${prompt}`);
   }
-  return '✅ Done.';
+  // Data-bearing read results must reach the user even when the follow-up
+  // LLM turn failed; a bare "Done." after a recall/search is a lost answer.
+  if (Array.isArray(raw.facts)) {
+    if (raw.facts.length === 0) {
+      return '🧠 Nothing saved in memory matches that yet.';
+    }
+    const lines = raw.facts.slice(0, 10).map(f => {
+      const label = String(f.memory_key || '').replace(/_/g, ' ').trim();
+      return label ? `• *${label}:* ${f.memory_value}` : `• ${f.memory_value}`;
+    });
+    return scrubSecrets(`🧠 ${lines.join('\n')}`);
+  }
+  if (Array.isArray(raw.contacts)) {
+    if (raw.contacts.length === 0) return 'No matching contacts found.';
+    const lines = raw.contacts.slice(0, 20).map((c, i) =>
+      `${i + 1}. ${c.name}${c.phone_masked ? ` (${c.phone_masked})` : ''}`);
+    return scrubSecrets(lines.join('\n'));
+  }
+  if (raw.contact && typeof raw.contact === 'object') {
+    const c = raw.contact;
+    return scrubSecrets(`${c.name}${c.phone_masked ? ` (${c.phone_masked})` : ''}${c.notes ? `\n${c.notes}` : ''}`);
+  }
+  if (Array.isArray(raw.messages)) {
+    if (raw.messages.length === 0) return '📧 No matching emails found.';
+    const lines = raw.messages.slice(0, 10).map((m, i) =>
+      `${i + 1}. *${m.subject || '(no subject)'}* — ${m.from || ''}${m.snippet ? `\n${m.snippet}` : ''}`);
+    return scrubSecrets(lines.join('\n'));
+  }
+  if (raw.deleted && raw.key) {
+    return scrubSecrets(`🗑️ Deleted saved memory: ${String(raw.key).replace(/_/g, ' ')}`);
+  }
+  if (raw.success && raw.key && raw.value) {
+    return scrubSecrets(`🧠 Saved: ${String(raw.key).replace(/_/g, ' ')} — ${raw.value}`);
+  }
+  if (raw.ok === true || raw.success === true || raw.sent === true || raw.queued === true) {
+    return '✅ Done.';
+  }
+  return '⚠️ Tool did not confirm completion; please check and try again.';
+}
+
+export function formatAfterToolFallbackReplyList(toolResults) {
+  if (!Array.isArray(toolResults) || toolResults.length === 0) {
+    return formatAfterToolFallbackReply(null);
+  }
+  const parts = [];
+  const seen = new Set();
+  for (const res of toolResults) {
+    const formatted = formatAfterToolFallbackReply(res);
+    if (formatted && !seen.has(formatted)) {
+      seen.add(formatted);
+      parts.push(formatted);
+    }
+  }
+  return parts.length > 0 ? parts.join('\n\n') : formatAfterToolFallbackReply(null);
 }
 
 export { formatDirectToolReply as formatStagedConfirmationReply };
+
+/**
+ * When every tool call in a turn produced a direct (skip-followup) reply,
+ * combine them deterministically. Previously only a single call returned
+ * directly; with several calls the follow-up LLM had to re-present every
+ * staged draft and could silently drop one (multi-intent live bug).
+ * Returns null when any call lacks a direct reply (LLM follow-up needed).
+ */
+export function combineDirectToolReplies(replies) {
+  if (!Array.isArray(replies) || replies.length === 0) return null;
+  if (replies.some(r => !r || typeof r !== 'string')) return null;
+  if (replies.length === 1) return replies[0];
+  return replies.map((r, i) => `(${i + 1}/${replies.length})\n${r}`).join('\n\n');
+}
+
+/**
+ * 'awaiting' direct replies (staged draft, ambiguity pick) own the turn:
+ * the user must answer Yes/Cancel or pick a candidate next.
+ * 'completed' direct replies (reminder set, sent, queued, cancelled) are
+ * final text for that request only — other requests in the same message
+ * still need handling (Round 17 live fail: reminder + joke + number in one
+ * message, only the reminder was answered).
+ */
+export function directReplyKind(result) {
+  if (!result || typeof result !== 'object') return null;
+  if ((result.staged && result.requires_confirmation) || result.ambiguous) return 'awaiting';
+  return 'completed';
+}
+
+export const COMPLETENESS_CHECK =
+  'COMPLETENESS CHECK: The tool result above is already final and will be shown to the user verbatim — do not repeat, rephrase, or re-confirm it, and do not call the same tool again for it. Re-read the user\'s original message: if it contained any OTHER request that has not been handled yet, handle it now (call tools if needed) and reply with ONLY the remaining part(s), in the user\'s language. If every request is already covered, reply with exactly: NONE';
+
+/** Merge a completeness-continuation reply under the verbatim direct reply. */
+export function mergeCompletenessReply(directReply, extraText) {
+  const extra = String(extraText || '').trim();
+  if (!extra || /^none\.?$/i.test(extra)) return directReply;
+  if (directReply.includes(extra)) return directReply;
+  return `${directReply}\n\n${extra}`;
+}
+
+export function hasMultiIntentSignal(userMessage) {
+  const msg = String(userMessage || '').trim();
+  if (!msg) return false;
+  // Multi-line requests with at least two substantive lines
+  const nonEmptyLines = msg.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 2);
+  if (nonEmptyLines.length >= 2) return true;
+  // Multiple sentences
+  if (/[.!?]\s+\S{3,}/.test(msg)) return true;
+  // Explicit multi-action conjunctions in English / Hinglish
+  if (/\b(?:and\s+also|and\s+then|and|also|plus|then|aur|saath\s+hi|uske\s+baad|phir|fir)\b/i.test(msg)) {
+    // Avoid false positive on short confirmations like "ok and thanks"
+    const words = msg.split(/\s+/).filter(Boolean);
+    if (words.length >= 5) return true;
+  }
+  return false;
+}
+
+/**
+ * Decide whether a combined direct reply needs one completeness
+ * continuation turn before it reaches the user (only on multi-intent signal).
+ */
+export function needsCompletenessCheck(combinedReply, kinds, alreadyChecked, userMessage = '') {
+  if (!combinedReply || alreadyChecked) return false;
+  if (!Array.isArray(kinds) || kinds.length === 0 || kinds.some(k => k !== 'completed')) return false;
+  // Long formatted digests/summaries own the turn; re-checking them risks
+  // mangling and they are effectively always single-request.
+  if (combinedReply.length > 600) return false;
+  return hasMultiIntentSignal(userMessage);
+}
 
 /**
  * Call Google Gemini API with Autonomous Multi-Turn Function Calling Support
@@ -204,7 +337,9 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
   const turnTracker = { executedCount: 0 };
   const scopedCtx = toolsContext ? { ...toolsContext, __turnTracker: turnTracker } : null;
   const modelName = (model && String(model).trim()) || process.env.DEFAULT_GEMINI_MODEL || 'gemini-3.5-flash';
-  const contents = ChatMemoryEngine.buildGeminiContents(systemPrompt, conversationHistory, userMessage);
+  const maxHistoryBudget = Math.max(1500, 24000 - String(systemPrompt || '').length - String(userMessage || '').length);
+  const budgetedHistory = ChatMemoryEngine.trimHistoryToBudget(conversationHistory, maxHistoryBudget);
+  const contents = ChatMemoryEngine.buildGeminiContents(systemPrompt, budgetedHistory, userMessage);
   const { userTools, declarations: toolDeclarations } = await loadToolDeclarations(scopedCtx, 'Gemini');
 
   const maxTurns = 4;
@@ -216,6 +351,10 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
   const candidateModels = Array.from(new Set([modelName, ...fallbackList]));
 
   let lastToolResult = null;
+  const allToolResults = [];
+  let fakeDraftRetried = false;
+  let directPrefix = null;
+  let completenessChecked = false;
   try {
     while (turn < maxTurns) {
     turn++;
@@ -223,7 +362,8 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
       contents,
       generationConfig: {
         temperature: Number(temperature) || 0.4,
-        maxOutputTokens: Math.max(Number(maxTokens) || 1200, 1000)
+        maxOutputTokens: Math.max(Number(maxTokens) || 1200, 1000),
+        ...(toolsContext?.responseJson && toolDeclarations.length === 0 ? { responseMimeType: 'application/json' } : {})
       }
     };
 
@@ -246,11 +386,12 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
       const activeUrl = `https://generativelanguage.googleapis.com/v1beta/models/${activeModel}:generateContent?key=${apiKey}`;
 
       try {
+        const remainingMs = toolsContext?.__deadlineAt ? Math.max(1000, toolsContext.__deadlineAt - Date.now()) : 45000;
         response = await fetchImpl(activeUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(45000)
+          signal: AbortSignal.timeout(Math.min(45000, remainingMs))
         });
 
         if (response.ok) break;
@@ -283,15 +424,16 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
 
     if (functionCalls.length > 0 && scopedCtx) {
       const functionResponseParts = [];
-      let singleDirectReply = null;
+      const directReplies = [];
+      const directKinds = [];
       for (const call of functionCalls) {
         const fnName = call.functionCall.name;
         const fnArgs = call.functionCall.args || {};
         const structuredResponse = await executeToolWithAcl(fnName, fnArgs, userTools, scopedCtx);
         lastToolResult = structuredResponse;
-        if (functionCalls.length === 1 && structuredResponse?.__directConfirmationReply) {
-          singleDirectReply = structuredResponse.__directConfirmationReply;
-        }
+        allToolResults.push(structuredResponse);
+        directReplies.push(structuredResponse?.__directConfirmationReply || null);
+        directKinds.push(structuredResponse?.__directReplyKind || null);
 
         const respPart = {
           functionResponse: {
@@ -305,8 +447,19 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
         functionResponseParts.push(respPart);
       }
 
-      if (singleDirectReply) {
-        return singleDirectReply;
+      const combinedDirectReply = combineDirectToolReplies(directReplies);
+      if (combinedDirectReply) {
+        if (needsCompletenessCheck(combinedDirectReply, directKinds, completenessChecked, userMessage) && turn < maxTurns) {
+          completenessChecked = true;
+          directPrefix = directPrefix ? mergeCompletenessReply(directPrefix, combinedDirectReply) : combinedDirectReply;
+          contents.push(candidate.content);
+          contents.push({
+            role: 'user',
+            parts: [...functionResponseParts, { text: COMPLETENESS_CHECK }]
+          });
+          continue;
+        }
+        return directPrefix ? mergeCompletenessReply(directPrefix, combinedDirectReply) : combinedDirectReply;
       }
 
       contents.push(candidate.content);
@@ -320,7 +473,29 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
       if (!text) {
         throw new Error('Gemini API returned empty text');
       }
-      return scrubSecrets(text);
+      const verdict = fakeDraftVerdict(text, {
+        executedMutatingTools: turnTracker.executedCount,
+        hasPendingAction: !!toolsContext?.hasPendingAction,
+        toolsAvailable: toolDeclarations.length > 0,
+        alreadyRetried: fakeDraftRetried
+      });
+      if (verdict.action === 'retry' && turn < maxTurns) {
+        fakeDraftRetried = true;
+        console.warn(`[LLM Dispatcher] Fake-draft guard (${verdict.claim.reason}): no tool executed, forcing corrective retry.`);
+        contents.push(candidate.content);
+        contents.push({ role: 'user', parts: [{ text: FAKE_DRAFT_CORRECTION }] });
+        continue;
+      }
+      if (verdict.action !== 'pass') {
+        console.warn(`[LLM Dispatcher] Fake-draft guard (${verdict.claim.reason}): replacing unbacked claim with honest fallback.`);
+        return directPrefix || FAKE_DRAFT_FALLBACK;
+      }
+      const cleanText = scrubSecrets(text);
+      const isTruncated = String(candidate.finishReason || '').toUpperCase() === 'MAX_TOKENS';
+      const finalOut = isTruncated
+        ? `${cleanText}\n\n_(Reply truncated at length limit — send "continue" if you need more.)_`
+        : cleanText;
+      return directPrefix ? mergeCompletenessReply(directPrefix, finalOut) : finalOut;
     }
   }
 
@@ -329,9 +504,30 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
     if (turnTracker.executedCount > 0) {
       err.afterToolExecution = true;
       err.lastToolResult = lastToolResult;
+      err.allToolResults = allToolResults;
     }
     throw err;
   }
+}
+
+/**
+ * Compute remaining character budget for conversation history while accounting for
+ * system prompt, native tool declarations, current user message, and output reserve.
+ */
+export function computeHistoryCharBudget({
+  systemPrompt = '',
+  userMessage = '',
+  openAiTools = [],
+  maxTokens = 1200,
+  totalCharBudget = 26000,
+} = {}) {
+  const systemChars = String(systemPrompt || '').length;
+  const userChars = String(userMessage || '').length;
+  const toolsChars = Array.isArray(openAiTools) && openAiTools.length > 0
+    ? JSON.stringify(openAiTools).length
+    : 0;
+  const outputReserveChars = Math.max(Number(maxTokens) || 1200, 1000) * 4;
+  return Math.max(0, totalCharBudget - systemChars - userChars - toolsChars - outputReserveChars);
 }
 
 /**
@@ -354,7 +550,6 @@ async function callOpenAiCompatible({
 }) {
   const turnTracker = { executedCount: 0 };
   const scopedCtx = toolsContext ? { ...toolsContext, __turnTracker: turnTracker } : null;
-  const messages = ChatMemoryEngine.buildOpenAiMessages(systemPrompt, conversationHistory, userMessage);
   const { userTools, declarations } = await loadToolDeclarations(scopedCtx, providerLabel);
   const openAiTools = declarations.map(decl => ({
     type: 'function',
@@ -364,12 +559,24 @@ async function callOpenAiCompatible({
       parameters: sanitizeJsonSchemaForOpenAi(decl.parameters)
     }
   }));
+  const maxHistoryBudget = computeHistoryCharBudget({
+    systemPrompt,
+    userMessage,
+    openAiTools,
+    maxTokens,
+  });
+  const budgetedHistory = ChatMemoryEngine.trimHistoryToBudget(conversationHistory, maxHistoryBudget);
+  const messages = ChatMemoryEngine.buildOpenAiMessages(systemPrompt, budgetedHistory, userMessage);
 
   const maxTurns = 4;
   let turn = 0;
   let allowTools = openAiTools.length > 0;
 
   let lastToolResult = null;
+  const allToolResults = [];
+  let fakeDraftRetried = false;
+  let directPrefix = null;
+  let completenessChecked = false;
   try {
     while (turn < maxTurns) {
     turn++;
@@ -377,7 +584,8 @@ async function callOpenAiCompatible({
       model: modelName,
       messages,
       temperature: Number(temperature) || 0.4,
-      max_tokens: Math.max(Number(maxTokens) || 1200, 1000)
+      max_tokens: Math.max(Number(maxTokens) || 1200, 1000),
+      ...(toolsContext?.responseJson && openAiTools.length === 0 ? { response_format: { type: 'json_object' } } : {})
     };
 
     if (allowTools && turn < maxTurns) {
@@ -390,12 +598,13 @@ async function callOpenAiCompatible({
       headers['Authorization'] = `Bearer ${String(apiKey).trim()}`;
     }
 
+    const remainingMs = toolsContext?.__deadlineAt ? Math.max(1000, toolsContext.__deadlineAt - Date.now()) : 45000;
     let response = await fetchImpl(url, {
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
       redirect: 'manual',
-      signal: AbortSignal.timeout(45000)
+      signal: AbortSignal.timeout(Math.min(45000, remainingMs))
     });
 
     if (response.status >= 300 && response.status < 400) {
@@ -445,19 +654,25 @@ async function callOpenAiCompatible({
     messages.push(assistantMsg);
 
     if (assistantMsg.tool_calls && assistantMsg.tool_calls.length > 0 && scopedCtx) {
-      let singleDirectReply = null;
+      const directReplies = [];
+      const directKinds = [];
       for (const tCall of assistantMsg.tool_calls) {
         const fnName = tCall.function.name;
         let fnArgs = {};
+        let parseFailed = false;
         try {
           fnArgs = JSON.parse(tCall.function.arguments || '{}');
-        } catch (_) {}
-
-        const structuredResult = await executeToolWithAcl(fnName, fnArgs, userTools, scopedCtx);
-        lastToolResult = structuredResult;
-        if (assistantMsg.tool_calls.length === 1 && structuredResult?.__directConfirmationReply) {
-          singleDirectReply = structuredResult.__directConfirmationReply;
+        } catch (_) {
+          parseFailed = true;
         }
+
+        const structuredResult = parseFailed
+          ? { error: 'Invalid JSON in tool arguments; please retry with valid JSON.' }
+          : await executeToolWithAcl(fnName, fnArgs, userTools, scopedCtx);
+        lastToolResult = structuredResult;
+        allToolResults.push(structuredResult);
+        directReplies.push(structuredResult?.__directConfirmationReply || null);
+        directKinds.push(structuredResult?.__directReplyKind || null);
         messages.push({
           role: 'tool',
           tool_call_id: tCall.id,
@@ -465,15 +680,43 @@ async function callOpenAiCompatible({
           content: JSON.stringify(structuredResult)
         });
       }
-      if (singleDirectReply) {
-        return singleDirectReply;
+      const combinedDirectReply = combineDirectToolReplies(directReplies);
+      if (combinedDirectReply) {
+        if (needsCompletenessCheck(combinedDirectReply, directKinds, completenessChecked, userMessage) && turn < maxTurns) {
+          completenessChecked = true;
+          directPrefix = directPrefix ? mergeCompletenessReply(directPrefix, combinedDirectReply) : combinedDirectReply;
+          messages.push({ role: 'user', content: COMPLETENESS_CHECK });
+          continue;
+        }
+        return directPrefix ? mergeCompletenessReply(directPrefix, combinedDirectReply) : combinedDirectReply;
       }
     } else {
       const text = (assistantMsg.content || '').trim();
       if (!text) {
         throw new Error(`${providerLabel} returned empty text`);
       }
-      return scrubSecrets(text);
+      const verdict = fakeDraftVerdict(text, {
+        executedMutatingTools: turnTracker.executedCount,
+        hasPendingAction: !!toolsContext?.hasPendingAction,
+        toolsAvailable: allowTools && openAiTools.length > 0,
+        alreadyRetried: fakeDraftRetried
+      });
+      if (verdict.action === 'retry' && turn < maxTurns) {
+        fakeDraftRetried = true;
+        console.warn(`[LLM Dispatcher] Fake-draft guard (${verdict.claim.reason}): no tool executed, forcing corrective retry.`);
+        messages.push({ role: 'user', content: FAKE_DRAFT_CORRECTION });
+        continue;
+      }
+      if (verdict.action !== 'pass') {
+        console.warn(`[LLM Dispatcher] Fake-draft guard (${verdict.claim.reason}): replacing unbacked claim with honest fallback.`);
+        return directPrefix || FAKE_DRAFT_FALLBACK;
+      }
+      const cleanText = scrubSecrets(text);
+      const isTruncated = String(data.choices?.[0]?.finish_reason || '').toLowerCase() === 'length';
+      const finalOut = isTruncated
+        ? `${cleanText}\n\n_(Reply truncated at length limit — send "continue" if you need more.)_`
+        : cleanText;
+      return directPrefix ? mergeCompletenessReply(directPrefix, finalOut) : finalOut;
     }
   }
 
@@ -482,6 +725,7 @@ async function callOpenAiCompatible({
     if (turnTracker.executedCount > 0) {
       err.afterToolExecution = true;
       err.lastToolResult = lastToolResult;
+      err.allToolResults = allToolResults;
     }
     throw err;
   }
@@ -575,13 +819,27 @@ export async function dispatchLlmCascade(settings, systemPrompt, customerMessage
   }
 
   const cooldownTracker = toolsContext?.keyCooldownTracker || globalKeyCooldowns;
+  const turnDeadlineMs = Math.max(10, Number(toolsContext?.turnDeadlineMs) || 65000);
+  const deadlineAt = Date.now() + turnDeadlineMs;
+  const deadlineCtx = toolsContext ? { ...toolsContext, __deadlineAt: deadlineAt } : { __deadlineAt: deadlineAt };
   let lastError = null;
 
   for (const prov of providers) {
-    const entries = resolveProviderKeyEntries(settings, prov);
+    if (Date.now() >= deadlineAt) {
+      lastError = lastError || new Error(`LLM turn deadline (${turnDeadlineMs}ms) exceeded`);
+      break;
+    }
+    const rawEntries = resolveProviderKeyEntries(settings, prov);
+    const entries = typeof cooldownTracker.orderKeysBalanced === 'function'
+      ? cooldownTracker.orderKeysBalanced(rawEntries, prov)
+      : rawEntries;
     if (entries.length === 0) continue;
 
     for (const keyEntry of entries) {
+      if (Date.now() >= deadlineAt) {
+        lastError = lastError || new Error(`LLM turn deadline (${turnDeadlineMs}ms) exceeded`);
+        break;
+      }
       if (cooldownTracker.isCooledDown(keyEntry)) {
         console.info(`[LLM Dispatcher] Skipping cooled-down ${prov} key (${keyEntry.label || 'Key'}, priority=${keyEntry.priority ?? '?'})`);
         continue;
@@ -598,7 +856,7 @@ export async function dispatchLlmCascade(settings, systemPrompt, customerMessage
             settings.temperature,
             settings.max_tokens,
             conversationHistory,
-            toolsContext
+            deadlineCtx
           );
         } else if (prov === 'groq') {
           reply = await callGroq(
@@ -609,7 +867,7 @@ export async function dispatchLlmCascade(settings, systemPrompt, customerMessage
             settings.temperature,
             settings.max_tokens,
             conversationHistory,
-            toolsContext
+            deadlineCtx
           );
         } else {
           reply = await callCustomApi(
@@ -621,7 +879,7 @@ export async function dispatchLlmCascade(settings, systemPrompt, customerMessage
             settings.temperature,
             settings.max_tokens,
             conversationHistory,
-            toolsContext,
+            deadlineCtx,
             toolsContext?.fetchImpl || fetch
           );
         }
@@ -633,7 +891,10 @@ export async function dispatchLlmCascade(settings, systemPrompt, customerMessage
         const errDetail = err.cause?.message ? `${err.message} (${err.cause.message})` : err.message;
         if (err?.afterToolExecution) {
           console.warn(`[LLM Dispatcher] Provider '${prov}' failed after tool execution (${errDetail}); returning deterministic tool result instead of fallback error.`);
-          return formatAfterToolFallbackReply(err.lastToolResult);
+          const results = Array.isArray(err.allToolResults) && err.allToolResults.length > 0
+            ? err.allToolResults
+            : [err.lastToolResult];
+          return formatAfterToolFallbackReplyList(results);
         }
 
         const errClass = classifyProviderError(err);

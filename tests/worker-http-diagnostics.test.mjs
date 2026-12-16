@@ -4,7 +4,9 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { attachClientErrorDiagnostics, closeWithBadRequest, safeHttpParserErrorCode } from '../worker/http-diagnostics.mjs';
 
-const worker = readFileSync(new URL('../worker/server.mjs', import.meta.url), 'utf8');
+const worker = [
+  'server.mjs', 'http-routes.mjs'
+].map((f) => readFileSync(new URL(`../worker/${f}`, import.meta.url), 'utf8')).join('\n');
 
 test('parser diagnostics allow only a bounded HTTP parser code, never error text', () => {
   assert.equal(safeHttpParserErrorCode({ code: 'HPE_INVALID_HEADER_TOKEN', message: 'secret header bytes' }), 'HPE_INVALID_HEADER_TOKEN');

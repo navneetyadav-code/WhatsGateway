@@ -32,7 +32,7 @@ $isSupportMode = $ctx['isSupportMode'];
 $section = (string) ($page ?? ($_GET['page'] ?? 'dashboard'));
 
 // REST API & Webhooks Only Guard: Redirect away if user visits AI or live chat pages
-if ($isApiOnly && in_array($section, ['live-chat', 'chatbot', 'ai-agent', 'support-bot', 'personal-assistant', 'knowledge', 'escalations', 'feedback', 'rules', 'tools', 'memory', 'app-store', 'presets', 'ai-credentials', 'ai-keys', 'campaigns'], true)) {
+if ($isApiOnly && in_array($section, ['live-chat', 'chatbot', 'ai-agent', 'support-bot', 'personal-assistant', 'knowledge', 'escalations', 'feedback', 'rules', 'tools', 'connectors', 'memory', 'app-store', 'presets', 'ai-credentials', 'ai-keys', 'campaigns', 'bot-activity'], true)) {
     flash('info', 'AI Agent Studio and Live Chat are disabled in REST API & Webhooks mode. You can switch your workspace mode in Settings.');
     redirect_to('index.php?page=api-keys');
 }
@@ -72,12 +72,14 @@ $sections = [
     'campaigns' => ['data' => 'campaigns.data.php', 'view' => 'campaigns.php'],
     'webhooks'  => ['data' => 'webhooks.data.php',  'view' => 'webhooks.php'],
     'audit'     => ['data' => 'audit.data.php',     'view' => 'audit.php'],
+    'bot-activity' => ['data' => 'bot-activity.data.php', 'view' => 'bot-activity.php'],
     'chatbot'            => ['data' => ($isPersonalMode ? 'personal-assistant.data.php' : 'support-bot.data.php'), 'view' => ($isPersonalMode ? 'personal-assistant.php' : 'support-bot.php')],
     'ai-agent'           => ['data' => ($isPersonalMode ? 'personal-assistant.data.php' : 'support-bot.data.php'), 'view' => ($isPersonalMode ? 'personal-assistant.php' : 'support-bot.php')],
     'support-bot'        => ['data' => 'support-bot.data.php', 'view' => 'support-bot.php'],
     'personal-assistant' => ['data' => 'personal-assistant.data.php', 'view' => 'personal-assistant.php'],
     'knowledge'   => ['data' => 'knowledge.data.php',   'view' => 'knowledge.php'],
     'tools'       => ['data' => 'tools.data.php',       'view' => 'tools.php'],
+    'connectors'  => ['data' => 'connectors.data.php',  'view' => 'connectors.php'],
     'app-store'   => ['data' => 'app-store.data.php',   'view' => 'app-store.php'],
     'presets'     => ['data' => 'app-store.data.php',   'view' => 'app-store.php'],
     'escalations' => ['data' => 'escalations.data.php', 'view' => 'escalations.php'],

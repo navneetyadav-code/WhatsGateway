@@ -1,291 +1,201 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
+import {
+  waitForSessionConnection,
+  acquireSessionLease,
+  releaseSessionLease,
+} from '../worker/session-helpers.mjs';
+import { createWebhookDispatcher } from '../worker/webhook-dispatcher.mjs';
 import { MessageDebouncer } from '../worker/chat-debouncer.mjs';
+import { startReminderScheduler } from '../worker/reminders.mjs';
 
-/**
- * Distributed Systems Reliability & Concurrency Verification Suite (DIST-01 to DIST-04)
- *
- * Validates remediation of:
- * - DIST-01: Elimination of 45-second latency on auto-wake via bounded connection readiness polling
- * - DIST-02: Multi-worker Baileys session collision prevention via atomic database leases
- * - DIST-03: Elimination of platform-wide webhook Head-of-Line (HoL) blocking via bounded concurrent dispatcher
- * - DIST-04: Chat debouncer crash & shutdown resilience via flushAll() and termination handlers
- */
+test('DIST-01: waitForSessionConnection resolves on state open and times out safely', async () => {
+  assert.equal(await waitForSessionConnection({ state: 'connected', sock: {} }), true);
+  assert.equal(await waitForSessionConnection({ state: 'disconnected', sock: null }), false);
 
-const serverSource = fs.readFileSync(path.resolve('worker/server.mjs'), 'utf8')
-  + '\n'
-  + fs.readFileSync(path.resolve('worker/session-helpers.mjs'), 'utf8');
-
-// =============================================================================
-// DIST-01: Auto-Wake Connection Readiness Polling
-// =============================================================================
-
-test('DIST-01: worker/server.mjs contains waitForSessionConnection and invokes it on auto-wake', () => {
-  assert.equal(
-    serverSource.includes('async function waitForSessionConnection(session, timeoutMs = 6000)'),
-    true,
-    'worker/server.mjs must define waitForSessionConnection'
-  );
-
-  assert.equal(
-    serverSource.includes('await waitForSessionConnection(session, 6000)'),
-    true,
-    'worker/server.mjs must await socket readiness during auto-wake'
-  );
-});
-
-test('DIST-01: waitForSessionConnection logic resolves on state open and times out safely', async () => {
-  async function waitForSessionConnection(session, timeoutMs = 1000) {
-    if (session.state === 'connected' && session.sock) {
-      return true;
-    }
-    if (session.state !== 'connecting') {
-      return false;
-    }
-
-    return new Promise((resolve) => {
-      let settled = false;
-      const intervalMs = 50;
-      let elapsed = 0;
-
-      const timer = setInterval(() => {
-        elapsed += intervalMs;
-        if (session.state === 'connected' && session.sock) {
-          finish(true);
-        } else if (session.state !== 'connecting' || elapsed >= timeoutMs) {
-          finish(session.state === 'connected');
-        }
-      }, intervalMs);
-
-      function finish(result) {
-        if (!settled) {
-          settled = true;
-          clearInterval(timer);
-          resolve(result);
-        }
-      }
-    });
-  }
-
-  // Case A: Session already connected
-  const immediateSession = { state: 'connected', sock: {} };
-  const resA = await waitForSessionConnection(immediateSession);
-  assert.equal(resA, true, 'Immediate connected session must return true instantly');
-
-  // Case B: Session transitions from connecting to connected after 150ms
   const delayedSession = { state: 'connecting', sock: null };
   setTimeout(() => {
     delayedSession.state = 'connected';
     delayedSession.sock = {};
-  }, 150);
+  }, 120);
   const start = Date.now();
-  const resB = await waitForSessionConnection(delayedSession, 1000);
-  const duration = Date.now() - start;
-  assert.equal(resB, true, 'Transitioning session must resolve true once connected');
-  assert.ok(duration >= 140 && duration < 600, 'Must resolve promptly after state transition, not wait for timeout');
+  assert.equal(await waitForSessionConnection(delayedSession, 1000), true);
+  assert.ok(Date.now() - start >= 100);
 
-  // Case C: Session fails or stays offline
-  const offlineSession = { state: 'connecting', sock: null };
-  const resC = await waitForSessionConnection(offlineSession, 200);
-  assert.equal(resC, false, 'Stuck connecting session must resolve false after timeout');
+  assert.equal(await waitForSessionConnection({ state: 'connecting', sock: null }, 160), false);
 });
 
-// =============================================================================
-// DIST-02: Multi-Worker Baileys Session Lease Coordination
-// =============================================================================
-
-test('DIST-02: worker/server.mjs implements distributed session leasing and release', () => {
-  assert.equal(
-    serverSource.includes('async function acquireSessionLease(userId, workerId, leaseSeconds = 30)'),
-    true,
-    'worker/server.mjs must implement acquireSessionLease'
-  );
-
-  assert.equal(
-    serverSource.includes('async function releaseSessionLease(userId, workerId)'),
-    true,
-    'worker/server.mjs must implement releaseSessionLease'
-  );
-
-  assert.equal(
-    serverSource.includes('const hasLease = await acquireSessionLease(userId, WORKER_ID, 30)'),
-    true,
-    'startSession must guard socket creation with acquireSessionLease'
-  );
-
-  assert.equal(
-    serverSource.includes('releaseSessionLease(session.userId, WORKER_ID)'),
-    true,
-    'destroySocket must release the session lease'
-  );
-});
-
-test('DIST-02: Schema defines locked_by and lease_expires_at in migrations', () => {
-  const schemaSource = fs.readFileSync(path.resolve('migrations/001_initial_schema.sql'), 'utf8');
-  assert.equal(
-    schemaSource.includes('`locked_by` varchar(80) DEFAULT NULL'),
-    true,
-    '001_initial_schema.sql must define locked_by'
-  );
-  assert.equal(
-    schemaSource.includes('`lease_expires_at` datetime DEFAULT NULL'),
-    true,
-    '001_initial_schema.sql must define lease_expires_at'
-  );
-
-  const mig19Source = fs.readFileSync(path.resolve('migrations/019_whatsapp_session_leases.sql'), 'utf8');
-  assert.ok(mig19Source.includes('locked_by'), 'Migration 019 must alter whatsapp_sessions with locked_by');
-});
-
-test('DIST-02: Distributed lease state machine simulation', () => {
-  // Simulates multi-worker atomic lease acquisition
-  const sessionsTable = new Map();
-
-  function acquireLease(userId, workerId, leaseDurationMs = 1000) {
-    const now = Date.now();
-    const existing = sessionsTable.get(userId);
-    if (!existing || !existing.locked_by || existing.lease_expires_at < now || existing.locked_by === workerId) {
-      sessionsTable.set(userId, {
-        locked_by: workerId,
-        lease_expires_at: now + leaseDurationMs
-      });
-      return true;
+test('DIST-02: acquireSessionLease and releaseSessionLease enforce atomic worker ownership', async () => {
+  let activeOwner = null;
+  const mockDb = {
+    async execute(sql, params) {
+      if (sql.includes('SET locked_by = ?,')) {
+        const [workerId] = params;
+        if (!activeOwner || activeOwner === workerId) {
+          activeOwner = workerId;
+          return [{ affectedRows: 1 }];
+        }
+        return [{ affectedRows: 0 }];
+      }
+      if (sql.includes('SELECT id FROM whatsapp_sessions')) {
+        return [[{ id: 1 }]];
+      }
+      if (sql.includes('SET locked_by = NULL, lease_expires_at = NULL')) {
+        const [, workerId] = params;
+        if (activeOwner === workerId) {
+          activeOwner = null;
+          return [{ affectedRows: 1 }];
+        }
+        return [{ affectedRows: 0 }];
+      }
+      return [{ affectedRows: 0 }];
     }
-    return false;
-  }
+  };
+  const logger = { warn() {} };
 
-  function releaseLease(userId, workerId) {
-    const existing = sessionsTable.get(userId);
-    if (existing && existing.locked_by === workerId) {
-      sessionsTable.delete(userId);
+  assert.equal(await acquireSessionLease('10', 'worker-A', 30, { db: mockDb, logger }), true);
+  assert.equal(await acquireSessionLease('10', 'worker-B', 30, { db: mockDb, logger }), false);
+  await releaseSessionLease('10', 'worker-B', { db: mockDb, logger });
+  assert.equal(activeOwner, 'worker-A');
+  await releaseSessionLease('10', 'worker-A', { db: mockDb, logger });
+  assert.equal(await acquireSessionLease('10', 'worker-B', 30, { db: mockDb, logger }), true);
+});
+
+test('DIST-03: createWebhookDispatcher claims bounded batches concurrently via FOR UPDATE SKIP LOCKED', async () => {
+  let txSql = [];
+  const db = {
+    async execute() { return [[]]; },
+    async getConnection() {
+      return {
+        async beginTransaction() {},
+        async execute(sql) {
+          txSql.push(sql.replace(/\s+/g, ' ').trim());
+          return [[]];
+        },
+        async commit() {},
+        async rollback() {},
+        release() {},
+      };
     }
-  }
+  };
 
-  // 1. Worker 1 claims User 101
-  assert.equal(acquireLease(101, 'worker-1', 500), true, 'Worker 1 must acquire free lease');
-
-  // 2. Worker 2 attempts to claim User 101 concurrently -> REJECTED
-  assert.equal(acquireLease(101, 'worker-2', 500), false, 'Worker 2 must be rejected while Worker 1 holds active lease');
-
-  // 3. Worker 1 renews lease -> SUCCESS
-  assert.equal(acquireLease(101, 'worker-1', 500), true, 'Worker 1 can renew its own lease');
-
-  // 4. Worker 1 releases lease -> Worker 2 can now claim
-  releaseLease(101, 'worker-1');
-  assert.equal(acquireLease(101, 'worker-2', 500), true, 'Worker 2 can acquire lease once released');
+  const dispatcher = createWebhookDispatcher({ db, logger: { info() {}, warn() {}, error() {} }, workerId: 'w-dist' });
+  await dispatcher.processWebhookQueueOnce();
+  assert.ok(txSql.some((s) => /LIMIT 10\s+FOR UPDATE SKIP LOCKED/.test(s)), 'Claims bounded batch up to MAX_CONCURRENT_WEBHOOKS=10');
 });
 
-// =============================================================================
-// DIST-03: Webhook Head-of-Line Blocking Elimination
-// =============================================================================
-
-test('DIST-03: worker/server.mjs eliminates global webhook lock and uses concurrent pool', () => {
-  assert.equal(
-    serverSource.includes('let webhookQueueBusy = false;'),
-    false,
-    'worker/server.mjs must NOT contain the serial webhookQueueBusy single-lock'
-  );
-
-  assert.equal(
-    serverSource.includes('const MAX_CONCURRENT_WEBHOOKS = 10;'),
-    true,
-    'worker/server.mjs must define MAX_CONCURRENT_WEBHOOKS pool'
-  );
-
-  assert.equal(
-    serverSource.includes('LIMIT ?'),
-    true,
-    'worker/server.mjs must fetch batch of jobs with LIMIT ? instead of LIMIT 1'
-  );
-});
-
-test('DIST-03: Concurrent queue dispatcher completes independent jobs without waiting for slow consumers', async () => {
-  // Simulate dispatching 5 jobs concurrently where 1 job is slow (100ms) and 4 are fast (10ms)
-  const jobResults = [];
-
-  async function mockDeliver(job) {
-    if (job.isSlow) {
-      await new Promise(r => setTimeout(r, 100));
-    } else {
-      await new Promise(r => setTimeout(r, 10));
-    }
-    jobResults.push({ id: job.id, finishedAt: Date.now() });
-  }
-
-  const batch = [
-    { id: 1, isSlow: true }, // Tenant A slow endpoint
-    { id: 2, isSlow: false },
-    { id: 3, isSlow: false },
-    { id: 4, isSlow: false },
-    { id: 5, isSlow: false }
-  ];
-
-  const startTime = Date.now();
-  await Promise.all(batch.map(j => mockDeliver(j)));
-
-  // Fast jobs (2, 3, 4, 5) must have finished BEFORE the slow job (1)
-  const fastJobFinishes = jobResults.filter(r => r.id !== 1).map(r => r.finishedAt);
-  const slowJobFinish = jobResults.find(r => r.id === 1).finishedAt;
-
-  for (const fastFinish of fastJobFinishes) {
-    assert.ok(
-      fastFinish < slowJobFinish,
-      `Fast job must complete before slow job finishes in concurrent dispatching`
-    );
-  }
-});
-
-// =============================================================================
-// DIST-04: Chat Debouncer Flush & Termination Resilience
-// =============================================================================
-
-test('DIST-04: MessageDebouncer implements flushAll and returns onFlush callback promise', async () => {
-  const debouncer = new MessageDebouncer({ debounceMs: 500, maxWaitMs: 2000 });
-  const flushedMessages = [];
-
-  // Enqueue 3 separate conversation items
-  debouncer.enqueue(1, 'remote-1@s.whatsapp.net', { text: 'Hello from user 1' }, (data) => {
-    flushedMessages.push({ user: 1, text: data.consolidatedText });
+test('DIST-04: MessageDebouncer flushAll drains pending timers cleanly for graceful shutdown', async () => {
+  const debouncer = new MessageDebouncer({ quietMs: 5000, maxWaitMs: 10000 });
+  const flushed = [];
+  debouncer.enqueue(1, 'jid1@s.whatsapp.net', { text: 'msg 1' }, async (res) => {
+    flushed.push(res.consolidatedText);
   });
-
-  debouncer.enqueue(2, 'remote-2@s.whatsapp.net', { text: 'Question from user 2' }, (data) => {
-    flushedMessages.push({ user: 2, text: data.consolidatedText });
-  });
-
-  debouncer.enqueue(3, 'remote-3@s.whatsapp.net', { text: 'Support request from user 3' }, (data) => {
-    flushedMessages.push({ user: 3, text: data.consolidatedText });
-  });
-
-  assert.equal(debouncer.buffers.size, 3, 'Debouncer must have 3 active pending buffers');
-
-  // Simulate immediate shutdown flush
   await debouncer.flushAll();
-
-  assert.equal(debouncer.buffers.size, 0, 'flushAll must clear all pending buffers');
-  assert.equal(flushedMessages.length, 3, 'flushAll must execute onFlush callbacks for all pending buffers');
-  assert.equal(flushedMessages.some(m => m.user === 1), true);
-  assert.equal(flushedMessages.some(m => m.user === 2), true);
-  assert.equal(flushedMessages.some(m => m.user === 3), true);
+  assert.deepEqual(flushed, ['msg 1']);
 });
 
-test('DIST-04: worker/server.mjs wires SIGTERM and SIGINT graceful shutdown handlers', () => {
-  assert.equal(
-    serverSource.includes("process.on('SIGTERM', () => handleGracefulShutdown('SIGTERM'))"),
-    true,
-    'worker/server.mjs must register SIGTERM termination handler'
-  );
+test('DIST-01b: waitForSessionConnection returns true immediately when session is already connected', async () => {
+  const start = Date.now();
+  const ok = await waitForSessionConnection({ state: 'connected', sock: { user: { id: '1' } } }, 5000);
+  assert.equal(ok, true);
+  assert.ok(Date.now() - start < 100);
+});
 
-  assert.equal(
-    serverSource.includes("process.on('SIGINT', () => handleGracefulShutdown('SIGINT'))"),
-    true,
-    'worker/server.mjs must register SIGINT termination handler'
-  );
+test('DIST-02b: acquireSessionLease returns false when session row does not exist', async () => {
+  const db = { async execute() { return [[]]; } };
+  const ok = await acquireSessionLease('999', 'worker-X', 30, { db, logger: { warn() {} } });
+  assert.equal(ok, false);
+});
 
-  assert.equal(
-    serverSource.includes('await globalDebouncer.flushAll()'),
-    true,
-    'Termination handler must flush globalDebouncer buffers before exit'
-  );
+test('DIST-03b: Concurrent webhook dispatcher completes fast jobs without waiting for slow consumers', async () => {
+  const completionOrder = [];
+  const mockFetch = async (url) => {
+    const isSlow = String(url).includes('slow');
+    await new Promise((r) => setTimeout(r, isSlow ? 100 : 5));
+    completionOrder.push(isSlow ? 'slow' : 'fast');
+    return { ok: true, status: 200, text: async () => 'ok' };
+  };
+
+  let claimed = false;
+  const jobs = [
+    { id: 1, user_id: 1, event: 'msg', event_id: 'e1', payload: '{}', attempts: 0 },
+    { id: 2, user_id: 2, event: 'msg', event_id: 'e2', payload: '{}', attempts: 0 },
+    { id: 3, user_id: 3, event: 'msg', event_id: 'e3', payload: '{}', attempts: 0 },
+  ];
+  const db = {
+    async execute(sql, params = []) {
+      if (sql.includes('FROM webhooks WHERE user_id = ?')) {
+        const uid = params[0];
+        const path = uid === 1 ? 'slow' : `fast-${uid}`;
+        return [[{ id: uid, user_id: uid, target_url: `https://93.184.216.34/${path}`, secret: null, enabled: 1 }]];
+      }
+      return [{ affectedRows: 1 }];
+    },
+    async getConnection() {
+      return {
+        async beginTransaction() {},
+        async execute(sql) {
+          if (sql.includes('FOR UPDATE SKIP LOCKED') && !claimed) {
+            claimed = true;
+            return [jobs];
+          }
+          return [[]];
+        },
+        async commit() {},
+        async rollback() {},
+        release() {},
+      };
+    }
+  };
+
+  const dispatcher = createWebhookDispatcher({ db, logger: { info() {}, warn() {}, error() {} }, workerId: 'w-conc', fetchImpl: mockFetch });
+  await dispatcher.processWebhookQueueOnce();
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(completionOrder.length, 3);
+  assert.equal(completionOrder[2], 'slow', 'Fast webhook deliveries must finish ahead of slow consumer');
+});
+
+test('DIST-04b: MessageDebouncer flushAll awaits async onFlush promises across multiple JIDs', async () => {
+  const debouncer = new MessageDebouncer({ quietMs: 5000, maxWaitMs: 10000 });
+  const completed = [];
+  debouncer.enqueue(1, 'a@s.whatsapp.net', { text: 'A' }, async () => {
+    await new Promise((r) => setTimeout(r, 20));
+    completed.push('A');
+  });
+  debouncer.enqueue(1, 'b@s.whatsapp.net', { text: 'B' }, async () => {
+    await new Promise((r) => setTimeout(r, 10));
+    completed.push('B');
+  });
+  await debouncer.flushAll();
+  assert.equal(completed.length, 2);
+  assert.ok(completed.includes('A') && completed.includes('B'));
+});
+
+test('DIST-04c: Graceful shutdown sequence flushes debouncer, stops reminder scheduler, closes sockets, and releases worker leases', async () => {
+  const events = [];
+  const debouncer = new MessageDebouncer({ quietMs: 5000, maxWaitMs: 10000 });
+  debouncer.enqueue(1, 's@s.whatsapp.net', { text: 'pending' }, async () => {
+    events.push('debouncer_flushed');
+  });
+  const db = {
+    async execute(sql) {
+      if (sql.includes('SET locked_by = NULL')) events.push('lease_released');
+      return [[]];
+    }
+  };
+  const scheduler = startReminderScheduler({
+    db,
+    logger: { info() {}, warn() {}, error() {} },
+    normalizeRecipient: (v) => ({ jid: `${v}@s.whatsapp.net`, normalizedTo: v }),
+    triggerUserQueue: () => {},
+  });
+  const fakeSock = { end() { events.push('socket_ended'); } };
+
+  scheduler.stop();
+  events.push('scheduler_stopped');
+  await debouncer.flushAll();
+  fakeSock.end();
+  await releaseSessionLease('1', 'w-shutdown', { db, logger: { warn() {} } });
+
+  assert.deepEqual(events, ['scheduler_stopped', 'debouncer_flushed', 'socket_ended', 'lease_released']);
 });

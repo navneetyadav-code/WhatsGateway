@@ -47,7 +47,6 @@ final class DatabaseMaintenance
         'campaigns'              => 'Broadcast marketing campaigns',
         'contacts'               => 'Imported address book contacts',
         'recipient_suppressions' => 'Campaign recipient opt-out suppression records',
-        'ai_action_drafts'       => 'AI-generated pending action drafts',
         'ai_tool_invocations'    => 'AI tool call telemetry and execution logs',
         'ai_user_memory'         => 'Conversational facts learned about contacts',
         'api_request_logs'       => 'HTTP API request access logs',

@@ -53,13 +53,23 @@ function migrationRun(): void
     try {
         $pdo->exec(
             'CREATE TABLE IF NOT EXISTS `schema_migrations` (' .
-            '`version` varchar(120) NOT NULL, `applied_at` timestamp NOT NULL DEFAULT current_timestamp(), ' .
+            '`version` varchar(120) NOT NULL, `checksum` varchar(64) NULL DEFAULT NULL, `applied_at` timestamp NOT NULL DEFAULT current_timestamp(), ' .
             'PRIMARY KEY (`version`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
         );
+        try {
+            $pdo->exec('ALTER TABLE `schema_migrations` ADD COLUMN `checksum` varchar(64) NULL DEFAULT NULL');
+        } catch (PDOException $e) {
+            if ((int) ($e->errorInfo[1] ?? 0) !== 1060) {
+                throw $e;
+            }
+        }
 
-        $appliedStmt = $pdo->query('SELECT `version` FROM `schema_migrations`');
-        $appliedVersions = $appliedStmt ? $appliedStmt->fetchAll(PDO::FETCH_COLUMN) : [];
-        $appliedSet = array_flip($appliedVersions);
+        $appliedStmt = $pdo->query('SELECT `version`, `checksum` FROM `schema_migrations`');
+        $appliedRows = $appliedStmt ? $appliedStmt->fetchAll(PDO::FETCH_ASSOC) : [];
+        $appliedSet = [];
+        foreach ($appliedRows as $ar) {
+            $appliedSet[(string) $ar['version']] = $ar['checksum'] ?? null;
+        }
 
         $migrationFiles = glob(dirname(__DIR__) . '/migrations/*.sql');
         sort($migrationFiles);
@@ -67,11 +77,16 @@ function migrationRun(): void
 
         foreach ($migrationFiles as $migrationPath) {
             $version = basename($migrationPath, '.sql');
-            $isAlreadyApplied = isset($appliedSet[$version]);
-            $sql = file_get_contents($migrationPath);
-            if ($sql === false) {
+            $isAlreadyApplied = array_key_exists($version, $appliedSet);
+            $rawSql = file_get_contents($migrationPath);
+            if ($rawSql === false) {
                 throw new RuntimeException("Could not read {$migrationPath}.");
             }
+            $checksum = hash('sha256', str_replace(["\r\n", "\r"], "\n", $rawSql));
+            if ($isAlreadyApplied && !empty($appliedSet[$version]) && !hash_equals((string) $appliedSet[$version], $checksum)) {
+                error_log("[Migrate] Checksum drift detected for migration {$version}");
+            }
+            $sql = $rawSql;
 
             $sql = preg_replace('/^\s*--.*$/m', '', $sql) ?? $sql;
             $statements = preg_split('/;\s*(?:\R|$)/', $sql, -1, PREG_SPLIT_NO_EMPTY) ?: [];
@@ -96,7 +111,9 @@ function migrationRun(): void
                 }
             }
             if (!$isAlreadyApplied) {
-                $pdo->prepare('INSERT IGNORE INTO schema_migrations (version) VALUES (?)')->execute([$version]);
+                $pdo->prepare('INSERT IGNORE INTO schema_migrations (version, checksum) VALUES (?, ?)')->execute([$version, $checksum]);
+            } elseif (empty($appliedSet[$version])) {
+                $pdo->prepare('UPDATE schema_migrations SET checksum = ? WHERE version = ? AND checksum IS NULL')->execute([$checksum, $version]);
             }
         }
 

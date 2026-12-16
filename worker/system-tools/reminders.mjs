@@ -47,16 +47,139 @@ export function inferWhatsAppActionFromText(title = '', message = '') {
   return null;
 }
 
+export const MAX_BATCH_REMINDERS = 10;
+
+/**
+ * Normalizes a create request into a list of reminder items. When the user
+ * asks for multiple reminders in ONE message, the model must pass every one
+ * of them in the `reminders` array of a single create call - creating only
+ * the first and silently dropping the rest is the bug this prevents.
+ * Returns { items, isBatch } or { error }.
+ */
+export function normalizeCreateItems(args = {}) {
+  const raw = args.reminders;
+  if (raw === undefined || raw === null) {
+    return { items: [args], isBatch: false };
+  }
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return { error: 'The reminders list is empty. Please tell me each reminder with its time.' };
+  }
+  if (raw.length > MAX_BATCH_REMINDERS) {
+    return { error: `That is ${raw.length} reminders at once - I can set at most ${MAX_BATCH_REMINDERS} in one go. Please split them into smaller groups so none get lost.` };
+  }
+  const items = raw.map((item) => {
+    const it = (item && typeof item === 'object') ? item : {};
+    return {
+      ...it,
+      timezone: it.timezone || args.timezone,
+    };
+  });
+  return { items, isBatch: items.length > 1 };
+}
+
+/**
+ * Validates one create item and builds its prepared args + preview line.
+ * Pure validation: never writes to the DB.
+ */
+export function prepareCreateItem(item = {}, { nowMs = Date.now(), origin = {} } = {}) {
+  const title = String(item.title || '').trim();
+  if (!title) {
+    return { error: 'Reminder title is required.' };
+  }
+  const tz = String(item.timezone || DEFAULT_TIMEZONE).trim() || DEFAULT_TIMEZONE;
+  const parsed = parseRemindAt(item.remind_at, tz, nowMs);
+  if (parsed.error) {
+    return { error: parsed.error };
+  }
+  const normalizedRepeat = normalizeRepeatRule(item.repeat_rule);
+  if (normalizedRepeat && typeof normalizedRepeat === 'object' && normalizedRepeat.error) {
+    return { error: normalizedRepeat.error };
+  }
+
+  let actionType = null;
+  let actionPayload = null;
+  const rawActionType = String(item.action_type || '').trim().toLowerCase();
+  // Prepared items carry action_payload already; raw model items carry the
+  // flat action_* fields. Accept both so execute can re-validate either.
+  const existingPayload = (item.action_payload && typeof item.action_payload === 'object')
+    ? item.action_payload : null;
+  if (rawActionType || item.action_message || item.action_recipient_name || item.action_phone || existingPayload) {
+    if (rawActionType && rawActionType !== 'send_whatsapp') {
+      return { error: 'Only WhatsApp message actions are supported for action-linked reminders.' };
+    }
+    const aMsg = String(item.action_message || existingPayload?.message || '').trim();
+    const aName = String(item.action_recipient_name || existingPayload?.recipient_name || '').trim();
+    const aPhone = String(item.action_phone || existingPayload?.phone || '').trim();
+    if (!aMsg) {
+      return { error: 'Please include the message text you want to send for this reminder.' };
+    }
+    if (!aName && !aPhone) {
+      return { error: 'Please specify the recipient name or phone number for this reminder.' };
+    }
+    actionType = 'send_whatsapp';
+    actionPayload = {
+      ...(aName ? { recipient_name: aName } : {}),
+      ...(aPhone ? { phone: aPhone } : {}),
+      message: aMsg
+    };
+  } else {
+    const inferred = inferWhatsAppActionFromText(title, item.message || '');
+    if (inferred) {
+      actionType = 'send_whatsapp';
+      actionPayload = inferred;
+    }
+  }
+
+  const prepared = {
+    action: 'create',
+    title,
+    message: item.message ? String(item.message).trim() : null,
+    remind_at: item.remind_at,
+    remind_at_utc: parsed.utcDatetime,
+    timezone: parsed.timezone,
+    repeat_rule: normalizedRepeat,
+    action_type: actionType,
+    action_payload: actionPayload,
+    recipient_phone: origin.recipientPhone,
+    recipient_jid: origin.recipientJid
+  };
+  const repeatSuffix = normalizedRepeat ? ` (Repeat: ${normalizedRepeat})` : '';
+  const actionSuffix = actionType
+    ? `\n📱 Action at fire: stage WhatsApp draft to ${actionPayload.recipient_name || actionPayload.phone}: "${actionPayload.message}"`
+    : '';
+  return {
+    prepared,
+    formattedIst: parsed.formattedIst,
+    previewLine: `"${title}" for ${parsed.formattedIst}${repeatSuffix}${actionSuffix}`
+  };
+}
+
+function isActionLinkedReminderItem(item) {
+  if (!item || typeof item !== 'object') return false;
+  if (item.action_type || item.action_message || item.action_recipient_name || item.action_phone || item.action_payload) {
+    return true;
+  }
+  return Boolean(inferWhatsAppActionFromText(String(item.title || '').trim(), String(item.message || '').trim()));
+}
+
 export const remindersTool = {
   tool_slug: 'reminders',
   agent_mode: 'personal',
   display_name: 'Reminders',
   category: 'system_tool',
-  description: 'Creates, lists, reschedules, cancels, stops repeat, or snoozes personal WhatsApp reminders. Convert natural language (including Hinglish like "kal subah 9 baje", "roz subah 9 baje", "har Monday", "mahine ki 1 tarikh", "mere reminders dikhao", "2 wala cancel karo", "time badal do") into structured actions, ISO-8601 datetimes (default timezone Asia/Calcutta), and repeat_rule ("daily", "weekdays", "weekly", "weekly:mon".."weekly:sun", "monthly"). For action-linked reminders to message someone later (e.g. "message Shivam that meeting is tomorrow" -> action_type="send_whatsapp", action_recipient_name="Shivam", action_message="Meeting is tomorrow"; or "Shivam ko message karna ki kal meeting hai" -> action_type="send_whatsapp", action_recipient_name="Shivam", action_message="Kal meeting hai"), ALWAYS populate action_type, action_recipient_name/action_phone, and action_message so a WhatsApp draft is staged at fire time. Creating, cancelling, stopping repeat, or rescheduling stages a draft for confirmation.',
+  description: 'Creates, lists, reschedules, cancels, stops repeat, or snoozes WhatsApp reminders. Convert natural language into ISO-8601 datetimes (default Asia/Calcutta) and repeat_rule ("daily", "weekdays", "weekly", "weekly:mon".."weekly:sun", "monthly"). For action-linked reminders to message someone later, populate action_type="send_whatsapp", action_recipient_name/action_phone, and action_message. For multiple reminders in one message, pass EVERY item in the `reminders` array of ONE create call. Plain create/reschedule execute directly; cancel, stop_repeat, or action-linked reminders stage confirmation.',
   rbac_roles: ['admin'],
+  read_only_actions: ['list'],
   requires_confirmation: (args) => {
     const action = String(args?.action || 'create').trim().toLowerCase();
-    return action === 'create' || action === 'cancel' || action === 'reschedule' || action === 'stop_repeat';
+    if (action === 'cancel' || action === 'stop_repeat') return true;
+    if (action === 'create') {
+      if (Array.isArray(args?.reminders) && args.reminders.length > 0) {
+        return args.reminders.some((r) => isActionLinkedReminderItem(r));
+      }
+      return isActionLinkedReminderItem(args);
+    }
+    return false;
   },
   supersedes_pending_action: true,
   skip_followup_llm_on_stage: true,
@@ -128,6 +251,25 @@ export const remindersTool = {
       snooze_minutes: {
         type: 'INTEGER',
         description: 'Minutes to snooze (default 10) when action="snooze".'
+      },
+      reminders: {
+        type: 'ARRAY',
+        description: 'Batch list for multiple reminders in one create call (max 10; same fields as top-level create).',
+        items: {
+          type: 'OBJECT',
+          required: ['title', 'remind_at'],
+          properties: {
+            title: { type: 'STRING' },
+            remind_at: { type: 'STRING' },
+            message: { type: 'STRING' },
+            repeat_rule: { type: 'STRING' },
+            timezone: { type: 'STRING' },
+            action_type: { type: 'STRING' },
+            action_recipient_name: { type: 'STRING' },
+            action_phone: { type: 'STRING' },
+            action_message: { type: 'STRING' }
+          }
+        }
       }
     }
   },
@@ -143,15 +285,9 @@ export const remindersTool = {
     const nowMs = Number.isFinite(ctx.nowMs) ? ctx.nowMs : Date.now();
 
     if (action === 'create') {
-      const title = String(args.title || '').trim();
-      if (!title) {
-        return { error: 'Reminder title is required.' };
-      }
-
-      const tz = String(args.timezone || DEFAULT_TIMEZONE).trim() || DEFAULT_TIMEZONE;
-      const parsed = parseRemindAt(args.remind_at, tz, nowMs);
-      if (parsed.error) {
-        return { error: parsed.error };
+      const { items, isBatch, error: batchError } = normalizeCreateItems(args);
+      if (batchError) {
+        return { error: batchError };
       }
 
       const origin = await resolveOriginRecipient(db, userId, ctx);
@@ -162,68 +298,50 @@ export const remindersTool = {
         return { error: 'Owner WhatsApp phone number is not configured.' };
       }
 
-      const normalizedRepeat = normalizeRepeatRule(args.repeat_rule);
-      if (normalizedRepeat && typeof normalizedRepeat === 'object' && normalizedRepeat.error) {
-        return { error: normalizedRepeat.error };
+      // Validate EVERY item before staging anything: one bad item rejects
+      // the whole batch so no reminder is silently dropped or half-set.
+      const preparedItems = [];
+      for (let i = 0; i < items.length; i++) {
+        const res = prepareCreateItem(items[i], { nowMs, origin });
+        if (res.error) {
+          const label = String(items[i]?.title || '').trim();
+          return { error: isBatch ? `Reminder #${i + 1}${label ? ` "${label}"` : ''}: ${res.error}` : res.error };
+        }
+        preparedItems.push(res);
       }
 
-      let actionType = null;
-      let actionPayload = null;
-      const rawActionType = String(args.action_type || '').trim().toLowerCase();
-      if (rawActionType || args.action_message || args.action_recipient_name || args.action_phone) {
-        if (rawActionType && rawActionType !== 'send_whatsapp') {
-          return { error: 'Only "send_whatsapp" action_type is supported for action-linked reminders.' };
-        }
-        const aMsg = String(args.action_message || '').trim();
-        const aName = String(args.action_recipient_name || '').trim();
-        const aPhone = String(args.action_phone || '').trim();
-        if (!aMsg) {
-          return { error: 'action_message is required when setting a WhatsApp action reminder.' };
-        }
-        if (!aName && !aPhone) {
-          return { error: 'action_recipient_name or action_phone is required when setting a WhatsApp action reminder.' };
-        }
-        actionType = 'send_whatsapp';
-        actionPayload = {
-          ...(aName ? { recipient_name: aName } : {}),
-          ...(aPhone ? { phone: aPhone } : {}),
-          message: aMsg
+      if (!isBatch) {
+        const { prepared, formattedIst, previewLine } = preparedItems[0];
+        return {
+          preparedArgs: prepared,
+          previewSummary: `Set reminder: ${previewLine}`,
+          draftPreview: {
+            title: prepared.title,
+            remind_at_ist: formattedIst,
+            timezone: prepared.timezone,
+            ...(prepared.repeat_rule ? { repeat_rule: prepared.repeat_rule } : {}),
+            ...(prepared.action_type ? { action_type: prepared.action_type, action_payload: prepared.action_payload } : {})
+          }
         };
-      } else {
-        const inferred = inferWhatsAppActionFromText(title, args.message || '');
-        if (inferred) {
-          actionType = 'send_whatsapp';
-          actionPayload = inferred;
-        }
       }
 
-      const prepared = {
-        action: 'create',
-        title,
-        message: args.message ? String(args.message).trim() : null,
-        remind_at: args.remind_at,
-        remind_at_utc: parsed.utcDatetime,
-        timezone: parsed.timezone,
-        repeat_rule: normalizedRepeat,
-        action_type: actionType,
-        action_payload: actionPayload,
-        recipient_phone: origin.recipientPhone,
-        recipient_jid: origin.recipientJid
-      };
-
-      const repeatSuffix = normalizedRepeat ? ` (Repeat: ${normalizedRepeat})` : '';
-      const actionSuffix = actionType
-        ? `\n📱 Action at fire: stage WhatsApp draft to ${actionPayload.recipient_name || actionPayload.phone}: "${actionPayload.message}"`
-        : '';
       return {
-        preparedArgs: prepared,
-        previewSummary: `Set reminder: "${title}" for ${parsed.formattedIst}${repeatSuffix}${actionSuffix}`,
+        preparedArgs: {
+          action: 'create',
+          reminders: preparedItems.map((r) => r.prepared),
+          recipient_phone: origin.recipientPhone,
+          recipient_jid: origin.recipientJid
+        },
+        previewSummary: `Set ${preparedItems.length} reminders:\n` +
+          preparedItems.map((r, i) => `${i + 1}. ${r.previewLine}`).join('\n'),
         draftPreview: {
-          title,
-          remind_at_ist: parsed.formattedIst,
-          timezone: parsed.timezone,
-          ...(normalizedRepeat ? { repeat_rule: normalizedRepeat } : {}),
-          ...(actionType ? { action_type: actionType, action_payload: actionPayload } : {})
+          reminders: preparedItems.map((r) => ({
+            title: r.prepared.title,
+            remind_at_ist: r.formattedIst,
+            timezone: r.prepared.timezone,
+            ...(r.prepared.repeat_rule ? { repeat_rule: r.prepared.repeat_rule } : {}),
+            ...(r.prepared.action_type ? { action_type: r.prepared.action_type, action_payload: r.prepared.action_payload } : {})
+          }))
         }
       };
     }
@@ -379,51 +497,102 @@ export const remindersTool = {
     const nowMs = Number.isFinite(ctx.nowMs) ? ctx.nowMs : Date.now();
 
     if (action === 'create') {
-      const tz = String(args.timezone || DEFAULT_TIMEZONE).trim() || DEFAULT_TIMEZONE;
-      const parsed = parseRemindAt(args.remind_at, tz, nowMs);
-      if (parsed.error) {
-        return { error: parsed.error };
+      const { items, isBatch, error: batchError } = normalizeCreateItems(args);
+      if (batchError) {
+        return { error: batchError };
       }
 
       const origin = (args.recipient_jid || args.recipient_phone)
-        ? { recipientJid: args.recipient_jid || null, recipientPhone: args.recipient_phone || '' }
+        ? { recipientJid: args.recipientJid || args.recipient_jid || null, recipientPhone: args.recipientPhone || args.recipient_phone || '' }
         : await resolveOriginRecipient(db, userId, ctx);
       if (origin.error) {
         return { error: origin.error };
       }
-      const normalizedRepeat = normalizeRepeatRule(args.repeat_rule);
-      if (normalizedRepeat && typeof normalizedRepeat === 'object' && normalizedRepeat.error) {
-        return { error: normalizedRepeat.error };
-      }
-      const created = await createReminder(db, {
-        userId,
-        conversationId: ctx.conversationId || null,
-        recipientPhone: origin.recipientPhone,
-        recipientJid: origin.recipientJid,
-        title: args.title,
-        message: args.message || null,
-        remindAtUtc: parsed.utcDatetime,
-        timezone: parsed.timezone,
-        repeatRule: normalizedRepeat,
-        actionType: args.action_type || null,
-        actionPayload: args.action_payload || null
-      });
-      if (created.error) {
-        return { error: created.error };
+
+      // Re-validate EVERY item before inserting any: an invalid batch
+      // creates nothing instead of silently setting only some reminders.
+      const validated = [];
+      for (let i = 0; i < items.length; i++) {
+        const itemOrigin = (items[i]?.recipient_jid || items[i]?.recipient_phone)
+          ? { recipientJid: items[i].recipient_jid || null, recipientPhone: items[i].recipient_phone || '' }
+          : origin;
+        const res = prepareCreateItem(items[i], { nowMs, origin: itemOrigin });
+        if (res.error) {
+          const label = String(items[i]?.title || '').trim();
+          return { error: isBatch ? `Reminder #${i + 1}${label ? ` "${label}"` : ''}: ${res.error}` : res.error };
+        }
+        validated.push(res);
       }
 
-      const repLine = normalizedRepeat ? `\n🔁 Repeat: ${normalizedRepeat}` : '';
-      const actLine = args.action_type === 'send_whatsapp' ? '\n📱 Action: will stage WhatsApp draft for your approval at fire time' : '';
+      const createdList = [];
+      for (const { prepared, formattedIst } of validated) {
+        const created = await createReminder(db, {
+          userId,
+          conversationId: ctx.conversationId || null,
+          recipientPhone: prepared.recipient_phone,
+          recipientJid: prepared.recipient_jid,
+          title: prepared.title,
+          message: prepared.message || null,
+          remindAtUtc: prepared.remind_at_utc,
+          timezone: prepared.timezone,
+          repeatRule: prepared.repeat_rule,
+          actionType: prepared.action_type || null,
+          actionPayload: prepared.action_payload || null
+        });
+        if (created.error) {
+          if (createdList.length === 0) {
+            return { error: created.error };
+          }
+          // Honest partial report: never claim all were set when some failed.
+          return {
+            success: false,
+            partial: true,
+            created_count: createdList.length,
+            failed_title: prepared.title,
+            error: created.error,
+            message: `⚠️ *${createdList.length} of ${validated.length} reminders set*\n` +
+              createdList.map((c, i) => `${i + 1}. "${c.title}" — ${c.formattedIst}`).join('\n') +
+              `\n❌ "${prepared.title}" could not be set: ${created.error}`
+          };
+        }
+        createdList.push({ ...created, formattedIst, repeatRule: prepared.repeat_rule });
+      }
+
+      if (!isBatch) {
+        const created = createdList[0];
+        const repLine = created.repeatRule ? `\n🔁 Repeat: ${created.repeatRule}` : '';
+        const actLine = created.actionType === 'send_whatsapp' ? '\n📱 Action: will stage WhatsApp draft for your approval at fire time' : '';
+        return {
+          success: true,
+          skip_followup_llm: true,
+          reminder_id: created.id,
+          title: created.title,
+          remind_at_utc: created.remindAtUtc,
+          remind_at_ist: created.formattedIst,
+          timezone: created.timezone,
+          repeat_rule: created.repeatRule,
+          action_type: created.actionType || null,
+          message: `✅ *Reminder Set*\n"${created.title}"\n🗓️ ${created.formattedIst}${repLine}${actLine}`
+        };
+      }
+
       return {
         success: true,
-        reminder_id: created.id,
-        title: created.title,
-        remind_at_utc: created.remindAtUtc,
-        remind_at_ist: parsed.formattedIst,
-        timezone: created.timezone,
-        repeat_rule: normalizedRepeat,
-        action_type: created.actionType || null,
-        message: `✅ *Reminder Set*\n"${created.title}"\n🗓️ ${parsed.formattedIst}${repLine}${actLine}`
+        skip_followup_llm: true,
+        created_count: createdList.length,
+        reminders: createdList.map((c) => ({
+          reminder_id: c.id,
+          title: c.title,
+          remind_at_ist: c.formattedIst,
+          repeat_rule: c.repeatRule,
+          action_type: c.actionType || null
+        })),
+        message: `✅ *${createdList.length} Reminders Set*\n` +
+          createdList.map((c, i) =>
+            `${i + 1}. "${c.title}" — ${c.formattedIst}` +
+            (c.repeatRule ? ` (Repeat: ${c.repeatRule})` : '') +
+            (c.actionType === 'send_whatsapp' ? ' 📱' : '')
+          ).join('\n')
       };
     }
 
@@ -432,6 +601,7 @@ export const remindersTool = {
       if (res.error) return { error: res.error };
       return {
         success: true,
+        skip_followup_llm: true,
         count: res.reminders.length,
         reminders: res.reminders,
         message: formatRemindersListText(res.reminders)
@@ -452,6 +622,7 @@ export const remindersTool = {
       if (res.error) return { error: res.error };
       return {
         success: true,
+        skip_followup_llm: true,
         reminder_id: res.reminderId,
         title: res.title,
         remind_at_ist: res.formattedIst,
@@ -468,6 +639,7 @@ export const remindersTool = {
       if (res.error) return { error: res.error };
       return {
         success: true,
+        skip_followup_llm: true,
         reminder_id: res.reminderId,
         message: `🛑 *Repeating Series Stopped*\n"${res.title || `#${res.reminderId}`}" has been cancelled.`
       };
@@ -479,6 +651,7 @@ export const remindersTool = {
         if (res.error) return { error: res.error };
         return {
           success: true,
+          skip_followup_llm: true,
           reminder_id: res.reminderId,
           cancelled_count: res.cancelledCount,
           message: `🗑️ *Reminder #${res.number} Cancelled*\n"${res.title}" (${res.formattedIst}) has been cancelled.`
@@ -492,6 +665,7 @@ export const remindersTool = {
       if (res.error) return { error: res.error };
       return {
         success: true,
+        skip_followup_llm: true,
         reminder_id: res.reminderId,
         cancelled_count: res.cancelledCount,
         message: `🗑️ *Reminder Cancelled*\n"${res.title || `#${res.reminderId}`}" has been cancelled.`
@@ -508,12 +682,13 @@ export const remindersTool = {
       if (res.error) return { error: res.error };
       return {
         success: true,
+        skip_followup_llm: true,
         reminder_id: res.reminderId,
         remind_at_ist: res.formattedIst,
         message: `😴 *Snoozed*\n"${res.title}" rescheduled for ${res.formattedIst}.`
       };
     }
 
-    return { error: 'Unsupported reminders action. Use "create", "cancel", or "snooze".' };
+    return { error: 'Unsupported reminder request. You can create, list, reschedule, cancel, or snooze a reminder.' };
   }
 };

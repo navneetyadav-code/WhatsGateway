@@ -348,13 +348,14 @@ test('Phase 4 fallback parser: English & Hinglish message phrasings populate act
   assert.equal(hiStage.staged, true);
   assert.match(hiStage.summary, /stage WhatsApp draft to Shivam: "kal meeting hai"/i);
 
-  // Plain reminder does NOT become an action reminder
-  const plainStage = await UniversalToolsRegistry.executeTool(
+  // Plain reminder does NOT become an action reminder (executes directly without staging)
+  const plainRes = await UniversalToolsRegistry.executeTool(
     'reminders',
     { action: 'create', title: 'Call Mom', remind_at: '2026-12-15T16:00:00' },
     [remindersTool],
     ctx
   );
-  assert.equal(plainStage.staged, true);
-  assert.doesNotMatch(plainStage.summary, /Action at fire/i);
+  assert.equal(plainRes.success, true);
+  assert.equal(plainRes.staged, undefined);
+  assert.doesNotMatch(plainRes.message, /Action at fire/i);
 });

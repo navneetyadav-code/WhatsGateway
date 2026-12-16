@@ -11,7 +11,9 @@ const toolsEngineSource = readFileSync(resolve(ROOT_DIR, 'worker/tools-engine.mj
 const apiCredentialsSource = readFileSync(resolve(ROOT_DIR, 'src/lib/ApiCredentials.php'), 'utf8');
 const chatAuthSource = readFileSync(resolve(ROOT_DIR, 'public/api/chat/_auth.php'), 'utf8');
 const supportSource = readFileSync(resolve(ROOT_DIR, 'src/lib/Support.php'), 'utf8');
-const serverSource = readFileSync(resolve(ROOT_DIR, 'worker/server.mjs'), 'utf8');
+const serverSource = [
+  'worker/server.mjs', 'worker/inbound-handler.mjs', 'worker/http-routes.mjs', 'worker/webhook-dispatcher.mjs'
+].map((f) => readFileSync(resolve(ROOT_DIR, f), 'utf8')).join('\n');
 
 // ============================================================================
 // PART 1: SSRF Validation in Custom Tools Engine

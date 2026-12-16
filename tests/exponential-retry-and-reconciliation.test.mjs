@@ -1,79 +1,94 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { createOutboundQueue } from '../worker/outbound-queue.mjs';
+import { generateDeterministicMessageId } from '../worker/baileys-helpers.mjs';
 
-const workerSource = readFileSync(new URL('../worker/server.mjs', import.meta.url), 'utf8');
+test('Behavioral: markMessageFailed applies exponential backoff with bounded jitter and permanent fail bypass', async () => {
+  const updates = [];
+  const db = {
+    async execute(sql, params = []) {
+      updates.push({ sql: sql.replace(/\s+/g, ' ').trim(), params });
+      return [{ affectedRows: 1 }];
+    }
+  };
+  const queue = createOutboundQueue({
+    db,
+    logger: { info() {}, warn() {}, error() {} },
+    workerId: 'w-exp',
+    sessions: new Map(),
+    activeUserRunners: new Map(),
+    getSession: () => ({}),
+    updateSessionRecord: async () => {},
+    startSession: async () => ({}),
+    destroySocket: () => {},
+    resolveJidToPhone: async (_u, r) => r,
+    normalizeRecipient: (v) => ({ jid: v, normalizedTo: v }),
+    isRecipientSuppressedInDb: async () => false,
+    verifyRecipientLookup: async () => ({ exists: true }),
+    generateDeterministicMessageId,
+    storeBaileysMessage: async () => {},
+    sendWebhook: async () => {},
+    safelyCleanupAttachment: async () => {},
+    cleanupExpiredLeases: async () => {},
+    claimNextMessage: async () => null,
+  });
 
-// ============================================================================
-// PART 1: Code Contract Verification
-// ============================================================================
+  await queue.markMessageFailed({ id: 1, user_id: 2, attempts: 1, max_attempts: 5, body: 'hi', recipient: '15550001111' }, 'timeout', '15550001111', true);
+  const q1 = updates.find((u) => u.sql.startsWith('UPDATE message_queue SET status = ?'));
+  assert.equal(q1.params[0], 'queued');
+  assert.ok(q1.params[3] >= 5 && q1.params[3] <= 9, `attempt 1 delay ${q1.params[3]}s in [5,9]`);
 
-test('Exponential Backoff: Worker implements the exact backoff formula with jitter', () => {
-  // Math.min(300, 5 * Math.pow(2, Math.max(0, attempts - 1))) + jitter
-  assert.match(
-    workerSource,
-    /Math\.min\(300,\s*5\s*\*\s*Math\.pow\(2,\s*Math\.max\(0,\s*attempts\s*-\s*1\)\)\)/,
-    'Worker must compute exponential backoff with base 5 and factor 2'
-  );
-  assert.match(
-    workerSource,
-    /const jitter\s*=\s*Math\.floor\(Math\.random\(\)\s*\*\s*5\);/,
-    'Worker must add a random jitter delay between 0 and 5 seconds'
-  );
-  assert.match(
-    workerSource,
-    /DATE_ADD\(NOW\(\),\s*INTERVAL \? SECOND\)/,
-    'Worker must schedule next retry using available_at timestamp in database'
-  );
+  updates.length = 0;
+  await queue.markMessageFailed({ id: 2, user_id: 2, attempts: 1, max_attempts: 5, body: 'hi', recipient: '15550001111' }, 'The number is not registered on WhatsApp.', '15550001111', false);
+  const q2 = updates.find((u) => u.sql.startsWith('UPDATE message_queue SET status = ?'));
+  assert.equal(q2.params[0], 'failed', 'permanent error fails immediately');
 });
 
-test('Idempotency & Deduplication: Worker generates and passes deterministic messageId to Baileys', () => {
-  assert.match(
-    workerSource,
-    /generateMessageID/,
-    'Worker must import or employ Baileys generateMessageID'
-  );
-  assert.match(
-    workerSource,
-    /message\.provider_message_id\s*\|\|\s*currentQueueStatus\[0\]\?\.provider_message_id/,
-    'Worker must reuse existing provider_message_id across retry attempts'
-  );
-  assert.match(
-    workerSource,
-    /UPDATE message_queue SET provider_message_id = \? WHERE id = \? AND provider_message_id IS NULL/,
-    'Worker must persist provider_message_id before or during dispatch'
-  );
-  assert.match(
-    workerSource,
-    /sendMessage\(recipient\.jid,\s*outgoingMessage,\s*\{\s*messageId:\s*clientMessageId\s*\}\)/,
-    'Worker must pass deterministic messageId to Baileys sendMessage options'
-  );
-});
+test('Behavioral: generateDeterministicMessageId is stable and sendQueuedMessage skips already-delivered messages', async () => {
+  const id1 = generateDeterministicMessageId(500);
+  const id2 = generateDeterministicMessageId(500);
+  assert.equal(id1, id2);
+  assert.ok(id1.startsWith('3EB0'));
 
-test('Reconciliation: Worker pre-checks if message was already acknowledged via async receipts', () => {
-  assert.match(
-    workerSource,
-    /\['sent',\s*'delivered',\s*'read'\]\.includes\(currentQueueStatus\[0\]\.status\)/,
-    'Worker must check if message was already confirmed before dispatching retry'
-  );
-  assert.match(
-    workerSource,
-    /skipping redundant resend/,
-    'Worker logs and aborts resend if async receipt already resolved message'
-  );
-});
+  let sendCalled = false;
+  const db = {
+    async execute(sql) {
+      if (sql.includes('SELECT sleeping')) return [[{ sleeping: 0, auto_sleep_enabled: 0 }]];
+      if (sql.includes('SELECT status, provider_message_id, delivered_at, read_at')) {
+        return [[{ status: 'delivered', provider_message_id: id1 }]];
+      }
+      return [[{ status: 'processing' }]];
+    }
+  };
+  const queue = createOutboundQueue({
+    db,
+    logger: { info() {}, warn() {}, error() {} },
+    workerId: 'w-reconcile',
+    sessions: new Map(),
+    activeUserRunners: new Map(),
+    getSession: (uid) => ({ userId: uid, state: 'connected', activeOperations: 0 }),
+    updateSessionRecord: async () => {},
+    startSession: async (uid) => ({
+      userId: uid,
+      state: 'connected',
+      sock: { sendMessage: async () => { sendCalled = true; return { key: { id: id1 } }; } }
+    }),
+    destroySocket: () => {},
+    resolveJidToPhone: async (_u, r) => r,
+    normalizeRecipient: (v) => ({ jid: `${v}@s.whatsapp.net`, normalizedTo: v, isGroup: false, isLid: false }),
+    isRecipientSuppressedInDb: async () => false,
+    verifyRecipientLookup: async () => ({ exists: true }),
+    generateDeterministicMessageId,
+    storeBaileysMessage: async () => {},
+    sendWebhook: async () => {},
+    safelyCleanupAttachment: async () => {},
+    cleanupExpiredLeases: async () => {},
+    claimNextMessage: async () => null,
+    sendDelayMs: 0,
+  });
 
-test('Error Classification: Distinguishes permanent failures from retriable transient errors', () => {
-  assert.match(
-    workerSource,
-    /isPermanent\s*=\s*errString\.includes\('not registered'\)/,
-    'Worker identifies unregistered WhatsApp recipients as permanent'
-  );
-  assert.match(
-    workerSource,
-    /finalFail\s*=\s*isPermanent\s*\|\|\s*attempts\s*>=\s*maxAttempts/,
-    'Transient network failures are retried automatically until max_attempts'
-  );
+  await queue.sendQueuedMessage({ id: 500, user_id: 2, recipient: '15550001111', body: 'hi', payload: '{}' });
+  assert.equal(sendCalled, false, 'Pre-flight reconciliation must skip resend when already delivered');
 });
 
 // ============================================================================

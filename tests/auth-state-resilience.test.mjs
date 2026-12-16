@@ -19,7 +19,9 @@ import {
   wrapAuthStateWithDbSync
 } from '../worker/auth-state-sync.mjs';
 
-const serverSource = readFileSync(new URL('../worker/server.mjs', import.meta.url), 'utf8');
+const serverSource = [
+  'server.mjs', 'http-routes.mjs'
+].map((f) => readFileSync(new URL(`../worker/${f}`, import.meta.url), 'utf8')).join('\n');
 const sessionHelpersSource = readFileSync(new URL('../worker/session-helpers.mjs', import.meta.url), 'utf8');
 const schemaSql = readFileSync(new URL('../schema.sql', import.meta.url), 'utf8');
 const prodSchemaSql = readFileSync(new URL('../prod/schema_production.sql', import.meta.url), 'utf8');

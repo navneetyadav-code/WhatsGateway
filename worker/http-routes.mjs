@@ -1,0 +1,575 @@
+import { join } from 'path';
+import { BOT_SUPERIOR_PRIORITY } from './queue-priority.mjs';
+import { publicSession, emptySession } from './session-helpers.mjs';
+import {
+  clearAuthState,
+  backupSessionToDb,
+  restoreSessionFromDb,
+  clearSessionFromDb,
+  hasRegisteredDbAuth,
+  validateLocalAuthDir,
+} from './auth-state-sync.mjs';
+
+export const REQUIRED_TABLES = [
+  'users', 'api_keys', 'api_request_logs', 'campaigns', 'chatbot_rules', 'contacts',
+  'login_attempts', 'message_logs', 'message_queue', 'password_resets',
+  'webhooks', 'webhook_deliveries', 'whatsapp_sessions', 'whatsapp_auth_keys'
+];
+
+export async function checkDatabaseHealth(db, safeErrorMessage) {
+  try {
+    const connection = await db.getConnection();
+    try {
+      await connection.query('SELECT 1');
+      const [rows] = await connection.query(
+        'SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE()'
+      );
+      const found = new Set(rows.map((row) => row.TABLE_NAME || row.table_name));
+      const missing = REQUIRED_TABLES.filter((table) => !found.has(table));
+      return { connected: true, schema_ready: missing.length === 0, missing_tables: missing };
+    } finally {
+      connection.release();
+    }
+  } catch (error) {
+    return { connected: false, schema_ready: false, missing_tables: [], error: safeErrorMessage(error) };
+  }
+}
+
+export function registerWorkerHttpRoutes(app, deps) {
+  const {
+    db,
+    logger,
+    sessionDir,
+    sessions,
+    getSession,
+    updateSessionRecord,
+    startSession,
+    destroySocket,
+    resolveJidToPhone,
+    normalizeRecipient,
+    isRecipientSuppressedInDb,
+    verifyRecipientLookup,
+    wakeQueuePoller,
+    processQueueOnce,
+    safeErrorMessage,
+  } = deps;
+
+  app.post('/queue/notify', (req, res) => {
+    const userId = req.body?.user_id;
+    wakeQueuePoller(userId ? String(userId) : null);
+    res.json({ ok: true });
+  });
+
+  app.get('/health', async (req, res) => {
+    logger.info({ event: 'health_handler_started', method: 'GET', path: '/health' }, 'Worker health handler entered');
+    const databaseStatus = await checkDatabaseHealth(db, safeErrorMessage);
+    const ok = databaseStatus.connected && databaseStatus.schema_ready;
+    const statusCode = ok ? 200 : 503;
+    const outcome = ok ? 'ready' : 'database_not_ready';
+    res.once('finish', () => {
+      logger.info({ event: 'health_handler_finished', status: res.statusCode, outcome }, 'Worker health handler completed');
+    });
+    res.status(statusCode).json({
+      ok,
+      service: 'whatsapp-worker',
+      error: ok ? null : { code: 'database_not_ready' },
+      database: databaseStatus
+    });
+  });
+
+  app.get('/sessions/:userId/groups', async (req, res) => {
+    const userId = req.params.userId;
+    const session = getSession(userId);
+
+    if (session.sleeping) {
+      try {
+        session.sleeping = false;
+        session.wasSleeping = true;
+        session.lastActivityAt = Date.now();
+        await updateSessionRecord(userId, session);
+        await startSession(userId, false, false);
+      } catch (_) {}
+    }
+
+    if (session.state !== 'connected' || !session.sock) {
+      try {
+        const [cached] = await db.execute(
+          'SELECT group_jid AS id, subject, participants_count, is_admin, announce, description AS `desc`, profile_picture, created_time, last_synced_at FROM whatsapp_groups WHERE user_id = ? ORDER BY subject ASC',
+          [userId]
+        );
+        return res.json({
+          ok: true,
+          count: cached.length,
+          groups: cached.map(r => ({
+            id: r.id,
+            subject: r.subject || 'Unnamed Group',
+            participants_count: Number(r.participants_count) || 0,
+            is_admin: Boolean(r.is_admin),
+            announce: Boolean(r.announce),
+            desc: r.desc || '',
+            profile_picture: r.profile_picture || null,
+            created_time: r.created_time,
+            last_synced_at: r.last_synced_at
+          })),
+          cached: true,
+          session_state: session.state,
+          notice: session.state !== 'connected' ? 'Device is not connected. Showing cached groups from last sync.' : null
+        });
+      } catch (dbErr) {
+        return res.status(409).json({
+          ok: false,
+          error: 'WhatsApp device is not connected and no cached groups were found.',
+          groups: []
+        });
+      }
+    }
+
+    try {
+      let rawGroups = {};
+      if (typeof session.sock.groupFetchAllParticipating === 'function') {
+        rawGroups = await session.sock.groupFetchAllParticipating();
+      }
+
+      const myJid = session.sock.user?.id || '';
+      const cleanMe = myJid ? myJid.split('@')[0].split(':')[0] : '';
+
+      const groups = Object.values(rawGroups || {}).map((g) => {
+        const participants = Array.isArray(g.participants) ? g.participants : [];
+        const isAdmin = participants.some((p) => {
+          const pJid = p.id || p.jid || '';
+          const cleanP = pJid.split('@')[0].split(':')[0];
+          return cleanMe && cleanP === cleanMe && (p.admin === 'admin' || p.admin === 'superadmin');
+        });
+
+        return {
+          id: g.id,
+          subject: g.subject || 'Unnamed Group',
+          owner: g.owner || g.subjectOwner || null,
+          creation: g.creation ? new Date(g.creation * 1000).toISOString() : null,
+          participants_count: participants.length || g.size || 0,
+          desc: g.desc ? String(g.desc) : '',
+          restrict: Boolean(g.restrict),
+          announce: Boolean(g.announce),
+          is_admin: isAdmin,
+          profile_picture: null
+        };
+      });
+
+      groups.sort((a, b) => (a.subject || '').localeCompare(b.subject || ''));
+
+      if (typeof session.sock.profilePictureUrl === 'function' && groups.length > 0) {
+        const batchSize = 5;
+        for (let i = 0; i < groups.length; i += batchSize) {
+          const batch = groups.slice(i, i + batchSize);
+          await Promise.allSettled(
+            batch.map(async (g) => {
+              try {
+                const url = await Promise.race([
+                  session.sock.profilePictureUrl(g.id, 'image'),
+                  new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 3000))
+                ]);
+                if (url && typeof url === 'string') {
+                  g.profile_picture = url;
+                }
+              } catch (_) {
+                g.profile_picture = null;
+              }
+            })
+          );
+        }
+      }
+
+      try {
+        const fetchedJids = groups.map((g) => g.id).filter(Boolean);
+        if (fetchedJids.length === 0) {
+          await db.execute('DELETE FROM whatsapp_groups WHERE user_id = ?', [userId]);
+        } else {
+          const placeholders = fetchedJids.map(() => '?').join(',');
+          await db.execute(
+            `DELETE FROM whatsapp_groups WHERE user_id = ? AND group_jid NOT IN (${placeholders})`,
+            [userId, ...fetchedJids]
+          );
+        }
+
+        for (const g of groups) {
+          await db.execute(
+            `INSERT INTO whatsapp_groups (user_id, group_jid, subject, participants_count, is_admin, announce, description, profile_picture, created_time, last_synced_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+             ON DUPLICATE KEY UPDATE
+               subject = VALUES(subject),
+               participants_count = VALUES(participants_count),
+               is_admin = VALUES(is_admin),
+               announce = VALUES(announce),
+               description = VALUES(description),
+               profile_picture = VALUES(profile_picture),
+               last_synced_at = NOW()`,
+            [
+              userId,
+              g.id,
+              g.subject,
+              g.participants_count,
+              g.is_admin ? 1 : 0,
+              g.announce ? 1 : 0,
+              g.desc || null,
+              g.profile_picture || null,
+              g.creation ? new Date(g.creation) : null
+            ]
+          );
+        }
+      } catch (cacheErr) {
+        logger.warn({ cacheErr: cacheErr.message }, 'Failed to persist groups cache');
+      }
+
+      res.json({
+        ok: true,
+        count: groups.length,
+        groups,
+        cached: false
+      });
+    } catch (error) {
+      logger.error({ err: error.message }, 'Failed to fetch participating groups from Baileys');
+
+      try {
+        const [cached] = await db.execute(
+          'SELECT group_jid AS id, subject, participants_count, is_admin, announce, description AS `desc`, profile_picture, created_time, last_synced_at FROM whatsapp_groups WHERE user_id = ? ORDER BY subject ASC',
+          [userId]
+        );
+        return res.json({
+          ok: true,
+          count: cached.length,
+          groups: cached.map(r => ({
+            id: r.id,
+            subject: r.subject || 'Unnamed Group',
+            participants_count: Number(r.participants_count) || 0,
+            is_admin: Boolean(r.is_admin),
+            announce: Boolean(r.announce),
+            desc: r.desc || '',
+            profile_picture: r.profile_picture || null,
+            created_time: r.created_time,
+            last_synced_at: r.last_synced_at
+          })),
+          cached: true,
+          notice: 'Live sync failed; showing cached groups from last sync.'
+        });
+      } catch (_) {}
+
+      res.status(500).json({
+        ok: false,
+        error: 'Failed to fetch WhatsApp groups: ' + error.message,
+        groups: []
+      });
+    }
+  });
+
+  app.get('/sessions/:userId/status', (req, res) => {
+    res.json({ ok: true, session: publicSession(getSession(req.params.userId)) });
+  });
+
+  app.post('/sessions/:userId/start', async (req, res) => {
+    try {
+      const existing = getSession(req.params.userId);
+      const restart = !['connected', 'connecting', 'qr'].includes(existing.state);
+      const session = await startSession(req.params.userId, { restart, resetAuth: false }, false);
+      res.json({ ok: true, session: publicSession(session) });
+    } catch (error) {
+      const session = getSession(req.params.userId);
+      session.state = 'error';
+      session.error = error.message;
+      res.status(500).json({ ok: false, error: error.message, session: publicSession(session) });
+    }
+  });
+
+  app.post('/sessions/:userId/pair-code', async (req, res) => {
+    const userId = req.params.userId;
+    const rawPhone = String(req.body?.phone || req.body?.phoneNumber || '');
+    const cleanPhone = rawPhone.replace(/\D+/g, '');
+
+    if (cleanPhone.length < 8 || cleanPhone.length > 15) {
+      return res.status(422).json({
+        ok: false,
+        error: 'Please provide a valid phone number with country code (8 to 15 digits).'
+      });
+    }
+
+    try {
+      const existing = getSession(userId);
+      if (existing.state === 'connected' && existing.sock?.user) {
+        return res.status(409).json({
+          ok: false,
+          error: 'Device is already connected. Logout first to pair a new device.',
+          session: publicSession(existing)
+        });
+      }
+
+      const needsStart = !existing.sock || existing.sleeping || !['connecting', 'qr'].includes(existing.state);
+      const session = needsStart
+        ? await startSession(userId, true, false)
+        : existing;
+
+      const deadline = Date.now() + 10000;
+      while (Date.now() < deadline) {
+        if (session.sock && typeof session.sock.requestPairingCode === 'function' && (session.hasQr || session.state === 'qr')) {
+          break;
+        }
+        if (session.state === 'error') {
+          throw new Error(session.error || 'Failed to initialize WhatsApp socket.');
+        }
+        await new Promise((r) => setTimeout(r, 250));
+      }
+
+      if (!session.sock || typeof session.sock.requestPairingCode !== 'function') {
+        throw new Error('WhatsApp socket is not ready yet. Please try again in a moment.');
+      }
+
+      if (session.sock.authState?.creds?.registered) {
+        return res.status(409).json({
+          ok: false,
+          error: 'This session already has registered credentials. Click Logout Device first, then pair again.',
+          session: publicSession(session)
+        });
+      }
+
+      let rawCode = null;
+      try {
+        rawCode = await session.sock.requestPairingCode(cleanPhone);
+      } catch (firstErr) {
+        await new Promise((r) => setTimeout(r, 1200));
+        rawCode = await session.sock.requestPairingCode(cleanPhone);
+      }
+
+      const cleanCode = String(rawCode || '').trim().toUpperCase();
+      if (!cleanCode) {
+        throw new Error('WhatsApp did not return a pairing code. Please try again.');
+      }
+
+      const formattedCode = cleanCode.match(/.{1,4}/g)?.join('-') || cleanCode;
+      session.pairingCode = formattedCode;
+      session.error = null;
+
+      res.json({
+        ok: true,
+        code: formattedCode,
+        rawCode: cleanCode,
+        session: publicSession(session)
+      });
+    } catch (error) {
+      logger.error({ err: error.message, userId }, 'Failed to request WhatsApp pairing code');
+      const session = getSession(userId);
+      session.error = error.message;
+      res.status(500).json({
+        ok: false,
+        error: error.message || 'Failed to generate pairing code.',
+        session: publicSession(session)
+      });
+    }
+  });
+
+  app.post('/sessions/:userId/logout', async (req, res) => {
+    const session = getSession(req.params.userId);
+    const authDir = join(sessionDir, `user_${req.params.userId}`);
+
+    try {
+      if (session.sock) {
+        session.sock.ev.removeAllListeners();
+        await session.sock.logout().catch(() => {});
+      }
+    } catch (error) {
+      session.error = error.message;
+    } finally {
+      destroySocket(session);
+      await clearAuthState(req.params.userId, authDir, db, logger, {
+        clearDb: true,
+        reason: 'explicit_user_logout'
+      });
+    }
+
+    sessions.set(req.params.userId, emptySession(req.params.userId));
+    await updateSessionRecord(req.params.userId, emptySession(req.params.userId));
+    res.json({ ok: true, session: publicSession(getSession(req.params.userId)) });
+  });
+
+  app.post('/sessions/:userId/auto-sleep', async (req, res) => {
+    const userId = req.params.userId;
+    const session = getSession(userId);
+    const enabled = req.body?.auto_sleep_enabled !== undefined ? Boolean(req.body.auto_sleep_enabled) : true;
+    const rawTimeout = Number(req.body?.auto_sleep_timeout_seconds) || 60;
+    const timeoutSeconds = Math.max(15, Math.min(86400, rawTimeout));
+
+    session.autoSleepEnabled = enabled;
+    session.autoSleepTimeoutSeconds = timeoutSeconds;
+    session.lastActivityAt = Date.now();
+
+    try {
+      await db.execute(
+        `UPDATE whatsapp_sessions
+         SET auto_sleep_enabled = ?, auto_sleep_timeout_seconds = ?
+         WHERE user_id = ?`,
+        [Number(enabled), timeoutSeconds, userId]
+      );
+    } catch (_) {}
+
+    if (!enabled && session.sleeping) {
+      session.sleeping = false;
+      session.wasSleeping = false;
+      session.lastActivityAt = Date.now();
+      try {
+        await updateSessionRecord(userId, session);
+        startSession(userId, false, false).catch((err) => {
+          logger.warn({ err: err.message, userId }, 'Could not automatically wake session after disabling auto-sleep');
+        });
+      } catch (_) {}
+    }
+
+    res.json({
+      ok: true,
+      user_id: Number(userId),
+      auto_sleep_enabled: enabled,
+      auto_sleep_timeout_seconds: timeoutSeconds
+    });
+  });
+
+  app.post('/sessions/:userId/storage-driver', async (req, res) => {
+    const userId = req.params.userId;
+    const rawDriver = String(req.body?.storage_driver || '').trim().toLowerCase();
+    const driver = (rawDriver === 'persistent_disk') ? 'persistent_disk' : 'database_encrypted';
+    const authDir = join(sessionDir, `user_${userId}`);
+    const isEphemeralHost = String(process.env.RENDER || '').toLowerCase() === 'true' && !process.env.RENDER_DISK_PATH;
+
+    try {
+      let warning = null;
+      if (driver === 'persistent_disk') {
+        if (isEphemeralHost) {
+          warning = 'Ephemeral container filesystem detected (RENDER=true without RENDER_DISK_PATH); session files may be lost on redeploy.';
+        }
+        let local = await validateLocalAuthDir(authDir);
+        if (!local.valid && await hasRegisteredDbAuth(userId, db)) {
+          const restored = await restoreSessionFromDb(userId, authDir, db, logger);
+          if (!restored.ok) {
+            return res.status(409).json({
+              ok: false,
+              error: 'Cannot switch to persistent_disk: failed to verify or restore local auth copy; DB backup preserved.'
+            });
+          }
+          local = await validateLocalAuthDir(authDir);
+        }
+
+        await db.execute(
+          `UPDATE whatsapp_sessions SET storage_driver = ? WHERE user_id = ?`,
+          [driver, userId]
+        );
+
+        if (local.valid) {
+          await clearSessionFromDb(userId, db, logger);
+        }
+      } else {
+        await db.execute(
+          `UPDATE whatsapp_sessions SET storage_driver = ? WHERE user_id = ?`,
+          [driver, userId]
+        );
+        await backupSessionToDb(userId, authDir, db, logger);
+      }
+
+      res.json({ ok: true, user_id: Number(userId), storage_driver: driver, ...(warning ? { warning } : {}) });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.post('/sessions/:userId/sleep', async (req, res) => {
+    const session = getSession(req.params.userId);
+    session.sleeping = true;
+    session.wasSleeping = false;
+    session.qr = null;
+    session.hasQr = false;
+    session.error = null;
+
+    destroySocket(session);
+
+    session.state = session.phone ? 'connected' : 'idle';
+    await updateSessionRecord(req.params.userId, session);
+    res.json({ ok: true, session: publicSession(session) });
+  });
+
+  app.post('/sessions/:userId/wake', async (req, res) => {
+    try {
+      const session = getSession(req.params.userId);
+      session.sleeping = false;
+      session.wasSleeping = Boolean(req.query.autoSleep || req.body?.autoSleep);
+      session.lastActivityAt = Date.now();
+      const started = await startSession(req.params.userId);
+      res.json({ ok: true, session: publicSession(started) });
+    } catch (error) {
+      const session = getSession(req.params.userId);
+      session.state = 'error';
+      session.error = error.message;
+      res.status(500).json({ ok: false, error: error.message, session: publicSession(session) });
+    }
+  });
+
+  app.post('/sessions/:userId/send', async (req, res) => {
+    const session = getSession(req.params.userId);
+    const targetRecipient = await resolveJidToPhone(req.params.userId, req.body.to, session);
+    const recipient = normalizeRecipient(targetRecipient || req.body.to);
+    const message = String(req.body.message || '').trim();
+
+    if (!recipient.jid || !message) {
+      res.status(422).json({
+        ok: false,
+        error: 'Enter a valid recipient and message. Use an international number, or a 10-digit Indian mobile number.',
+        normalizedTo: recipient.normalizedTo
+      });
+      return;
+    }
+
+    if (session.state !== 'connected' || !session.sock) {
+      res.status(409).json({ ok: false, error: 'WhatsApp device is not connected.', session: publicSession(session) });
+      return;
+    }
+
+    const isSuppressed = await isRecipientSuppressedInDb(req.params.userId, recipient.normalizedTo);
+    if (isSuppressed) {
+      res.status(403).json({
+        ok: false,
+        error: `The recipient ${recipient.normalizedTo} is suppressed or opted out.`,
+        normalizedTo: recipient.normalizedTo
+      });
+      return;
+    }
+
+    try {
+      if (!recipient.isGroup && !recipient.isLid && typeof session.sock.onWhatsApp === 'function') {
+        const verified = await verifyRecipientLookup(session.sock, recipient.jid, recipient.normalizedTo);
+
+        if (!verified.exists && !verified.transientError) {
+          res.status(404).json({
+            ok: false,
+            error: `The number ${recipient.normalizedTo} is not registered on WhatsApp.`,
+            normalizedTo: recipient.normalizedTo
+          });
+          return;
+        }
+        if (verified.jid) {
+          recipient.jid = verified.jid;
+        }
+      }
+
+      const payload = JSON.stringify({ source: 'direct_send', type: 'text' });
+      const [insertResult] = await db.execute(
+        `INSERT INTO message_queue (user_id, api_key_id, recipient, normalized_recipient, message_type, body, payload, priority, status)
+         VALUES (?, NULL, ?, ?, 'text', ?, ?, ?, 'queued')`,
+        [req.params.userId, recipient.jid, recipient.normalizedTo, message, payload, BOT_SUPERIOR_PRIORITY]
+      );
+      const queueId = insertResult.insertId;
+
+      setImmediate(() => {
+        processQueueOnce().catch((err) => {
+          logger.warn({ err: safeErrorMessage(err), queueId }, 'Immediate queue trigger failed after direct-send enqueue');
+        });
+      });
+
+      res.status(202).json({ ok: true, queued: true, queueId, normalizedTo: recipient.normalizedTo });
+    } catch (error) {
+      res.status(500).json({ ok: false, error: error.message, normalizedTo: recipient.normalizedTo });
+    }
+  });
+}

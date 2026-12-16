@@ -1,0 +1,113 @@
+{
+  "reserved_only_slugs": [
+    "confirm_pending_action",
+    "cancel_pending_action"
+  ],
+  "tools": [
+    {
+      "tool_slug": "send_whatsapp",
+      "display_name": "Send WhatsApp Message",
+      "description": "Sends a WhatsApp text message to a saved contact by name or phone number.",
+      "agent_mode": "personal",
+      "rbac_roles": ["admin"],
+      "confirmation_mode": "always",
+      "requires_connector": false
+    },
+    {
+      "tool_slug": "memory",
+      "display_name": "Personal Memory",
+      "description": "Saves, searches, and deletes private facts and notes in your personal memory.",
+      "agent_mode": "personal",
+      "rbac_roles": ["admin"],
+      "confirmation_mode": "delete_only",
+      "requires_connector": false
+    },
+    {
+      "tool_slug": "send_mail",
+      "display_name": "Send Email",
+      "description": "Drafts and sends emails via your configured SMTP or HTTP Email connectors.",
+      "agent_mode": "personal",
+      "rbac_roles": ["admin"],
+      "confirmation_mode": "always",
+      "requires_connector": true
+    },
+    {
+      "tool_slug": "contacts",
+      "display_name": "Contacts Directory",
+      "description": "Read-only search, list, lookup, and count over your saved contacts.",
+      "agent_mode": "personal",
+      "rbac_roles": ["admin"],
+      "confirmation_mode": "none",
+      "requires_connector": false
+    },
+    {
+      "tool_slug": "reminders",
+      "display_name": "Reminders",
+      "description": "Creates, snoozes, and cancels scheduled personal WhatsApp reminders in IST.",
+      "agent_mode": "personal",
+      "rbac_roles": ["admin"],
+      "confirmation_mode": "cancel_and_action_only",
+      "requires_connector": false
+    },
+    {
+      "tool_slug": "gmail_search",
+      "display_name": "Search Gmail",
+      "description": "Read-only search over your connected Google Gmail inbox.",
+      "agent_mode": "personal",
+      "rbac_roles": ["admin"],
+      "confirmation_mode": "none",
+      "requires_connector": true,
+      "group": "gmail"
+    },
+    {
+      "tool_slug": "gmail_read",
+      "display_name": "Read Gmail Message",
+      "description": "Read-only retrieval of a specific Gmail message from your connected Google account.",
+      "agent_mode": "personal",
+      "rbac_roles": ["admin"],
+      "confirmation_mode": "none",
+      "requires_connector": true,
+      "group": "gmail"
+    },
+    {
+      "tool_slug": "gmail_send",
+      "display_name": "Send via Gmail",
+      "description": "Drafts and sends emails directly through your connected Google Gmail account.",
+      "agent_mode": "personal",
+      "rbac_roles": ["admin"],
+      "confirmation_mode": "always",
+      "requires_connector": true,
+      "group": "gmail"
+    },
+    {
+      "tool_slug": "gmail_daily_summary",
+      "display_name": "Gmail Daily Summary",
+      "description": "Generates a grouped daily digest of your Gmail inbox with background processing for large batches.",
+      "agent_mode": "personal",
+      "rbac_roles": ["admin"],
+      "confirmation_mode": "none",
+      "requires_connector": true,
+      "group": "gmail"
+    },
+    {
+      "tool_slug": "gmail_rules",
+      "display_name": "Gmail AI Rules",
+      "description": "Creates, toggles, lists, and evaluates plain-language automation rules on incoming Gmail messages.",
+      "agent_mode": "personal",
+      "rbac_roles": ["admin"],
+      "confirmation_mode": "create_and_delete",
+      "requires_connector": true,
+      "group": "gmail"
+    },
+    {
+      "tool_slug": "gmail_modify",
+      "display_name": "Organize Gmail Message",
+      "description": "Marks a numbered Gmail message read/unread, archives, stars, flags important, or labels it after your confirmation. Never deletes.",
+      "agent_mode": "personal",
+      "rbac_roles": ["admin"],
+      "confirmation_mode": "always",
+      "requires_connector": true,
+      "group": "gmail"
+    }
+  ]
+}

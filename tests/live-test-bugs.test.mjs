@@ -200,7 +200,7 @@ test('Bug 3: Ordinal reply ("The first one", "dusra", name, suffix) stages draft
   });
   assert.equal(wrongMode.handled, false);
 
-  // Unparseable reply re-asks cleanly, never silence
+  // Topic-hijack guard: unparseable reply falls through to LLM instead of hijacking new topics
   const unparseable = await handlePendingClarificationOrHelp({
     db,
     userId: 1,
@@ -209,8 +209,7 @@ test('Bug 3: Ordinal reply ("The first one", "dusra", name, suffix) stages draft
     pendingAction: db.state.pendingActions[0],
     consolidatedText: 'umm not sure',
   });
-  assert.equal(unparseable.handled, true);
-  assert.match(unparseable.replyText, /Please reply with the number \(1-2\)/);
+  assert.equal(unparseable.handled, false);
 
   // "The first one" stages send_whatsapp draft for Shivam Kumar
   const resolved = await handlePendingClarificationOrHelp({

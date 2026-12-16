@@ -1,18 +1,46 @@
+import { readFileSync } from 'fs';
 import { sendMailTool } from './send-mail.mjs';
 import { memoryTool } from './memory.mjs';
 import { sendWhatsappTool } from './send-whatsapp.mjs';
 import { contactsTool } from './contacts.mjs';
 import { remindersTool } from './reminders.mjs';
+import { gmailSearchTool } from './gmail-search.mjs';
+import { gmailReadTool } from './gmail-read.mjs';
+import { gmailSendTool } from './gmail-send.mjs';
+import { gmailDailySummaryTool } from './gmail-daily-summary.mjs';
+import { gmailRulesTool } from './gmail-rules.mjs';
+import { gmailModifyTool } from './gmail-modify.mjs';
+
+export const SYSTEM_TOOL_CATALOG = JSON.parse(
+  readFileSync(new URL('../../config/system_tools_catalog.json', import.meta.url), 'utf8')
+);
 
 export const SYSTEM_TOOLS = [
   sendMailTool,
   memoryTool,
   sendWhatsappTool,
   contactsTool,
-  remindersTool
+  remindersTool,
+  gmailSearchTool,
+  gmailReadTool,
+  gmailSendTool,
+  gmailDailySummaryTool,
+  gmailRulesTool,
+  gmailModifyTool
 ];
 
-export const SYSTEM_TOOL_SLUGS = new Set(SYSTEM_TOOLS.map(t => t.tool_slug));
+export const SYSTEM_TOOL_SLUGS = new Set(
+  (SYSTEM_TOOL_CATALOG.tools || []).map((t) => t.tool_slug)
+);
+export const GMAIL_TOOL_SLUGS = (SYSTEM_TOOL_CATALOG.tools || [])
+  .filter((t) => t.group === 'gmail' || String(t.tool_slug).startsWith('gmail_'))
+  .map((t) => t.tool_slug);
+
+for (const tool of SYSTEM_TOOLS) {
+  if (!SYSTEM_TOOL_SLUGS.has(tool.tool_slug)) {
+    throw new Error(`System tool "${tool.tool_slug}" is missing from config/system_tools_catalog.json`);
+  }
+}
 
 /**
  * Evaluates whether a system tool is enabled in ai_agent_settings.tools_config.

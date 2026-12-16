@@ -55,6 +55,7 @@ jobs:
           php tests/tool-mode-isolation-behavioral.test.php
           php tests/db-sessions-and-batch8b-behavioral.test.php
           php tests/batch8a-secret-encryption-behavioral.test.php
+          php tests/connectors-phase1.test.php
 
   node-ci:
     name: Node.js Worker Lint, Audit & Tests
@@ -133,7 +134,9 @@ jobs:
             tests/reminders-phase3.test.mjs \
             tests/reminders-phase4.test.mjs \
             tests/server-utils.test.mjs \
-            tests/human-test-morning.test.mjs
+            tests/human-test-morning.test.mjs \
+            tests/connectors-phase1.test.mjs \
+            tests/connectors-phase2-rules.test.mjs
 
   docker-ci:
     name: Docker & Compose Build Check

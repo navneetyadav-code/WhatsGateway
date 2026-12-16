@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { BOT_SUPERIOR_PRIORITY } from './queue-priority.mjs';
+import { getPendingActionExpiresAt } from './pending-actions.mjs';
 import { sendWhatsappTool } from './system-tools/send-whatsapp.mjs';
 import { formatAmbiguousCandidatesMessage } from './pending-clarification.mjs';
 import { formatDirectToolReply } from './llm-dispatcher.mjs';
@@ -941,11 +942,11 @@ export async function stageActionReminderOnFire(db, row, nowMs = Date.now()) {
 
   if (prep?.ambiguous && Array.isArray(prep.candidates) && prep.candidates.length > 1) {
     const clarCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-    const expiresAt = new Date(nowMs + 15 * 60 * 1000);
+    const expiresAt = getPendingActionExpiresAt(nowMs);
     await db.execute(
       `UPDATE ai_pending_actions
        SET status = 'cancelled', updated_at = NOW()
-       WHERE user_id = ? AND conversation_id = ? AND tool_slug IN ('send_whatsapp', 'clarify_whatsapp_recipient') AND status = 'pending'`,
+       WHERE user_id = ? AND conversation_id = ? AND status = 'pending'`,
       [row.user_id, convId]
     );
     await db.execute(
@@ -974,11 +975,11 @@ export async function stageActionReminderOnFire(db, row, nowMs = Date.now()) {
   }
 
   const actionCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-  const expiresAt = new Date(nowMs + 15 * 60 * 1000);
+  const expiresAt = getPendingActionExpiresAt(nowMs);
   await db.execute(
     `UPDATE ai_pending_actions
      SET status = 'cancelled', updated_at = NOW()
-     WHERE user_id = ? AND conversation_id = ? AND tool_slug = 'send_whatsapp' AND status = 'pending'`,
+     WHERE user_id = ? AND conversation_id = ? AND status = 'pending'`,
     [row.user_id, convId]
   );
   await db.execute(
@@ -1166,19 +1167,49 @@ export async function processDueReminders({
       type: 'text'
     });
 
-    await db.execute(
-      `INSERT INTO message_queue
-       (user_id, api_key_id, recipient, normalized_recipient, message_type, body, payload, priority, status, available_at)
-       VALUES (?, NULL, ?, ?, 'text', ?, ?, ?, 'queued', NOW())`,
-      [row.user_id, recipientJid, normalizedRecipient, body, payload, BOT_SUPERIOR_PRIORITY]
-    );
-
-    const [sentUpd] = await db.execute(
-      `UPDATE ai_reminders
-       SET status = 'sent', sent_at = ?, claim_token = NULL
-       WHERE id = ? AND claim_token = ?`,
-      [nowUtc, row.id, claimToken]
-    );
+    // Flaw 22: Atomically enqueue WhatsApp message and mark reminder 'sent' in a single transaction when supported
+    let sentUpd;
+    const conn = typeof db.getConnection === 'function' ? await db.getConnection() : null;
+    if (conn && typeof conn.beginTransaction === 'function') {
+      try {
+        await conn.beginTransaction();
+        await conn.execute(
+          `INSERT INTO message_queue
+           (user_id, api_key_id, recipient, normalized_recipient, message_type, body, payload, priority, status, available_at)
+           VALUES (?, NULL, ?, ?, 'text', ?, ?, ?, 'queued', NOW())`,
+          [row.user_id, recipientJid, normalizedRecipient, body, payload, BOT_SUPERIOR_PRIORITY]
+        );
+        [sentUpd] = await conn.execute(
+          `UPDATE ai_reminders
+           SET status = 'sent', sent_at = ?, claim_token = NULL
+           WHERE id = ? AND claim_token = ? AND status = 'processing'`,
+          [nowUtc, row.id, claimToken]
+        );
+        if (!sentUpd || sentUpd.affectedRows !== 1) {
+          await conn.rollback();
+          continue;
+        }
+        await conn.commit();
+      } catch (txErr) {
+        await conn.rollback().catch(() => {});
+        throw txErr;
+      } finally {
+        if (typeof conn.release === 'function') conn.release();
+      }
+    } else {
+      await db.execute(
+        `INSERT INTO message_queue
+         (user_id, api_key_id, recipient, normalized_recipient, message_type, body, payload, priority, status, available_at)
+         VALUES (?, NULL, ?, ?, 'text', ?, ?, ?, 'queued', NOW())`,
+        [row.user_id, recipientJid, normalizedRecipient, body, payload, BOT_SUPERIOR_PRIORITY]
+      );
+      [sentUpd] = await db.execute(
+        `UPDATE ai_reminders
+         SET status = 'sent', sent_at = ?, claim_token = NULL
+         WHERE id = ? AND claim_token = ? AND status = 'processing'`,
+        [nowUtc, row.id, claimToken]
+      );
+    }
 
     if (sentUpd && sentUpd.affectedRows === 1 && row.repeat_rule) {
       const nextOcc = computeNextOccurrenceUtc(row.remind_at, row.repeat_rule, row.timezone || DEFAULT_TIMEZONE, nowMs);
@@ -1322,42 +1353,19 @@ export async function handleReminderChatCommand({
       return { handled: true, replyText: `⚠️ ${computed.error}` };
     }
 
-    const convId = conversationId || 0;
-    const actionCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-    const expiresAt = new Date(nowMs + 15 * 60 * 1000);
-    const previewSummary = `Reschedule reminder "${target.title}" to ${computed.formattedIst}`;
-    const stagedArgs = {
-      action: 'reschedule',
-      reminder_id: target.id,
-      remind_at: new Date(computed.utcMs).toISOString(),
-      timezone: computed.timezone
-    };
-
-    await db.execute(
-      `UPDATE ai_pending_actions
-       SET status = 'cancelled', updated_at = NOW()
-       WHERE user_id = ? AND conversation_id = ? AND tool_slug = 'reminders' AND status = 'pending'`,
-      [userId, convId]
-    );
-    await db.execute(
-      `INSERT INTO ai_pending_actions
-       (user_id, conversation_id, action_code, tool_slug, tool_arguments, preview_summary, status, expires_at)
-       VALUES (?, ?, ?, 'reminders', ?, ?, 'pending', ?)`,
-      [userId, convId, actionCode, JSON.stringify(stagedArgs), previewSummary, expiresAt]
-    );
-
-    const directReply = formatDirectToolReply({
-      staged: true,
-      requires_confirmation: true,
-      action_code: actionCode,
-      summary: previewSummary,
-      draft: { reminder_id: target.id, title: target.title, remind_at_ist: computed.formattedIst },
-      skip_followup_llm: true,
-      prompt: 'Please review this reminder. Reply "Yes" to confirm, or "Cancel" to discard.'
+    const res = await rescheduleReminder(db, userId, {
+      reminderId: target.id,
+      remindAt: new Date(computed.utcMs).toISOString(),
+      timezone: computed.timezone,
+      nowMs,
+      ctx: originCtx
     });
+    if (res.error) {
+      return { handled: true, replyText: `⚠️ ${res.error}` };
+    }
     return {
       handled: true,
-      replyText: directReply || `${previewSummary}\n\nPlease review this reminder. Reply "Yes" to confirm, or "Cancel" to discard.`
+      replyText: `🕒 *Reminder Rescheduled*\n"${res.title}" moved to *${res.formattedIst}*.`
     };
   }
 

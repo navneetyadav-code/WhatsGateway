@@ -191,18 +191,15 @@ test('Phase 3 lifecycle: create daily -> atomic fire (provider down) -> snooze o
       nowMs
     };
 
-    // 1. Create daily reminder ("roz subah 9 baje")
-    const stage = await UniversalToolsRegistry.executeTool(
+    // 1. Create daily reminder ("roz subah 9 baje") directly without confirmation
+    const created = await UniversalToolsRegistry.executeTool(
       'reminders',
       { action: 'create', title: 'Morning Yoga', remind_at: '2026-12-15T09:00:00', repeat_rule: 'daily' },
       [remindersTool],
       ctx
     );
-    assert.equal(stage.staged, true);
-    assert.match(stage.summary, /Repeat: daily/);
-
-    const conf = await UniversalToolsRegistry.executeTool('confirm_pending_action', { action_code: stage.action_code }, [remindersTool], ctx);
-    assert.equal(conf.success, true);
+    assert.equal(created.success, true);
+    assert.equal(created.staged, undefined);
     assert.equal(db.state.reminders.length, 1);
 
     // 2. Concurrent fire at 09:00 IST (03:30 UTC) -> fires once & schedules #2 for tomorrow 09:00 IST
@@ -229,14 +226,14 @@ test('Phase 3 lifecycle: create daily -> atomic fire (provider down) -> snooze o
     assert.equal(db.state.reminders[1].status, 'pending');
     assert.equal(db.state.reminders[1].repeat_rule, 'daily');
 
-    // 4. Edit repeat rule via reschedule on #2 -> weekdays
-    const editStage = await UniversalToolsRegistry.executeTool(
+    // 4. Edit repeat rule via reschedule on #2 directly -> weekdays
+    const editRes = await UniversalToolsRegistry.executeTool(
       'reminders',
       { action: 'reschedule', reminder_id: 2, remind_at: '2026-12-16T09:30:00', repeat_rule: 'weekdays' },
       [remindersTool],
       { ...ctx, nowMs: fireMs + 10_000 }
     );
-    await UniversalToolsRegistry.executeTool('confirm_pending_action', { action_code: editStage.action_code }, [remindersTool], ctx);
+    assert.equal(editRes.success, true);
     assert.equal(db.state.reminders[1].repeat_rule, 'weekdays');
     assert.equal(db.state.reminders[1].remind_at, '2026-12-16 04:00:00');
 

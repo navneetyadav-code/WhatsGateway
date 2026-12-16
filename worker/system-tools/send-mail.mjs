@@ -81,7 +81,7 @@ export const sendMailTool = {
     const to = String(args.to || '').trim();
     const body = String(args.body || '').trim();
     if (!to) {
-      return { error: 'Recipient email address (to) is required.' };
+      return { error: 'Recipient email address is required.' };
     }
     if (!body) {
       return { error: 'Email body is required.' };

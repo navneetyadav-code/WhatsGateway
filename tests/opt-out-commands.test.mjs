@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
+import { createOutboundQueue } from '../worker/outbound-queue.mjs';
 import {
   OPT_OUT_COMMANDS,
   OPT_IN_COMMANDS,
@@ -255,9 +254,61 @@ test('Normal non-keyword message from suppressed admin self-heals automatically'
   assert.equal(db.state.queries.some((q) => q.startsWith('DELETE FROM recipient_suppressions')), true);
 });
 
-test('worker/server.mjs narrows suppression bypass strictly to internal opt_out_confirmation', () => {
-  const serverSource = fs.readFileSync(path.resolve('worker/server.mjs'), 'utf8');
-  assert.match(serverSource, /payload\?\.source === 'opt_out_confirmation'/);
-  assert.match(serverSource, /payload\?\.allow_suppressed_confirmation === true/);
-  assert.match(serverSource, /message\.api_key_id === null \|\| message\.api_key_id === undefined/);
+test('outbound-queue narrows suppression bypass strictly to internal opt_out_confirmation', async () => {
+  let sendCount = 0;
+  const db = {
+    async execute(sql) {
+      if (sql.includes('SELECT sleeping')) return [[{ sleeping: 0, auto_sleep_enabled: 0 }]];
+      if (sql.includes('SELECT status, provider_message_id, delivered_at, read_at')) {
+        return [[{ status: 'processing', provider_message_id: 'det-1' }]];
+      }
+      return [[{ status: 'processing' }]];
+    }
+  };
+  const queue = createOutboundQueue({
+    db,
+    logger: { info() {}, warn() {}, error() {} },
+    workerId: 'w-opt',
+    sessions: new Map(),
+    activeUserRunners: new Map(),
+    getSession: (uid) => ({ userId: uid, state: 'connected', activeOperations: 0 }),
+    updateSessionRecord: async () => {},
+    startSession: async (uid) => ({
+      userId: uid,
+      state: 'connected',
+      sock: { sendMessage: async () => { sendCount++; return { key: { id: 'wa-opt' } }; } }
+    }),
+    destroySocket: () => {},
+    resolveJidToPhone: async (_u, r) => r,
+    normalizeRecipient: (v) => ({ jid: `${v}@s.whatsapp.net`, normalizedTo: v, isGroup: false, isLid: false }),
+    isRecipientSuppressedInDb: async () => true,
+    verifyRecipientLookup: async () => ({ exists: true }),
+    generateDeterministicMessageId: (id) => `det-${id}`,
+    storeBaileysMessage: async () => {},
+    sendWebhook: async () => {},
+    safelyCleanupAttachment: async () => {},
+    cleanupExpiredLeases: async () => {},
+    claimNextMessage: async () => null,
+    sendDelayMs: 0,
+  });
+
+  await queue.sendQueuedMessage({
+    id: 1,
+    user_id: 1,
+    api_key_id: 99,
+    recipient: '15550001111',
+    body: 'promo',
+    payload: JSON.stringify({ source: 'opt_out_confirmation', allow_suppressed_confirmation: true })
+  });
+  assert.equal(sendCount, 0, 'API-key message cannot bypass suppression');
+
+  await queue.sendQueuedMessage({
+    id: 2,
+    user_id: 1,
+    api_key_id: null,
+    recipient: '15550001111',
+    body: 'You have been unsubscribed.',
+    payload: JSON.stringify({ source: 'opt_out_confirmation', allow_suppressed_confirmation: true })
+  });
+  assert.equal(sendCount, 1, 'Internal opt_out_confirmation bypasses suppression');
 });

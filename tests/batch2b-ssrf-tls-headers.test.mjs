@@ -141,7 +141,7 @@ test('Batch 2B: worker safeFetch blocks HTTP redirect to cloud metadata SSRF tar
       'redirect_probe',
       {},
       tools,
-      { callerRole: 'admin', userId: 1, callerPhone: '910000000000' }
+      { callerRole: 'admin', userId: 1, callerPhone: '910000000000', agentMode: 'personal' }
     );
     assert.equal(result.success, false);
     assert.match(result.error, /private or reserved IP|API request failed/i);

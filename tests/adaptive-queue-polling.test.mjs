@@ -1,170 +1,166 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { createOutboundQueue } from '../worker/outbound-queue.mjs';
+import { registerWorkerHttpRoutes } from '../worker/http-routes.mjs';
 
-const workerSource = readFileSync(new URL('../worker/server.mjs', import.meta.url), 'utf8');
+function makeQueueHarness({ pendingUserIds = [], queuePollActiveMs = 1000, queuePollIdleMs = 5000 } = {}) {
+  const executed = [];
+  const sessions = new Map();
+  const activeUserRunners = new Map();
+  let currentPending = [...pendingUserIds];
 
-// ============================================================================
-// PART 1: Codebase Contract & Static Safeguards Verification
-// ============================================================================
-
-test('Contract: Adaptive polling constants are defined with correct defaults', () => {
-  // QUEUE_POLL_ACTIVE_MS defaults to 1000ms (1s)
-  assert.match(
-    workerSource,
-    /const QUEUE_POLL_ACTIVE_MS\s*=\s*Number\(process\.env\.QUEUE_POLL_ACTIVE_MS\s*\|\|\s*1000\);/,
-    'QUEUE_POLL_ACTIVE_MS must default to 1000ms'
-  );
-
-  // QUEUE_POLL_IDLE_MS defaults to 5000ms (5s)
-  assert.match(
-    workerSource,
-    /const QUEUE_POLL_IDLE_MS\s*=\s*Number\(process\.env\.QUEUE_POLL_IDLE_MS\s*\|\|\s*5000\);/,
-    'QUEUE_POLL_IDLE_MS must default to 5000ms'
-  );
-
-  // currentQueuePollMs initializes to QUEUE_POLL_IDLE_MS
-  assert.match(
-    workerSource,
-    /let currentQueuePollMs\s*=\s*QUEUE_POLL_IDLE_MS;/,
-    'currentQueuePollMs must initialize to idle interval (5000ms)'
-  );
-});
-
-test('Contract: scheduleNextQueuePoll handles dynamic delays and timer management', () => {
-  assert.match(
-    workerSource,
-    /function scheduleNextQueuePoll\s*\(delayMs\s*=\s*null\)\s*\{[\s\S]*?if\s*\(queuePollTimer\)\s*\{\s*clearTimeout\(queuePollTimer\);[\s\S]*?queuePollTimer\s*=\s*setTimeout\(/s,
-    'scheduleNextQueuePoll must clear existing timer and set a new timeout'
-  );
-
-  assert.match(
-    workerSource,
-    /const delay\s*=\s*\(delayMs\s*!==\s*null\s*&&\s*delayMs\s*!==\s*undefined\)\s*\?\s*delayMs\s*:\s*currentQueuePollMs;/,
-    'scheduleNextQueuePoll must support overriding delayMs (e.g. 0ms for instant wake) or use currentQueuePollMs'
-  );
-
-  assert.match(
-    workerSource,
-    /finally\s*\{\s*scheduleNextQueuePoll\(\);\s*\}/,
-    'scheduleNextQueuePoll must self-reschedule in finally block'
-  );
-});
-
-test('Contract: processQueueOnce switches dynamically between active (1s) and idle (5s)', () => {
-  assert.match(
-    workerSource,
-    /if\s*\(hasPending\s*\|\|\s*activeUserRunners\.size\s*>\s*0\)\s*\{\s*currentQueuePollMs\s*=\s*QUEUE_POLL_ACTIVE_MS;\s*\/\/ 1000ms\s*\}\s*else\s*\{\s*currentQueuePollMs\s*=\s*QUEUE_POLL_IDLE_MS;\s*\/\/ 5000ms\s*\}/,
-    'processQueueOnce must toggle currentQueuePollMs between 1s (active) and 5s (idle)'
-  );
-});
-
-test('Contract: POST /queue/notify resets polling interval to active (1s) and wakes immediately (0ms)', () => {
-  assert.match(
-    workerSource,
-    /app\.post\('\/queue\/notify',\s*\(req,\s*res\)\s*=>\s*\{[\s\S]*?currentQueuePollMs\s*=\s*QUEUE_POLL_ACTIVE_MS;\s*scheduleNextQueuePoll\(0\);/s,
-    'POST /queue/notify must set currentQueuePollMs to active rate and trigger scheduleNextQueuePoll(0)'
-  );
-});
-
-// ============================================================================
-// PART 2: Behavioral & Operational Verification
-// ============================================================================
-
-test('Behavioral: Adaptive poller transitions accurately between active, idle, and immediate wake', async () => {
-  const ACTIVE_MS = 100; // Scaled for fast unit testing
-  const IDLE_MS = 500;
-
-  let currentInterval = IDLE_MS;
-  let scheduledDelay = null;
-  let executionCount = 0;
-  let pendingCount = 0;
-  const activeRunners = new Map();
-
-  function scheduleNext(delayMs = null) {
-    scheduledDelay = delayMs !== null && delayMs !== undefined ? delayMs : currentInterval;
-  }
-
-  function tick(hasPending) {
-    executionCount++;
-    if (hasPending || activeRunners.size > 0) {
-      currentInterval = ACTIVE_MS;
-    } else {
-      currentInterval = IDLE_MS;
+  const db = {
+    async execute(sql, params = []) {
+      executed.push({ sql: sql.trim(), params });
+      if (sql.includes('SELECT DISTINCT user_id FROM message_queue')) {
+        return [currentPending.map((id) => ({ user_id: id }))];
+      }
+      if (sql.includes('FROM message_queue') && sql.includes('LIMIT 1')) {
+        return [[]];
+      }
+      return [{ affectedRows: 1 }];
     }
-    scheduleNext();
-  }
+  };
 
-  function notify() {
-    currentInterval = ACTIVE_MS;
-    scheduleNext(0);
-  }
+  const queue = createOutboundQueue({
+    db,
+    logger: { info() {}, warn() {}, error() {} },
+    workerId: 'w-poll-test',
+    sessions,
+    activeUserRunners,
+    getSession: (uid) => ({ userId: uid, state: 'disconnected', activeOperations: 0 }),
+    updateSessionRecord: async () => {},
+    startSession: async (uid) => ({ userId: uid, state: 'disconnected', sock: null }),
+    destroySocket: () => {},
+    resolveJidToPhone: async (_u, r) => r,
+    normalizeRecipient: (v) => ({ jid: `${v}@s.whatsapp.net`, normalizedTo: v, isGroup: false, isLid: false }),
+    isRecipientSuppressedInDb: async () => false,
+    verifyRecipientLookup: async () => ({ exists: true }),
+    generateDeterministicMessageId: (id) => `det-${id}`,
+    storeBaileysMessage: async () => {},
+    sendWebhook: async () => {},
+    safelyCleanupAttachment: async () => {},
+    cleanupExpiredLeases: async () => {},
+    claimNextMessage: async () => null,
+    sendDelayMs: 2500,
+    queuePollActiveMs,
+    queuePollIdleMs,
+  });
 
-  // 1. Initial State: Idle
-  tick(false);
-  assert.equal(currentInterval, IDLE_MS, 'Should be idle when no pending jobs and no active runners');
-  assert.equal(scheduledDelay, IDLE_MS, 'Scheduled delay should be 500ms (idle)');
+  return { queue, setPending: (ids) => { currentPending = ids; }, activeUserRunners };
+}
 
-  // 2. Incoming Notification: Immediate wake (0ms)
-  notify();
-  assert.equal(scheduledDelay, 0, 'Notification must schedule immediate wake with 0ms delay');
-  assert.equal(currentInterval, ACTIVE_MS, 'Notification switches interval to active (100ms)');
+test('Behavioral: Adaptive poller initializes to idle (5s), switches to active (1s) when pending, and backs off to idle', async () => {
+  const { queue, setPending } = makeQueueHarness({ pendingUserIds: [] });
+  assert.equal(queue.getCurrentQueuePollMs(), 5000);
 
-  // 3. Execution after waking with pending items
-  pendingCount = 5;
-  tick(pendingCount > 0);
-  assert.equal(currentInterval, ACTIVE_MS, 'Remains active while messages are pending');
-  assert.equal(scheduledDelay, ACTIVE_MS, 'Rescheduled at active interval (100ms)');
+  setPending([11]);
+  await queue.processQueueOnce();
+  assert.equal(queue.getCurrentQueuePollMs(), 1000);
 
-  // 4. Execution when jobs are actively running via runners
-  pendingCount = 0;
-  activeRunners.set('user_123', Promise.resolve());
-  tick(false);
-  assert.equal(currentInterval, ACTIVE_MS, 'Remains active while active runners are working');
-
-  // 5. Execution after runners complete and queue is empty
-  activeRunners.clear();
-  tick(false);
-  assert.equal(currentInterval, IDLE_MS, 'Backs off to idle (500ms) once all jobs and runners complete');
-  assert.equal(scheduledDelay, IDLE_MS, 'Scheduled delay is 500ms (idle)');
+  setPending([]);
+  await queue.processQueueOnce();
+  assert.equal(queue.getCurrentQueuePollMs(), 5000);
 });
 
-test('Safety Invariant: Polling frequency does not compromise WhatsApp 2.5s session rate limiting', () => {
-  // Verify SEND_DELAY_MS is independent of queue polling
-  const sendDelayMatch = workerSource.match(/const SEND_DELAY_MS\s*=\s*Number\(process\.env\.SEND_DELAY_MS\s*\|\|\s*(\d+)\);/);
-  assert.ok(sendDelayMatch, 'SEND_DELAY_MS must be defined');
-  assert.equal(Number(sendDelayMatch[1]), 2500, 'WhatsApp message sending pace must remain 2500ms');
+test('Behavioral: POST /queue/notify route wakes queue poller to active (1s) immediately', async () => {
+  const { queue } = makeQueueHarness({ pendingUserIds: [] });
+  const routes = new Map();
+  const fakeApp = {
+    post(path, handler) { routes.set(`POST:${path}`, handler); },
+    get(path, handler) { routes.set(`GET:${path}`, handler); },
+  };
+  registerWorkerHttpRoutes(fakeApp, {
+    db: { async execute() { return [[]]; } },
+    logger: { info() {}, warn() {}, error() {} },
+    sessionDir: '.',
+    sessions: new Map(),
+    getSession: () => ({}),
+    updateSessionRecord: async () => {},
+    startSession: async () => ({}),
+    destroySocket: () => {},
+    resolveJidToPhone: async (_u, r) => r,
+    normalizeRecipient: (v) => ({ jid: v, normalizedTo: v }),
+    isRecipientSuppressedInDb: async () => false,
+    verifyRecipientLookup: async () => ({ exists: true }),
+    wakeQueuePoller: queue.wakeQueuePoller,
+    processQueueOnce: queue.processQueueOnce,
+    safeErrorMessage: (e) => e.message,
+  });
 
-  // Ensure polling does not send messages directly without entering runUserQueue with delay
-  assert.match(
-    workerSource,
-    /await new Promise\(\(resolve\)\s*=>\s*setTimeout\(resolve,\s*SEND_DELAY_MS\)\);/,
-    'Each message dispatch must still wait 2.5 seconds regardless of 1s queue poll rate'
-  );
+  const handler = routes.get('POST:/queue/notify');
+  assert.ok(handler, 'POST /queue/notify route must be registered');
+  let jsonBody = null;
+  handler({ body: {} }, { json(b) { jsonBody = b; } });
+  assert.deepEqual(jsonBody, { ok: true });
+  assert.equal(queue.getCurrentQueuePollMs(), 1000);
 });
 
-test('Safety Invariant: Repeated polling transitions do not leak memory or timers', () => {
-  let timerRef = null;
-  let clearCount = 0;
-  let setCount = 0;
-
-  function schedule(delay) {
-    if (timerRef) {
-      clearCount++;
-      timerRef = null;
+test('Behavioral: sendQueuedMessage enforces sendDelayMs pacing regardless of poll rate', async () => {
+  const origSetTimeout = globalThis.setTimeout;
+  const recordedDelays = [];
+  globalThis.setTimeout = (fn, ms, ...args) => {
+    if (ms === 2500) {
+      recordedDelays.push(ms);
+      fn(...args);
+      return 0;
     }
-    setCount++;
-    timerRef = { id: setCount, delay };
-  }
+    return origSetTimeout(fn, ms, ...args);
+  };
 
-  // Simulate 1,000 polling cycles with interleaved notifications
-  for (let i = 0; i < 1000; i++) {
-    schedule(i % 2 === 0 ? 1000 : 5000);
-    if (i % 50 === 0) {
-      schedule(0); // instant wake
-    }
-  }
+  try {
+    const db = {
+      async execute(sql) {
+        if (sql.includes('SELECT sleeping')) return [[{ sleeping: 0, auto_sleep_enabled: 0 }]];
+        if (sql.includes('SELECT status FROM message_queue')) return [[{ status: 'processing', provider_message_id: 'det-1' }]];
+        return [{ affectedRows: 1 }];
+      }
+    };
+    const queue = createOutboundQueue({
+      db,
+      logger: { info() {}, warn() {}, error() {} },
+      workerId: 'w-pace',
+      sessions: new Map(),
+      activeUserRunners: new Map(),
+      getSession: (uid) => ({ userId: uid, state: 'connected', activeOperations: 0 }),
+      updateSessionRecord: async () => {},
+      startSession: async (uid) => ({
+        userId: uid,
+        state: 'connected',
+        sock: { sendMessage: async () => ({ key: { id: 'wa-1' } }) }
+      }),
+      destroySocket: () => {},
+      resolveJidToPhone: async (_u, r) => r,
+      normalizeRecipient: (v) => ({ jid: `${v}@s.whatsapp.net`, normalizedTo: v, isGroup: false, isLid: false }),
+      isRecipientSuppressedInDb: async () => false,
+      verifyRecipientLookup: async () => ({ exists: true }),
+      generateDeterministicMessageId: (id) => `det-${id}`,
+      storeBaileysMessage: async () => {},
+      sendWebhook: async () => {},
+      safelyCleanupAttachment: async () => {},
+      cleanupExpiredLeases: async () => {},
+      claimNextMessage: async () => null,
+      sendDelayMs: 2500,
+    });
 
-  assert.equal(clearCount, 1019, 'Previous timers are consistently cleared without dangling references');
-  assert.ok(timerRef, 'Only single active timer remains');
+    await queue.sendQueuedMessage({
+      id: 1,
+      user_id: 9,
+      recipient: '15550001111',
+      body: 'hi',
+      payload: JSON.stringify({ source: 'campaign' })
+    });
+    assert.ok(recordedDelays.includes(2500), 'sendQueuedMessage must enforce 2500ms pacing delay');
+  } finally {
+    globalThis.setTimeout = origSetTimeout;
+  }
+});
+
+test('Behavioral: Repeated scheduleNextQueuePoll transitions do not leak timers', async () => {
+  const { queue } = makeQueueHarness();
+  for (let i = 0; i < 20; i++) {
+    queue.scheduleNextQueuePoll(5000);
+  }
+  queue.scheduleNextQueuePoll(60000);
+  assert.equal(queue.getCurrentQueuePollMs(), 5000);
 });

@@ -202,27 +202,16 @@ test('Phase 2 reschedule by number: past time rejected, confirm/cancel draft, or
   );
   assert.match(pastRes.error, /must be in the future/i);
 
-  // Stage reschedule & cancel draft -> time unchanged
-  const stageCancel = await UniversalToolsRegistry.executeTool(
+  // Reschedule executes directly without confirmation -> updated to 20:00 IST (14:30 UTC), chat B untouched
+  const resOk = await UniversalToolsRegistry.executeTool(
     'reminders',
     { action: 'reschedule', reminder_number: 1, remind_at: '2026-12-15T20:00:00' },
     [remindersTool],
     ctxA
   );
-  assert.equal(stageCancel.staged, true);
-  assert.match(stageCancel.summary, /Reschedule reminder "Standup"/);
-  await UniversalToolsRegistry.executeTool('cancel_pending_action', { action_code: stageCancel.action_code }, [remindersTool], ctxA);
-  assert.equal(db.state.reminders[0].remind_at, '2026-12-15 11:00:00');
-
-  // Stage reschedule & confirm -> updated to 20:00 IST (14:30 UTC), chat B untouched
-  const stageOk = await UniversalToolsRegistry.executeTool(
-    'reminders',
-    { action: 'reschedule', reminder_number: 1, remind_at: '2026-12-15T20:00:00' },
-    [remindersTool],
-    ctxA
-  );
-  const confOk = await UniversalToolsRegistry.executeTool('confirm_pending_action', { action_code: stageOk.action_code }, [remindersTool], ctxA);
-  assert.equal(confOk.success, true);
+  assert.equal(resOk.success, true);
+  assert.equal(resOk.staged, undefined);
+  assert.match(resOk.message, /Reminder Rescheduled/i);
   assert.equal(db.state.reminders[0].remind_at, '2026-12-15 14:30:00');
   assert.equal(db.state.reminders[1].remind_at, '2026-12-15 11:00:00');
 

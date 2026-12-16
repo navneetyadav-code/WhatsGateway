@@ -10,25 +10,25 @@ import path from 'node:path';
  * - SEC-05: Privilege Escalation Prevention in Admin Phone Matching (worker/server.mjs)
  */
 
-test('SEC-05: worker/server.mjs removes vulnerable p.endsWith(cleanPhone) wildcarding', () => {
-  const serverPath = path.resolve('worker/server.mjs');
+test('SEC-05: worker/inbound-handler.mjs removes vulnerable p.endsWith(cleanPhone) wildcarding', () => {
+  const serverPath = path.resolve('worker/inbound-handler.mjs');
   const serverSource = fs.readFileSync(serverPath, 'utf8');
 
   // Verify that dangerous suffix wildcard p.endsWith(cleanPhone) is strictly eliminated
   assert.equal(
     serverSource.includes('p.endsWith(cleanPhone)'),
     false,
-    'worker/server.mjs must NOT contain vulnerable p.endsWith(cleanPhone) condition'
+    'worker/inbound-handler.mjs must NOT contain vulnerable p.endsWith(cleanPhone) condition'
   );
   assert.equal(
     serverSource.includes('cleanPhone.slice(-10) === adminP.slice(-10)'),
     false,
-    'worker/server.mjs must NOT contain vulnerable slice(-10) suffix matching'
+    'worker/inbound-handler.mjs must NOT contain vulnerable slice(-10) suffix matching'
   );
   assert.equal(
-    serverSource.includes('SEC-05: Strict exact normalized E.164 digit equality'),
+    serverSource.includes('adminP.length >= 8 && cleanPhone === adminP'),
     true,
-    'worker/server.mjs must contain SEC-05 hardened exact E.164 admin phone matcher'
+    'worker/inbound-handler.mjs must contain exact E.164 admin phone matcher'
   );
 });
 

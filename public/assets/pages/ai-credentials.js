@@ -368,7 +368,7 @@
         onKeyProviderChange();
     };
 
-    function onKeyProviderChange() {
+    function onKeyProviderChange({ preserveModel = false } = {}) {
         const prov = document.getElementById('keyProvider').value;
         document.querySelectorAll('.ai-prov-pill').forEach((btn) => {
             const active = btn.dataset.prov === prov;
@@ -377,14 +377,16 @@
                 : 'ai-prov-pill px-2.5 py-1.5 rounded-md text-[11px] font-medium text-slate-600 hover:text-slate-900 transition-all cursor-pointer';
         });
         const modelInput = document.getElementById('keyModel');
-        if (modelInput) modelInput.value = defaultBackendModels[prov] || '';
+        if (modelInput && !preserveModel) modelInput.value = defaultBackendModels[prov] || '';
         const endpointCont = document.getElementById('endpointContainer');
         if (endpointCont) endpointCont.classList.toggle('hidden', prov !== 'custom');
+        const endpointInput = document.getElementById('keyEndpoint');
+        if (endpointInput && prov !== 'custom') endpointInput.value = '';
     }
 
     document.addEventListener('DOMContentLoaded', function () {
         const providerSelect = document.getElementById('keyProvider');
-        if (providerSelect) providerSelect.addEventListener('change', onKeyProviderChange);
+        if (providerSelect) providerSelect.addEventListener('change', () => onKeyProviderChange({ preserveModel: false }));
     });
 
     // 5. AI Key Modal & Actions
@@ -397,8 +399,8 @@
         const existingCount = document.querySelectorAll('[onclick*="editAiKey("]').length;
         document.getElementById('keyPriority').value = String(existingCount + 1);
         const endpointInput = document.getElementById('keyEndpoint');
-        if (endpointInput) endpointInput.value = cfg.customEndpoint || 'https://api.openai.com/v1';
-        onKeyProviderChange();
+        if (endpointInput) endpointInput.value = provider === 'custom' ? (cfg.customEndpoint || 'https://api.openai.com/v1') : '';
+        onKeyProviderChange({ preserveModel: true });
         document.getElementById('modalKeyTitle').innerText = 'Add ' + (provider === 'custom' ? 'Custom API' : provider.toUpperCase()) + ' Key';
         document.getElementById('keyOptionalNotice').classList.add('hidden');
         document.getElementById('keyString').required = true;
@@ -415,8 +417,8 @@
         document.getElementById('keyModel').value = keyData.model || defaultBackendModels[prov] || '';
         document.getElementById('keyPriority').value = keyData.priority || '1';
         const endpointInput = document.getElementById('keyEndpoint');
-        if (endpointInput) endpointInput.value = keyData.endpoint || cfg.customEndpoint || 'https://api.openai.com/v1';
-        onKeyProviderChange();
+        if (endpointInput) endpointInput.value = prov === 'custom' ? (keyData.endpoint || cfg.customEndpoint || 'https://api.openai.com/v1') : '';
+        onKeyProviderChange({ preserveModel: true });
         document.getElementById('modalKeyTitle').innerText = 'Edit ' + (prov === 'custom' ? 'Custom API' : prov.toUpperCase()) + ' Key';
         document.getElementById('keyOptionalNotice').classList.remove('hidden');
         document.getElementById('keyString').required = false;
@@ -430,6 +432,10 @@
 
     window.handleSaveAiKey = function (e) {
         e.preventDefault();
+        const prov = document.getElementById('keyProvider').value;
+        const endpointVal = (prov === 'custom' && document.getElementById('keyEndpoint'))
+            ? document.getElementById('keyEndpoint').value.trim()
+            : '';
         return saveRecord({
             btnId: 'btnSaveAiKey',
             resetLabel: 'Save Key',
@@ -437,11 +443,11 @@
             fallbackError: 'Failed to save key',
             payload: {
                 id: document.getElementById('keyRecordId').value || null,
-                provider: document.getElementById('keyProvider').value,
+                provider: prov,
                 label: document.getElementById('keyLabel').value.trim(),
                 api_key: document.getElementById('keyString').value.trim(),
                 model: document.getElementById('keyModel').value.trim(),
-                endpoint: document.getElementById('keyEndpoint') ? document.getElementById('keyEndpoint').value.trim() : '',
+                endpoint: endpointVal,
                 priority: parseInt(document.getElementById('keyPriority').value, 10) || 1
             }
         });
@@ -453,7 +459,9 @@
         const apiKey = document.getElementById('keyString').value.trim();
         const provider = document.getElementById('keyProvider').value;
         const model = document.getElementById('keyModel').value.trim();
-        const endpoint = document.getElementById('keyEndpoint') ? document.getElementById('keyEndpoint').value.trim() : '';
+        const endpoint = (provider === 'custom' && document.getElementById('keyEndpoint'))
+            ? document.getElementById('keyEndpoint').value.trim()
+            : '';
         const keyId = document.getElementById('keyRecordId').value || null;
 
         if (!apiKey && !keyId) {

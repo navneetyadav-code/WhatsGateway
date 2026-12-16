@@ -7,6 +7,7 @@
 
 import crypto from 'node:crypto';
 import { formatDirectToolReply } from './llm-dispatcher.mjs';
+import { getPendingActionExpiresAt, findRecentlyExpiredPendingAction } from './pending-actions.mjs';
 import { sendWhatsappTool } from './system-tools/send-whatsapp.mjs';
 import { UniversalToolsRegistry } from './tools-engine.mjs';
 
@@ -91,15 +92,95 @@ export function resolveCandidateReply(text, candidates = []) {
 
 /**
  * Deterministic confirmation / cancellation reply matchers for staged pending actions.
+ *
+ * Safety rule (2026-12-15 live bug): a negation must NEVER confirm. The old
+ * exact-phrase matchers missed combined phrases like "nahi rehne do", which
+ * fell through to the LLM and got confirmed. classifyPendingReply therefore
+ * checks cancellation first, treats negation + a cancel core as cancel, and
+ * refuses to classify any negation-bearing reply as confirm. Replies it
+ * cannot classify return null and go to the LLM path, whose pending-action
+ * directive carries the same negation guard.
  */
+const PENDING_NEGATION_TOKENS = new Set([
+  'nahi', 'nhi', 'nahin', 'mat', 'no', 'nope', 'never', '\u0928\u0939\u0940\u0902', '\u092e\u0924',
+]);
+
+const PENDING_CANCEL_CORE =
+  '(?:cancel|discard|abort|stop|rehne do|rehndo|rehnedo|chhod do|chod do|chhodo|chodo|band karo|band kar do|mat bhejo|mat bhej|mat bhejna|mat karo|mat kar|\u0930\u0939\u0928\u0947 \u0926\u094b|\u091b\u094b\u0921\u093c \u0926\u094b|\u092c\u0902\u0926 \u0915\u0930\u094b|\u0915\u0948\u0902\u0938\u0932)';
+
+function normalizePendingReply(text) {
+  return String(text || '')
+    .trim()
+    .toLowerCase()
+    .replace(/['\u2019]/g, '')
+    .replace(/[.,!?;:]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Classifies a short reply to a staged pending action.
+ * Returns 'confirm', 'cancel', or null (undecided: edit / new topic / long text).
+ */
+export function classifyPendingReply(text) {
+  const lower = normalizePendingReply(text);
+  if (!lower) return null;
+  const words = lower.split(' ');
+  if (words.length > 8) return null;
+
+  // Negated cancel ("cancel mat karo", "mat cancel karo") is neither.
+  if (/\b(?:cancel|discard|stop) mat\b/.test(lower) || /\bmat (?:cancel|discard|stop)\b/.test(lower)) {
+    return null;
+  }
+
+  // Bare negation.
+  if (/^(?:nahi|nhi|nahin|no|nope|n|na|\u0928\u0939\u0940\u0902)$/.test(lower)) return 'cancel';
+
+  // Negation + refusal verb: "nahi chahiye", "nahi karna", "nahi bhejna".
+  if (/^(?:nahi|nhi|nahin|\u0928\u0939\u0940\u0902) (?:chahiye|karna|bhejna|bhej|kar|karo)$/.test(lower)) {
+    return 'cancel';
+  }
+
+  // Optional filler/negation + cancel core + optional tail:
+  // "nahi rehne do", "rehne do yaar", "cancel kar do", "arre mat bhejo".
+  const cancelPattern = new RegExp(
+    '^(?:nahi|nhi|nahin|no|nope|na|arre|are|yaar|bhai|please|pls|\u0928\u0939\u0940\u0902)? ?' +
+      PENDING_CANCEL_CORE +
+      '(?: kar do| karo| kar| do| yaar| bhai| please| pls)*$'
+  );
+  if (cancelPattern.test(lower)) return 'cancel';
+
+  const hasNegation = words.some((w) => PENDING_NEGATION_TOKENS.has(w));
+  if (hasNegation) {
+    // Negation with a cancel core anywhere in a short reply cancels;
+    // any other negation (e.g. an edit: "nahi dusra wala bhejo") is
+    // undecided here and must never be treated as confirmation.
+    return new RegExp(PENDING_CANCEL_CORE).test(lower) ? 'cancel' : null;
+  }
+
+  // Affirmation, optionally combined: "haan", "ok bhej do", "yes send",
+  // "theek hai", "bhej do na" (trailing "na" is pleading, not negation).
+  if (
+    /^(?:haan|ha|han|yes|yep|yeah|yup|y|ok|okay|sure|ji|theek hai|thik hai)? ?(?:haan|ha|bhej do|kar do|send it|send|do it|confirm|proceed|go ahead|theek hai|thik hai|looks good)?(?: na)?$/.test(lower) &&
+    lower !== 'na'
+  ) {
+    return 'confirm';
+  }
+
+  return null;
+}
+
 export function isPendingConfirmReply(text) {
-  const lower = String(text || '').trim().toLowerCase().replace(/[.!?]+$/g, '').trim();
-  return /^(yes|y|yep|yeah|yup|ok|okay|sure|confirm|send|send it|do it|go ahead|proceed|haan|ha|han|ji|kar do|bhej do|theek hai|thik hai)$/i.test(lower);
+  return classifyPendingReply(text) === 'confirm';
 }
 
 export function isPendingCancelReply(text) {
-  const lower = String(text || '').trim().toLowerCase().replace(/[.!?]+$/g, '').trim();
-  return /^(cancel|no|n|nope|discard|abort|stop|mat bhejo|mat karo|rehndo|rehne do|nahi|nhi)$/i.test(lower);
+  return classifyPendingReply(text) === 'cancel';
+}
+
+export function isBareAcknowledgement(text) {
+  const lower = normalizePendingReply(text);
+  return /^(?:ok|okay|k|kk|theek hai|thik hai|sure|ji|y|alright|got it|cool|fine)$/.test(lower);
 }
 
 /**
@@ -117,11 +198,20 @@ export async function handlePendingClarificationOrHelp({
   tools = null,
   toolsContext = null,
 }) {
+  const trimmed = String(consolidatedText || '').trim();
+
   if (!pendingAction || pendingAction.status !== 'pending') {
+    if (trimmed && (isPendingConfirmReply(trimmed) || isPendingCancelReply(trimmed))) {
+      const expired = await findRecentlyExpiredPendingAction(db, userId, conversationId);
+      if (expired) {
+        return {
+          handled: true,
+          replyText: '⏳ Your previous pending draft expired after 15 minutes. Please ask again if you still want to proceed.',
+        };
+      }
+    }
     return { handled: false };
   }
-
-  const trimmed = String(consolidatedText || '').trim();
 
   // 1. Pending contact clarification ("The first one", "1", "dusra", name, phone suffix, or cancel)
   if (pendingAction.tool_slug === CLARIFICATION_TOOL_SLUG) {
@@ -142,7 +232,7 @@ export async function handlePendingClarificationOrHelp({
     const candidates = Array.isArray(args.candidates) ? args.candidates : [];
     const lower = trimmed.toLowerCase().replace(/[.!?]+$/g, '');
 
-    if (/^(cancel|no|discard|abort|stop|mat bhejo)$/i.test(lower)) {
+    if (isPendingCancelReply(trimmed)) {
       await db.execute(
         "UPDATE ai_pending_actions SET status = 'cancelled', updated_at = NOW() WHERE id = ? AND user_id = ?",
         [pendingAction.id, userId]
@@ -155,14 +245,13 @@ export async function handlePendingClarificationOrHelp({
 
     const chosen = resolveCandidateReply(trimmed, candidates);
     if (!chosen) {
-      return {
-        handled: true,
-        replyText: formatAmbiguousCandidatesMessage(
-          args.raw_name,
-          candidates,
-          'Please reply with the number (1-' + candidates.length + '), contact name, or "Cancel":'
-        ),
-      };
+      // Topic-hijack guard (2026-12-15 live bug): an unresolved reply is
+      // either a new, unrelated request or a vague pick. Trapping it here
+      // with a re-prompt hijacked every new topic while a clarification was
+      // pending. Fall through to the LLM instead: the pending directive
+      // carries the candidate list, so it can ask which one (in the user's
+      // language) or handle the new topic and leave the selection pending.
+      return { handled: false };
     }
 
     try {
@@ -178,6 +267,9 @@ export async function handlePendingClarificationOrHelp({
           db,
           agentMode: activeAgentMode,
           conversationId,
+          // The user just picked this candidate from the list; that explicit
+          // choice is the one case allowed to bypass the ambiguity guard.
+          recipientExplicitlySelected: true,
         }
       );
 
@@ -192,11 +284,11 @@ export async function handlePendingClarificationOrHelp({
       );
 
       const actionCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-      const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+      const expiresAt = getPendingActionExpiresAt();
       await db.execute(
         `UPDATE ai_pending_actions
          SET status = 'cancelled', updated_at = NOW()
-         WHERE user_id = ? AND conversation_id = ? AND tool_slug = 'send_whatsapp' AND status = 'pending'`,
+         WHERE user_id = ? AND conversation_id = ? AND status = 'pending'`,
         [userId, conversationId]
       );
       await db.execute(
@@ -261,6 +353,11 @@ export async function handlePendingClarificationOrHelp({
     };
 
     if (isPendingConfirmReply(trimmed)) {
+      // Flaw 14: If the conversation moved on to another topic after this draft was staged,
+      // do not let a bare "ok" / "theek hai" bypass the topic guard and fire an old draft.
+      if (pendingAction.has_intervening_turn && isBareAcknowledgement(trimmed)) {
+        return { handled: false };
+      }
       const execRes = await UniversalToolsRegistry.executeTool(
         'confirm_pending_action',
         { action_code: pendingAction.action_code },

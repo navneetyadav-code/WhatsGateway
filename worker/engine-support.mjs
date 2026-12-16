@@ -10,7 +10,7 @@
 
 import { sanitizeInput, detectJailbreakOrInjection } from './ai-security.mjs';
 import { tokenize, buildTfVector, cosineSimilarity, fetchAndScoreKnowledgeChunks } from './lib/vector-search.mjs';
-import { fenceUntrustedData, sanitizeUntrustedText, UNTRUSTED_DATA_RULE } from './prompt-guard.mjs';
+import { fenceUntrustedData, sanitizeUntrustedText, UNTRUSTED_DATA_RULE, CASUAL_CHAT_RULE } from './prompt-guard.mjs';
 
 export { tokenize, buildTfVector, cosineSimilarity };
 
@@ -120,7 +120,7 @@ export function buildSupportPrompt(systemPersona, retrievedChunks = [], options 
     ? `\n\n--- CURRENT DATE & TIME ---\nToday is ${options.currentDateTime}. Use this for calculating relative dates.`
     : '';
 
-  let fullPrompt = persona + `\n\n${UNTRUSTED_DATA_RULE}` + knowledgeBlock + whatsappFormattingRule + temporalAnchor;
+  let fullPrompt = persona + `\n\n${UNTRUSTED_DATA_RULE}\n\n${CASUAL_CHAT_RULE}` + knowledgeBlock + whatsappFormattingRule + temporalAnchor;
 
   if (Array.isArray(options.trainingExamples) && options.trainingExamples.length > 0) {
     const exBlocks = options.trainingExamples

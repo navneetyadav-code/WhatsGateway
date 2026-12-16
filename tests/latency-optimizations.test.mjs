@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dispatchLlmCascade } from '../worker/llm-dispatcher.mjs';
+import { dispatchLlmCascade, needsCompletenessCheck, hasMultiIntentSignal } from '../worker/llm-dispatcher.mjs';
 import { MessageDebouncer, resolveDebounceOptions } from '../worker/chat-debouncer.mjs';
 import { loadInboundAiContext, shouldSkipQueuePacing } from '../worker/inbound-context.mjs';
+import { BOT_SUPERIOR_PRIORITY, CAMPAIGN_NORMAL_PRIORITY } from '../worker/queue-priority.mjs';
 import { sendWhatsappTool } from '../worker/system-tools/send-whatsapp.mjs';
 import { sendMailTool } from '../worker/system-tools/send-mail.mjs';
 import { contactsTool } from '../worker/system-tools/contacts.mjs';
@@ -349,6 +350,27 @@ test('shouldSkipQueuePacing allows only verified Personal-mode owner replies and
     isAdminPhoneMatch
   );
   assert.equal(supportSend, false);
+
+  // 6. Flaw 21 regression: BOT_SUPERIOR_PRIORITY (100) used by server.mjs must skip pacing,
+  // while CAMPAIGN_NORMAL_PRIORITY (5) must remain paced.
+  dbMode = 'personal';
+  const superiorOwnerOk = await shouldSkipQueuePacing(
+    mockDb,
+    { user_id: 1, priority: BOT_SUPERIOR_PRIORITY, api_key_id: null },
+    { source: 'ai_assistant' },
+    '919507286092',
+    isAdminPhoneMatch
+  );
+  assert.equal(superiorOwnerOk, true);
+
+  const normalPrio = await shouldSkipQueuePacing(
+    mockDb,
+    { user_id: 1, priority: CAMPAIGN_NORMAL_PRIORITY, api_key_id: null },
+    { source: 'ai_assistant' },
+    '919507286092',
+    isAdminPhoneMatch
+  );
+  assert.equal(normalPrio, false);
 });
 
 test('confirm_pending_action for send_whatsapp returns deterministic queued reply in 1 LLM call', async () => {
@@ -497,4 +519,50 @@ test('dispatchLlmCascade returns deterministic tool result without cascading if 
   assert.equal(reply, '✅ Done.');
   assert.equal(providerCalls, 2, 'Should stop after Turn 2 on Groq without cascading to Gemini');
   assert.equal(toolExecutions, 1, 'Mutating tool must execute only once');
+});
+
+test('Flaw 1 regression: needsCompletenessCheck runs only on multi-intent signals, never on single-intent replies', () => {
+  assert.equal(hasMultiIntentSignal('yes'), false);
+  assert.equal(hasMultiIntentSignal('send whatsapp to Rahul saying hello'), false);
+  assert.equal(hasMultiIntentSignal('check my emails and also remind me at 5pm'), true);
+  assert.equal(hasMultiIntentSignal('1. check emails\n2. set reminder'), true);
+
+  assert.equal(needsCompletenessCheck('Done!', ['completed'], false, 'yes'), false);
+  assert.equal(needsCompletenessCheck('Done!', ['completed'], false, 'check my emails and also remind me at 5pm'), true);
+  assert.equal(needsCompletenessCheck('Done!', ['completed'], true, 'check my emails and also remind me at 5pm'), false);
+});
+
+test('Flaws 3 & 7 regression: history deduplicates debounced user turns, enforces token budget, and prompt omits duplicate tool descriptions', async () => {
+  const { ChatMemoryEngine } = await import('../worker/chat-memory.mjs');
+  const { buildPersonalPrompt } = await import('../worker/engine-personal.mjs');
+
+  // Flaw 7: debounced multi-line currentMessage strips matching trailing user turns
+  const history = [
+    { role: 'user', senderType: 'contact', body: 'earlier question' },
+    { role: 'model', senderType: 'bot', body: 'earlier answer' },
+    { role: 'user', senderType: 'contact', body: 'hi' },
+    { role: 'user', senderType: 'contact', body: 'check mail' },
+  ];
+  const openAiMsgs = ChatMemoryEngine.buildOpenAiMessages('sys', history, 'hi\ncheck mail');
+  assert.equal(openAiMsgs.length, 4); // system + earlier question + earlier answer + currentMessage
+  assert.equal(openAiMsgs[3].content, 'hi\ncheck mail');
+
+  // Flaw 3a: trimHistoryToBudget drops oldest turns first
+  const bigHistory = Array.from({ length: 20 }, (_, i) => ({
+    role: i % 2 === 0 ? 'user' : 'model',
+    body: `Turn ${i}: ` + 'x'.repeat(200),
+  }));
+  const trimmed = ChatMemoryEngine.trimHistoryToBudget(bigHistory, 700);
+  assert.ok(trimmed.length < 5 && trimmed.length >= 2);
+  assert.ok(trimmed[trimmed.length - 1].body.startsWith('Turn 19:'));
+
+  // Flaw 3b & Scope F: buildPersonalPrompt omits duplicate tool descriptions and slug list while keeping confidentiality
+  const prompt = buildPersonalPrompt('', {
+    agentMode: 'personal',
+    isAdminCaller: true,
+    availableTools: [{ tool_slug: 'gmail_read', display_name: 'Gmail Read', description: 'UNIQUE_LONG_DESCRIPTION_SHOULD_NOT_BE_DUPLICATED' }],
+  });
+  assert.ok(!prompt.includes('UNIQUE_LONG_DESCRIPTION_SHOULD_NOT_BE_DUPLICATED'));
+  assert.ok(!prompt.includes('gmail_read'));
+  assert.ok(prompt.includes('Strict Tool Confidentiality'));
 });

@@ -106,8 +106,12 @@ export class ChatFactMemory {
         // Sort descending by relevance score
         scored.sort((a, b) => b.score - a.score);
 
-        // Take top-K most relevant facts
-        selectedRows = scored.slice(0, topK);
+        // Flaw 52: Avoid 20-fact cliff (20 -> 3 drop): always keep core profile/rule anchors + top semantic matches
+        const effectiveTopK = Math.max(Number(topK) || 3, 10);
+        const coreAnchors = scored.filter(r => r.memory_type === 'profile' || r.memory_type === 'rule').slice(0, 12);
+        const anchorIds = new Set(coreAnchors.map(r => r.id));
+        const semanticFill = scored.filter(r => !anchorIds.has(r.id)).slice(0, effectiveTopK);
+        selectedRows = [...coreAnchors, ...semanticFill];
 
         // Update access count and last accessed timestamp in background for analytics
         const selectedIds = selectedRows.map(r => r.id);

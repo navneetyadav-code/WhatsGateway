@@ -1,210 +1,288 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import crypto from 'node:crypto';
+import { createOutboundQueue } from '../worker/outbound-queue.mjs';
+import { generateDeterministicMessageId } from '../worker/baileys-helpers.mjs';
+import { cleanupExpiredLeases as cleanupExpiredLeasesWithDeps } from '../worker/queue-sender.mjs';
+import { createInboundHandlers } from '../worker/inbound-handler.mjs';
 
-const workerSource = readFileSync(new URL('../worker/server.mjs', import.meta.url), 'utf8')
-  + '\n'
-  + readFileSync(new URL('../worker/queue-sender.mjs', import.meta.url), 'utf8');
+test('Safeguard 1 & 2: generateDeterministicMessageId is deterministic and sendQueuedMessage persists it before sending', async () => {
+  const idA = generateDeterministicMessageId(91);
+  const idB = generateDeterministicMessageId(91);
+  assert.equal(idA, idB);
+  assert.ok(idA.startsWith('3EB0'));
 
-// ============================================================================
-// PART 1: Baileys Compatibility Verification
-// ============================================================================
+  const queries = [];
+  const sentOpts = [];
+  const db = {
+    async execute(sql, params = []) {
+      const q = sql.replace(/\s+/g, ' ').trim();
+      queries.push({ sql: q, params });
+      if (q.includes('SELECT sleeping')) return [[{ sleeping: 0, auto_sleep_enabled: 0 }]];
+      if (q.includes('SELECT status, provider_message_id, delivered_at, read_at')) {
+        return [[{ status: 'processing', provider_message_id: null }]];
+      }
+      return [[{ status: 'processing' }]];
+    }
+  };
+  const queue = createOutboundQueue({
+    db,
+    logger: { info() {}, warn() {}, error() {} },
+    workerId: 'w-safeguard',
+    sessions: new Map(),
+    activeUserRunners: new Map(),
+    getSession: (uid) => ({ userId: uid, state: 'connected', activeOperations: 0 }),
+    updateSessionRecord: async () => {},
+    startSession: async (uid) => ({
+      userId: uid,
+      state: 'connected',
+      sock: { sendMessage: async (_j, _m, opts) => { sentOpts.push(opts); return { key: { id: opts.messageId } }; } }
+    }),
+    destroySocket: () => {},
+    resolveJidToPhone: async (_u, r) => r,
+    normalizeRecipient: (v) => ({ jid: `${v}@s.whatsapp.net`, normalizedTo: v, isGroup: false, isLid: false }),
+    isRecipientSuppressedInDb: async () => false,
+    verifyRecipientLookup: async () => ({ exists: true }),
+    generateDeterministicMessageId,
+    storeBaileysMessage: async () => {},
+    sendWebhook: async () => {},
+    safelyCleanupAttachment: async () => {},
+    cleanupExpiredLeases: async () => {},
+    claimNextMessage: async () => null,
+    sendDelayMs: 0,
+  });
 
-test('Baileys Verification: Installed Baileys supports and preserves caller-supplied messageId', async () => {
-  // Dynamically import installed Baileys from worker's node_modules
-  const baileys = await import('../worker/node_modules/@whiskeysockets/baileys/lib/index.js');
-
-  assert.ok(typeof baileys.generateWAMessageFromContent === 'function', 'Baileys must export generateWAMessageFromContent');
-
-  // Test 1: Caller-supplied messageId in generateWAMessageFromContent
-  const customId = '3EB0D4F074A5CA10A7426A';
-  const testMsg = baileys.generateWAMessageFromContent(
-    '919876543210@s.whatsapp.net',
-    { conversation: 'Test message with custom ID' },
-    { messageId: customId }
-  );
-
-  assert.strictEqual(testMsg.key.id, customId, 'Baileys generateWAMessageFromContent must preserve custom messageId');
-  assert.strictEqual(testMsg.key.fromMe, true, 'Message key fromMe must be true');
-
-  // Test 2: Protobuf binary serialization losslessly preserves caller-supplied messageId
-  const encoded = baileys.proto.WebMessageInfo.encode(testMsg).finish();
-  const decoded = baileys.proto.WebMessageInfo.decode(encoded);
-  assert.strictEqual(decoded.key.id, customId, 'Protobuf encoding/decoding must preserve custom messageId exactly');
-
-  // Test 3: Literal WG_1250 style ID also encodes cleanly without protobuf failure
-  const literalId = 'WG_1250';
-  const literalMsg = baileys.generateWAMessageFromContent(
-    '919876543210@s.whatsapp.net',
-    { conversation: 'Test literal ID' },
-    { messageId: literalId }
-  );
-  assert.strictEqual(literalMsg.key.id, literalId);
-  const literalEncoded = baileys.proto.WebMessageInfo.encode(literalMsg).finish();
-  const literalDecoded = baileys.proto.WebMessageInfo.decode(literalEncoded);
-  assert.strictEqual(literalDecoded.key.id, literalId);
+  await queue.sendQueuedMessage({ id: 91, user_id: 1, recipient: '15550001111', body: 'hi', payload: '{}' });
+  assert.deepEqual(sentOpts, [{ messageId: idA }]);
+  assert.ok(queries.some((q) => q.sql.includes('UPDATE message_queue SET provider_message_id = ?') && q.params[0] === idA));
 });
 
-// ============================================================================
-// PART 2: Deterministic Message ID Generation
-// ============================================================================
+test('Safeguard 5: cleanupExpiredLeases marks in-flight jobs as uncertain with 15s reconciliation delay', async () => {
+  const queries = [];
+  const db = {
+    async execute(sql) {
+      queries.push(sql.replace(/\s+/g, ' ').trim());
+      return [{ affectedRows: 1 }];
+    }
+  };
+  await cleanupExpiredLeasesWithDeps({ db, logger: { warn() {} } });
+  assert.ok(queries.some((q) => q.includes('Worker lease expired while in-flight; marked as uncertain for reconciliation.') && q.includes('INTERVAL 15 SECOND')));
+});
 
-test('Safeguard 1: Deterministic ID generates identical ID across multiple worker crashes/restarts', () => {
-  function generateDeterministicMessageId(queueId, format = 'web') {
-    if (!queueId) return '3EB0DEFAULT';
-    if (format === 'literal') return `WG_${queueId}`;
-    const hash = crypto.createHash('sha256').update(`WG_${queueId}`).digest('hex').toUpperCase();
-    return '3EB0' + hash.substring(0, 18);
+test('Safeguard 6: Pre-flight check prevents redundant transmission of reconciled messages', async () => {
+  for (const reconciledStatus of ['sent', 'delivered', 'read']) {
+    let sendCalls = 0;
+    const db = {
+      async execute(sql) {
+        const q = sql.replace(/\s+/g, ' ').trim();
+        if (q.includes('SELECT sleeping')) return [[{ sleeping: 0, auto_sleep_enabled: 0 }]];
+        if (q.includes('SELECT status, provider_message_id, delivered_at, read_at')) {
+          return [[{ status: reconciledStatus, provider_message_id: '3EB0RECONCILED', delivered_at: null, read_at: null }]];
+        }
+        return [[{ status: reconciledStatus }]];
+      }
+    };
+    const queue = createOutboundQueue({
+      db,
+      logger: { info() {}, warn() {}, error() {} },
+      workerId: 'w-safeguard-6',
+      sessions: new Map(),
+      activeUserRunners: new Map(),
+      getSession: (uid) => ({ userId: uid, state: 'connected', activeOperations: 0 }),
+      updateSessionRecord: async () => {},
+      startSession: async (uid) => ({
+        userId: uid,
+        state: 'connected',
+        sock: { sendMessage: async () => { sendCalls++; return { key: { id: 'x' } }; } }
+      }),
+      destroySocket: () => {},
+      resolveJidToPhone: async (_u, r) => r,
+      normalizeRecipient: (v) => ({ jid: `${v}@s.whatsapp.net`, normalizedTo: v, isGroup: false, isLid: false }),
+      isRecipientSuppressedInDb: async () => false,
+      verifyRecipientLookup: async () => ({ exists: true }),
+      generateDeterministicMessageId,
+      storeBaileysMessage: async () => {},
+      sendWebhook: async () => {},
+      safelyCleanupAttachment: async () => {},
+      cleanupExpiredLeases: async () => {},
+      claimNextMessage: async () => null,
+      sendDelayMs: 0,
+    });
+
+    await queue.sendQueuedMessage({ id: 92, user_id: 1, recipient: '15550001111', body: 'hi', payload: '{}' });
+    assert.equal(sendCalls, 0, `Status ${reconciledStatus} must skip redundant sock.sendMessage`);
   }
-
-  const queueId = 1250;
-
-  // Simulate 5 separate worker process executions/restarts
-  const run1 = generateDeterministicMessageId(queueId);
-  const run2 = generateDeterministicMessageId(queueId);
-  const run3 = generateDeterministicMessageId(queueId);
-  const run4 = generateDeterministicMessageId(queueId);
-  const run5 = generateDeterministicMessageId(queueId);
-
-  assert.strictEqual(run1, run2, 'Run 2 must match Run 1');
-  assert.strictEqual(run2, run3, 'Run 3 must match Run 2');
-  assert.strictEqual(run3, run4, 'Run 4 must match Run 3');
-  assert.strictEqual(run4, run5, 'Run 5 must match Run 4');
-
-  // Check WhatsApp Web compliance (3EB0 prefix + 18 hex chars = 22 total length)
-  assert.strictEqual(run1.startsWith('3EB0'), true, 'ID must use official WhatsApp Web 3EB0 signature');
-  assert.strictEqual(run1.length, 22, 'ID length must be exactly 22 characters');
-  assert.match(run1, /^3EB0[0-9A-F]{18}$/, 'ID must be valid uppercase hexadecimal');
-
-  // Distinct queue messages produce distinct IDs
-  const otherId = generateDeterministicMessageId(1251);
-  assert.notStrictEqual(run1, otherId, 'Different queue IDs must never collide');
 });
 
-// ============================================================================
-// PART 3: Codebase Contract Tests
-// ============================================================================
+test('Safeguard 3 & 4: Retry reuses existing provider_message_id without overwriting DB column', async () => {
+  const queries = [];
+  const sentOpts = [];
+  const db = {
+    async execute(sql, params = []) {
+      const q = sql.replace(/\s+/g, ' ').trim();
+      queries.push({ sql: q, params });
+      if (q.includes('SELECT sleeping')) return [[{ sleeping: 0, auto_sleep_enabled: 0 }]];
+      if (q.includes('SELECT status, provider_message_id, delivered_at, read_at')) {
+        return [[{ status: 'processing', provider_message_id: '3EB0EXISTING99' }]];
+      }
+      return [[{ status: 'processing' }]];
+    }
+  };
+  const queue = createOutboundQueue({
+    db,
+    logger: { info() {}, warn() {}, error() {} },
+    workerId: 'w-safeguard-3',
+    sessions: new Map(),
+    activeUserRunners: new Map(),
+    getSession: (uid) => ({ userId: uid, state: 'connected', activeOperations: 0 }),
+    updateSessionRecord: async () => {},
+    startSession: async (uid) => ({
+      userId: uid,
+      state: 'connected',
+      sock: { sendMessage: async (_j, _m, opts) => { sentOpts.push(opts); return { key: { id: opts.messageId } }; } }
+    }),
+    destroySocket: () => {},
+    resolveJidToPhone: async (_u, r) => r,
+    normalizeRecipient: (v) => ({ jid: `${v}@s.whatsapp.net`, normalizedTo: v, isGroup: false, isLid: false }),
+    isRecipientSuppressedInDb: async () => false,
+    verifyRecipientLookup: async () => ({ exists: true }),
+    generateDeterministicMessageId,
+    storeBaileysMessage: async () => {},
+    sendWebhook: async () => {},
+    safelyCleanupAttachment: async () => {},
+    cleanupExpiredLeases: async () => {},
+    claimNextMessage: async () => null,
+    sendDelayMs: 0,
+  });
 
-test('Safeguard 2: Worker persists deterministic ID before calling Baileys sendMessage', () => {
-  assert.match(
-    workerSource,
-    /function generateDeterministicMessageId\(queueId\)/,
-    'Worker must define generateDeterministicMessageId helper'
-  );
-  assert.match(
-    workerSource,
-    /clientMessageId = generateDeterministicMessageId\(message\.id\);/,
-    'Worker must derive deterministic ID from message.id'
-  );
-  assert.match(
-    workerSource,
-    /UPDATE message_queue SET provider_message_id = \? WHERE id = \? AND provider_message_id IS NULL/,
-    'Worker must persist provider_message_id before network transmission'
-  );
-  assert.match(
-    workerSource,
-    /sendMessage\(recipient\.jid,\s*outgoingMessage,\s*\{\s*messageId:\s*clientMessageId\s*\}\)/,
-    'Worker must pass deterministic messageId to Baileys'
-  );
+  await queue.sendQueuedMessage({ id: 93, user_id: 1, recipient: '15550001111', body: 'hi', payload: '{}', provider_message_id: '3EB0EXISTING99' });
+  assert.deepEqual(sentOpts, [{ messageId: '3EB0EXISTING99' }]);
+  assert.equal(queries.some((q) => q.sql.includes('UPDATE message_queue SET provider_message_id = ?')), false);
 });
 
-test('Safeguard 5: Lease expiration marks in-flight jobs as uncertain with reconciliation delay', () => {
-  assert.match(
-    workerSource,
-    /Worker lease expired while in-flight; marked as uncertain for reconciliation\./,
-    'cleanupExpiredLeases must mark in-flight jobs with assigned provider_message_id as uncertain'
-  );
-  assert.match(
-    workerSource,
-    /available_at = DATE_ADD\(NOW\(\),\s*INTERVAL 15 SECOND\)/,
-    'cleanupExpiredLeases must allow a 15-second reconciliation window before retrying in-flight jobs'
-  );
+test('Safeguard 5b: cleanupExpiredLeases logs warning when expired jobs without provider_message_id are returned to retry queue', async () => {
+  const warnings = [];
+  const db = {
+    async execute(sql) {
+      if (sql.includes('provider_message_id IS NULL')) return [{ affectedRows: 2 }];
+      return [{ affectedRows: 0 }];
+    }
+  };
+  await cleanupExpiredLeasesWithDeps({ db, logger: { warn(obj, msg) { warnings.push({ obj, msg }); } } });
+  assert.equal(warnings.length, 1);
+  assert.equal(warnings[0].obj.count, 2);
 });
-
-test('Safeguard 6: Pre-flight check prevents redundant transmission of reconciled messages', () => {
-  assert.match(
-    workerSource,
-    /\['sent',\s*'delivered',\s*'read'\]\.includes\(currentQueueStatus\[0\]\.status\)/,
-    'sendQueuedMessage must verify if message reached sent/delivered/read status before sending'
-  );
-  assert.match(
-    workerSource,
-    /skipping redundant resend/,
-    'sendQueuedMessage must log and skip resending if message was already confirmed'
-  );
-});
-
-// ============================================================================
-// PART 4: End-to-End Worker Crash & Application Recovery Simulation
-// ============================================================================
 
 test('Simulation: Crash after dispatch is safely reconciled without duplicate delivery', async () => {
-  // Scenario:
-  // 1. Worker picks up job 1250
-  // 2. Assigns deterministic ID 3EB0...
-  // 3. Persists to DB
-  // 4. Dispatches to WhatsApp (WhatsApp receives it!)
-  // 5. Worker crashes abruptly before recording success in DB (lease becomes expired)
-  // 6. cleanupExpiredLeases() runs on reboot, flags message as uncertain with 15s window
-  // 7. Baileys connects, receives async delivery receipt from WhatsApp, and promotes status to 'delivered'
-  // 8. Queue runner wakes up, checks DB, sees 'delivered', and skips resending!
+  const deterministicId = generateDeterministicMessageId(1250);
+  let networkSends = 0;
+  let simulateCrashAfterSend = true;
+  const row = {
+    id: 1250,
+    user_id: 1,
+    recipient: '15550001111',
+    normalized_recipient: '15550001111',
+    body: 'Hello world',
+    payload: '{}',
+    status: 'processing',
+    locked_by: 'w-crash',
+    provider_message_id: null,
+    error_message: null,
+    delivered_at: null,
+    read_at: null,
+  };
 
   const db = {
-    message_queue: {
-      id: 1250,
-      user_id: 1,
-      status: 'processing',
-      provider_message_id: null,
-      locked_at: new Date(Date.now() - 6 * 60 * 1000), // locked 6 mins ago (lease expired)
-      attempts: 1,
-      max_attempts: 3
+    async execute(sql, params = []) {
+      const q = sql.replace(/\s+/g, ' ').trim();
+      if (q.includes('SELECT sleeping')) return [[{ sleeping: 0, auto_sleep_enabled: 0 }]];
+      if (q.includes('SELECT status, provider_message_id, delivered_at, read_at FROM message_queue')) {
+        return [[{ status: row.status, provider_message_id: row.provider_message_id, delivered_at: row.delivered_at, read_at: row.read_at }]];
+      }
+      if (q.startsWith('UPDATE message_queue SET provider_message_id = ?')) {
+        if (!row.provider_message_id) row.provider_message_id = params[0];
+        return [{ affectedRows: 1 }];
+      }
+      if (q.includes('provider_message_id IS NOT NULL') && q.includes('INTERVAL 15 SECOND')) {
+        row.status = 'queued';
+        row.locked_by = null;
+        row.error_message = 'Worker lease expired while in-flight; marked as uncertain for reconciliation.';
+        return [{ affectedRows: 1 }];
+      }
+      if (q.startsWith('SELECT id, user_id, recipient, normalized_recipient, status, delivered_at, read_at FROM message_queue')) {
+        if (params[0] === row.provider_message_id && params[1] === row.user_id) return [[row]];
+        return [[]];
+      }
+      if (q.startsWith("UPDATE message_queue SET status = 'delivered'")) {
+        row.status = 'delivered';
+        row.delivered_at = '2026-12-16 00:00:00';
+        return [{ affectedRows: 1 }];
+      }
+      return [{ affectedRows: 0 }];
     }
   };
 
-  // Step 2 & 3: Assign and persist deterministic ID
-  const deterministicId = '3EB0' + crypto.createHash('sha256').update('WG_1250').digest('hex').toUpperCase().substring(0, 18);
-  db.message_queue.provider_message_id = deterministicId;
+  const queue = createOutboundQueue({
+    db,
+    logger: { info() {}, warn() {}, error() {} },
+    workerId: 'w-crash',
+    sessions: new Map(),
+    activeUserRunners: new Map(),
+    getSession: (uid) => ({ userId: uid, state: 'connected', activeOperations: 0 }),
+    updateSessionRecord: async () => {},
+    startSession: async (uid) => ({
+      userId: uid,
+      state: 'connected',
+      sock: {
+        sendMessage: async (_j, _m, opts) => {
+          networkSends++;
+          if (simulateCrashAfterSend) {
+            throw new Error('SIMULATED_WORKER_CRASH');
+          }
+          return { key: { id: opts.messageId } };
+        }
+      }
+    }),
+    destroySocket: () => {},
+    resolveJidToPhone: async (_u, r) => r,
+    normalizeRecipient: (v) => ({ jid: `${v}@s.whatsapp.net`, normalizedTo: v, isGroup: false, isLid: false }),
+    isRecipientSuppressedInDb: async () => false,
+    verifyRecipientLookup: async () => ({ exists: true }),
+    generateDeterministicMessageId,
+    storeBaileysMessage: async () => {},
+    sendWebhook: async () => {},
+    safelyCleanupAttachment: async () => {},
+    cleanupExpiredLeases: async () => {},
+    claimNextMessage: async () => null,
+    sendDelayMs: 0,
+  });
 
-  // Step 4: Dispatched to WhatsApp network
-  let networkSendsCount = 1;
+  // Step 1: Dispatch sends over the wire, then worker crashes before markMessageSent
+  await assert.rejects(() => queue.sendQueuedMessage({ ...row }), /SIMULATED_WORKER_CRASH/);
+  assert.equal(networkSends, 1);
+  assert.equal(row.provider_message_id, deterministicId);
+  assert.equal(row.status, 'processing');
 
-  // Step 5: Worker crashes. Database row is still 'processing' with provider_message_id set.
-  assert.strictEqual(db.message_queue.status, 'processing');
-  assert.strictEqual(db.message_queue.provider_message_id, deterministicId);
+  // Step 2: Reboot runs cleanupExpiredLeases -> marks uncertain with 15s window
+  await cleanupExpiredLeasesWithDeps({ db, logger: { warn() {} } });
+  assert.equal(row.status, 'queued');
+  assert.ok(row.error_message.includes('uncertain for reconciliation'));
 
-  // Step 6: Worker reboots. cleanupExpiredLeases() executes.
-  if (db.message_queue.status === 'processing' && db.message_queue.provider_message_id) {
-    db.message_queue.status = 'queued';
-    db.message_queue.error_message = 'Worker lease expired while in-flight; marked as uncertain for reconciliation.';
-    db.message_queue.available_at = Date.now() + 15000;
-  }
+  // Step 3: Async receipt arrives via Baileys -> handleMessageStatusUpdate reconciles status to 'delivered'
+  const { handleMessageStatusUpdate } = createInboundHandlers({
+    db,
+    logger: { info() {}, warn() {}, error() {} },
+    enqueueWebhookEvent: async () => {},
+    storeBaileysMessage: async () => {},
+    resolveJidToPhone: async (_u, r) => r,
+    triggerUserQueue: () => {},
+    chatbotReplyTracker: new Map(),
+    providerFallbackTracker: { shouldSend: () => false },
+  });
+  await handleMessageStatusUpdate(1, deterministicId, 'delivered', 1700000000);
+  assert.equal(row.status, 'delivered');
 
-  assert.strictEqual(db.message_queue.status, 'queued');
-  assert.strictEqual(db.message_queue.error_message.includes('uncertain for reconciliation'), true);
-
-  // Step 7: Baileys reconnects and handles incoming delivery receipt for deterministicId
-  function onIncomingWhatsAppReceipt(receiptMessageId) {
-    if (db.message_queue.provider_message_id === receiptMessageId) {
-      db.message_queue.status = 'delivered';
-      db.message_queue.delivered_at = new Date();
-    }
-  }
-
-  onIncomingWhatsAppReceipt(deterministicId);
-  assert.strictEqual(db.message_queue.status, 'delivered', 'Database updated to delivered via async receipt');
-
-  // Step 8: Queue runner runs sendQueuedMessage after the 15-second window
-  function sendQueuedMessage(job) {
-    // Pre-flight check
-    if (['sent', 'delivered', 'read'].includes(job.status)) {
-      return { skipped: true, reason: 'Already resolved via async reconciliation' };
-    }
-    networkSendsCount++;
-    return { skipped: false };
-  }
-
-  const result = sendQueuedMessage(db.message_queue);
-  assert.strictEqual(result.skipped, true);
-  assert.strictEqual(networkSendsCount, 1, 'Exactly one message was sent; zero duplicates occurred despite worker crash!');
+  // Step 4: Reclaimed job enters sendQueuedMessage -> Safeguard 6 skips resend -> zero duplicate deliveries
+  simulateCrashAfterSend = false;
+  await queue.sendQueuedMessage({ ...row });
+  assert.equal(networkSends, 1, 'Exactly one message was sent; zero duplicates occurred despite worker crash');
 });

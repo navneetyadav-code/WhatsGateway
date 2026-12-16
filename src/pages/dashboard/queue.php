@@ -42,7 +42,7 @@
             <table class="w-full table-fixed text-left border-collapse">
                 <thead>
                     <tr class="bg-slate-50 text-[10px] font-semibold text-slate-500 uppercase tracking-wider border-b border-slate-200">
-                        <th class="px-4 py-2.5 w-14">S.No</th>
+                        <th class="px-4 py-2.5 w-24">Message ID</th>
                         <th class="px-4 py-2.5 w-36">Recipient</th>
                         <th class="px-4 py-2.5 w-28">Status</th>
                         <th class="px-4 py-2.5">Message</th>
@@ -87,7 +87,7 @@
                             ];
                         ?>
                         <tr id="queueRow-<?= (int) $message['id'] ?>" class="queue-row hover:bg-slate-50/70 transition-colors" data-status="<?= e($message['status']) ?>" data-search="<?= e(strtolower($recipientText . ' ' . ($message['body'] ?? ''))) ?>">
-                            <td class="px-4 py-2.5 text-xs font-mono text-slate-500 tabular-nums"><?= (($queuePage - 1) * $queuePerPage) + $idx + 1 ?></td>
+                            <td class="px-4 py-2.5 text-xs font-mono text-slate-500 tabular-nums">#<?= (int) $message['id'] ?></td>
                             <td class="px-4 py-2.5 text-xs font-mono font-medium text-slate-900 tabular-nums truncate"><?= e($recipientText) ?></td>
                             <td class="queue-status-cell px-4 py-2.5">
                                 <span class="px-2 py-0.5 text-[10px] font-semibold rounded border inline-flex items-center gap-1.5 <?= $sc ?>">

@@ -5,6 +5,9 @@
  * and enforces server-side mode+role verification for owner queue pacing bypass.
  */
 
+import { BOT_SUPERIOR_PRIORITY } from './queue-priority.mjs';
+import { cleanupPendingActions } from './pending-actions.mjs';
+
 export async function lookupCallerRole(db, userId, senderPhone) {
   const cleanPhone = String(senderPhone || '').replace(/\D/g, '');
   const last10 = cleanPhone.length >= 10 ? cleanPhone.slice(-10) : null;
@@ -37,14 +40,33 @@ export async function loadInboundAiContext({
 
   const pendingActionPromise = (async () => {
     try {
+      await cleanupPendingActions(db, userId, conversationId);
       const [actionRows] = await db.execute(
-        `SELECT id, action_code, tool_slug, tool_arguments, preview_summary, status
+        `SELECT id, action_code, tool_slug, tool_arguments, preview_summary, status, created_at
          FROM ai_pending_actions
          WHERE user_id = ? AND conversation_id = ? AND status = 'pending' AND expires_at > NOW()
          ORDER BY id DESC LIMIT 1`,
         [userId, conversationId]
       );
-      return (actionRows && actionRows.length > 0) ? actionRows[0] : null;
+      if (!actionRows || actionRows.length === 0) return null;
+      const row = { ...actionRows[0], has_intervening_turn: false };
+      if (row.created_at) {
+        try {
+          const [msgRows] = await db.execute(
+            `SELECT id FROM chat_messages
+             WHERE conversation_id = ? AND sender_type = 'bot'
+               AND created_at > DATE_ADD(?, INTERVAL 3 SECOND)
+             LIMIT 1`,
+            [conversationId, row.created_at]
+          );
+          if (msgRows && msgRows.length > 0) {
+            row.has_intervening_turn = true;
+          }
+        } catch {
+          // non-fatal on mock DBs
+        }
+      }
+      return row;
     } catch (actionErr) {
       console.warn('[Server] Failed to query pending actions:', actionErr.message);
       return null;
@@ -97,12 +119,13 @@ export function strictAdminPhoneMatch(configured, incoming) {
 
 /**
  * Server-side guard for skipping SEND_DELAY_MS pacing.
- * Only priority-10 AI assistant replies to the verified owner in Personal mode may skip pacing.
+ * Only BOT_SUPERIOR_PRIORITY (100, or legacy 10) AI assistant replies to the verified owner in Personal mode may skip pacing.
  * Never trusts caller-supplied priority or payload claims alone.
  */
 export async function shouldSkipQueuePacing(db, message, payload, normalizedRecipient, isAdminPhoneMatchFn = strictAdminPhoneMatch) {
   if (!db || !message) return false;
-  if (Number(message.priority) !== 10) return false;
+  const prio = Number(message.priority);
+  if (prio !== BOT_SUPERIOR_PRIORITY && prio !== 10) return false;
   if (message.api_key_id !== null && message.api_key_id !== undefined) return false;
   if (!payload || payload.source !== 'ai_assistant') return false;
   if (payload.campaign_id || payload.humanize) return false;

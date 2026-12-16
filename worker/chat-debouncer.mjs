@@ -8,6 +8,12 @@
  * and double-reply anomalies.
  */
 
+export function isFastPathPendingReply(text) {
+  const clean = String(text || '').trim().toLowerCase().replace(/[.!?]+$/g, '').trim();
+  if (!clean || clean.length > 24) return false;
+  return /^(?:yes|y|yep|yeah|no|n|nope|ok|okay|cancel|confirm|send|haan|ha|han|nahi|nhi|nahin|rehne do|bhej do|kar do|theek hai|thik hai)$/.test(clean);
+}
+
 export class MessageDebouncer {
   /**
    * @param {Object} options
@@ -19,6 +25,8 @@ export class MessageDebouncer {
     this.maxWaitMs = maxWaitMs;
     /** @type {Map<string, { timer: NodeJS.Timeout, hardTimer: NodeJS.Timeout, items: Array<any>, firstAt: number, onFlush: Function }>} */
     this.buffers = new Map();
+    /** @type {Map<string, Promise<any>>} */
+    this.inFlightLocks = new Map();
   }
 
   /**
@@ -92,6 +100,13 @@ export class MessageDebouncer {
         hardTimer: null
       };
 
+      // Flaw 25: Yes/Cancel fast-path flushes immediately without waiting for debounce timer
+      if (options?.fastPath !== false && isFastPathPendingReply(text)) {
+        this.buffers.set(key, entry);
+        this.flush(key);
+        return;
+      }
+
       entry.timer = setTimeout(() => this.flush(key), effectiveDebounceMs);
       entry.hardTimer = setTimeout(() => this.flush(key), effectiveMaxWaitMs);
       this.buffers.set(key, entry);
@@ -123,20 +138,27 @@ export class MessageDebouncer {
     // Primary representative message (use the latest for timestamp and metadata)
     const primary = items[items.length - 1];
 
-    try {
-      const res = entry.onFlush({
-        consolidatedText,
-        itemCount: items.length,
-        items,
-        primaryItem: primary
-      });
-      if (res && typeof res.catch === 'function') {
-        res.catch((err) => console.error(`[MessageDebouncer] Error in onFlush for ${key}:`, err));
+    // Flaw 25: Per-conversation lock ensures parallel flushes execute strictly in order
+    const prevLock = this.inFlightLocks.get(key) || Promise.resolve();
+    const runTask = prevLock.catch(() => {}).then(async () => {
+      try {
+        return await entry.onFlush({
+          consolidatedText,
+          itemCount: items.length,
+          items,
+          primaryItem: primary
+        });
+      } catch (err) {
+        console.error(`[MessageDebouncer] Error in onFlush for ${key}:`, err);
       }
-      return res;
-    } catch (err) {
-      console.error(`[MessageDebouncer] Error in onFlush for ${key}:`, err);
-    }
+    });
+    const tracked = runTask.finally(() => {
+      if (this.inFlightLocks.get(key) === tracked) {
+        this.inFlightLocks.delete(key);
+      }
+    });
+    this.inFlightLocks.set(key, tracked);
+    return tracked;
   }
 
   /**

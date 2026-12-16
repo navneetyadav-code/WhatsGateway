@@ -98,6 +98,12 @@ $adminCategory = [
             'pages' => ['audit'],
             'icon' => 'audit',
         ],
+        [
+            'label' => 'Bot Activity',
+            'page' => 'bot-activity',
+            'pages' => ['bot-activity'],
+            'icon' => 'activity',
+        ],
     ],
 ];
 
@@ -124,6 +130,12 @@ if ($isPersonalMode) {
                     'label' => 'AI & Email',
                     'page' => 'ai-credentials',
                     'pages' => ['ai-credentials', 'ai-keys'],
+                    'icon' => 'plug',
+                ],
+                [
+                    'label' => 'Connectors',
+                    'page' => 'connectors',
+                    'pages' => ['connectors'],
                     'icon' => 'plug',
                 ],
                 [
@@ -195,6 +207,12 @@ if ($isPersonalMode) {
                     'label' => 'AI & Email',
                     'page' => 'ai-credentials',
                     'pages' => ['ai-credentials', 'ai-keys'],
+                    'icon' => 'plug',
+                ],
+                [
+                    'label' => 'Connectors',
+                    'page' => 'connectors',
+                    'pages' => ['connectors'],
                     'icon' => 'plug',
                 ],
                 [
@@ -380,6 +398,9 @@ $iconPaths = [
     'audit' =>
         '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
          <path d="M14 2v6h6M8 13h8m-8 4h8"/>',
+
+    'activity' =>
+        '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
 
     'chevron' =>
         '<path d="m9 18 6-6-6-6"/>',
