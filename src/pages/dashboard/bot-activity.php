@@ -112,7 +112,7 @@ $activityPageUrl = static function (int $p) use ($activityStatusFilter, $activit
                                 : ($durationMs !== null && $durationMs >= 5000 ? 'text-amber-600 font-semibold' : 'text-slate-600');
                         ?>
                         <tr class="hover:bg-slate-50/60 transition-colors">
-                            <td class="px-5 py-3 text-xs font-mono text-slate-500 tabular-nums whitespace-nowrap"><?= e((string) ($log['created_at'] ?? '')) ?></td>
+                            <td class="px-5 py-3 text-xs font-mono text-slate-500 tabular-nums whitespace-nowrap"><?= e(format_user_time($log['created_at'] ?? '')) ?></td>
                             <td class="px-5 py-3">
                                 <span class="px-2 py-0.5 text-[10px] font-semibold rounded border inline-flex items-center <?= ($log['event_type'] ?? '') === 'tool_call' ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-100 text-slate-700 border-slate-200' ?>">
                                     <?= e($activityEventLabels[$log['event_type']] ?? (string) $log['event_type']) ?>

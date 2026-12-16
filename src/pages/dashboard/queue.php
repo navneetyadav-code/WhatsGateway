@@ -46,6 +46,7 @@
                         <th class="px-4 py-2.5 w-36">Recipient</th>
                         <th class="px-4 py-2.5 w-28">Status</th>
                         <th class="px-4 py-2.5">Message</th>
+                        <th class="px-4 py-2.5 w-44">Timestamp</th>
                         <th class="px-4 py-2.5 w-24 text-right">Actions</th>
                     </tr>
                 </thead>
@@ -83,7 +84,7 @@
                                 'message_type' => (string) ($message['message_type'] ?? 'text'),
                                 'body' => (string) ($message['body'] ?? ''),
                                 'error_message' => (string) ($message['error_message'] ?? ''),
-                                'created_at' => (string) ($message['created_at'] ?? ''),
+                                'created_at' => format_user_time($message['created_at'] ?? ''),
                             ];
                         ?>
                         <tr id="queueRow-<?= (int) $message['id'] ?>" class="queue-row hover:bg-slate-50/70 transition-colors" data-status="<?= e($message['status']) ?>" data-search="<?= e(strtolower($recipientText . ' ' . ($message['body'] ?? ''))) ?>">
@@ -98,6 +99,7 @@
                             <td class="px-4 py-2.5 text-xs text-slate-600">
                                 <div class="truncate" title="<?= e($message['body']) ?>"><?= e($message['body']) ?></div>
                             </td>
+                            <td class="px-4 py-2.5 text-xs font-mono text-slate-500 tabular-nums whitespace-nowrap"><?= e(format_user_time($message['created_at'] ?? '')) ?></td>
                             <td class="px-4 py-2.5 text-right">
                                 <button type="button" class="queue-view-btn inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer" data-item='<?= e(json_encode($modalItem, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP)) ?>' onclick="openQueueDetailModal(JSON.parse(this.dataset.item))">
                                     <i data-lucide="eye" class="w-3 h-3 text-slate-500"></i>
@@ -107,13 +109,13 @@
                         </tr>
                     <?php endforeach; ?>
                     <?php if (!$queueMessages): ?>
-                        <tr class="whitespace-normal"><td colspan="5" class="px-5 py-10 text-center text-xs text-slate-500">
+                        <tr class="whitespace-normal"><td colspan="6" class="px-5 py-10 text-center text-xs text-slate-500">
                             <p class="font-semibold text-slate-700">No messages in queue</p>
                             <p class="text-[11px] text-slate-400 mt-1">Sent and queued messages will appear here.</p>
                         </td></tr>
                     <?php endif; ?>
                     <tr id="noQueueFilterRow" class="hidden whitespace-normal">
-                        <td colspan="5" class="px-5 py-8 text-center text-xs text-slate-500">No messages match your filter.</td>
+                        <td colspan="6" class="px-5 py-8 text-center text-xs text-slate-500">No messages match your filter.</td>
                     </tr>
                 </tbody>
             </table>

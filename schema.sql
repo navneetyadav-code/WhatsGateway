@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS `users` (
   `api_key_hash` char(64) DEFAULT NULL,
   `api_key_prefix` varchar(32) DEFAULT NULL,
   `api_secret_hash` varchar(255) DEFAULT NULL,
+  `timezone` varchar(64) NOT NULL DEFAULT 'Asia/Kolkata',
+  `timezone_set` tinyint(1) NOT NULL DEFAULT 0,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),

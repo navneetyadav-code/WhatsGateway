@@ -103,7 +103,7 @@
                                 <span class="font-mono text-[11px] text-slate-600 bg-slate-50 border border-slate-200/60 px-1.5 py-0.5 rounded shadow-subtle tabular-nums"><?= e($log['ip_address']) ?></span>
                             </td>
                             <td class="px-5 py-3 text-right text-slate-500 text-[12px] font-mono tabular-nums group-hover:text-slate-800 transition-colors">
-                                <?= e(date('M j, Y H:i:s', strtotime($log['created_at']))) ?>
+                                <?= e(format_user_time($log['created_at'])) ?>
                             </td>
                         </tr>
                     <?php endforeach; ?>

@@ -118,7 +118,7 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
                     </span>
                 <?php elseif ($jStatus === 'completed'): ?>
                     <span class="font-semibold text-emerald-700 dark:text-emerald-300">
-                        Done (<?= $jProc ?>/<?= $jTotal ?>)<?= $jTime !== '' ? ' • ' . htmlspecialchars($jTime, ENT_QUOTES, 'UTF-8') . ' UTC' : '' ?>
+                        Done (<?= $jProc ?>/<?= $jTotal ?>)<?= $jTime !== '' ? ' • ' . htmlspecialchars(format_user_time($jTime), ENT_QUOTES, 'UTF-8') : '' ?>
                     </span>
                 <?php else: ?>
                     <span class="font-semibold text-rose-700 dark:text-rose-300">

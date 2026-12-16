@@ -63,6 +63,42 @@ declare(strict_types=1);
     <!-- ==================================================================== -->
     <?php if ($activeTab === 'session'): ?>
     <div class="space-y-5">
+        <!-- Timezone Card (worldwide) -->
+        <section class="bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden">
+            <div class="px-4 py-3.5 border-b border-slate-100 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 bg-slate-50/50">
+                <div>
+                    <h2 class="text-[13px] font-bold text-slate-900 tracking-tight">Timezone</h2>
+                    <p class="text-[11px] text-slate-500 mt-0.5">All timestamps (audit logs, queue, activity) are shown in your timezone. Data is stored in UTC.</p>
+                </div>
+                <span class="self-start sm:self-auto px-2 py-0.5 text-[10px] font-semibold rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200">Active: <?= e($userTimezone ?? 'Asia/Kolkata') ?></span>
+            </div>
+            <form method="post" action="<?= e(base_url('index.php?page=settings-timezone')) ?>" class="p-4 sm:p-5 space-y-3">
+                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label for="tzSearch" class="block text-xs font-semibold text-slate-700 mb-1">Search</label>
+                        <input id="tzSearch" type="search" placeholder="Search city or region, e.g. London, New York, Tokyo" class="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white">
+                    </div>
+                    <div>
+                        <label for="tzSelect" class="block text-xs font-semibold text-slate-700 mb-1">Your timezone</label>
+                        <select id="tzSelect" name="timezone" data-saved="<?= e($userTimezone ?? 'Asia/Kolkata') ?>" class="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white">
+                        <?php foreach (Timezone::groupedOptions() as $region => $options): ?>
+                            <optgroup label="<?= e($region) ?>">
+                            <?php foreach ($options as $opt): ?>
+                                <option value="<?= e($opt['id']) ?>" <?= ($userTimezone ?? 'Asia/Kolkata') === $opt['id'] ? 'selected' : '' ?>><?= e($opt['label']) ?></option>
+                            <?php endforeach; ?>
+                            </optgroup>
+                        <?php endforeach; ?>
+                        </select>
+                    </div>
+                </div>
+                <p id="tzDetected" class="text-[11px] text-slate-400"></p>
+                <div class="pt-1 flex justify-end border-t border-slate-100">
+                    <button type="submit" class="px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-subtle transition-colors cursor-pointer">Save Timezone</button>
+                </div>
+            </form>
+        </section>
+
         <!-- Workspace Mode Selection Card -->
         <section class="bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden">
             <div class="px-4 py-3.5 border-b border-slate-100 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 bg-slate-50/50">
@@ -352,5 +388,33 @@ function toggleElement(id) {
             }
         });
     });
+})();
+
+// Timezone: browser detect pre-select + search filter
+(function(){
+  var sel=document.getElementById('tzSelect'); if(!sel) return;
+  try{
+    var detected=Intl.DateTimeFormat().resolvedOptions().timeZone;
+    var note=document.getElementById('tzDetected');
+    if(detected && sel.querySelector('option[value="'+detected+'"]')){
+      if(note) note.textContent='Detected from your browser: '+detected;
+      if(sel.dataset.saved==='Asia/Kolkata' && detected!=='Asia/Kolkata' && !localStorage.getItem('wg_tz_chosen')){
+        sel.value=detected;
+      }
+    }
+    sel.form.addEventListener('submit',function(){ try{localStorage.setItem('wg_tz_chosen','1');}catch(e){} });
+  }catch(e){}
+  var search=document.getElementById('tzSearch');
+  if(search){ search.addEventListener('input',function(){
+    var q=search.value.toLowerCase();
+    sel.querySelectorAll('optgroup').forEach(function(g){
+      var any=false;
+      g.querySelectorAll('option').forEach(function(o){
+        var show=o.textContent.toLowerCase().indexOf(q)>-1;
+        o.hidden=!show; if(show) any=true;
+      });
+      g.hidden=!any;
+    });
+  });}
 })();
 </script>

@@ -5,6 +5,7 @@ declare(strict_types=1);
 $config = require dirname(__DIR__) . '/config/app.php';
 
 require_once __DIR__ . '/lib/Database.php';
+require_once __DIR__ . '/lib/Timezone.php';
 require_once __DIR__ . '/lib/Support.php';
 require_once __DIR__ . '/lib/Crypto.php';
 require_once __DIR__ . '/lib/DatabaseSessionHandler.php';

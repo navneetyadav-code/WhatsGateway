@@ -699,5 +699,28 @@ $isSupportMode = $ctx['isSupportMode'];
         <?= $content ?>
     </main>
 <?php endif; ?>
+<?php
+try {
+    $tzUser = function_exists('current_user') ? current_user() : null;
+    if ($tzUser && empty($tzUser['timezone_set'])) {
+        ensure_user_timezone_column();
+        $tzUser = current_user();
+    }
+} catch (Throwable) { $tzUser = null; }
+if (!empty($tzUser) && empty($tzUser['timezone_set'])):
+?>
+<script>
+(function(){
+  try{
+    var tz=Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if(!tz) return;
+    var body=new URLSearchParams({timezone:tz, csrf_token:document.querySelector('meta[name="csrf-token"]').content});
+    fetch('<?= e(base_url('index.php?page=settings-timezone-auto')) ?>',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','X-Requested-With':'XMLHttpRequest'},body:body,credentials:'same-origin'})
+      .then(function(r){ if(r.ok && !sessionStorage.getItem('wg_tz_reloaded')){ sessionStorage.setItem('wg_tz_reloaded','1'); location.reload(); } })
+      .catch(function(){});
+  }catch(e){}
+})();
+</script>
+<?php endif; ?>
 </body>
 </html>

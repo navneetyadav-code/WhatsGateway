@@ -328,7 +328,7 @@
                                 <?= e(mb_substr($message['body'] ?? '', 0, 48)) ?><?= mb_strlen($message['body'] ?? '') > 48 ? '...' : '' ?>
                             </td>
                             <td class="px-3.5 sm:px-5 py-2.5 text-right text-slate-400 font-mono text-[11px] tabular-nums group-hover:text-slate-600 transition-colors">
-                                <?= e(substr((string) $message['created_at'], 11, 8)) ?>
+                                <?= e(format_user_time($message['created_at'], 'H:i:s T')) ?>
                             </td>
                         </tr>
                     <?php endforeach; ?>

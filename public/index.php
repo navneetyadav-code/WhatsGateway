@@ -1556,6 +1556,32 @@ if ($page === 'settings-storage-driver' && $_SERVER['REQUEST_METHOD'] === 'POST'
     redirect_to('index.php?page=settings');
 }
 
+if ($page === 'settings-timezone' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $user = require_auth();
+    verify_csrf();
+    $tz = trim((string) ($_POST['timezone'] ?? 'Asia/Kolkata'));
+    if (!Timezone::isValid($tz)) {
+        $tz = 'Asia/Kolkata';
+    }
+    $pdo = Database::pdo();
+    ensure_user_timezone_column($pdo);
+    Timezone::save((int) $user['id'], $tz);
+    flash('success', "Timezone updated to {$tz}. All timestamps now show in your local time.");
+    redirect_to('index.php?page=settings');
+}
+
+if ($page === 'settings-timezone-auto' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $user = require_auth();
+    verify_csrf();
+    $tz = trim((string) ($_POST['timezone'] ?? ''));
+    $pdo = Database::pdo();
+    ensure_user_timezone_column($pdo);
+    if (empty($user['timezone_set'])) {
+        Timezone::save((int) $user['id'], $tz, onlyIfUnset: true);
+    }
+    json_response(['ok' => true, 'timezone' => user_timezone($user)]);
+}
+
 if ($page === 'settings-workspace-mode' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();

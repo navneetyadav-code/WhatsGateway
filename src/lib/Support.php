@@ -1518,3 +1518,7 @@ function parse_api_media_payload(array $data, array $files = []): ?array
     return null;
 }
 
+// ---- Per-user timezone: thin wrappers over the reusable Timezone class ----
+function ensure_user_timezone_column(?PDO $pdo = null): void { Timezone::ensureColumns($pdo); }
+function user_timezone(?array $user = null): string { return Timezone::userTimezone($user); }
+function format_user_time($value, string $format = 'M j, Y H:i:s T', ?array $user = null): string { return Timezone::format($value, $format, $user); }
