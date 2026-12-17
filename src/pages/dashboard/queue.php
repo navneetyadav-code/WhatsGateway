@@ -46,14 +46,14 @@
     <!-- Queue Table -->
     <section class="bg-white rounded-lg border border-slate-200 overflow-hidden">
         <div class="overflow-x-auto">
-            <table class="w-full min-w-[720px] table-fixed text-left border-collapse">
+            <table class="w-full min-w-[840px] table-fixed text-left border-collapse">
                 <thead>
                     <tr class="bg-slate-50 text-meta font-semibold text-slate-500 uppercase tracking-wider border-b border-slate-200">
                         <th class="px-4 py-2.5 w-24">Message ID</th>
                         <th class="px-4 py-2.5 w-36">Recipient</th>
                         <th class="px-4 py-2.5 w-28">Status</th>
                         <th class="px-4 py-2.5">Message</th>
-                        <th class="px-4 py-2.5 w-44">Timestamp</th>
+                        <th class="px-4 py-2.5 w-56">Timestamp</th>
                         <th class="px-4 py-2.5 w-24 text-right">Actions</th>
                     </tr>
                 </thead>
