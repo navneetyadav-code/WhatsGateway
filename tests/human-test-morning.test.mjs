@@ -516,3 +516,16 @@ test('php and worker share one prompt template source and new users are seeded',
   assert.ok(inbound.includes('defaultPersonalSystemPrompt'));
   assert.ok(inbound.includes('defaultPersonalInternalPrompt'));
 });
+
+test('personal sidebar labels: Groups, Assistant, Memory & Instructions; support unchanged', () => {
+  const sidebar = readFileSync(new URL('../src/pages/components/sidebar.php', import.meta.url), 'utf8');
+  assert.ok(sidebar.includes("$personalWhatsappCategory['items'][0]['label'] = 'Groups';"));
+  assert.ok(sidebar.includes("'label' => 'Assistant',"));
+  assert.ok(sidebar.includes("'label' => 'Memory & Instructions',"));
+  // support/api shared labels remain
+  assert.ok(sidebar.includes("'label' => 'WhatsApp Groups',"));
+  assert.ok(sidebar.includes("'label' => 'Memory & Training',"));
+  for (const label of ['Overview','Connect WhatsApp','New Message','API Keys','Contacts','Message Queue','Webhooks','AI & Email','Connectors','Custom Tools','Tools Store','Keyword Replies','Settings','Audit Logs','Bot Activity']) {
+    assert.ok(sidebar.includes(`'label' => '${label}'`), label);
+  }
+});

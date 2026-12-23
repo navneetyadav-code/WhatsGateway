@@ -108,20 +108,22 @@ $adminCategory = [
 ];
 
 if ($isPersonalMode) {
+    $personalWhatsappCategory = $whatsappCategory;
+    $personalWhatsappCategory['items'][0]['label'] = 'Groups';
     $navigation = [
         'workspace' => [
             'title' => 'Workspace',
             'type' => 'direct',
             'items' => $workspaceDirectItems,
         ],
-        'whatsapp' => $whatsappCategory,
+        'whatsapp' => $personalWhatsappCategory,
         'personal_assistant' => [
             'title' => 'Personal Assistant',
             'type' => 'group',
             'icon' => 'bot',
             'items' => [
                 [
-                    'label' => 'Personal Assistant',
+                    'label' => 'Assistant',
                     'page' => 'personal-assistant',
                     'pages' => ['chatbot', 'ai-agent', 'support-bot', 'personal-assistant'],
                     'icon' => 'bot',
@@ -151,7 +153,7 @@ if ($isPersonalMode) {
                     'icon' => 'store',
                 ],
                 [
-                    'label' => 'Memory & Training',
+                    'label' => 'Memory & Instructions',
                     'page' => 'memory',
                     'pages' => ['memory', 'training'],
                     'icon' => 'memory',
