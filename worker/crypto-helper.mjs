@@ -171,61 +171,10 @@ export function decryptExecutionConfigSecrets(config) {
     }
     copy.headers = decHeaders;
   }
-  for (const field of ['auth_token', 'api_key', 'bearer_token', 'secret', 'auth_header', 'raw_header']) {
+  for (const field of ['auth_token', 'api_key', 'bearer_token', 'secret']) {
     if (typeof copy[field] === 'string' && copy[field] !== '') {
       copy[field] = decryptCredential(copy[field]);
     }
   }
   return copy;
-}
-
-function isMaskedSecretValue(value) {
-  const trimmed = String(value ?? '').trim();
-  return trimmed === '' || trimmed === '__REDACTED__' || /^\*+$/.test(trimmed) || trimmed.startsWith('••••');
-}
-
-/**
- * Build outbound auth headers from explicit execution_config auth fields
- * (auth_type: bearer | x_api_key | api_key | raw | none). Mirrors
- * execution_config_auth_headers() in src/lib/Crypto.php. Masked values
- * are skipped, never sent.
- */
-export function executionConfigAuthHeaders(config) {
-  if (!config || typeof config !== 'object') return {};
-  let type = String(config.auth_type ?? '').trim().toLowerCase();
-  let token = '';
-  for (const field of ['auth_token', 'bearer_token', 'api_key', 'secret']) {
-    const candidate = String(config[field] ?? '').trim();
-    if (candidate !== '' && !isMaskedSecretValue(candidate)) {
-      token = candidate;
-      if (type === '') type = field === 'api_key' ? 'x_api_key' : 'bearer';
-      break;
-    }
-  }
-  let rawHeader = '';
-  for (const field of ['auth_header', 'raw_header']) {
-    const candidate = String(config[field] ?? '').trim();
-    if (candidate !== '' && !isMaskedSecretValue(candidate)) {
-      rawHeader = candidate;
-      if (type === '') type = 'raw';
-      break;
-    }
-  }
-  if (type === '' || type === 'none') return {};
-  if (type === 'bearer') {
-    const value = token || rawHeader;
-    if (!value) return {};
-    return { Authorization: /^bearer\s+/i.test(value) ? value : `Bearer ${value}` };
-  }
-  if (type === 'x_api_key' || type === 'api_key' || type === 'x-api-key') {
-    const value = token || rawHeader;
-    return value ? { 'X-API-Key': value } : {};
-  }
-  if (type === 'raw') {
-    const value = rawHeader || token;
-    if (!value) return {};
-    const match = value.match(/^([!#$%&'*+\-.^_`|~0-9A-Za-z]+)\s*:\s*(.+)$/);
-    return match ? { [match[1].trim()]: match[2].trim() } : { Authorization: value };
-  }
-  return {};
 }
