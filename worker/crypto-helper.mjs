@@ -169,7 +169,8 @@ export function decryptExecutionConfigSecrets(config) {
         decHeaders[name] = decryptCredential(val);
       }
     }
-    copy.headers = decHeaders;
+    // Execution-time repair of already-stored malformed auth headers.
+    copy.headers = normalizeExecutionConfigAuthHeaders(decHeaders);
   }
   for (const field of ['auth_token', 'api_key', 'bearer_token', 'secret', 'auth_header', 'raw_header']) {
     if (typeof copy[field] === 'string' && copy[field] !== '') {
@@ -180,8 +181,64 @@ export function decryptExecutionConfigSecrets(config) {
 }
 
 function isMaskedSecretValue(value) {
-  const trimmed = String(value ?? '').trim();
+  let trimmed = String(value ?? '').trim();
+  // "Bearer ********" / "Authorization: Bearer ********" are masks too.
+  let prefix;
+  while ((prefix = trimmed.match(/^(?:authorization|proxy-authorization|x-api-key|api-key)\s*:\s*/i))
+    || (prefix = trimmed.match(/^bearer\s+/i))) {
+    trimmed = trimmed.slice(prefix[0].length).trim();
+  }
   return trimmed === '' || trimmed === '__REDACTED__' || /^\*+$/.test(trimmed) || trimmed.startsWith('••••');
+}
+
+/**
+ * Normalise an auth header name/value pair. Mirrors
+ * normalize_auth_header_pair() in src/lib/Crypto.php: strip a leading
+ * header-name prefix pasted into the value ("Authorization: Bearer …"
+ * stored as an Authorization value), route bare wa_live_/wa_test_ keys to
+ * X-API-Key, keep "Bearer wa_live_…" as Authorization.
+ */
+export function normalizeAuthHeaderPair(name, value) {
+  const canonical = {
+    'authorization': 'Authorization',
+    'proxy-authorization': 'Proxy-Authorization',
+    'x-api-key': 'X-API-Key',
+    'api-key': 'Api-Key'
+  };
+  let headerName = String(name || '').trim();
+  let headerValue = String(value ?? '').trim();
+  let prefix;
+  while ((prefix = headerValue.match(/^(authorization|proxy-authorization|x-api-key|api-key)\s*:\s*/i))) {
+    headerName = canonical[prefix[1].toLowerCase()];
+    headerValue = headerValue.slice(prefix[0].length).trim();
+  }
+  if (headerName.toLowerCase() === 'authorization' && /^wa_(?:live|test)_[A-Za-z0-9]+$/.test(headerValue)) {
+    return ['X-API-Key', headerValue];
+  }
+  if (['x-api-key', 'api-key'].includes(headerName.toLowerCase())
+    && /^bearer\s+wa_(?:live|test)_[A-Za-z0-9]+$/i.test(headerValue)) {
+    return ['Authorization', headerValue];
+  }
+  return [headerName, headerValue];
+}
+
+/** Repair malformed auth headers inside an execution_config headers map. */
+export function normalizeExecutionConfigAuthHeaders(headers) {
+  if (!headers || typeof headers !== 'object' || Array.isArray(headers)) return headers;
+  const authNames = ['authorization', 'proxy-authorization', 'x-api-key', 'api-key'];
+  const out = {};
+  for (const [name, val] of Object.entries(headers)) {
+    if (typeof val !== 'string' || !authNames.includes(name.trim().toLowerCase())) {
+      out[name] = val;
+      continue;
+    }
+    const [normName, normValue] = normalizeAuthHeaderPair(name, val);
+    for (const existingName of Object.keys(out)) {
+      if (existingName.toLowerCase() === normName.toLowerCase()) delete out[existingName];
+    }
+    out[normName] = normValue;
+  }
+  return out;
 }
 
 /**
@@ -213,13 +270,19 @@ export function executionConfigAuthHeaders(config) {
   }
   if (type === '' || type === 'none') return {};
   if (type === 'bearer') {
-    const value = token || rawHeader;
-    if (!value) return {};
+    const rawValue = token || rawHeader;
+    if (!rawValue) return {};
+    const [, value] = normalizeAuthHeaderPair('Authorization', rawValue);
+    if (/^wa_(?:live|test)_[A-Za-z0-9]+$/.test(value) && !token && rawHeader) {
+      return { 'X-API-Key': value };
+    }
     return { Authorization: /^bearer\s+/i.test(value) ? value : `Bearer ${value}` };
   }
   if (type === 'x_api_key' || type === 'api_key' || type === 'x-api-key') {
-    const value = token || rawHeader;
-    return value ? { 'X-API-Key': value } : {};
+    const rawValue = token || rawHeader;
+    if (!rawValue) return {};
+    const [, stripped] = normalizeAuthHeaderPair('X-API-Key', rawValue);
+    return { 'X-API-Key': stripped.replace(/^bearer\s+/i, '') };
   }
   if (type === 'raw') {
     const value = rawHeader || token;

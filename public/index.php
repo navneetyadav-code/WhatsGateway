@@ -870,14 +870,12 @@ if ($page === 'custom-tool-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
-        // Process Authorization / API Key header
+        // Process Authorization / API Key header. Raw entry may paste the
+        // whole line ("Authorization: Bearer wa_live_…"); normalise so the
+        // header name never ends up inside the stored value.
         if (!empty($_POST['rest_auth_header'])) {
-            $authVal = trim((string) $_POST['rest_auth_header']);
-            if (str_starts_with($authVal, 'wa_live_') || str_starts_with($authVal, 'wa_test_')) {
-                $executionConfig['headers']['X-API-Key'] = $authVal;
-            } else {
-                $executionConfig['headers']['Authorization'] = $authVal;
-            }
+            [$authName, $authVal] = normalize_auth_header_pair('Authorization', trim((string) $_POST['rest_auth_header']));
+            $executionConfig['headers'][$authName] = $authVal;
         }
 
         // Process Request Body Template (JSON string or array)
@@ -931,17 +929,24 @@ if ($page === 'custom-tool-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     $existingConfig = null;
+    // Load the stored config for mask preservation. The create flow
+    // (tool_id=0) upserts by slug, so it must look the existing tool up by
+    // slug+agent_mode too — otherwise a masked re-save overwrites and
+    // destroys the stored secret.
     if ($toolId > 0) {
         $existingStmt = $pdo->prepare('SELECT execution_config FROM ai_custom_tools WHERE id = ? AND user_id = ? AND agent_mode = ? LIMIT 1');
         $existingStmt->execute([$toolId, $userId, $agentMode]);
-        $existingRow = $existingStmt->fetch();
-        if ($existingRow && !empty($existingRow['execution_config'])) {
-            $decodedExisting = json_decode((string) $existingRow['execution_config'], true);
-            if (is_array($decodedExisting)) {
-                $existingConfig = $decodedExisting;
-                if (empty($executionConfig['body_template']) && !empty($decodedExisting['body_template'])) {
-                    $executionConfig['body_template'] = $decodedExisting['body_template'];
-                }
+    } else {
+        $existingStmt = $pdo->prepare('SELECT execution_config FROM ai_custom_tools WHERE tool_slug = ? AND user_id = ? AND agent_mode = ? LIMIT 1');
+        $existingStmt->execute([$toolSlug, $userId, $agentMode]);
+    }
+    $existingRow = $existingStmt->fetch();
+    if ($existingRow && !empty($existingRow['execution_config'])) {
+        $decodedExisting = json_decode((string) $existingRow['execution_config'], true);
+        if (is_array($decodedExisting)) {
+            $existingConfig = $decodedExisting;
+            if (empty($executionConfig['body_template']) && !empty($decodedExisting['body_template'])) {
+                $executionConfig['body_template'] = $decodedExisting['body_template'];
             }
         }
     }

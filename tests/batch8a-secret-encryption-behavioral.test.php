@@ -135,4 +135,41 @@ assert_true(str_starts_with($rawFieldConfig['auth_header'], 'enc:v1:'), 'auth_he
 assert_true(mask_execution_config_secrets($rawFieldConfig)['auth_header'] === '********', 'auth_header masked for UI');
 assert_true(decrypt_execution_config_secrets($rawFieldConfig)['auth_header'] === 'Authorization: Bearer field-secret', 'auth_header decrypts for execution');
 
+// 11. Malformed stored auth header ("Authorization: Bearer …" as the value)
+// is normalised on save and repaired at execution time
+$malformedStored = encrypt_execution_config_secrets(['headers' => ['Authorization' => 'Authorization: Bearer wa_live_abc123']]);
+$malformedDecrypted = decrypt_execution_config_secrets($malformedStored);
+assert_true($malformedDecrypted['headers']['Authorization'] === 'Bearer wa_live_abc123', 'Header-name prefix stripped from stored Authorization value');
+assert_true(!isset($malformedDecrypted['headers']['X-API-Key']), 'Bearer wa_live_ stays Authorization, not X-API-Key');
+// Legacy row saved before the fix (plaintext malformed value) repairs on decrypt
+$legacyMalformed = decrypt_execution_config_secrets(['headers' => ['Authorization' => 'Authorization: Bearer wa_live_legacy1']]);
+assert_true($legacyMalformed['headers']['Authorization'] === 'Bearer wa_live_legacy1', 'Legacy malformed Authorization repaired at execution');
+// Bare WhatsGateway key under Authorization routes to X-API-Key
+$bareKey = decrypt_execution_config_secrets(['headers' => ['Authorization' => 'wa_live_barekey123']]);
+assert_true(($bareKey['headers']['X-API-Key'] ?? '') === 'wa_live_barekey123' && !isset($bareKey['headers']['Authorization']), 'Bare wa_live_ routes to X-API-Key');
+// Prefix naming a different header is honoured
+$prefixedKey = decrypt_execution_config_secrets(['headers' => ['Authorization' => 'X-API-Key: wa_live_prefixed1']]);
+assert_true(($prefixedKey['headers']['X-API-Key'] ?? '') === 'wa_live_prefixed1', 'X-API-Key prefix inside Authorization value is honoured');
+// Explicit auth fields with pasted header line do not double up
+assert_true(execution_config_auth_headers(['auth_type' => 'bearer', 'auth_token' => 'Authorization: Bearer tok456']) === ['Authorization' => 'Bearer tok456'], 'Bearer token with header-name prefix normalised');
+assert_true(execution_config_auth_headers(['auth_type' => 'x_api_key', 'auth_token' => 'X-API-Key: key456']) === ['X-API-Key' => 'key456'], 'X-API-Key token with header-name prefix normalised');
+
+// 12. Masks carrying scheme/header prefixes are recognised, restored, never sent
+assert_true(is_masked_secret_value('Bearer ********'), 'Bearer-prefixed mask recognised');
+assert_true(is_masked_secret_value('Authorization: Bearer ********'), 'Header-line mask recognised');
+assert_true(execution_config_has_masked_secrets(['headers' => ['Authorization' => 'Bearer ********']]), 'Bearer-prefixed masked Authorization detected');
+assert_true(execution_config_auth_headers(['auth_type' => 'bearer', 'auth_token' => 'Bearer ********']) === [], 'Bearer-prefixed masked token is never sent');
+$postedBearerMask = ['headers' => ['Authorization' => 'Authorization: Bearer ********']];
+$restoredBearerMask = decrypt_execution_config_secrets(encrypt_execution_config_secrets($postedBearerMask, $storedTool));
+assert_true($restoredBearerMask['headers']['Authorization'] === 'Bearer stored-secret', 'Header-line mask restores stored secret on re-save');
+
+// 13. Leftover enc:v1: ciphertext after decrypt is flagged, never sent
+assert_true(execution_config_has_masked_secrets(['headers' => ['Authorization' => 'enc:v1:not-decryptable']]), 'Undecrypted enc:v1 Authorization flagged');
+assert_true(execution_config_has_masked_secrets(['auth_token' => 'enc:v1:not-decryptable']), 'Undecrypted enc:v1 auth_token flagged');
+
+// 14. Create-flow re-save (tool_id=0, existing loaded by slug) preserves secret
+$existingBySlug = encrypt_execution_config_secrets(['headers' => ['Authorization' => 'Bearer slug-secret']]);
+$createFlowResave = encrypt_execution_config_secrets(['headers' => ['Authorization' => '********']], $existingBySlug);
+assert_true(decrypt_execution_config_secrets($createFlowResave)['headers']['Authorization'] === 'Bearer slug-secret', 'Create-flow masked re-save preserves stored secret');
+
 echo "All Batch 8A secret encryption & masking behavioral tests passed!\n";
