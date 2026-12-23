@@ -226,21 +226,14 @@ function encrypt_execution_config_secrets(array $config, ?array $existingConfig 
 {
     if (!empty($config['headers']) && is_array($config['headers'])) {
         $existingHeaders = is_array($existingConfig['headers'] ?? null) ? $existingConfig['headers'] : [];
-        $existingByLower = [];
-        foreach ($existingHeaders as $eName => $eVal) {
-            if (is_string($eName) && is_scalar($eVal)) {
-                $existingByLower[strtolower(trim($eName))] = (string) $eVal;
-            }
-        }
         foreach ($config['headers'] as $name => $val) {
             if (!is_string($name) || !is_scalar($val) || !is_sensitive_header_name($name)) {
                 continue;
             }
             $strVal = (string) $val;
             if (is_masked_secret_value($strVal)) {
-                $existingVal = $existingByLower[strtolower(trim($name))] ?? '';
-                if ($existingVal !== '') {
-                    $config['headers'][$name] = encrypt_credential_if_plain($existingVal);
+                if (isset($existingHeaders[$name]) && is_scalar($existingHeaders[$name]) && (string) $existingHeaders[$name] !== '') {
+                    $config['headers'][$name] = encrypt_credential_if_plain((string) $existingHeaders[$name]);
                 }
             } else {
                 $config['headers'][$name] = encrypt_credential_if_plain($strVal);
@@ -248,7 +241,7 @@ function encrypt_execution_config_secrets(array $config, ?array $existingConfig 
         }
     }
 
-    foreach (['auth_token', 'api_key', 'bearer_token', 'secret', 'auth_header', 'raw_header'] as $keyField) {
+    foreach (['auth_token', 'api_key', 'bearer_token', 'secret'] as $keyField) {
         if (!isset($config[$keyField]) || !is_scalar($config[$keyField])) {
             continue;
         }
@@ -278,7 +271,7 @@ function decrypt_execution_config_secrets(array $config): array
         }
     }
 
-    foreach (['auth_token', 'api_key', 'bearer_token', 'secret', 'auth_header', 'raw_header'] as $keyField) {
+    foreach (['auth_token', 'api_key', 'bearer_token', 'secret'] as $keyField) {
         if (isset($config[$keyField]) && is_scalar($config[$keyField])) {
             $config[$keyField] = decrypt_credential((string) $config[$keyField]);
         }
@@ -300,101 +293,13 @@ function mask_execution_config_secrets(array $config, string $mask = '********')
         }
     }
 
-    foreach (['auth_token', 'api_key', 'bearer_token', 'secret', 'auth_header', 'raw_header'] as $keyField) {
+    foreach (['auth_token', 'api_key', 'bearer_token', 'secret'] as $keyField) {
         if (isset($config[$keyField]) && is_scalar($config[$keyField]) && trim((string) $config[$keyField]) !== '') {
             $config[$keyField] = $mask;
         }
     }
 
     return $config;
-}
-
-
-/**
- * True when a config still carries masked (******** / __REDACTED__) secret
- * values that were never restored from the stored tool. Such a config must
- * never be executed as-is: the mask would be sent as the credential.
- */
-function execution_config_has_masked_secrets(array $config): bool
-{
-    if (!empty($config['headers']) && is_array($config['headers'])) {
-        foreach ($config['headers'] as $name => $val) {
-            if (is_string($name) && is_scalar($val) && is_sensitive_header_name($name)
-                && trim((string) $val) !== '' && is_masked_secret_value((string) $val)) {
-                return true;
-            }
-        }
-    }
-    foreach (['auth_token', 'api_key', 'bearer_token', 'secret', 'auth_header', 'raw_header'] as $keyField) {
-        if (isset($config[$keyField]) && is_scalar($config[$keyField])
-            && trim((string) $config[$keyField]) !== '' && is_masked_secret_value((string) $config[$keyField])) {
-            return true;
-        }
-    }
-    return false;
-}
-
-/**
- * Build outbound auth headers from explicit execution_config auth fields
- * (auth_type: bearer | x_api_key | api_key | raw | none, plus
- * auth_token / api_key / bearer_token / auth_header / raw_header).
- * The dashboard UI stores auth inside headers.Authorization / X-API-Key,
- * but API/imported tools may carry these fields instead; execution must
- * honour both. Masked values are skipped, never sent.
- *
- * @return array<string,string> header name => value
- */
-function execution_config_auth_headers(array $config): array
-{
-    $type = strtolower(trim((string) ($config['auth_type'] ?? '')));
-    $token = '';
-    foreach (['auth_token', 'bearer_token', 'api_key', 'secret'] as $field) {
-        $candidate = trim((string) ($config[$field] ?? ''));
-        if ($candidate !== '' && !is_masked_secret_value($candidate)) {
-            $token = $candidate;
-            if ($type === '') {
-                $type = $field === 'api_key' ? 'x_api_key' : 'bearer';
-            }
-            break;
-        }
-    }
-    $rawHeader = '';
-    foreach (['auth_header', 'raw_header'] as $field) {
-        $candidate = trim((string) ($config[$field] ?? ''));
-        if ($candidate !== '' && !is_masked_secret_value($candidate)) {
-            $rawHeader = $candidate;
-            if ($type === '') {
-                $type = 'raw';
-            }
-            break;
-        }
-    }
-
-    if ($type === '' || $type === 'none') {
-        return [];
-    }
-    if ($type === 'bearer') {
-        $value = $token !== '' ? $token : $rawHeader;
-        if ($value === '') {
-            return [];
-        }
-        return ['Authorization' => preg_match('/^bearer\s+/i', $value) ? $value : 'Bearer ' . $value];
-    }
-    if ($type === 'x_api_key' || $type === 'api_key' || $type === 'x-api-key') {
-        $value = $token !== '' ? $token : $rawHeader;
-        return $value === '' ? [] : ['X-API-Key' => $value];
-    }
-    if ($type === 'raw') {
-        $value = $rawHeader !== '' ? $rawHeader : $token;
-        if ($value === '') {
-            return [];
-        }
-        if (preg_match('/^([!#$%&\'*+\-.^_`|~0-9A-Za-z]+)\s*:\s*(.+)$/', $value, $m)) {
-            return [trim($m[1]) => trim($m[2])];
-        }
-        return ['Authorization' => $value];
-    }
-    return [];
 }
 
 /**

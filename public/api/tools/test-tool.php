@@ -28,14 +28,6 @@ if ($toolSlug !== '') {
     $stmt = Database::pdo()->prepare('SELECT * FROM ai_custom_tools WHERE user_id = ? AND agent_mode = ? AND tool_slug = ? LIMIT 1');
     $stmt->execute([(int) $user['id'], $agentMode, $toolSlug]);
     $toolRow = $stmt->fetch();
-    if (!$toolRow && !empty($executionConfig)) {
-        // The dashboard tester posts the (masked) config it rendered. If the
-        // tool lives under the other agent mode, still restore its stored
-        // secrets from the owner's own row instead of sending the mask.
-        $fallbackStmt = Database::pdo()->prepare('SELECT * FROM ai_custom_tools WHERE user_id = ? AND tool_slug = ? LIMIT 1');
-        $fallbackStmt->execute([(int) $user['id'], $toolSlug]);
-        $toolRow = $fallbackStmt->fetch() ?: null;
-    }
     if (empty($executionConfig)) {
         if (!$toolRow) {
             json_response(['ok' => false, 'error' => "Tool '{$toolSlug}' was not found in {$agentMode} mode."], 404);
@@ -53,28 +45,6 @@ if (!is_tool_definition_allowed_for_mode($category, $executionConfig, $toolSlug,
 }
 
 $executionConfig = decrypt_execution_config_secrets($executionConfig);
-
-// Never execute with masked secrets: the UI posts ******** placeholders and
-// they must have been restored from the stored tool above. Sending the mask
-// as the credential only produces a confusing 401 from the target API.
-if (execution_config_has_masked_secrets($executionConfig)) {
-    json_response(['ok' => false, 'error' => 'Tool credentials could not be restored for testing. Re-save the tool with its auth token, then test again.'], 422);
-}
-
-// Explicit auth fields (auth_type/auth_token/...) become real headers.
-$authHeaders = execution_config_auth_headers($executionConfig);
-if ($authHeaders !== []) {
-    $mergedHeaders = is_array($executionConfig['headers'] ?? null) ? $executionConfig['headers'] : [];
-    foreach ($authHeaders as $authName => $authValue) {
-        foreach (array_keys($mergedHeaders) as $existingName) {
-            if (is_string($existingName) && strcasecmp($existingName, $authName) === 0) {
-                unset($mergedHeaders[$existingName]);
-            }
-        }
-        $mergedHeaders[$authName] = $authValue;
-    }
-    $executionConfig['headers'] = $mergedHeaders;
-}
 
 $startTime = microtime(true);
 
