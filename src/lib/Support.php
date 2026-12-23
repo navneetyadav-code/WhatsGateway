@@ -115,6 +115,53 @@ function e(?string $value): string
     return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
 }
 
+/**
+ * Installed Baileys engine version label, e.g. "Baileys v7.3.0".
+ * Read from the worker's installed package, falling back to the lockfile
+ * and then package.json; never hardcode a version in the UI.
+ */
+function baileys_version_label(): string
+{
+    static $label = null;
+    if ($label !== null) {
+        return $label;
+    }
+
+    $workerDir = dirname(__DIR__, 2) . '/worker';
+    $version = null;
+
+    $installed = $workerDir . '/node_modules/@whiskeysockets/baileys/package.json';
+    if (is_readable($installed)) {
+        $data = json_decode((string) file_get_contents($installed), true);
+        $version = is_array($data) ? ($data['version'] ?? null) : null;
+    }
+
+    if (!is_string($version) || $version === '') {
+        $lock = $workerDir . '/package-lock.json';
+        if (is_readable($lock)) {
+            $data = json_decode((string) file_get_contents($lock), true);
+            $version = is_array($data)
+                ? ($data['packages']['node_modules/@whiskeysockets/baileys']['version'] ?? null)
+                : null;
+        }
+    }
+
+    if (!is_string($version) || $version === '') {
+        $manifest = $workerDir . '/package.json';
+        if (is_readable($manifest)) {
+            $data = json_decode((string) file_get_contents($manifest), true);
+            $range = is_array($data) ? ($data['dependencies']['@whiskeysockets/baileys'] ?? null) : null;
+            $version = is_string($range) ? ltrim($range, '^~>=< ') : null;
+        }
+    }
+
+    $label = is_string($version) && preg_match('/^\d+\.\d+\.\d+/', $version) === 1
+        ? 'Baileys v' . $version
+        : 'Baileys';
+
+    return $label;
+}
+
 function csrf_token(): string
 {
     if (empty($_SESSION['csrf_token'])) {

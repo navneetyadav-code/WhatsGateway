@@ -57,7 +57,7 @@
             </div>
             
             <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px]">
-                <span class="text-slate-400 font-mono text-[10px]">Baileys v6.6</span>
+                <span class="text-slate-400 font-mono text-[10px]"><?= e(baileys_version_label()) ?></span>
                 <a id="railDeviceLink" href="<?= e(base_url('index.php?page=device')) ?>" class="font-semibold text-emerald-600 hover:text-emerald-700 transition-colors flex items-center gap-0.5">
                     <?= $deviceConnected ? 'Inspect' : 'Pair Now' ?> &rarr;
                 </a>
