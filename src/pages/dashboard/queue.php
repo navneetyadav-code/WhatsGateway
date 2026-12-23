@@ -1,33 +1,40 @@
+    <h1 class="sr-only">Message queue</h1>
     <!-- Single Compact Toolbar (title comes from top navbar) -->
     <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pb-3.5 mb-4 border-b border-slate-200">
         <div class="flex flex-wrap items-center gap-2">
-            <div class="inline-flex items-center p-0.5 bg-white rounded-md border border-slate-200 text-xs font-medium">
-                <button type="button" onclick="setQueueStatusFilter('all', this)" class="queue-filter-btn px-2.5 py-1 rounded bg-slate-900 text-white cursor-pointer">All</button>
-                <button type="button" onclick="setQueueStatusFilter('queued', this)" class="queue-filter-btn px-2.5 py-1 rounded text-slate-600 hover:text-slate-900 cursor-pointer">Queued</button>
-                <button type="button" onclick="setQueueStatusFilter('sent', this)" class="queue-filter-btn px-2.5 py-1 rounded text-slate-600 hover:text-slate-900 cursor-pointer">Sent</button>
-                <button type="button" onclick="setQueueStatusFilter('failed', this)" class="queue-filter-btn px-2.5 py-1 rounded text-slate-600 hover:text-slate-900 cursor-pointer">Failed</button>
+            <div class="inline-flex items-center p-0.5 bg-white rounded-md border border-slate-200 text-xs font-medium" role="group" aria-label="Filter by status">
+                <?php foreach (['all' => 'All', 'queued' => 'Queued', 'sent' => 'Sent', 'failed' => 'Failed'] as $filterKey => $filterLabel): ?>
+                <a href="<?= e(base_url('index.php?page=queue&status=' . $filterKey . ($queueSearch !== '' ? '&q=' . urlencode($queueSearch) : ''))) ?>"
+                   aria-pressed="<?= $queueStatus === $filterKey ? 'true' : 'false' ?>"
+                   class="queue-filter-btn px-2.5 py-1 rounded <?= $queueStatus === $filterKey ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900' ?>"><?= $filterLabel ?></a>
+                <?php endforeach; ?>
             </div>
 
-            <div class="flex items-center gap-1.5 text-[11px] font-mono">
+            <div class="flex items-center gap-1.5 text-meta">
                 <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200">
-                    Q: <strong id="liveQueuedCount" class="tabular-nums"><?= $queuedCount ?></strong>
+                    Queued <strong id="liveQueuedCount" class="tabular-nums font-mono"><?= $queuedCount ?></strong>
                 </span>
                 <span class="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200">
-                    P: <strong id="liveProcessingCount" class="tabular-nums"><?= $processingCount ?></strong>
+                    Processing <strong id="liveProcessingCount" class="tabular-nums font-mono"><?= $processingCount ?></strong>
                 </span>
                 <span class="px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200">
-                    F: <strong id="liveQueueFailedCount" class="tabular-nums"><?= $failedCount ?></strong>
+                    Failed <strong id="liveQueueFailedCount" class="tabular-nums font-mono"><?= $failedCount ?></strong>
                 </span>
             </div>
         </div>
 
         <div class="flex items-center gap-2">
-            <div class="relative flex-1 sm:w-56">
-                <span class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
+            <form method="get" action="<?= e(base_url('index.php')) ?>" class="relative flex-1 sm:w-56" role="search">
+                <input type="hidden" name="page" value="queue">
+                <input type="hidden" name="status" value="<?= e($queueStatus) ?>">
+                <span class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-500">
                     <i data-lucide="search" class="w-3.5 h-3.5"></i>
                 </span>
-                <input id="queueSearchInput" type="text" autocomplete="off" data-lpignore="true" oninput="filterQueueRows()" placeholder="Search recipient or text..." class="w-full pl-8 pr-3 py-1.5 text-xs placeholder:text-slate-400 border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900">
-            </div>
+                <input id="queueSearchInput" name="q" type="search" autocomplete="off" data-lpignore="true" value="<?= e($queueSearch) ?>" aria-label="Search recipient or message text" placeholder="Search recipient or text, then Enter" class="w-full pl-8 pr-3 py-1.5 text-xs placeholder:text-slate-500 border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900">
+            </form>
+            <?php if ($queueStatus !== 'all' || $queueSearch !== ''): ?>
+            <a href="<?= e(base_url('index.php?page=queue')) ?>" class="text-xs font-medium text-slate-600 hover:text-slate-900 underline shrink-0">Clear filter</a>
+            <?php endif; ?>
 
             <a href="<?= e(base_url('index.php?page=message')) ?>" class="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md transition-colors inline-flex items-center gap-1.5 shrink-0">
                 <i data-lucide="plus" class="w-3.5 h-3.5"></i>
@@ -39,13 +46,14 @@
     <!-- Queue Table -->
     <section class="bg-white rounded-lg border border-slate-200 overflow-hidden">
         <div class="overflow-x-auto">
-            <table class="w-full table-fixed text-left border-collapse">
+            <table class="w-full min-w-[840px] table-fixed text-left border-collapse">
                 <thead>
-                    <tr class="bg-slate-50 text-[10px] font-semibold text-slate-500 uppercase tracking-wider border-b border-slate-200">
+                    <tr class="bg-slate-50 text-meta font-semibold text-slate-500 uppercase tracking-wider border-b border-slate-200">
                         <th class="px-4 py-2.5 w-24">Message ID</th>
                         <th class="px-4 py-2.5 w-36">Recipient</th>
                         <th class="px-4 py-2.5 w-28">Status</th>
                         <th class="px-4 py-2.5">Message</th>
+                        <th class="px-4 py-2.5 w-56">Timestamp</th>
                         <th class="px-4 py-2.5 w-24 text-right">Actions</th>
                     </tr>
                 </thead>
@@ -57,7 +65,7 @@
                                 'processing' => 'bg-blue-50 text-blue-700 border-blue-200',
                                 'sent' => 'bg-emerald-50 text-emerald-700 border-emerald-200',
                                 'delivered' => 'bg-teal-50 text-teal-700 border-teal-200',
-                                'read' => 'bg-indigo-50 text-indigo-700 border-indigo-200',
+                                'read' => 'bg-slate-50 text-slate-600 border-slate-200',
                                 'failed' => 'bg-rose-50 text-rose-700 border-rose-200',
                                 'cancelled' => 'bg-orange-50 text-orange-700 border-orange-200'
                             ];
@@ -66,7 +74,7 @@
                                 'processing' => 'bg-blue-500',
                                 'sent' => 'bg-emerald-500',
                                 'delivered' => 'bg-teal-500',
-                                'read' => 'bg-indigo-500',
+                                'read' => 'bg-slate-600',
                                 'failed' => 'bg-rose-500',
                                 'cancelled' => 'bg-orange-500'
                             ];
@@ -83,14 +91,14 @@
                                 'message_type' => (string) ($message['message_type'] ?? 'text'),
                                 'body' => (string) ($message['body'] ?? ''),
                                 'error_message' => (string) ($message['error_message'] ?? ''),
-                                'created_at' => (string) ($message['created_at'] ?? ''),
+                                'created_at' => format_user_time($message['created_at'] ?? ''),
                             ];
                         ?>
                         <tr id="queueRow-<?= (int) $message['id'] ?>" class="queue-row hover:bg-slate-50/70 transition-colors" data-status="<?= e($message['status']) ?>" data-search="<?= e(strtolower($recipientText . ' ' . ($message['body'] ?? ''))) ?>">
                             <td class="px-4 py-2.5 text-xs font-mono text-slate-500 tabular-nums">#<?= (int) $message['id'] ?></td>
                             <td class="px-4 py-2.5 text-xs font-mono font-medium text-slate-900 tabular-nums truncate"><?= e($recipientText) ?></td>
                             <td class="queue-status-cell px-4 py-2.5">
-                                <span class="px-2 py-0.5 text-[10px] font-semibold rounded border inline-flex items-center gap-1.5 <?= $sc ?>">
+                                <span class="px-2 py-0.5 text-meta font-semibold rounded border inline-flex items-center gap-1.5 <?= $sc ?>">
                                     <span class="w-1.5 h-1.5 rounded-full <?= $dc ?>"></span>
                                     <?= e(ucfirst($message['status'])) ?>
                                 </span>
@@ -98,8 +106,9 @@
                             <td class="px-4 py-2.5 text-xs text-slate-600">
                                 <div class="truncate" title="<?= e($message['body']) ?>"><?= e($message['body']) ?></div>
                             </td>
+                            <td class="px-4 py-2.5 text-xs font-mono text-slate-500 tabular-nums whitespace-nowrap"><?= e(format_user_time($message['created_at'] ?? '')) ?></td>
                             <td class="px-4 py-2.5 text-right">
-                                <button type="button" class="queue-view-btn inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer" data-item='<?= e(json_encode($modalItem, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP)) ?>' onclick="openQueueDetailModal(JSON.parse(this.dataset.item))">
+                                <button type="button" class="queue-view-btn inline-flex items-center gap-1 px-2.5 py-1 text-meta font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer" data-item='<?= e(json_encode($modalItem, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP)) ?>' onclick="openQueueDetailModal(JSON.parse(this.dataset.item))">
                                     <i data-lucide="eye" class="w-3 h-3 text-slate-500"></i>
                                     <span>View</span>
                                 </button>
@@ -107,13 +116,18 @@
                         </tr>
                     <?php endforeach; ?>
                     <?php if (!$queueMessages): ?>
-                        <tr class="whitespace-normal"><td colspan="5" class="px-5 py-10 text-center text-xs text-slate-500">
-                            <p class="font-semibold text-slate-700">No messages in queue</p>
-                            <p class="text-[11px] text-slate-400 mt-1">Sent and queued messages will appear here.</p>
+                        <tr class="whitespace-normal"><td colspan="6" class="px-5 py-10 text-center text-xs text-slate-500">
+                            <?php if ($queueStatus !== 'all' || $queueSearch !== ''): ?>
+                            <p class="font-semibold text-slate-700">No messages match this filter</p>
+                            <p class="text-meta text-slate-500 mt-1">Try a different status or search, or <a class="underline font-medium" href="<?= e(base_url('index.php?page=queue')) ?>">clear the filter</a>.</p>
+                            <?php else: ?>
+                            <p class="font-semibold text-slate-700">Queue is empty</p>
+                            <p class="text-meta text-slate-500 mt-1">Messages you send will show up here. <a class="underline font-medium" href="<?= e(base_url('index.php?page=message')) ?>">Send your first message</a>.</p>
+                            <?php endif; ?>
                         </td></tr>
                     <?php endif; ?>
                     <tr id="noQueueFilterRow" class="hidden whitespace-normal">
-                        <td colspan="5" class="px-5 py-8 text-center text-xs text-slate-500">No messages match your filter.</td>
+                        <td colspan="6" class="px-5 py-8 text-center text-xs text-slate-500">No messages match your filter.</td>
                     </tr>
                 </tbody>
             </table>
@@ -126,18 +140,19 @@
                 Showing <strong class="text-slate-900 font-mono tabular-nums"><?= (($queuePage - 1) * $queuePerPage) + 1 ?></strong>–<strong class="text-slate-900 font-mono tabular-nums"><?= min($totalQueueMessages, $queuePage * $queuePerPage) ?></strong> of <strong class="text-slate-900 font-mono tabular-nums"><?= $totalQueueMessages ?></strong>
             </div>
             <div class="flex items-center gap-1.5">
+                <?php $queueFilterQuery = '&status=' . urlencode($queueStatus) . ($queueSearch !== '' ? '&q=' . urlencode($queueSearch) : ''); ?>
                 <?php if ($queuePage > 1): ?>
-                    <a href="<?= e(base_url('index.php?page=queue&p=' . ($queuePage - 1))) ?>" class="px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors">Prev</a>
+                    <a href="<?= e(base_url('index.php?page=queue&p=' . ($queuePage - 1) . $queueFilterQuery)) ?>" class="px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors">Previous</a>
                 <?php else: ?>
-                    <button disabled class="px-2.5 py-1 text-xs font-medium text-slate-400 bg-slate-100 border border-slate-200 rounded-md cursor-not-allowed">Prev</button>
+                    <button disabled class="px-2.5 py-1 text-xs font-medium text-slate-500 bg-slate-100 border border-slate-200 rounded-md cursor-not-allowed">Previous</button>
                 <?php endif; ?>
 
                 <span class="px-2 text-xs font-medium text-slate-700 font-mono tabular-nums"><?= $queuePage ?> / <?= $totalPages ?></span>
 
                 <?php if ($queuePage < $totalPages): ?>
-                    <a href="<?= e(base_url('index.php?page=queue&p=' . ($queuePage + 1))) ?>" class="px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors">Next</a>
+                    <a href="<?= e(base_url('index.php?page=queue&p=' . ($queuePage + 1) . $queueFilterQuery)) ?>" class="px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors">Next</a>
                 <?php else: ?>
-                    <button disabled class="px-2.5 py-1 text-xs font-medium text-slate-400 bg-slate-100 border border-slate-200 rounded-md cursor-not-allowed">Next</button>
+                    <button disabled class="px-2.5 py-1 text-xs font-medium text-slate-500 bg-slate-100 border border-slate-200 rounded-md cursor-not-allowed">Next</button>
                 <?php endif; ?>
             </div>
         </div>
@@ -148,31 +163,31 @@
     <div id="queueDetailModal" class="fixed inset-0 z-50 hidden opacity-0 transition-opacity duration-150" role="dialog" aria-modal="true" aria-labelledby="qdModalTitle">
         <div class="fixed inset-0 bg-slate-900/45 backdrop-blur-[1px]" onclick="closeQueueDetailModal()"></div>
         <div class="fixed inset-0 z-10 flex items-center justify-center p-4">
-            <div id="queueDetailPanel" class="w-full max-w-md rounded-xl bg-white border border-slate-200 shadow-2xl overflow-hidden transform scale-95 opacity-0 transition-all duration-150 ease-out">
+            <div id="queueDetailPanel" class="w-full max-w-md rounded-xl bg-white border border-slate-200 shadow-2xl overflow-hidden transform scale-95 opacity-0 transition duration-150 ease-out">
                 <div class="px-5 py-3.5 border-b border-slate-200 flex items-start justify-between gap-3">
                     <div class="min-w-0">
                         <div class="flex items-center gap-2">
                             <h3 id="qdModalTitle" class="text-sm font-semibold text-slate-900 font-mono truncate"></h3>
-                            <span id="qdStatusBadge" class="px-2 py-0.5 rounded text-[10px] font-semibold border shrink-0"></span>
+                            <span id="qdStatusBadge" class="px-2 py-0.5 rounded text-meta font-semibold border shrink-0"></span>
                         </div>
-                        <p class="text-[11px] font-mono text-slate-500 mt-0.5">
+                        <p class="text-meta font-mono text-slate-500 mt-0.5">
                             Queue #<span id="qdId"></span> &middot; Attempts: <span id="qdAttempts" class="text-slate-700"></span> &middot; <span id="qdCreated"></span>
                         </p>
                     </div>
-                    <button type="button" onclick="closeQueueDetailModal()" class="text-slate-400 hover:text-slate-700 p-1 rounded-md hover:bg-slate-100 transition-colors cursor-pointer" aria-label="Close">
+                    <button type="button" onclick="closeQueueDetailModal()" class="text-slate-500 hover:text-slate-700 p-1 rounded-md hover:bg-slate-100 transition-colors cursor-pointer" aria-label="Close">
                         <i data-lucide="x" class="w-4 h-4"></i>
                     </button>
                 </div>
 
                 <div class="p-5 space-y-3 max-h-[60vh] overflow-y-auto">
                     <div>
-                        <span class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Message</span>
+                        <span class="block text-meta font-semibold uppercase tracking-wider text-slate-500 mb-1">Message</span>
                         <div id="qdBody" class="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-800 whitespace-pre-wrap break-words leading-relaxed"></div>
                     </div>
 
                     <div id="qdErrorWrap" class="hidden">
-                        <span class="block text-[10px] font-semibold uppercase tracking-wider text-rose-600 mb-1">Error</span>
-                        <div id="qdError" class="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] font-mono text-rose-700 break-words"></div>
+                        <span class="block text-meta font-semibold uppercase tracking-wider text-rose-600 mb-1">Error</span>
+                        <div id="qdError" class="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-meta font-mono text-rose-700 break-words"></div>
                     </div>
                 </div>
 
@@ -202,32 +217,14 @@
     </div>
 
     <script>
-        let activeQueueStatus = 'all';
-
-        function setQueueStatusFilter(status, btn) {
-            activeQueueStatus = status;
-            document.querySelectorAll('.queue-filter-btn').forEach(b => {
-                b.className = 'queue-filter-btn px-2.5 py-1 rounded text-slate-600 hover:text-slate-900 cursor-pointer';
-            });
-            btn.className = 'queue-filter-btn px-2.5 py-1 rounded bg-slate-900 text-white cursor-pointer';
-            filterQueueRows();
-        }
-
+        // Status filter and search are server-side (URL params), so every
+        // rendered row already matches. This only keeps the empty-filter
+        // row in sync after live polling re-renders the table.
         function filterQueueRows() {
-            const q = (document.getElementById('queueSearchInput')?.value || '').toLowerCase().trim();
             const rows = document.querySelectorAll('.queue-row');
-            let visible = 0;
-
-            rows.forEach(row => {
-                const status = row.dataset.status || '';
-                const text = row.dataset.search || '';
-                const show = (!q || text.includes(q)) && (activeQueueStatus === 'all' || status === activeQueueStatus);
-                row.classList.toggle('hidden', !show);
-                if (show) visible++;
-            });
-
             const emptyFilter = document.getElementById('noQueueFilterRow');
-            if (emptyFilter) emptyFilter.classList.toggle('hidden', !(visible === 0 && rows.length > 0));
+            if (emptyFilter) emptyFilter.classList.add('hidden');
+            rows.forEach(row => row.classList.remove('hidden'));
         }
 
         let activeQueueItem = null;
@@ -266,7 +263,7 @@
                                 ? 'bg-slate-100 text-slate-700 border-slate-200'
                                 : 'bg-orange-50 text-orange-700 border-orange-200';
                             const dot = nextStatus === 'queued' ? 'bg-slate-500' : 'bg-orange-500';
-                            statusCell.innerHTML = `<span class="px-2 py-0.5 text-[10px] font-semibold rounded border inline-flex items-center gap-1.5 ${cls}"><span class="w-1.5 h-1.5 rounded-full ${dot}"></span>${activeQueueItem.status_label}</span>`;
+                            statusCell.innerHTML = `<span class="px-2 py-0.5 text-meta font-semibold rounded border inline-flex items-center gap-1.5 ${cls}"><span class="w-1.5 h-1.5 rounded-full ${dot}"></span>${activeQueueItem.status_label}</span>`;
                         }
                     }
                     const qEl = document.getElementById('liveQueuedCount');
@@ -306,7 +303,7 @@
 
             const badge = document.getElementById('qdStatusBadge');
             badge.textContent = item.status_label || item.status || '';
-            badge.className = 'px-2 py-0.5 rounded text-[10px] font-semibold border shrink-0 ' + (
+            badge.className = 'px-2 py-0.5 rounded text-meta font-semibold border shrink-0 ' + (
                 item.status === 'sent' || item.status === 'delivered' || item.status === 'read'
                     ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                     : (item.status === 'failed'

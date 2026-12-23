@@ -14,7 +14,7 @@ if ($rawOwner === '' || $rawOwner === 'Boss' || $rawOwner === 'the owner') {
     $ownerName = $rawOwner;
 }
 
-$defaultPersonalPersona = "You are the Executive Chief of Staff and Personal AI Assistant to " . $ownerName . ". Proactively manage daily schedules, triage priority communications, coordinate outbound correspondence, and execute connected tools with high precision. Keep briefings concise, structured, and action-oriented.";
+$defaultPersonalPersona = default_personal_system_prompt($ownerName);
 
 $rawPersona = trim((string) ($toolsConfig['personal_system_prompt'] ?? ''));
 // Guard against legacy support prompt contamination:
@@ -27,13 +27,9 @@ if ($rawPersona === '' || str_contains(strtolower($rawPersona), 'customer suppor
     $personalPersona = $rawPersona;
 }
 
-$defaultPersonalInternal = "1. Strict Grounding: State facts ONLY from verified executed tool results. Never invent records, prices, phone numbers, or dates.
-2. Autonomous Tool Execution: Proactively execute your active connected tools whenever requested, strictly conforming to each tool's argument schema.
-3. Multi-Turn Coreference & Parameter Resolution: When instructed to perform an action on previously mentioned content, autonomously extract all required arguments and execute immediately.
-4. Formatting: Crisp, proactive, structured. Use *bold* highlights, clean bullet points, and appropriate emojis.
-5. Silence Feedback: You are a personal assistant, NOT a customer service line. NEVER ask for customer reviews, 5-star ratings, or feedback surveys.";
+$defaultPersonalInternal = default_personal_internal_prompt($ownerName);
 
-$personalInternalPrompt = (string) ($toolsConfig['personal_internal_prompt'] ?? $defaultPersonalInternal);
+$personalInternalPrompt = trim((string) ($toolsConfig['personal_internal_prompt'] ?? '')) !== '' ? (string) $toolsConfig['personal_internal_prompt'] : $defaultPersonalInternal;
 
 if (isset($toolsConfig['screening_policy'])) {
     $screeningPolicy = (string) $toolsConfig['screening_policy'];

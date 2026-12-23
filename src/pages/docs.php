@@ -110,32 +110,32 @@ $memoryEndpoint = public_url('api/memory.php');
         }
     </style>
 </head>
-<body class="min-h-full flex flex-col font-sans bg-white text-slate-800 antialiased selection:bg-brand-500/20 selection:text-brand-900">
+<body id="top" class="min-h-full flex flex-col font-sans bg-white text-slate-800 antialiased selection:bg-brand-500/20 selection:text-brand-900">
 
     <!-- Top Sticky Header -->
-    <header class="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-slate-200 transition-all">
+    <header class="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-slate-200 transition-colors">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-20 flex items-center justify-between">
             
             <!-- Brand & Breadcrumb -->
             <div class="flex items-center gap-3 sm:gap-4">
-                <a href="<?= e(base_url('')) ?>" class="flex items-center gap-3 group focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 rounded-xl p-1 transition-all">
+                <a href="<?= e(base_url('')) ?>" class="flex items-center gap-3 group focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 rounded-xl p-1 transition-colors">
                     <div class="relative flex-shrink-0">
-                        <img src="<?= e(base_url('assets/favicon.png')) ?>" alt="WhatsGateway Logo" class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl object-cover shadow-soft-xs border border-slate-200 group-hover:scale-105 transition-transform duration-200">
+                        <img src="<?= e(base_url('assets/favicon.png')) ?>" alt="WhatsGateway Logo" class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl object-cover shadow-sm border border-slate-200 group-hover:scale-105 transition-transform duration-200">
                         <span class="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-emerald-500 border-2 border-white rounded-full animate-pulse" title="Gateway Online"></span>
                     </div>
                     <div>
                         <div class="flex items-center gap-2">
                             <span class="font-bold text-slate-900 text-base sm:text-lg tracking-tight group-hover:text-brand-600 transition-colors">WhatsGateway</span>
-                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono">Docs</span>
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-meta font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono">Docs</span>
                         </div>
-                        <span class="text-[11px] text-slate-500 font-medium hidden sm:block">Developer REST API & SDK Reference</span>
+                        <span class="text-meta text-slate-500 font-medium hidden sm:block">Developer REST API reference</span>
                     </div>
                 </a>
             </div>
 
             <!-- Header Quick Links & CTAs -->
             <div class="flex items-center gap-3">
-                <a href="https://github.com/navneetyadav-code/WhatsGateway" target="_blank" rel="noopener noreferrer" class="hidden md:inline-flex items-center gap-2 text-xs font-semibold text-slate-700 hover:text-slate-900 bg-slate-50 hover:bg-slate-100 px-3.5 py-2 rounded-xl border border-slate-200 transition-all shadow-soft-xs">
+                <a href="https://github.com/navneetyadav-code/WhatsGateway" target="_blank" rel="noopener noreferrer" class="hidden md:inline-flex items-center gap-2 text-xs font-semibold text-slate-700 hover:text-slate-900 bg-slate-50 hover:bg-slate-100 px-3.5 py-2 rounded-xl border border-slate-200 transition-colors shadow-sm">
                     <svg class="w-4 h-4 text-slate-700" fill="currentColor" viewBox="0 0 24 24"><path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/></svg>
                     <span>GitHub Repo</span>
                 </a>
@@ -145,13 +145,13 @@ $memoryEndpoint = public_url('api/memory.php');
                 </a>
 
                 <?php if ($user): ?>
-                    <a href="<?= e(base_url('dashboard')) ?>" class="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 px-4 py-2 sm:py-2.5 rounded-xl transition-all shadow-soft-sm">
+                    <a href="<?= e(base_url('dashboard')) ?>" class="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 px-4 py-2 sm:py-2.5 rounded-xl transition-colors shadow-soft-sm">
                         <span>Dashboard</span>
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>
                     </a>
                 <?php else: ?>
-                    <a href="<?= e(base_url('register')) ?>" class="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 px-4 py-2 sm:py-2.5 rounded-xl transition-all shadow-soft-sm hover:shadow-soft-md">
-                        <span>Get Started Free</span>
+                    <a href="<?= e(base_url('register')) ?>" class="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 px-4 py-2 sm:py-2.5 rounded-xl transition-colors shadow-soft-sm hover:shadow-soft-md">
+                        <span>Get started</span>
                         <svg class="w-3.5 h-3.5 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
                     </a>
                 <?php endif; ?>
@@ -168,7 +168,7 @@ $memoryEndpoint = public_url('api/memory.php');
     <div class="flex-1 max-w-[88rem] w-full mx-auto px-4 sm:px-6 lg:px-8 flex items-start">
         
         <!-- Mobile Sidebar Backdrop Overlay -->
-        <div id="doc-sidebar-overlay" class="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-40 hidden lg:hidden"></div>
+        <div id="doc-sidebar-overlay" class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-40 hidden lg:hidden"></div>
 
         <!-- Left Navigation Sidebar -->
         <aside id="doc-sidebar" class="fixed inset-y-0 left-0 z-50 w-72 bg-white border-r border-slate-200 transform -translate-x-full lg:translate-x-0 lg:sticky lg:top-16 sm:lg:top-20 lg:w-64 xl:w-72 lg:shrink-0 lg:border-r lg:border-slate-200 transition-transform duration-200 ease-in-out lg:h-[calc(100vh-4rem)] sm:lg:h-[calc(100vh-5rem)] overflow-y-auto doc-sidebar-scroll pt-6 pb-16 px-4 sm:px-6 text-sm">
@@ -183,8 +183,8 @@ $memoryEndpoint = public_url('api/memory.php');
             <!-- Quick Filter Input (Pinned at Top of Sidebar) -->
             <div class="sticky top-0 bg-white pt-1 pb-3 z-10 mb-4 border-b border-slate-100">
                 <div class="relative">
-                <input id="doc-search" type="text" placeholder="Quick filter docs..." class="w-full text-xs px-3 py-2 pl-8 rounded-lg bg-slate-50 border border-slate-200 focus:bg-white focus:outline-none focus:ring-1 focus:ring-brand-500 focus:border-brand-500 placeholder-slate-400">
-                <svg class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+                <input id="doc-search" type="text" placeholder="Search docs" class="w-full text-xs px-3 py-2 pl-8 rounded-lg bg-slate-50 border border-slate-200 focus:bg-white focus:outline-none focus:ring-1 focus:ring-brand-500 focus:border-brand-500 placeholder-slate-400">
+                <svg class="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
                 </div>
             </div>
 
@@ -193,7 +193,7 @@ $memoryEndpoint = public_url('api/memory.php');
                 
                 <!-- Category 1 -->
                 <div>
-                    <h5 class="text-[11px] font-bold uppercase tracking-wider text-slate-400 font-mono mb-2">Getting Started</h5>
+                    <h5 class="text-meta font-bold uppercase tracking-wider text-slate-500 font-mono mb-2">Getting Started</h5>
                     <ul class="space-y-1">
                         <li><a href="#overview" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium">Overview & Purpose</a></li>
                         <li><a href="#architecture" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium">Architecture Flow</a></li>
@@ -205,42 +205,42 @@ $memoryEndpoint = public_url('api/memory.php');
 
                 <!-- Category 2 -->
                 <div>
-                    <h5 class="text-[11px] font-bold uppercase tracking-wider text-slate-400 font-mono mb-2">Messaging API</h5>
+                    <h5 class="text-meta font-bold uppercase tracking-wider text-slate-500 font-mono mb-2">Messaging API</h5>
                     <ul class="space-y-1">
-                        <li><a href="#send-message" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium flex items-center justify-between"><span>Send Message</span><span class="text-[10px] bg-slate-100 text-slate-600 font-mono px-1.5 py-0.5 rounded font-bold">POST</span></a></li>
-                        <li><a href="#meta-cloud-format" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium flex items-center justify-between"><span>Meta Cloud Format</span><span class="text-[10px] bg-emerald-50 text-emerald-700 font-mono px-1.5 py-0.5 rounded font-bold">Drop-In</span></a></li>
+                        <li><a href="#send-message" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium flex items-center justify-between"><span>Send Message</span><span class="text-meta bg-slate-100 text-slate-600 font-mono px-1.5 py-0.5 rounded font-bold">POST</span></a></li>
+                        <li><a href="#meta-cloud-format" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium flex items-center justify-between"><span>Meta Cloud Format</span><span class="text-meta bg-emerald-50 text-emerald-700 font-mono px-1.5 py-0.5 rounded font-bold">Drop-In</span></a></li>
                         <li><a href="#media-uploads" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium">Media & File Uploads</a></li>
                         <li><a href="#ptt-audio" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium">Voice Notes (PTT)</a></li>
-                        <li><a href="#health-check" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium flex items-center justify-between"><span>Gateway Health</span><span class="text-[10px] bg-slate-100 text-slate-600 font-mono px-1.5 py-0.5 rounded font-bold">GET</span></a></li>
+                        <li><a href="#health-check" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium flex items-center justify-between"><span>Gateway Health</span><span class="text-meta bg-slate-100 text-slate-600 font-mono px-1.5 py-0.5 rounded font-bold">GET</span></a></li>
                     </ul>
                 </div>
 
                 <!-- Category 3 -->
                 <div>
-                    <h5 class="text-[11px] font-bold uppercase tracking-wider text-slate-400 font-mono mb-2">Contacts API Suite</h5>
+                    <h5 class="text-meta font-bold uppercase tracking-wider text-slate-500 font-mono mb-2">Contacts API Suite</h5>
                     <ul class="space-y-1">
-                        <li><a href="#contacts-api" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium flex items-center justify-between"><span>Core Contacts API</span><span class="text-[10px] bg-slate-100 text-slate-600 font-mono px-1.5 py-0.5 rounded font-bold">REST</span></a></li>
-                        <li><a href="#contacts-list" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium flex items-center justify-between"><span>List & Search</span><span class="text-[10px] bg-slate-100 text-slate-600 font-mono px-1.5 py-0.5 rounded font-bold">GET</span></a></li>
-                        <li><a href="#contacts-upsert" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium flex items-center justify-between"><span>Upsert Contact</span><span class="text-[10px] bg-emerald-50 text-emerald-700 font-mono px-1.5 py-0.5 rounded font-bold">POST</span></a></li>
-                        <li><a href="#contacts-batch" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium flex items-center justify-between"><span>Batch Import</span><span class="text-[10px] bg-purple-50 text-purple-700 font-mono px-1.5 py-0.5 rounded font-bold">BATCH</span></a></li>
-                        <li><a href="#contacts-delete" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium flex items-center justify-between"><span>Delete Contact</span><span class="text-[10px] bg-rose-50 text-rose-700 font-mono px-1.5 py-0.5 rounded font-bold">DELETE</span></a></li>
+                        <li><a href="#contacts-api" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium flex items-center justify-between"><span>Core Contacts API</span><span class="text-meta bg-slate-100 text-slate-600 font-mono px-1.5 py-0.5 rounded font-bold">REST</span></a></li>
+                        <li><a href="#contacts-list" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium flex items-center justify-between"><span>List & Search</span><span class="text-meta bg-slate-100 text-slate-600 font-mono px-1.5 py-0.5 rounded font-bold">GET</span></a></li>
+                        <li><a href="#contacts-upsert" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium flex items-center justify-between"><span>Upsert Contact</span><span class="text-meta bg-emerald-50 text-emerald-700 font-mono px-1.5 py-0.5 rounded font-bold">POST</span></a></li>
+                        <li><a href="#contacts-batch" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium flex items-center justify-between"><span>Batch Import</span><span class="text-meta bg-slate-50 text-slate-600 font-mono px-1.5 py-0.5 rounded font-bold">BATCH</span></a></li>
+                        <li><a href="#contacts-delete" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium flex items-center justify-between"><span>Delete Contact</span><span class="text-meta bg-rose-50 text-rose-700 font-mono px-1.5 py-0.5 rounded font-bold">DELETE</span></a></li>
                         <li><a href="#contacts-privacy-notice" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium text-emerald-700 font-semibold">Strict PII Guardrail</a></li>
                     </ul>
                 </div>
 
                 <!-- Category 4 -->
                 <div>
-                    <h5 class="text-[11px] font-bold uppercase tracking-wider text-slate-400 font-mono mb-2">Advanced Delivery</h5>
+                    <h5 class="text-meta font-bold uppercase tracking-wider text-slate-500 font-mono mb-2">Advanced Delivery</h5>
                     <ul class="space-y-1">
                         <li><a href="#anti-ban" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium">Anti-Ban & Presence</a></li>
-                        <li><a href="#campaigns" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium">Campaigns & Grouping</a></li>
+                        <li><a href="#send-message" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium">Campaigns & Grouping</a></li>
                         <li><a href="#google-contacts" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium">Google Contacts Sync</a></li>
                     </ul>
                 </div>
 
                 <!-- Category 5 -->
                 <div>
-                    <h5 class="text-[11px] font-bold uppercase tracking-wider text-slate-400 font-mono mb-2">Webhooks</h5>
+                    <h5 class="text-meta font-bold uppercase tracking-wider text-slate-500 font-mono mb-2">Webhooks</h5>
                     <ul class="space-y-1">
                         <li><a href="#webhooks" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium">Webhook Delivery</a></li>
                         <li><a href="#hmac-verification" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium">HMAC-SHA256 Security</a></li>
@@ -250,20 +250,20 @@ $memoryEndpoint = public_url('api/memory.php');
 
                 <!-- Category 6 -->
                 <div>
-                    <h5 class="text-[11px] font-bold uppercase tracking-wider text-slate-400 font-mono mb-2">Code Quickstarts</h5>
+                    <h5 class="text-meta font-bold uppercase tracking-wider text-slate-500 font-mono mb-2">Code Quickstarts</h5>
                     <ul class="space-y-1">
                         <li><a href="#quickstart-curl" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium">cURL Snippet</a></li>
-                        <li><a href="#quickstart-nodejs" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium">Node.js (Fetch)</a></li>
-                        <li><a href="#quickstart-python" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium">Python (Requests)</a></li>
-                        <li><a href="#quickstart-php" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium">PHP (cURL)</a></li>
-                        <li><a href="#quickstart-go" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium">Go (net/http)</a></li>
+                        <li><a href="#quickstart-curl" data-quickstart-lang="nodejs" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium">Node.js (Fetch)</a></li>
+                        <li><a href="#quickstart-curl" data-quickstart-lang="python" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium">Python (Requests)</a></li>
+                        <li><a href="#quickstart-curl" data-quickstart-lang="php" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium">PHP (cURL)</a></li>
+                        <li><a href="#quickstart-curl" data-quickstart-lang="go" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium">Go (net/http)</a></li>
                         <li><a href="#quickstart-cli" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium">Interactive CLI Tool</a></li>
                     </ul>
                 </div>
 
                 <!-- Category 7 -->
                 <div>
-                    <h5 class="text-[11px] font-bold uppercase tracking-wider text-slate-400 font-mono mb-2">Reference</h5>
+                    <h5 class="text-meta font-bold uppercase tracking-wider text-slate-500 font-mono mb-2">Reference</h5>
                     <ul class="space-y-1">
                         <li><a href="#status-codes" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium">HTTP Error Dictionary</a></li>
                         <li><a href="#disclaimers" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium">Compliance & License</a></li>
@@ -277,7 +277,7 @@ $memoryEndpoint = public_url('api/memory.php');
         <main class="flex-1 min-w-0 py-8 lg:py-12 lg:px-8 xl:px-12">
             
             <!-- Breadcrumbs -->
-            <nav class="flex items-center gap-2 text-xs text-slate-400 mb-6 font-mono">
+            <nav class="flex items-center gap-2 text-xs text-slate-500 mb-6 font-mono">
                 <a href="<?= e(base_url('')) ?>" class="hover:text-slate-700">WhatsGateway</a>
                 <span>/</span>
                 <span class="text-slate-700">Developer Documentation</span>
@@ -288,7 +288,7 @@ $memoryEndpoint = public_url('api/memory.php');
                 <div class="flex flex-wrap items-center gap-2 mb-3">
                     <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">REST API v1.0</span>
                     <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-800 border border-blue-200">Single API Key</span>
-                    <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-50 text-purple-800 border border-purple-200">Meta Cloud Drop-In Compatible</span>
+                    <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-50 text-slate-600 border border-slate-200">Meta Cloud Drop-In Compatible</span>
                 </div>
                 <h1 class="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">API Documentation & Integration Guide</h1>
                 <p class="text-base text-slate-600 mt-3 leading-relaxed max-w-3xl">
@@ -381,9 +381,9 @@ $memoryEndpoint = public_url('api/memory.php');
 
                 <div class="space-y-3">
                     <div class="p-4 rounded-xl bg-slate-900 text-slate-200 font-mono text-xs">
-                        <span class="text-slate-400"># Option 1: Dedicated Custom Header (Standard)</span><br>
+                        <span class="text-slate-500"># Option 1: Dedicated Custom Header (Standard)</span><br>
                         <span class="text-emerald-400">X-API-Key:</span> wa_live_3f98c21a48e7...<br><br>
-                        <span class="text-slate-400"># Option 2: Bearer Authorization Header (Meta Cloud API style)</span><br>
+                        <span class="text-slate-500"># Option 2: Bearer Authorization Header (Meta Cloud API style)</span><br>
                         <span class="text-emerald-400">Authorization:</span> Bearer wa_live_3f98c21a48e7...
                     </div>
                 </div>
@@ -447,55 +447,55 @@ $memoryEndpoint = public_url('api/memory.php');
                             <tr>
                                 <td class="p-3.5 font-mono font-bold text-slate-900">to</td>
                                 <td class="p-3.5 font-mono text-slate-500">string</td>
-                                <td class="p-3.5"><span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800">Required</span></td>
+                                <td class="p-3.5"><span class="px-2 py-0.5 rounded text-meta font-bold bg-rose-100 text-rose-800">Required</span></td>
                                 <td class="p-3.5">Recipient's full phone number with country code (e.g., <code class="bg-slate-100 px-1 py-0.5 rounded">919876543210</code>, <code class="bg-slate-100 px-1 py-0.5 rounded">+15551234567</code>). Spaces and special characters are stripped automatically.</td>
                             </tr>
                             <tr>
                                 <td class="p-3.5 font-mono font-bold text-slate-900">message</td>
                                 <td class="p-3.5 font-mono text-slate-500">string</td>
-                                <td class="p-3.5"><span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">Conditional</span></td>
+                                <td class="p-3.5"><span class="px-2 py-0.5 rounded text-meta font-bold bg-amber-100 text-amber-800">Conditional</span></td>
                                 <td class="p-3.5">The message copy or media caption. Optional if a media URL/file is provided. Supports native WhatsApp markdown (<code class="bg-slate-100 px-1 py-0.5 rounded">*bold*</code>, <code class="bg-slate-100 px-1 py-0.5 rounded">_italic_</code>, <code class="bg-slate-100 px-1 py-0.5 rounded">~strike~</code>, <code class="bg-slate-100 px-1 py-0.5 rounded">```mono```</code>).</td>
                             </tr>
                             <tr>
                                 <td class="p-3.5 font-mono font-bold text-slate-900">media_url</td>
                                 <td class="p-3.5 font-mono text-slate-500">string (URL)</td>
-                                <td class="p-3.5"><span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600">Optional</span></td>
+                                <td class="p-3.5"><span class="px-2 py-0.5 rounded text-meta font-bold bg-slate-100 text-slate-600">Optional</span></td>
                                 <td class="p-3.5">Direct public HTTPS link to an image (JPG, PNG, WEBP), document (PDF, DOCX), video (MP4), or audio (MP3, OGG). Downloaded with SSRF protections. Max 20MB.</td>
                             </tr>
                             <tr>
                                 <td class="p-3.5 font-mono font-bold text-slate-900">media_base64</td>
                                 <td class="p-3.5 font-mono text-slate-500">string (Base64)</td>
-                                <td class="p-3.5"><span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600">Optional</span></td>
+                                <td class="p-3.5"><span class="px-2 py-0.5 rounded text-meta font-bold bg-slate-100 text-slate-600">Optional</span></td>
                                 <td class="p-3.5">Direct Base64 data string (e.g., <code class="bg-slate-100 px-1 py-0.5 rounded">data:image/png;base64,...</code>) or raw base64 data.</td>
                             </tr>
                             <tr>
                                 <td class="p-3.5 font-mono font-bold text-slate-900">type</td>
                                 <td class="p-3.5 font-mono text-slate-500">string</td>
-                                <td class="p-3.5"><span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600">Optional</span></td>
+                                <td class="p-3.5"><span class="px-2 py-0.5 rounded text-meta font-bold bg-slate-100 text-slate-600">Optional</span></td>
                                 <td class="p-3.5"><code class="bg-slate-100 px-1 py-0.5 rounded">text</code>, <code class="bg-slate-100 px-1 py-0.5 rounded">image</code>, <code class="bg-slate-100 px-1 py-0.5 rounded">document</code>, <code class="bg-slate-100 px-1 py-0.5 rounded">video</code>, or <code class="bg-slate-100 px-1 py-0.5 rounded">audio</code>. Auto-detected from attachment MIME type if omitted.</td>
                             </tr>
                             <tr>
                                 <td class="p-3.5 font-mono font-bold text-slate-900">filename</td>
                                 <td class="p-3.5 font-mono text-slate-500">string</td>
-                                <td class="p-3.5"><span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600">Optional</span></td>
+                                <td class="p-3.5"><span class="px-2 py-0.5 rounded text-meta font-bold bg-slate-100 text-slate-600">Optional</span></td>
                                 <td class="p-3.5">Custom filename presented to the recipient in WhatsApp for document attachments (e.g., <code class="bg-slate-100 px-1 py-0.5 rounded">Monthly-Invoice-Oct2026.pdf</code>).</td>
                             </tr>
                             <tr>
                                 <td class="p-3.5 font-mono font-bold text-slate-900">humanize</td>
                                 <td class="p-3.5 font-mono text-slate-500">boolean</td>
-                                <td class="p-3.5"><span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600">Optional</span></td>
+                                <td class="p-3.5"><span class="px-2 py-0.5 rounded text-meta font-bold bg-slate-100 text-slate-600">Optional</span></td>
                                 <td class="p-3.5">Defaults to <code class="bg-slate-100 px-1 py-0.5 rounded">true</code>. Adds human typing indicators (<code class="bg-slate-100 px-1 py-0.5 rounded">sendPresenceUpdate('composing')</code>) and paces delivery queue to prevent spam bans.</td>
                             </tr>
                             <tr>
                                 <td class="p-3.5 font-mono font-bold text-slate-900">ptt</td>
                                 <td class="p-3.5 font-mono text-slate-500">boolean</td>
-                                <td class="p-3.5"><span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600">Optional</span></td>
+                                <td class="p-3.5"><span class="px-2 py-0.5 rounded text-meta font-bold bg-slate-100 text-slate-600">Optional</span></td>
                                 <td class="p-3.5">Send audio attachments as a playable voice note (Push-to-Talk waveform) instead of a standard audio file.</td>
                             </tr>
                             <tr>
                                 <td class="p-3.5 font-mono font-bold text-slate-900">campaign_id</td>
                                 <td class="p-3.5 font-mono text-slate-500">integer</td>
-                                <td class="p-3.5"><span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600">Optional</span></td>
+                                <td class="p-3.5"><span class="px-2 py-0.5 rounded text-meta font-bold bg-slate-100 text-slate-600">Optional</span></td>
                                 <td class="p-3.5">Attach the message to an existing marketing or notification campaign for aggregated dashboard metrics.</td>
                             </tr>
                         </tbody>
@@ -507,7 +507,7 @@ $memoryEndpoint = public_url('api/memory.php');
                     <div>
                         <div class="flex items-center justify-between mb-2">
                             <span class="text-xs font-bold text-slate-700">Request Body (JSON)</span>
-                            <button class="copy-btn text-[11px] font-semibold text-emerald-700 hover:text-emerald-800" data-clipboard="req-body-sample">Copy</button>
+                            <button class="copy-btn text-meta font-semibold text-emerald-700 hover:text-emerald-800" data-clipboard="req-body-sample">Copy</button>
                         </div>
                         <pre id="req-body-sample" class="bg-slate-900 text-slate-200 p-4 rounded-xl font-mono text-xs overflow-x-auto shadow-inner leading-relaxed"><code>{
   "to": "919876543210",
@@ -519,7 +519,7 @@ $memoryEndpoint = public_url('api/memory.php');
                     <div>
                         <div class="flex items-center justify-between mb-2">
                             <span class="text-xs font-bold text-slate-700">Response (HTTP 200 OK)</span>
-                            <button class="copy-btn text-[11px] font-semibold text-emerald-700 hover:text-emerald-800" data-clipboard="res-body-sample">Copy</button>
+                            <button class="copy-btn text-meta font-semibold text-emerald-700 hover:text-emerald-800" data-clipboard="res-body-sample">Copy</button>
                         </div>
                         <pre id="res-body-sample" class="bg-slate-900 text-emerald-400 p-4 rounded-xl font-mono text-xs overflow-x-auto shadow-inner leading-relaxed"><code>{
   "ok": true,
@@ -559,7 +559,7 @@ $memoryEndpoint = public_url('api/memory.php');
                 </p>
 
                 <div class="p-4 rounded-xl bg-slate-900 text-slate-200 font-mono text-xs leading-relaxed overflow-x-auto my-4">
-                    <div class="text-slate-400 mb-2"># Meta Cloud API Drop-In Request:</div>
+                    <div class="text-slate-500 mb-2"># Meta Cloud API Drop-In Request:</div>
 <code>curl -X POST "<?= e($metaEndpoint) ?>" \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer YOUR_API_KEY_HERE" \
@@ -623,7 +623,7 @@ $memoryEndpoint = public_url('api/memory.php');
                     <!-- Method 3: Base64 Ingestion -->
                     <div class="border border-slate-200 rounded-xl p-5 bg-white">
                         <h4 class="font-bold text-slate-900 text-sm mb-2 flex items-center gap-2">
-                            <span class="w-2.5 h-2.5 rounded-full bg-purple-500"></span>
+                            <span class="w-2.5 h-2.5 rounded-full bg-slate-600"></span>
                             Method C: In-Memory Base64 Data URI
                         </h4>
                         <p class="text-xs text-slate-600 mb-3">Send dynamically generated charts or receipts directly from memory.</p>
@@ -735,31 +735,31 @@ $memoryEndpoint = public_url('api/memory.php');
                                 <tr>
                                     <td class="p-3 font-mono font-bold text-slate-900">id</td>
                                     <td class="p-3 font-mono text-slate-500">integer</td>
-                                    <td class="p-3 font-mono text-slate-400">none</td>
+                                    <td class="p-3 font-mono text-slate-500">none</td>
                                     <td class="p-3">Optional. When provided, returns the single contact matching this synthetic ID.</td>
                                 </tr>
                                 <tr>
                                     <td class="p-3 font-mono font-bold text-slate-900">search / q</td>
                                     <td class="p-3 font-mono text-slate-500">string</td>
-                                    <td class="p-3 font-mono text-slate-400">none</td>
+                                    <td class="p-3 font-mono text-slate-500">none</td>
                                     <td class="p-3">Substring search across name, phone, or notes. Safely escapes SQL wildcards (% and _) to prevent pattern injection. Max 100 chars.</td>
                                 </tr>
                                 <tr>
                                     <td class="p-3 font-mono font-bold text-slate-900">opt_in</td>
                                     <td class="p-3 font-mono text-slate-500">integer</td>
-                                    <td class="p-3 font-mono text-slate-400">all</td>
+                                    <td class="p-3 font-mono text-slate-500">all</td>
                                     <td class="p-3">Filter by consent: <code class="bg-slate-100 px-1 py-0.5 rounded">1</code> for consented opted-in recipients only; <code class="bg-slate-100 px-1 py-0.5 rounded">0</code> for opted-out.</td>
                                 </tr>
                                 <tr>
                                     <td class="p-3 font-mono font-bold text-slate-900">limit</td>
                                     <td class="p-3 font-mono text-slate-500">integer</td>
-                                    <td class="p-3 font-mono text-slate-400">50</td>
+                                    <td class="p-3 font-mono text-slate-500">50</td>
                                     <td class="p-3">Max records returned per page (bounded between 1 and 250).</td>
                                 </tr>
                                 <tr>
                                     <td class="p-3 font-mono font-bold text-slate-900">offset</td>
                                     <td class="p-3 font-mono text-slate-500">integer</td>
-                                    <td class="p-3 font-mono text-slate-400">0</td>
+                                    <td class="p-3 font-mono text-slate-500">0</td>
                                     <td class="p-3">Pagination record offset.</td>
                                 </tr>
                             </tbody>
@@ -770,7 +770,7 @@ $memoryEndpoint = public_url('api/memory.php');
                         <div>
                             <div class="flex items-center justify-between mb-2">
                                 <span class="text-xs font-bold text-slate-700">cURL Request</span>
-                                <button class="copy-btn text-[11px] font-semibold text-emerald-700 hover:text-emerald-800" data-clipboard="contacts-get-curl">Copy</button>
+                                <button class="copy-btn text-meta font-semibold text-emerald-700 hover:text-emerald-800" data-clipboard="contacts-get-curl">Copy</button>
                             </div>
                             <pre id="contacts-get-curl" class="bg-slate-900 text-slate-200 p-4 rounded-xl font-mono text-xs overflow-x-auto shadow-inner leading-relaxed"><code>curl -X GET "<?= e($contactsEndpoint) ?>?search=Acme&opt_in=1&limit=25" \
   -H "X-API-Key: YOUR_API_KEY_HERE"</code></pre>
@@ -778,7 +778,7 @@ $memoryEndpoint = public_url('api/memory.php');
                         <div>
                             <div class="flex items-center justify-between mb-2">
                                 <span class="text-xs font-bold text-slate-700">Response (HTTP 200 OK)</span>
-                                <button class="copy-btn text-[11px] font-semibold text-emerald-700 hover:text-emerald-800" data-clipboard="contacts-get-res">Copy</button>
+                                <button class="copy-btn text-meta font-semibold text-emerald-700 hover:text-emerald-800" data-clipboard="contacts-get-res">Copy</button>
                             </div>
                             <pre id="contacts-get-res" class="bg-slate-900 text-emerald-400 p-4 rounded-xl font-mono text-xs overflow-x-auto shadow-inner leading-relaxed"><code>{
   "ok": true,
@@ -807,7 +807,7 @@ $memoryEndpoint = public_url('api/memory.php');
                 <!-- SUBSECTION 2: CREATE / UPSERT SINGLE -->
                 <div id="contacts-upsert" class="mb-10">
                     <div class="flex items-center gap-2 mb-2">
-                        <span class="px-2.5 py-1 text-xs font-bold text-white bg-emerald-600 rounded-md font-mono">POST</span>
+                        <span class="px-2.5 py-1 text-xs font-bold text-white bg-emerald-700 rounded-md font-mono">POST</span>
                         <span class="font-mono text-sm font-bold text-slate-900">/api/contacts.php</span>
                     </div>
                     <h3 class="text-xl font-bold text-slate-900 tracking-tight mb-2">Create or Upsert Contact</h3>
@@ -819,7 +819,7 @@ $memoryEndpoint = public_url('api/memory.php');
                         <div>
                             <div class="flex items-center justify-between mb-2">
                                 <span class="text-xs font-bold text-slate-700">Request Body (JSON)</span>
-                                <button class="copy-btn text-[11px] font-semibold text-emerald-700 hover:text-emerald-800" data-clipboard="contacts-single-curl">Copy</button>
+                                <button class="copy-btn text-meta font-semibold text-emerald-700 hover:text-emerald-800" data-clipboard="contacts-single-curl">Copy</button>
                             </div>
                             <pre id="contacts-single-curl" class="bg-slate-900 text-slate-200 p-4 rounded-xl font-mono text-xs overflow-x-auto shadow-inner leading-relaxed"><code>curl -X POST "<?= e($contactsEndpoint) ?>" \
   -H "Content-Type: application/json" \
@@ -834,7 +834,7 @@ $memoryEndpoint = public_url('api/memory.php');
                         <div>
                             <div class="flex items-center justify-between mb-2">
                                 <span class="text-xs font-bold text-slate-700">Response (HTTP 200 OK)</span>
-                                <button class="copy-btn text-[11px] font-semibold text-emerald-700 hover:text-emerald-800" data-clipboard="contacts-single-res">Copy</button>
+                                <button class="copy-btn text-meta font-semibold text-emerald-700 hover:text-emerald-800" data-clipboard="contacts-single-res">Copy</button>
                             </div>
                             <pre id="contacts-single-res" class="bg-slate-900 text-emerald-400 p-4 rounded-xl font-mono text-xs overflow-x-auto shadow-inner leading-relaxed"><code>{
   "ok": true,
@@ -856,7 +856,7 @@ $memoryEndpoint = public_url('api/memory.php');
                 <!-- SUBSECTION 3: DEDICATED BATCH INGESTION -->
                 <div id="contacts-batch" class="mb-10">
                     <div class="flex items-center gap-2 mb-2">
-                        <span class="px-2.5 py-1 text-xs font-bold text-white bg-purple-700 rounded-md font-mono">POST</span>
+                        <span class="px-2.5 py-1 text-xs font-bold text-white bg-slate-600 rounded-md font-mono">POST</span>
                         <span class="font-mono text-sm font-bold text-slate-900">/api/contacts-batch.php</span>
                     </div>
                     <h3 class="text-xl font-bold text-slate-900 tracking-tight mb-2">Dedicated High-Density Batch Ingestion</h3>
@@ -868,7 +868,7 @@ $memoryEndpoint = public_url('api/memory.php');
                         <div>
                             <div class="flex items-center justify-between mb-2">
                                 <span class="text-xs font-bold text-slate-700">Batch Ingestion Request</span>
-                                <button class="copy-btn text-[11px] font-semibold text-emerald-700 hover:text-emerald-800" data-clipboard="contacts-batch-curl">Copy</button>
+                                <button class="copy-btn text-meta font-semibold text-emerald-700 hover:text-emerald-800" data-clipboard="contacts-batch-curl">Copy</button>
                             </div>
                             <pre id="contacts-batch-curl" class="bg-slate-900 text-slate-200 p-4 rounded-xl font-mono text-xs overflow-x-auto shadow-inner leading-relaxed"><code>curl -X POST "<?= e($contactsBatchEndpoint) ?>" \
   -H "Content-Type: application/json" \
@@ -883,7 +883,7 @@ $memoryEndpoint = public_url('api/memory.php');
                         <div>
                             <div class="flex items-center justify-between mb-2">
                                 <span class="text-xs font-bold text-slate-700">Batch Response (HTTP 200 OK)</span>
-                                <button class="copy-btn text-[11px] font-semibold text-emerald-700 hover:text-emerald-800" data-clipboard="contacts-batch-res">Copy</button>
+                                <button class="copy-btn text-meta font-semibold text-emerald-700 hover:text-emerald-800" data-clipboard="contacts-batch-res">Copy</button>
                             </div>
                             <pre id="contacts-batch-res" class="bg-slate-900 text-emerald-400 p-4 rounded-xl font-mono text-xs overflow-x-auto shadow-inner leading-relaxed"><code>{
   "ok": true,
@@ -907,30 +907,30 @@ $memoryEndpoint = public_url('api/memory.php');
                         <div>
                             <div class="flex items-center justify-between mb-2">
                                 <div class="flex items-center gap-2">
-                                    <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-600 text-white font-mono">DELETE</span>
+                                    <span class="px-2 py-0.5 rounded text-meta font-bold bg-rose-600 text-white font-mono">DELETE</span>
                                     <span class="text-xs font-bold text-slate-900">Standard REST by ID</span>
                                 </div>
-                                <button class="copy-btn text-[11px] font-semibold text-emerald-700 hover:text-emerald-800" data-clipboard="contacts-del-id">Copy</button>
+                                <button class="copy-btn text-meta font-semibold text-emerald-700 hover:text-emerald-800" data-clipboard="contacts-del-id">Copy</button>
                             </div>
                             <pre id="contacts-del-id" class="bg-slate-900 text-slate-200 p-4 rounded-xl font-mono text-xs overflow-x-auto shadow-inner leading-relaxed"><code># Delete using synthetic ID (No PII in query):
 curl -X DELETE "<?= e($contactsEndpoint) ?>?id=142" \
   -H "X-API-Key: YOUR_API_KEY_HERE"</code></pre>
-                            <p class="text-[11px] text-slate-500 mt-1">Recommended for standard REST consumers. Synthetic IDs are non-sensitive integers.</p>
+                            <p class="text-meta text-slate-500 mt-1">Recommended for standard REST consumers. Synthetic IDs are non-sensitive integers.</p>
                         </div>
                         <div>
                             <div class="flex items-center justify-between mb-2">
                                 <div class="flex items-center gap-2">
-                                    <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-900 text-white font-mono">POST</span>
+                                    <span class="px-2 py-0.5 rounded text-meta font-bold bg-slate-900 text-white font-mono">POST</span>
                                     <span class="text-xs font-bold text-slate-900">Dedicated by Phone (Body Encrypted)</span>
                                 </div>
-                                <button class="copy-btn text-[11px] font-semibold text-emerald-700 hover:text-emerald-800" data-clipboard="contacts-del-dedicated">Copy</button>
+                                <button class="copy-btn text-meta font-semibold text-emerald-700 hover:text-emerald-800" data-clipboard="contacts-del-dedicated">Copy</button>
                             </div>
                             <pre id="contacts-del-dedicated" class="bg-slate-900 text-slate-200 p-4 rounded-xl font-mono text-xs overflow-x-auto shadow-inner leading-relaxed"><code># Dedicated Secure Phone Deletion:
 curl -X POST "<?= e($contactsDeleteEndpoint) ?>" \
   -H "Content-Type: application/json" \
   -H "X-API-Key: YOUR_API_KEY_HERE" \
   -d '{"phone": "+919876543210"}'</code></pre>
-                            <p class="text-[11px] text-slate-500 mt-1">Phone number is strictly TLS-encrypted in request body. Never written to web server access logs.</p>
+                            <p class="text-meta text-slate-500 mt-1">Phone number is strictly TLS-encrypted in request body. Never written to web server access logs.</p>
                         </div>
                     </div>
                 </div>
@@ -1046,16 +1046,16 @@ def verify_webhook(raw_body_bytes, signature_header, secret_key):
             <section id="ai-memory-api" class="doc-section mb-14">
                 <div class="flex items-center justify-between mb-3">
                     <h2 class="text-2xl font-bold text-slate-900 tracking-tight">14.5. AI Memory & Smart Training API</h2>
-                    <span class="px-2.5 py-0.5 rounded-full text-xs font-bold font-mono bg-fuchsia-50 text-fuchsia-700 border border-fuchsia-200">REST JSON</span>
+                    <span class="px-2.5 py-0.5 rounded-full text-xs font-bold font-mono bg-slate-50 text-slate-600 border border-slate-200">REST JSON</span>
                 </div>
                 <p class="text-sm text-slate-600 leading-relaxed mb-4">
                     Manage the AI agent's long-term fact memory, customer attributes, and few-shot in-context training examples programmatically via <code class="font-mono text-xs bg-slate-100 text-slate-800 px-1.5 py-0.5 rounded"><?= e($memoryEndpoint) ?></code>:
                 </p>
 
                 <!-- Actions Table -->
-                <div class="overflow-x-auto rounded-xl border border-slate-200 shadow-2xs mb-5">
+                <div class="overflow-x-auto rounded-xl border border-slate-200 shadow-sm mb-5">
                     <table class="w-full text-left text-xs border-collapse">
-                        <thead class="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase tracking-wider text-[10px]">
+                        <thead class="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase tracking-wider text-meta">
                             <tr>
                                 <th class="py-2.5 px-4">Action</th>
                                 <th class="py-2.5 px-4">Method</th>
@@ -1065,27 +1065,27 @@ def verify_webhook(raw_body_bytes, signature_header, secret_key):
                         </thead>
                         <tbody class="divide-y divide-slate-100 text-slate-700">
                             <tr>
-                                <td class="py-2.5 px-4 font-mono font-bold text-fuchsia-700">list</td>
+                                <td class="py-2.5 px-4 font-mono font-bold text-slate-600">list</td>
                                 <td class="py-2.5 px-4"><span class="px-1.5 py-0.5 rounded font-mono font-bold bg-slate-100">GET</span></td>
-                                <td class="py-2.5 px-4 font-mono text-[11px] text-slate-500">?action=list</td>
+                                <td class="py-2.5 px-4 font-mono text-meta text-slate-500">?action=list</td>
                                 <td class="py-2.5 px-4">Returns all active memories and few-shot training pairs.</td>
                             </tr>
                             <tr>
                                 <td class="py-2.5 px-4 font-mono font-bold text-emerald-700">save_memory</td>
                                 <td class="py-2.5 px-4"><span class="px-1.5 py-0.5 rounded font-mono font-bold bg-emerald-50 text-emerald-700">POST</span></td>
-                                <td class="py-2.5 px-4 font-mono text-[11px] text-slate-500">{"key", "value", "contact_phone", "is_durable", "ttl_days"}</td>
+                                <td class="py-2.5 px-4 font-mono text-meta text-slate-500">{"key", "value", "contact_phone", "is_durable", "ttl_days"}</td>
                                 <td class="py-2.5 px-4">Upserts a permanent or auto-expiring fact.</td>
                             </tr>
                             <tr>
                                 <td class="py-2.5 px-4 font-mono font-bold text-rose-700">delete_memory</td>
                                 <td class="py-2.5 px-4"><span class="px-1.5 py-0.5 rounded font-mono font-bold bg-rose-50 text-rose-700">POST</span></td>
-                                <td class="py-2.5 px-4 font-mono text-[11px] text-slate-500">{"id"} OR {"key", "contact_phone"}</td>
+                                <td class="py-2.5 px-4 font-mono text-meta text-slate-500">{"id"} OR {"key", "contact_phone"}</td>
                                 <td class="py-2.5 px-4">Removes a fact permanently from memory notebook.</td>
                             </tr>
                             <tr>
-                                <td class="py-2.5 px-4 font-mono font-bold text-indigo-700">save_training</td>
-                                <td class="py-2.5 px-4"><span class="px-1.5 py-0.5 rounded font-mono font-bold bg-indigo-50 text-indigo-700">POST</span></td>
-                                <td class="py-2.5 px-4 font-mono text-[11px] text-slate-500">{"user_query", "ideal_response", "negative_constraint"}</td>
+                                <td class="py-2.5 px-4 font-mono font-bold text-slate-600">save_training</td>
+                                <td class="py-2.5 px-4"><span class="px-1.5 py-0.5 rounded font-mono font-bold bg-slate-50 text-slate-600">POST</span></td>
+                                <td class="py-2.5 px-4 font-mono text-meta text-slate-500">{"user_query", "ideal_response", "negative_constraint"}</td>
                                 <td class="py-2.5 px-4">Saves golden in-context training examples.</td>
                             </tr>
                         </tbody>
@@ -1103,7 +1103,7 @@ def verify_webhook(raw_body_bytes, signature_header, secret_key):
                 <!-- Language Tabs Container -->
                 <div class="border border-slate-200 rounded-2xl bg-white shadow-soft-sm overflow-hidden">
                     <div class="flex items-center gap-1 p-2 bg-slate-50 border-b border-slate-200 overflow-x-auto text-xs font-semibold">
-                        <button class="code-tab active px-3.5 py-1.5 rounded-lg bg-white text-slate-900 shadow-soft-xs border border-slate-200" data-lang="curl">cURL</button>
+                        <button class="code-tab active px-3.5 py-1.5 rounded-lg bg-white text-slate-900 shadow-sm border border-slate-200" data-lang="curl">cURL</button>
                         <button class="code-tab px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900" data-lang="nodejs">Node.js</button>
                         <button class="code-tab px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900" data-lang="python">Python</button>
                         <button class="code-tab px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900" data-lang="php">PHP</button>
@@ -1233,7 +1233,7 @@ func main() {
                 </p>
 
                 <div class="bg-slate-900 text-white rounded-xl p-5 shadow-soft-sm font-mono text-xs">
-                    <div class="text-slate-400 mb-2"># Run directly from repository root:</div>
+                    <div class="text-slate-500 mb-2"># Run directly from repository root:</div>
                     <div class="text-emerald-400">python send_whatsapp.py</div>
                     <div class="text-slate-500 mt-2"># Prompts interactively for API Key, Recipient Number, Message text, and optional media link.</div>
                 </div>
@@ -1271,7 +1271,7 @@ func main() {
                             </tr>
                             <tr>
                                 <td class="p-3.5 font-mono font-bold text-rose-700">403 Forbidden</td>
-                                <td class="p-3.5 font-medium text-slate-900">IP Not Whitelisted</td>
+                                <td class="p-3.5 font-medium text-slate-900">IP not on the allowlist</td>
                                 <td class="p-3.5 font-mono text-xs">&mdash;</td>
                                 <td class="p-3.5">Your API Key has an IP restriction enabled that does not match your caller IP address.</td>
                             </tr>
@@ -1288,7 +1288,7 @@ func main() {
                                 <td class="p-3.5">Ensure recipient (<code class="bg-slate-100 px-1 py-0.5 rounded font-mono">to</code>) and either <code class="bg-slate-100 px-1 py-0.5 rounded font-mono">message</code> or media attachment are present.</td>
                             </tr>
                             <tr>
-                                <td class="p-3.5 font-mono font-bold text-purple-700">429 Too Many Requests</td>
+                                <td class="p-3.5 font-mono font-bold text-slate-600">429 Too Many Requests</td>
                                 <td class="p-3.5 font-medium text-slate-900">Rate Limit Exceeded</td>
                                 <td class="p-3.5 font-mono text-xs">80007</td>
                                 <td class="p-3.5">Pace your requests or increase your API Key rate limit quota in the dashboard.</td>
@@ -1318,7 +1318,7 @@ func main() {
 
         <!-- Right "On this page" TOC (Desktop Only) -->
         <aside id="doc-toc" class="hidden xl:block w-60 shrink-0 py-8 pl-6 sticky top-16 sm:top-20 self-start text-xs border-l border-slate-200 h-[calc(100vh-4rem)] sm:h-[calc(100vh-5rem)] overflow-y-auto doc-toc-scroll">
-            <h5 class="font-bold text-slate-900 uppercase tracking-wider text-[11px] font-mono mb-3">On This Page</h5>
+            <h5 class="font-bold text-slate-900 uppercase tracking-wider text-meta font-mono mb-3">On This Page</h5>
             <ul class="space-y-2 text-slate-500">
                 <li><a href="#overview" class="toc-link hover:text-slate-900 transition-colors block">1. Overview</a></li>
                 <li><a href="#architecture" class="toc-link hover:text-slate-900 transition-colors block">2. Architecture Flow</a></li>
@@ -1396,16 +1396,24 @@ func main() {
 
                     // Reset tabs
                     tabs.forEach(t => {
-                        t.classList.remove('active', 'bg-white', 'text-slate-900', 'shadow-soft-xs', 'border', 'border-slate-200');
+                        t.classList.remove('active', 'bg-white', 'text-slate-900', 'shadow-sm', 'border', 'border-slate-200');
                         t.classList.add('text-slate-600');
                     });
-                    this.classList.add('active', 'bg-white', 'text-slate-900', 'shadow-soft-xs', 'border', 'border-slate-200');
+                    this.classList.add('active', 'bg-white', 'text-slate-900', 'shadow-sm', 'border', 'border-slate-200');
                     this.classList.remove('text-slate-600');
 
                     // Switch blocks
                     blocks.forEach(b => b.classList.add('hidden'));
                     const targetBlock = document.getElementById('code-snippet-' + lang);
                     if (targetBlock) targetBlock.classList.remove('hidden');
+                });
+            });
+
+            // Sidebar quickstart links jump to the section and open that tab
+            document.querySelectorAll('[data-quickstart-lang]').forEach(link => {
+                link.addEventListener('click', function () {
+                    const lang = this.getAttribute('data-quickstart-lang');
+                    document.querySelector('.code-tab[data-lang="' + lang + '"]')?.click();
                 });
             });
 
@@ -1419,7 +1427,7 @@ func main() {
                     const textToCopy = targetEl.innerText || targetEl.textContent;
                     navigator.clipboard.writeText(textToCopy).then(() => {
                         const originalText = this.innerText;
-                        this.innerText = 'Copied!';
+                        this.innerText = 'Copied';
                         this.classList.add('text-emerald-800', 'font-bold');
                         setTimeout(() => {
                             this.innerText = originalText;

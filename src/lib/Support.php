@@ -875,10 +875,41 @@ function seo_meta(?string $page): array {
         case 'api-keys':
             $defaults['title'] = 'REST API Keys & Authentication | Free WhatsApp API';
             break;
+        case 'connectors':
+            $defaults['title'] = 'Connectors | WhatsGateway';
+            $defaults['description'] = 'Connect Gmail and other apps to your WhatsGateway personal assistant.';
+            break;
+        case 'settings':
+            $defaults['title'] = 'Settings & Security | WhatsGateway';
+            break;
         case 'security':
             $defaults['title'] = 'Security & Authentication | WhatsGateway';
             $defaults['description'] = 'Manage account authentication, configure RFC 6238 two-factor authentication, and link login providers.';
             break;
+    }
+
+    // Dashboard sections get their own tab title instead of the marketing
+    // one, and stay out of search indexes (they require sign-in).
+    $dashboardTitles = [
+        'live-chat' => 'Live Chat', 'device' => 'Connect WhatsApp',
+        'contacts' => 'Contacts', 'groups' => 'WhatsApp Groups',
+        'campaigns' => 'Campaigns', 'webhooks' => 'Webhooks',
+        'audit' => 'API Requests', 'bot-activity' => 'Bot Activity',
+        'chatbot' => 'AI Assistant', 'ai-agent' => 'AI Assistant',
+        'support-bot' => 'Customer Support', 'personal-assistant' => 'Personal Assistant',
+        'knowledge' => 'Knowledge Base', 'tools' => 'Custom Tools',
+        'app-store' => 'Tools Store', 'presets' => 'Tools Store',
+        'escalations' => 'Escalations', 'ai-credentials' => 'AI & Email',
+        'ai-keys' => 'AI & Email', 'memory' => 'Memory & Training',
+        'training' => 'Memory & Training', 'feedback' => 'Customer Feedback',
+        'onboarding' => 'Setup',
+    ];
+    if (isset($dashboardTitles[$page])) {
+        $defaults['title'] = $dashboardTitles[$page] . ' | WhatsGateway';
+    }
+    $publicPages = [null, '', 'home', 'docs', 'login', 'register', 'terms', 'privacy', 'forgot-password'];
+    if (!in_array($page, $publicPages, true)) {
+        $defaults['robots'] = 'noindex, nofollow';
     }
 
     return $defaults;
@@ -1092,6 +1123,68 @@ function get_allowed_media_types(): array
 }
 
 /**
+ * Real MIME types finfo may report for each allowed extension.
+ * Content must match the extension — a filename can never launder a
+ * payload (e.g. PHP code named photo.jpg is rejected, not stored).
+ */
+function media_mime_aliases(): array
+{
+    return [
+        'jpg' => ['image/jpeg'], 'jpeg' => ['image/jpeg'],
+        'png' => ['image/png'], 'gif' => ['image/gif'], 'webp' => ['image/webp'],
+        'pdf' => ['application/pdf'],
+        'doc' => ['application/msword', 'application/x-ole-storage'],
+        'docx' => ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/zip'],
+        'xls' => ['application/vnd.ms-excel', 'application/x-ole-storage'],
+        'xlsx' => ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/zip'],
+        'ppt' => ['application/vnd.ms-powerpoint', 'application/x-ole-storage'],
+        'pptx' => ['application/vnd.openxmlformats-officedocument.presentationml.presentation', 'application/zip'],
+        'txt' => ['text/plain'],
+        'csv' => ['text/csv', 'text/plain'],
+        'rtf' => ['application/rtf', 'text/rtf'],
+        'zip' => ['application/zip', 'application/x-zip-compressed'],
+        'mp4' => ['video/mp4'], 'mov' => ['video/quicktime'], '3gp' => ['video/3gpp'],
+        'mp3' => ['audio/mpeg'], 'ogg' => ['audio/ogg', 'application/ogg'],
+        'wav' => ['audio/wav', 'audio/x-wav'],
+        'm4a' => ['audio/mp4', 'audio/x-m4a'], 'aac' => ['audio/aac', 'audio/x-aac'],
+    ];
+}
+
+/** Extension whose allowed content matches this real MIME, or null. */
+function media_ext_for_mime(string $realMime, ?string $preferredExt = null): ?string
+{
+    $realMime = strtolower(trim(explode(';', $realMime)[0]));
+    $aliases = media_mime_aliases();
+    if ($preferredExt !== null && in_array($realMime, $aliases[$preferredExt] ?? [], true)) {
+        return $preferredExt;
+    }
+    // Office files are zip containers: never guess docx/xlsx/pptx/zip
+    // from application/zip alone — the preferred extension must match.
+    if ($realMime === 'application/zip' || $realMime === 'application/x-ole-storage') {
+        return null;
+    }
+    foreach ($aliases as $ext => $mimes) {
+        if (in_array($realMime, $mimes, true)) {
+            return $ext;
+        }
+    }
+    return null;
+}
+
+/** Images additionally pass dimension/pixel limits (decompression bombs). */
+function assert_media_image_safe(string $path, string $ext, int $maxBytes): void
+{
+    if (!in_array($ext, ['jpg', 'jpeg', 'png', 'gif', 'webp'], true)) {
+        return;
+    }
+    $binary = file_get_contents($path);
+    if ($binary === false) {
+        throw new RuntimeException('File upload failed.');
+    }
+    ImageUpload::validateBytes($binary, $maxBytes);
+}
+
+/**
  * SSRF Protection: Validate remote media URL and resolve IP safely
  */
 function assert_safe_media_url(string $url): string
@@ -1290,9 +1383,8 @@ function download_remote_media(string $url, int $maxBytes = 20971520): array
     $finfo = finfo_open(FILEINFO_MIME_TYPE);
     $realMime = finfo_file($finfo, $tmpPath) ?: 'application/octet-stream';
 
-    if ($realMime === 'application/octet-stream' && $contentType !== '') {
-        $realMime = explode(';', $contentType)[0];
-    }
+    // Never trust the remote Content-Type header: only finfo magic bytes
+    // decide the stored type (application/octet-stream is rejected).
 
     $urlPath = parse_url($safeUrl, PHP_URL_PATH) ?? '';
     $finalized = finalize_temp_media_file(
@@ -1328,6 +1420,11 @@ function save_base64_media(string $base64Data, ?string $filename = null, ?string
         $base64Data = $matches[2];
     }
 
+    $base64Data = preg_replace('/\s+/', '', $base64Data) ?? '';
+    // Reject oversized payloads before decoding (memory-exhaustion guard).
+    if (strlen($base64Data) > (int) ceil($maxBytes * 4 / 3) + 4) {
+        throw new InvalidArgumentException('Base64 media payload exceeds maximum allowed size (' . round($maxBytes / 1048576) . 'MB max).');
+    }
     $binary = base64_decode($base64Data, true);
     if ($binary === false || strlen($binary) === 0) {
         throw new InvalidArgumentException('Invalid Base64 encoded media payload.');
@@ -1343,9 +1440,10 @@ function save_base64_media(string $base64Data, ?string $filename = null, ?string
     file_put_contents($tmpPath, $binary);
 
     $finfo = finfo_open(FILEINFO_MIME_TYPE);
-    $realMime = finfo_file($finfo, $tmpPath) ?: ($detectedMime ?: 'application/octet-stream');
+    // Declared data-URI mime is attacker-controlled; magic bytes only.
+    $realMime = finfo_file($finfo, $tmpPath) ?: 'application/octet-stream';
 
-    $finalized = finalize_temp_media_file($tmpPath, $uploadDir, $realMime, $filename, $declaredType);
+    $finalized = finalize_temp_media_file($tmpPath, $uploadDir, $realMime, $filename, $declaredType, null, $maxBytes);
     $originalName = $filename ? basename($filename) : ('file_' . time() . '.' . $finalized['ext']);
 
     return [
@@ -1376,7 +1474,14 @@ function save_uploaded_media(array $fileInfo, ?string $declaredType = null, int 
         throw new RuntimeException($uploadErrors[$fileInfo['error']] ?? 'File upload failed.');
     }
 
-    if ($fileInfo['size'] > $maxBytes) {
+    $tmpName = (string) ($fileInfo['tmp_name'] ?? '');
+    // Genuine HTTP uploads only (CLI allowance is for the test suite).
+    if ($tmpName === '' || !(is_uploaded_file($tmpName) || (PHP_SAPI === 'cli' && is_file($tmpName)))) {
+        throw new RuntimeException('File upload failed.');
+    }
+    // Trust the actual bytes on disk, never the client-reported size.
+    $actualSize = filesize($tmpName);
+    if ($actualSize === false || $actualSize === 0 || $actualSize > $maxBytes) {
         throw new RuntimeException('File exceeds maximum allowed size (' . round($maxBytes / 1048576) . 'MB max).');
     }
 
@@ -1388,23 +1493,29 @@ function save_uploaded_media(array $fileInfo, ?string $declaredType = null, int 
         throw new RuntimeException("Unsupported file extension (.{$ext}). Allowed: JPG, PNG, WEBP, GIF, PDF, MP4, MP3, DOCX, etc.");
     }
 
-    // Verify real MIME via finfo
+    // Verify real MIME via finfo magic bytes; client type is ignored.
     $finfo = finfo_open(FILEINFO_MIME_TYPE);
-    $realMime = finfo_file($finfo, $fileInfo['tmp_name']) ?: ($fileInfo['type'] ?? 'application/octet-stream');
+    $realMime = finfo_file($finfo, $tmpName) ?: 'application/octet-stream';
 
-    $disallowedMimes = ['application/x-php', 'application/x-httpd-php', 'text/x-php', 'application/x-sh', 'application/x-executable'];
+    $disallowedMimes = ['application/x-php', 'application/x-httpd-php', 'text/x-php', 'application/x-sh', 'application/x-executable', 'text/html', 'image/svg+xml'];
     if (in_array(strtolower($realMime), $disallowedMimes, true)) {
         throw new RuntimeException('Executable file uploads are strictly forbidden.');
     }
+    // Content must match the claimed extension (no disguised payloads).
+    if (!in_array(strtolower($realMime), media_mime_aliases()[$ext] ?? [], true)) {
+        throw new RuntimeException('File content does not match its extension. Upload rejected.');
+    }
+    assert_media_image_safe($tmpName, $ext, $maxBytes);
 
     $uploadDir = get_media_upload_dir();
 
+    // Random storage name; the user filename never reaches the disk path.
     $finalFilename = 'media_' . bin2hex(random_bytes(16)) . '.' . $ext;
     $target = $uploadDir . $finalFilename;
 
-    $stored = is_uploaded_file($fileInfo['tmp_name'])
-        ? move_uploaded_file($fileInfo['tmp_name'], $target)
-        : (file_exists($fileInfo['tmp_name']) && copy($fileInfo['tmp_name'], $target));
+    $stored = is_uploaded_file($tmpName)
+        ? move_uploaded_file($tmpName, $target)
+        : copy($tmpName, $target); // CLI tests only; web SAPI checked above
 
     if (!$stored) {
         throw new RuntimeException('Failed to store uploaded file on server.');
@@ -1415,7 +1526,7 @@ function save_uploaded_media(array $fileInfo, ?string $declaredType = null, int 
         'name' => $originalName,
         'type' => $allowedMap[$ext]['type'] ?? ($declaredType ?: 'document'),
         'mime' => $allowedMap[$ext]['mime'] ?? $realMime,
-        'size' => $fileInfo['size'],
+        'size' => $actualSize,
         'is_temp' => true,
     ];
 }
@@ -1429,31 +1540,30 @@ function finalize_temp_media_file(
     string $realMime,
     ?string $fallbackPathOrName = null,
     ?string $declaredType = null,
-    ?string $errorMessageOverride = null
+    ?string $errorMessageOverride = null,
+    int $maxBytes = 20971520
 ): array {
     $allowedMap = get_allowed_media_types();
-    $matchedExt = null;
-    $mediaType = 'document';
-
-    foreach ($allowedMap as $ext => $info) {
-        if (strcasecmp($info['mime'], $realMime) === 0) {
-            $matchedExt = $ext;
-            $mediaType = $info['type'];
-            break;
-        }
+    // Content (finfo magic bytes) decides the type. The filename only
+    // disambiguates container formats (docx/xlsx/pptx/zip, csv/txt);
+    // it can never turn a payload into an allowed type.
+    $preferredExt = $fallbackPathOrName
+        ? strtolower(pathinfo($fallbackPathOrName, PATHINFO_EXTENSION))
+        : null;
+    if ($preferredExt !== null && !isset($allowedMap[$preferredExt])) {
+        $preferredExt = null;
     }
-
-    if (!$matchedExt && $fallbackPathOrName) {
-        $pathExt = strtolower(pathinfo($fallbackPathOrName, PATHINFO_EXTENSION));
-        if (isset($allowedMap[$pathExt])) {
-            $matchedExt = $pathExt;
-            $mediaType = $allowedMap[$pathExt]['type'];
+    $matchedExt = media_ext_for_mime($realMime, $preferredExt);
+    $mediaType = $matchedExt !== null ? $allowedMap[$matchedExt]['type'] : 'document';
+    if ($matchedExt !== null) {
+        try {
+            assert_media_image_safe($tmpPath, $matchedExt, $maxBytes);
+        } catch (RuntimeException $e) {
+            if (file_exists($tmpPath)) {
+                unlink($tmpPath);
+            }
+            throw $e;
         }
-    }
-
-    if (!$matchedExt && $declaredType && isset($allowedMap[$declaredType])) {
-        $matchedExt = $declaredType;
-        $mediaType = $allowedMap[$declaredType]['type'];
     }
 
     if (!$matchedExt) {
@@ -1559,3 +1669,53 @@ function parse_api_media_payload(array $data, array $files = []): ?array
     return null;
 }
 
+// ---- Per-user timezone: thin wrappers over the reusable Timezone class ----
+function ensure_user_timezone_column(?PDO $pdo = null): void { Timezone::ensureColumns($pdo); }
+function user_timezone(?array $user = null): string { return Timezone::userTimezone($user); }
+function format_user_time($value, string $format = 'M j, Y H:i:s T', ?array $user = null): string { return Timezone::format($value, $format, $user); }
+
+// Queue list presentation filter (dashboard queue page + its polling
+// endpoint). Read-only: builds a WHERE fragment for listing messages,
+// never touches queue processing. Status groups match the filter pills:
+// Queued = queued+processing, Sent = sent+delivered+read.
+function queue_list_filter(int $userId, string $status, string $search): array {
+    $groups = [
+        'queued' => ['queued', 'processing'],
+        'sent'   => ['sent', 'delivered', 'read'],
+        'failed' => ['failed'],
+    ];
+    $where = 'message_queue.user_id = ?';
+    $params = [$userId];
+    if (isset($groups[$status])) {
+        $where .= ' AND message_queue.status IN (' . implode(',', array_fill(0, count($groups[$status]), '?')) . ')';
+        $params = array_merge($params, $groups[$status]);
+    }
+    $search = trim($search);
+    if ($search !== '') {
+        $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search) . '%';
+        $where .= ' AND (message_queue.recipient LIKE ? OR message_queue.normalized_recipient LIKE ? OR message_queue.body LIKE ?)';
+        $params = array_merge($params, [$like, $like, $like]);
+    }
+    return [$where, $params];
+}
+
+function queue_list_page(int $userId, string $status, string $search, int $page, int $perPage): array {
+    [$where, $params] = queue_list_filter($userId, $status, $search);
+    $pdo = Database::pdo();
+    $countStmt = $pdo->prepare('SELECT COUNT(*) FROM message_queue WHERE ' . $where);
+    $countStmt->execute($params);
+    $total = (int) $countStmt->fetchColumn();
+    $totalPages = max(1, (int) ceil($total / $perPage));
+    $page = max(1, min($page, $totalPages));
+    $offset = ($page - 1) * $perPage;
+    $stmt = $pdo->prepare(
+        'SELECT message_queue.*, api_keys.key_prefix
+         FROM message_queue
+         LEFT JOIN api_keys ON api_keys.id = message_queue.api_key_id
+         WHERE ' . $where . '
+         ORDER BY message_queue.id DESC
+         LIMIT ' . (int) $perPage . ' OFFSET ' . (int) $offset
+    );
+    $stmt->execute($params);
+    return [$stmt->fetchAll(), $total, $totalPages, $page];
+}

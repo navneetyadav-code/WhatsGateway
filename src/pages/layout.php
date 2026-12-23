@@ -7,6 +7,7 @@ $seo = seo_meta($currentPage);
 $isPublicDocs = !$isAuthed && $currentPage === 'docs';
 $ctx = DashboardContext::forUser($userForLayout);
 $initials = $ctx['initials'];
+$avatar = $ctx['avatar'] ?? '';
 $agentMode = $ctx['agentMode'];
 $workspaceMode = $ctx['workspaceMode'];
 $isPersonalMode = $ctx['isPersonalMode'];
@@ -70,7 +71,7 @@ $isSupportMode = $ctx['isSupportMode'];
     </script>
     
     <!-- Old CSS for backward compatibility of non-dashboard pages -->
-    <link rel="stylesheet" href="<?= e(base_url('assets/app.css')) ?>?v=<?= time() ?>">
+    <link rel="stylesheet" href="<?= e(base_url('assets/app.css')) ?>?v=<?= @filemtime(dirname(__DIR__, 2) . '/public/assets/app.css') ?: 1 ?>">
     
     <?php if ($isAuthed): ?>
     <!-- Premium Fonts: Plus Jakarta Sans (Interface) & JetBrains Mono (Technical Data) -->
@@ -516,7 +517,7 @@ $isSupportMode = $ctx['isSupportMode'];
     </style>
     <?php endif; ?>
 </head>
-<body class="<?= $isAuthed ? 'flex h-screen h-[100dvh] overflow-hidden text-[13px]' : ($isPublicDocs ? 'docs-body' : 'auth-body') ?>" data-agent-mode="<?= e($agentMode) ?>">
+<body class="<?= $isAuthed ? 'flex h-screen h-[100dvh] overflow-hidden text-body-sm' : ($isPublicDocs ? 'docs-body' : 'auth-body') ?>" data-agent-mode="<?= e($agentMode) ?>">
 
 <?php if ($isAuthed): ?>
     <?php require __DIR__ . '/components/sidebar.php'; ?>
@@ -530,24 +531,24 @@ $isSupportMode = $ctx['isSupportMode'];
 
         <!-- Global Floating Emergency Escalation Banner (Only shown in Customer Support Mode) -->
         <?php if (!$isPersonalMode && !$isApiOnly): ?>
-        <div id="globalEscalationBanner" class="hidden mx-4 sm:mx-6 mt-3 bg-gradient-to-r from-rose-600 via-rose-700 to-red-800 text-white rounded-xl p-3 px-4 shadow-xl border border-rose-500/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in fade-in slide-in-from-top-2 duration-200 z-30 shrink-0">
+        <div id="globalEscalationBanner" class="hidden mx-4 sm:mx-6 mt-3 bg-gradient-to-r from-rose-600 via-rose-700 to-red-800 text-white rounded-xl p-3 px-4 shadow-xl border border-rose-500/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 duration-200 z-30 shrink-0">
             <div class="flex items-center gap-3 min-w-0">
-                <span class="w-8 h-8 rounded-lg bg-white/20 backdrop-blur-xs flex items-center justify-center shrink-0">
+                <span class="w-8 h-8 rounded-lg bg-white/20 backdrop-blur-sm flex items-center justify-center shrink-0">
                     <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
                 </span>
                 <div class="min-w-0">
                     <div class="flex items-center gap-2">
-                        <span class="px-1.5 py-0.2 bg-white text-rose-700 text-[10px] font-black rounded uppercase tracking-wider">Urgent Escalation</span>
+                        <span class="px-1.5 py-0.5 bg-white text-rose-700 text-meta font-black rounded uppercase tracking-wider">Urgent Escalation</span>
                         <span id="globalEscalationCustomer" class="text-xs font-bold truncate">Customer</span>
                     </div>
-                    <p id="globalEscalationReason" class="text-[11px] text-rose-100 truncate mt-0.5">Customer requested human takeover. AI Bot paused.</p>
+                    <p id="globalEscalationReason" class="text-meta text-rose-100 truncate mt-0.5">Customer requested human takeover. AI Bot paused.</p>
                 </div>
             </div>
             <div class="flex items-center gap-2 shrink-0">
-                <a id="globalEscalationOpenChatBtn" href="<?= e(base_url('index.php?page=live-chat')) ?>" class="px-3 py-1.5 rounded-lg bg-white text-rose-700 hover:bg-rose-50 text-xs font-bold shadow-xs transition-all active:scale-[0.98]">
+                <a id="globalEscalationOpenChatBtn" href="<?= e(base_url('index.php?page=live-chat')) ?>" class="px-3 py-1.5 rounded-lg bg-white text-rose-700 hover:bg-rose-50 text-xs font-bold shadow-sm transition active:scale-[0.98]">
                     Open Live Chat ➔
                 </a>
-                <button type="button" id="globalEscalationSilenceBtn" class="px-2.5 py-1.5 rounded-lg bg-rose-900/80 hover:bg-rose-950 text-white text-xs font-medium border border-rose-400/30 transition-all inline-flex items-center gap-1.5 cursor-pointer" title="Acknowledge and silence buzzer">
+                <button type="button" id="globalEscalationSilenceBtn" class="px-2.5 py-1.5 rounded-lg bg-rose-900/80 hover:bg-rose-950 text-white text-xs font-medium border border-rose-400/30 transition-colors inline-flex items-center gap-1.5 cursor-pointer" title="Acknowledge and silence buzzer">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2"></path></svg>
                     <span>Silence Alarm</span>
                 </button>
@@ -559,9 +560,14 @@ $isSupportMode = $ctx['isSupportMode'];
         <div id="workspaceContent" class="flex-1 <?= $currentPage === 'live-chat' ? 'overflow-hidden p-2 md:p-3 flex flex-col' : 'overflow-y-auto overflow-x-hidden custom-scrollbar p-4 md:p-6 lg:p-7' ?> bg-[#FBFBFC] overscroll-contain">
             <div class="<?= $currentPage === 'live-chat' ? 'h-full flex flex-col min-h-0' : 'max-w-6xl mx-auto space-y-6' ?>">
                 <?php foreach (flashes() as $flash): ?>
-                    <div class="p-3.5 mb-4 text-[13px] font-medium rounded-lg border flex items-center justify-between <?= $flash['type'] === 'success' ? 'bg-emerald-50/80 border-emerald-200/80 text-emerald-800' : 'bg-red-50/80 border-red-200/80 text-red-800' ?>">
+                    <?php $flashStyles = [
+                        'success' => ['bg-emerald-50/80 border-emerald-200/80 text-emerald-800', 'bg-emerald-500', 'status'],
+                        'info'    => ['bg-sky-50/80 border-sky-200/80 text-sky-800', 'bg-sky-500', 'status'],
+                        'warning' => ['bg-amber-50/80 border-amber-200/80 text-amber-800', 'bg-amber-500', 'alert'],
+                    ]; $flashStyle = $flashStyles[$flash['type']] ?? ['bg-red-50/80 border-red-200/80 text-red-800', 'bg-red-500', 'alert']; ?>
+                    <div role="<?= $flashStyle[2] ?>" class="p-3.5 mb-4 text-body-sm font-medium rounded-lg border flex items-center justify-between <?= $flashStyle[0] ?>">
                         <div class="flex items-center gap-2">
-                            <span class="w-1.5 h-1.5 rounded-full <?= $flash['type'] === 'success' ? 'bg-emerald-500' : 'bg-red-500' ?>"></span>
+                            <span class="w-1.5 h-1.5 rounded-full <?= $flashStyle[1] ?>"></span>
                             <?= e($flash['message']) ?>
                         </div>
                     </div>
@@ -656,14 +662,13 @@ $isSupportMode = $ctx['isSupportMode'];
             });
         });
 
-        // Global Command Palette Shortcut (⌘K / Ctrl+K) and Sidebar Toggle (⌘B / Ctrl+B)
+        // Sidebar Toggle (Ctrl/Cmd+B)
+        // No command palette exists, so Ctrl/Cmd+K is left to the browser
+        // instead of swallowing the keystroke for a missing search box.
         document.addEventListener('keydown', (e) => {
-            if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
-                e.preventDefault();
-                const searchInput = document.getElementById('navbarSearchInput');
-                if (searchInput) searchInput.focus();
-            }
-            if ((e.metaKey || e.ctrlKey) && (e.key === 'b' || e.key === 'B')) {
+            const t = e.target;
+            const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+            if (!typing && (e.metaKey || e.ctrlKey) && (e.key === 'b' || e.key === 'B')) {
                 e.preventDefault();
                 toggleSidebar();
             }
@@ -683,7 +688,7 @@ $isSupportMode = $ctx['isSupportMode'];
             window.refreshLucideIcons();
         }
     </script>
-    <script src="<?= e(base_url('assets/global-alerts.js')) ?>?v=<?= time() ?>"></script>
+    <script src="<?= e(base_url('assets/global-alerts.js')) ?>?v=<?= @filemtime(dirname(__DIR__, 2) . '/public/assets/global-alerts.js') ?: 1 ?>"></script>
 <?php elseif ($isPublicDocs): ?>
     <main class="public-doc-shell">
         <div class="public-doc-topbar">
@@ -698,6 +703,29 @@ $isSupportMode = $ctx['isSupportMode'];
         <?php endforeach; ?>
         <?= $content ?>
     </main>
+<?php endif; ?>
+<?php
+try {
+    $tzUser = function_exists('current_user') ? current_user() : null;
+    if ($tzUser && empty($tzUser['timezone_set'])) {
+        ensure_user_timezone_column();
+        $tzUser = current_user();
+    }
+} catch (Throwable) { $tzUser = null; }
+if (!empty($tzUser) && empty($tzUser['timezone_set'])):
+?>
+<script>
+(function(){
+  try{
+    var tz=Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if(!tz) return;
+    var body=new URLSearchParams({timezone:tz, csrf_token:document.querySelector('meta[name="csrf-token"]').content});
+    fetch('<?= e(base_url('index.php?page=settings-timezone-auto')) ?>',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','X-Requested-With':'XMLHttpRequest'},body:body,credentials:'same-origin'})
+      .then(function(r){ if(r.ok && !sessionStorage.getItem('wg_tz_reloaded')){ sessionStorage.setItem('wg_tz_reloaded','1'); location.reload(); } })
+      .catch(function(){});
+  }catch(e){}
+})();
+</script>
 <?php endif; ?>
 </body>
 </html>

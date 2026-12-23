@@ -1,7 +1,7 @@
     <!-- Page Header -->
     <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
         <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Webhooks</h1>
-        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white border border-slate-200/80 text-slate-700 shadow-subtle">
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-meta font-semibold bg-white border border-slate-200/80 text-slate-700 shadow-subtle">
             <span class="w-1.5 h-1.5 rounded-full <?= $webhookEnabled ? 'bg-emerald-500' : 'bg-slate-400' ?>"></span>
             <span><?= $webhookEnabled ? 'Active' : 'Disabled' ?></span>
         </span>
@@ -10,13 +10,13 @@
     <!-- Webhook Settings & Payload -->
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <section class="lg:col-span-2 min-w-0 bg-white rounded-xl border border-slate-200/80 shadow-card p-4 sm:p-6">
-            <h2 class="text-[13px] font-bold text-slate-900 tracking-tight mb-4">Endpoint Configuration</h2>
+            <h2 class="text-body-sm font-bold text-slate-900 tracking-tight mb-4">Endpoint Configuration</h2>
 
             <?php if ($newWebhookSecret): ?>
                 <div class="mb-4 p-3.5 bg-emerald-50/80 border border-emerald-200 rounded-lg">
-                    <div class="text-[11px] font-bold text-emerald-950 mb-1.5">New Signing Secret</div>
-                    <input readonly value="<?= e($newWebhookSecret) ?>" onclick="this.select()" class="block w-full px-3 py-1.5 text-[12px] border border-emerald-300 rounded-md bg-white text-slate-800 font-mono shadow-subtle cursor-copy" title="Click to select">
-                    <p class="text-[10px] text-emerald-700 mt-1">Copy this secret now to verify HMAC signatures.</p>
+                    <div class="text-meta font-bold text-emerald-950 mb-1.5">New Signing Secret</div>
+                    <input readonly value="<?= e($newWebhookSecret) ?>" onclick="this.select()" class="block w-full px-3 py-1.5 text-xs border border-emerald-300 rounded-md bg-white text-slate-800 font-mono shadow-subtle cursor-copy" title="Click to select">
+                    <p class="text-meta text-emerald-700 mt-1">Copy this secret now to verify HMAC signatures.</p>
                 </div>
             <?php endif; ?>
 
@@ -24,44 +24,44 @@
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
 
                 <div>
-                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">Target URL (HTTPS)</label>
-                    <input name="target_url" type="url" autocomplete="off" data-lpignore="true" data-1p-ignore="true" placeholder="https://example.com/webhook" value="<?= e($webhook['target_url'] ?? '') ?>" class="block w-full px-3 py-2 text-[12px] placeholder:text-[11px] placeholder:text-slate-400 border border-slate-200 rounded-lg bg-white shadow-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-mono">
+                    <label class="block text-meta font-semibold text-slate-700 mb-1">Target URL (HTTPS)</label>
+                    <input name="target_url" type="url" autocomplete="off" data-lpignore="true" data-1p-ignore="true" placeholder="https://example.com/webhook" value="<?= e($webhook['target_url'] ?? '') ?>" class="block w-full px-3 py-2 text-xs placeholder:text-meta placeholder:text-slate-500 border border-slate-200 rounded-lg bg-white shadow-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-mono">
                 </div>
 
                 <div>
-                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">Payload Format</label>
-                    <select name="format" class="block w-full sm:w-72 px-3 py-2 text-[12px] border border-slate-200 rounded-lg bg-white shadow-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
+                    <label class="block text-meta font-semibold text-slate-700 mb-1">Payload Format</label>
+                    <select name="format" class="block w-full sm:w-72 px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white shadow-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
                         <option value="gateway" <?= (($webhook['format'] ?? 'gateway') !== 'meta') ? 'selected' : '' ?>>WhatsGateway (default)</option>
                         <option value="meta" <?= (($webhook['format'] ?? 'gateway') === 'meta') ? 'selected' : '' ?>>Meta WhatsApp Cloud API</option>
                     </select>
-                    <p class="text-[10px] text-slate-400 mt-1">Meta format sends entry[].changes[] payloads signed with X-Hub-Signature-256, for CRMs expecting Meta webhooks.</p>
+                    <p class="text-meta text-slate-500 mt-1">Meta format sends entry[].changes[] payloads signed with X-Hub-Signature-256, for CRMs expecting Meta webhooks.</p>
                 </div>
 
                 <div>
-                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">Signing Secret (HMAC-SHA256)</label>
-                    <input name="secret" type="text" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="<?= !empty($hasWebhookSecret) ? '•••••••• (secret configured — leave blank to keep)' : 'Enter signing secret or check Rotate below' ?>" value="" class="secret-mask block w-full px-3 py-2 text-[12px] placeholder:text-[11px] placeholder:text-slate-400 border border-slate-200 rounded-lg bg-white shadow-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-mono">
+                    <label class="block text-meta font-semibold text-slate-700 mb-1">Signing Secret (HMAC-SHA256)</label>
+                    <input name="secret" type="text" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="<?= !empty($hasWebhookSecret) ? '•••••••• (secret configured — leave blank to keep)' : 'Enter signing secret or check Rotate below' ?>" value="" class="secret-mask block w-full px-3 py-2 text-xs placeholder:text-meta placeholder:text-slate-500 border border-slate-200 rounded-lg bg-white shadow-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-mono">
                 </div>
 
                 <div class="space-y-2.5 pt-2 border-t border-slate-100">
                     <label class="flex items-center gap-2 cursor-pointer select-none">
                         <input name="rotate_secret" type="checkbox" class="w-4 h-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900 cursor-pointer">
-                        <span class="text-[12px] font-medium text-slate-700">Rotate signing secret on save</span>
+                        <span class="text-xs font-medium text-slate-700">Rotate signing secret on save</span>
                     </label>
                     <label class="flex items-center gap-2 cursor-pointer select-none">
-                        <input name="enabled" type="checkbox" <?= !empty($webhook['enabled']) ? 'checked' : '' ?> class="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer">
-                        <span class="text-[12px] font-medium text-slate-700">Enable webhook delivery</span>
+                        <input name="enabled" type="checkbox" <?= !empty($webhook['enabled']) ? 'checked' : '' ?> class="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-500 cursor-pointer">
+                        <span class="text-xs font-medium text-slate-700">Enable webhook delivery</span>
                     </label>
                 </div>
 
                 <?php if (!has_recent_reauth($_SESSION) && !empty($user['password_hash'])): ?>
                 <div>
-                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">Current Password (Required to update webhook)</label>
-                    <input name="current_password" type="password" required autocomplete="current-password" placeholder="Confirm account password" class="block w-full sm:w-72 px-3 py-1.5 text-[12px] border border-slate-200 rounded-lg bg-white">
+                    <label class="block text-meta font-semibold text-slate-700 mb-1">Current Password (Required to update webhook)</label>
+                    <input name="current_password" type="password" required autocomplete="current-password" placeholder="Confirm account password" class="block w-full sm:w-72 px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white">
                 </div>
                 <?php endif; ?>
 
                 <div class="pt-2">
-                    <button type="submit" class="w-full sm:w-auto px-4 py-2 text-[12px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-subtle transition-all btn-tactile active:scale-[0.98] cursor-pointer touch-manipulation">
+                    <button type="submit" class="w-full sm:w-auto px-4 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-subtle transition btn-tactile active:scale-[0.98] cursor-pointer touch-manipulation">
                         Save Settings
                     </button>
                 </div>
@@ -70,17 +70,17 @@
 
         <!-- Payload Reference -->
         <section class="min-w-0 bg-white rounded-xl border border-slate-200/80 shadow-card p-4 sm:p-5">
-            <h2 class="text-[13px] font-bold text-slate-900 tracking-tight mb-1">Payload</h2>
-            <p class="text-[11px] text-slate-500 mb-3">Events: <code class="font-mono text-slate-700">sent</code>, <code class="font-mono text-slate-700">delivered</code>, <code class="font-mono text-slate-700">failed</code></p>
-            <div class="bg-slate-900 rounded-lg p-3 text-[11px] font-mono text-slate-300 overflow-x-auto leading-relaxed border border-slate-800">
+            <h2 class="text-body-sm font-bold text-slate-900 tracking-tight mb-1">Payload</h2>
+            <p class="text-meta text-slate-500 mb-3">Events: <code class="font-mono text-slate-700">sent</code>, <code class="font-mono text-slate-700">delivered</code>, <code class="font-mono text-slate-700">failed</code></p>
+            <div class="bg-slate-900 rounded-lg p-3 text-meta font-mono text-slate-300 overflow-x-auto leading-relaxed border border-slate-800">
 <pre>{
   <span class="text-emerald-400">"event"</span>: <span class="text-amber-300">"message.sent"</span>,
-  <span class="text-emerald-400">"message_id"</span>: <span class="text-cyan-300">1042</span>,
+  <span class="text-emerald-400">"message_id"</span>: <span class="text-slate-600">1042</span>,
   <span class="text-emerald-400">"recipient"</span>: <span class="text-amber-300">"+919876543210"</span>,
   <span class="text-emerald-400">"status"</span>: <span class="text-amber-300">"sent"</span>,
   <span class="text-emerald-400">"timestamp"</span>: <span class="text-amber-300">"<?= date('c') ?>"</span>
 }</pre>
             </div>
-            <p class="text-[10px] text-slate-400 mt-2.5 font-mono truncate">Header: X-WhatsGateway-Signature</p>
+            <p class="text-meta text-slate-500 mt-2.5 font-mono truncate">Header: X-WhatsGateway-Signature</p>
         </section>
     </div>

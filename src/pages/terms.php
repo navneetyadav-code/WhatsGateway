@@ -43,7 +43,7 @@ $seoTitle = 'Terms of Service | WhatsGateway';
                 <img src="<?= e(base_url('assets/favicon.png')) ?>" alt="WhatsGateway Logo" class="w-8 h-8 rounded-lg object-cover shadow-sm border border-slate-200/50">
                 <div class="leading-tight">
                     <span class="font-bold text-slate-900 text-[15px] tracking-tight block">WhatsGateway</span>
-                    <span class="text-[10px] text-slate-400 font-medium block">Self-Hosted Developer Platform</span>
+                    <span class="text-meta text-slate-500 font-medium block">Self-Hosted Developer Platform</span>
                 </div>
             </a>
             
@@ -51,11 +51,11 @@ $seoTitle = 'Terms of Service | WhatsGateway';
                 <a href="<?= e(base_url('docs')) ?>" class="text-xs font-semibold text-slate-600 hover:text-slate-900 px-3 py-1.5 rounded-lg transition-colors">API Docs</a>
                 <a href="<?= e(base_url('privacy')) ?>" class="text-xs font-semibold text-slate-600 hover:text-slate-900 px-3 py-1.5 rounded-lg transition-colors">Privacy Policy</a>
                 <?php if ($user): ?>
-                    <a href="<?= e(base_url('dashboard')) ?>" class="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 px-4 py-2 rounded-xl transition-all shadow-sm">
+                    <a href="<?= e(base_url('dashboard')) ?>" class="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 px-4 py-2 rounded-xl transition-colors shadow-sm">
                         Go to Dashboard &rarr;
                     </a>
                 <?php else: ?>
-                    <a href="<?= e(base_url('login')) ?>" class="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 px-4 py-2 rounded-xl transition-all shadow-sm">
+                    <a href="<?= e(base_url('login')) ?>" class="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 px-4 py-2 rounded-xl transition-colors shadow-sm">
                         Sign In
                     </a>
                 <?php endif; ?>
@@ -156,7 +156,7 @@ $seoTitle = 'Terms of Service | WhatsGateway';
             </section>
 
             <section class="space-y-3">
-                <h2 class="text-xl font-bold text-slate-900 tracking-tight">6. API Rate Limits & Fair Usage</h2>
+                <h2 class="text-xl font-bold text-slate-900 tracking-tight">4. API Rate Limits & Fair Usage</h2>
                 <p>
                     To ensure high platform availability and protect downstream infrastructure:
                 </p>
@@ -168,7 +168,7 @@ $seoTitle = 'Terms of Service | WhatsGateway';
             </section>
 
             <section class="space-y-3">
-                <h2 class="text-xl font-bold text-slate-900 tracking-tight">7. Intellectual Property & Trademarks</h2>
+                <h2 class="text-xl font-bold text-slate-900 tracking-tight">5. Intellectual Property & Trademarks</h2>
                 <p>
                     WhatsGateway is open-source software licensed under the MIT License. You retain full ownership of your proprietary code, customer lists, and outbound message copy.
                 </p>
@@ -178,7 +178,7 @@ $seoTitle = 'Terms of Service | WhatsGateway';
             </section>
 
             <section class="space-y-3">
-                <h2 class="text-xl font-bold text-slate-900 tracking-tight">8. Account Termination & Suspension</h2>
+                <h2 class="text-xl font-bold text-slate-900 tracking-tight">6. Account Termination & Suspension</h2>
                 <p>
                     We reserve the right, without prior notice or liability, to suspend, terminate, or restrict your account or API access if we determine in our sole discretion that you have violated these Terms, engaged in spamming, or exposed the platform to security hazards.
                 </p>
@@ -188,7 +188,7 @@ $seoTitle = 'Terms of Service | WhatsGateway';
             </section>
 
             <section class="space-y-3">
-                <h2 class="text-xl font-bold text-slate-900 tracking-tight">9. Disclaimer of Warranties</h2>
+                <h2 class="text-xl font-bold text-slate-900 tracking-tight">7. Disclaimer of Warranties</h2>
                 <p class="text-slate-600 uppercase text-xs tracking-wider font-semibold">Provided "AS IS"</p>
                 <p class="text-slate-600">
                     TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, WHATSGATEWAY AND ALL ACCOMPANYING CODE, SERVICES, AND APIS ARE PROVIDED ON AN "AS IS" AND "AS AVAILABLE" BASIS WITHOUT WARRANTIES OF ANY KIND, WHETHER EXPRESS, IMPLIED, STATUTORY, OR OTHERWISE, INCLUDING WITHOUT LIMITATION WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT. WE DO NOT WARRANT UNINTERRUPTED AVAILABILITY, INSTANTANEOUS DELIVERY, OR ERROR-FREE COMMUNICATION OVER THIRD-PARTY CARRIERS OR WHATSAPP NETWORKS.
@@ -196,21 +196,21 @@ $seoTitle = 'Terms of Service | WhatsGateway';
             </section>
 
             <section class="space-y-3">
-                <h2 class="text-xl font-bold text-slate-900 tracking-tight">10. Limitation of Liability</h2>
+                <h2 class="text-xl font-bold text-slate-900 tracking-tight">8. Limitation of Liability</h2>
                 <p class="text-slate-600">
                     IN NO EVENT SHALL THE MAINTAINERS, DEVELOPERS, OR CONTRIBUTORS (INCLUDING <?= strtoupper(e((string) app_config('app.author_name'))) ?>) BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR PUNITIVE DAMAGES, INCLUDING BUT NOT LIMITED TO LOSS OF REVENUE, PROFITS, GOODWILL, REPUTATIONAL DAMAGE, OR BUSINESS DISRUPTIONS ARISING OUT OF OR IN CONNECTION WITH THE USE OR INABILITY TO USE THE SERVICE, THIRD-PARTY ACCOUNT RESTRICTIONS, OR WHATSAPP BAN EVENTS.
                 </p>
             </section>
 
             <section class="space-y-3">
-                <h2 class="text-xl font-bold text-slate-900 tracking-tight">11. Modifications to Terms</h2>
+                <h2 class="text-xl font-bold text-slate-900 tracking-tight">9. Modifications to Terms</h2>
                 <p>
                     We reserve the right to revise or update these Terms of Service periodically to reflect changes in regulatory standards, Google API policies, or platform functionality. Updated terms will be posted directly to this URL with an updated "Effective Date". Your continued use of WhatsGateway after changes are published constitutes your acceptance of the revised Terms.
                 </p>
             </section>
 
             <section class="space-y-3">
-                <h2 class="text-xl font-bold text-slate-900 tracking-tight">12. Contact & Governance</h2>
+                <h2 class="text-xl font-bold text-slate-900 tracking-tight">10. Contact & Governance</h2>
                 <p>
                     For inquiries, clarification, or compliance questions regarding these Terms of Service, please contact the maintainer:
                 </p>
@@ -233,7 +233,7 @@ $seoTitle = 'Terms of Service | WhatsGateway';
             <a href="<?= e(base_url('terms')) ?>" class="text-slate-900 font-bold hover:underline">Terms of Service</a>
             <a href="mailto:<?= e((string) app_config('app.support_email')) ?>" class="hover:text-slate-900 transition-colors">Support Contact</a>
         </div>
-        <p class="text-slate-400 text-[11px]">&copy; <?= date('Y') ?> WhatsGateway &bull; Maintained by <?= e((string) app_config('app.author_name')) ?> &bull; Open Source under MIT License</p>
+        <p class="text-slate-500 text-meta">&copy; <?= date('Y') ?> WhatsGateway &bull; Maintained by <?= e((string) app_config('app.author_name')) ?> &bull; Open Source under MIT License</p>
     </footer>
 
 </body>

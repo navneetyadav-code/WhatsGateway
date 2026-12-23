@@ -49,7 +49,6 @@ export function createBaileysHelpers({ db, logger, sessionDir, defaultCountryCod
   const recipientLookupCache = new Map();
   const recipientLookupInFlight = new Map();
   const MAX_LOOKUP_CACHE_SIZE = 5000;
-  const chatbotReplyTracker = new Map();
 
   async function storeBaileysMessage(userId, remoteJid, messageId, fromMe, participant, messageProto) {
     if (!messageId || !messageProto) return;
@@ -260,7 +259,6 @@ export function createBaileysHelpers({ db, logger, sessionDir, defaultCountryCod
 
   return {
     msgRetryCounterCache,
-    chatbotReplyTracker,
     storeBaileysMessage,
     getBaileysMessage,
     verifyRecipientLookup,

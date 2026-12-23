@@ -101,7 +101,6 @@ test('sentViaToolCallback is in debounced-callback scope and triggers fallback c
       }
       if (q.startsWith('SELECT id, sender_type, body, message_type FROM chat_messages')) return [[]];
       if (q.startsWith('SELECT * FROM user_tools')) return [[]];
-      if (q.startsWith('SELECT * FROM chatbot_rules')) return [[]];
       if (q.startsWith('INSERT INTO message_queue')) {
         queuedBodies.push(params[3]);
         return [{ insertId: queuedBodies.length }];
@@ -118,7 +117,6 @@ test('sentViaToolCallback is in debounced-callback scope and triggers fallback c
       storeBaileysMessage: async () => {},
       resolveJidToPhone: async (_u, r) => String(r).replace(/@.*$/, ''),
       triggerUserQueue: () => {},
-      chatbotReplyTracker: new Map(),
       providerFallbackTracker: {
         shouldSend(_u, _c, _t, opts) {
           shouldSendCalled = Boolean(opts);

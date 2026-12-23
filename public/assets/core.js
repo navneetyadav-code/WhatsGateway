@@ -25,12 +25,12 @@
     if (existing) {
       const el = document.createElement('div');
       const colors = {
-        success: 'bg-emerald-600 text-white',
+        success: 'bg-emerald-700 text-white',
         error: 'bg-rose-600 text-white',
         warning: 'bg-amber-600 text-white',
         info: 'bg-slate-800 text-white',
       };
-      el.className = `px-4 py-2.5 rounded-lg text-xs font-semibold shadow-lg transition-all transform ${colors[type] || colors.info}`;
+      el.className = `px-4 py-2.5 rounded-lg text-xs font-semibold shadow-lg transition-colors transform ${colors[type] || colors.info}`;
       el.textContent = String(message ?? '');
       existing.appendChild(el);
       setTimeout(() => {
@@ -47,8 +47,8 @@
       ? '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>'
       : '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>';
 
-    toast.className = 'fixed top-4 right-4 z-50 flex items-center w-full max-w-sm p-3.5 mb-3 text-slate-800 bg-white rounded-xl shadow-elevated border border-slate-200/90 transition-all duration-200 transform translate-y-[-8px] opacity-0';
-    toast.innerHTML = `<div class="inline-flex items-center justify-center flex-shrink-0 w-8 h-8 rounded-lg ${iconColor}">${svgIcon}</div><div class="ml-3 text-[13px] font-medium text-slate-800">${escapeHtml(message)}</div>`;
+    toast.className = 'fixed top-4 right-4 z-50 flex items-center w-full max-w-sm p-3.5 mb-3 text-slate-800 bg-white rounded-xl shadow-elevated border border-slate-200/90 transition duration-200 transform translate-y-[-8px] opacity-0';
+    toast.innerHTML = `<div class="inline-flex items-center justify-center flex-shrink-0 w-8 h-8 rounded-lg ${iconColor}">${svgIcon}</div><div class="ml-3 text-body-sm font-medium text-slate-800">${escapeHtml(message)}</div>`;
 
     document.body.appendChild(toast);
     setTimeout(() => toast.classList.remove('translate-y-[-8px]', 'opacity-0'), 10);
@@ -58,13 +58,13 @@
     }, 4000);
   }
 
-  async function copyText(text, triggerBtn = null, toastMessage = 'Copied to clipboard!') {
+  async function copyText(text, triggerBtn = null, toastMessage = 'Copied!') {
     try {
       await navigator.clipboard.writeText(String(text ?? ''));
       if (triggerBtn) {
         const origHtml = triggerBtn.innerHTML;
         triggerBtn.dataset.origHtml = origHtml;
-        triggerBtn.innerHTML = '<svg class="w-3.5 h-3.5 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>';
+        triggerBtn.innerHTML = '<svg class="w-3.5 h-3.5 text-emerald-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>';
         setTimeout(() => {
           triggerBtn.innerHTML = origHtml;
         }, 1400);

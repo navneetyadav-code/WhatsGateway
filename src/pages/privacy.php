@@ -43,7 +43,7 @@ $seoTitle = 'Privacy Policy | WhatsGateway';
                 <img src="<?= e(base_url('assets/favicon.png')) ?>" alt="WhatsGateway Logo" class="w-8 h-8 rounded-lg object-cover shadow-sm border border-slate-200/50">
                 <div class="leading-tight">
                     <span class="font-bold text-slate-900 text-[15px] tracking-tight block">WhatsGateway</span>
-                    <span class="text-[10px] text-slate-400 font-medium block">Self-Hosted Developer Platform</span>
+                    <span class="text-meta text-slate-500 font-medium block">Self-Hosted Developer Platform</span>
                 </div>
             </a>
             
@@ -51,11 +51,11 @@ $seoTitle = 'Privacy Policy | WhatsGateway';
                 <a href="<?= e(base_url('docs')) ?>" class="text-xs font-semibold text-slate-600 hover:text-slate-900 px-3 py-1.5 rounded-lg transition-colors">API Docs</a>
                 <a href="<?= e(base_url('terms')) ?>" class="text-xs font-semibold text-slate-600 hover:text-slate-900 px-3 py-1.5 rounded-lg transition-colors">Terms of Service</a>
                 <?php if ($user): ?>
-                    <a href="<?= e(base_url('dashboard')) ?>" class="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 px-4 py-2 rounded-xl transition-all shadow-sm">
+                    <a href="<?= e(base_url('dashboard')) ?>" class="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 px-4 py-2 rounded-xl transition-colors shadow-sm">
                         Go to Dashboard &rarr;
                     </a>
                 <?php else: ?>
-                    <a href="<?= e(base_url('login')) ?>" class="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 px-4 py-2 rounded-xl transition-all shadow-sm">
+                    <a href="<?= e(base_url('login')) ?>" class="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 px-4 py-2 rounded-xl transition-colors shadow-sm">
                         Sign In
                     </a>
                 <?php endif; ?>
@@ -187,7 +187,7 @@ $seoTitle = 'Privacy Policy | WhatsGateway';
             <a href="<?= e(base_url('terms')) ?>" class="hover:text-slate-900 transition-colors">Terms of Service</a>
             <a href="mailto:<?= e((string) app_config('app.support_email')) ?>" class="hover:text-slate-900 transition-colors">Support Contact</a>
         </div>
-        <p class="text-slate-400 text-[11px]">&copy; <?= date('Y') ?> WhatsGateway &bull; Maintained by <?= e((string) app_config('app.author_name')) ?> &bull; Open Source under MIT License</p>
+        <p class="text-slate-500 text-meta">&copy; <?= date('Y') ?> WhatsGateway &bull; Maintained by <?= e((string) app_config('app.author_name')) ?> &bull; Open Source under MIT License</p>
     </footer>
 
 </body>

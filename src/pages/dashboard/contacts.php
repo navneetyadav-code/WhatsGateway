@@ -2,10 +2,10 @@
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
         <div class="flex items-center gap-2.5">
             <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Contacts</h1>
-            <span class="px-2 py-0.5 text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full font-mono tabular-nums" id="contactCountBadge"><?= count($contacts) ?></span>
+            <span class="px-2 py-0.5 text-meta font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full font-mono tabular-nums" id="contactCountBadge"><?= count($contacts) ?></span>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-            <a class="px-3 py-2 text-[12px] font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg shadow-subtle hover:bg-slate-50 transition-colors inline-flex items-center gap-1.5 btn-tactile active:scale-[0.98] touch-manipulation" href="<?= e(base_url('index.php?page=google-contacts')) ?>">
+            <a class="px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg shadow-subtle hover:bg-slate-50 transition-colors inline-flex items-center gap-1.5 btn-tactile active:scale-[0.98] touch-manipulation" href="<?= e(base_url('index.php?page=google-contacts')) ?>">
                 <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24">
                     <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
                     <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
@@ -14,7 +14,7 @@
                 </svg>
                 <span>Google Contacts</span>
             </a>
-            <a class="px-3 py-2 text-[12px] font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg shadow-subtle hover:bg-slate-50 transition-colors inline-flex items-center gap-1.5 btn-tactile active:scale-[0.98] touch-manipulation" href="<?= e(base_url('index.php?page=contacts-export-vcf')) ?>">
+            <a class="px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg shadow-subtle hover:bg-slate-50 transition-colors inline-flex items-center gap-1.5 btn-tactile active:scale-[0.98] touch-manipulation" href="<?= e(base_url('index.php?page=contacts-export-vcf')) ?>">
                 <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
                 <span>Export VCF</span>
             </a>
@@ -24,17 +24,17 @@
     <!-- Add Contact / CSV Import -->
     <section class="bg-white rounded-xl border border-slate-200/80 shadow-subtle mb-5 overflow-hidden">
         <div class="px-4 sm:px-5 py-2.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-slate-50/40">
-            <div class="inline-flex items-center p-0.5 bg-slate-100 rounded-lg text-[11px] font-medium">
-                <button type="button" id="tabManualBtn" onclick="switchContactTab('manual')" class="px-2.5 py-1 rounded-md text-slate-800 bg-white shadow-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer">
-                    <svg class="w-3.5 h-3.5 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"></path></svg>
+            <div class="inline-flex items-center p-0.5 bg-slate-100 rounded-lg text-meta font-medium">
+                <button type="button" id="tabManualBtn" onclick="switchContactTab('manual')" class="px-2.5 py-1 rounded-md text-slate-800 bg-white shadow-sm font-semibold flex items-center gap-1.5 transition-colors cursor-pointer">
+                    <svg class="w-3.5 h-3.5 text-emerald-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"></path></svg>
                     <span>Add Contact</span>
                 </button>
-                <button type="button" id="tabCsvBtn" onclick="switchContactTab('csv')" class="px-2.5 py-1 rounded-md text-slate-500 hover:text-slate-800 flex items-center gap-1.5 transition-all cursor-pointer">
-                    <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                <button type="button" id="tabCsvBtn" onclick="switchContactTab('csv')" class="px-2.5 py-1 rounded-md text-slate-500 hover:text-slate-800 flex items-center gap-1.5 transition-colors cursor-pointer">
+                    <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
                     <span>CSV Import</span>
                 </button>
             </div>
-            <button type="button" onclick="toggleIngestionPane()" id="toggleIngestionBtn" class="text-[11px] font-medium text-slate-500 hover:text-slate-800 flex items-center gap-1 transition-colors cursor-pointer">
+            <button type="button" onclick="toggleIngestionPane()" id="toggleIngestionBtn" class="text-meta font-medium text-slate-500 hover:text-slate-800 flex items-center gap-1 transition-colors cursor-pointer">
                 <span id="toggleIngestionText">Collapse</span>
                 <svg id="toggleIngestionIcon" class="w-3.5 h-3.5 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"></path></svg>
             </button>
@@ -46,19 +46,19 @@
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                 <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
                     <div class="sm:col-span-4">
-                        <label class="block text-[11px] font-semibold text-slate-700 mb-1">Name</label>
-                        <input name="name" type="text" autocomplete="off" data-lpignore="true" data-1p-ignore="true" placeholder="John Doe" required class="block w-full px-3 py-1.5 text-[12px] placeholder:text-[11px] placeholder:text-slate-400 border border-slate-200 rounded-lg bg-white shadow-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
+                        <label class="block text-meta font-semibold text-slate-700 mb-1">Name</label>
+                        <input name="name" type="text" autocomplete="off" data-lpignore="true" data-1p-ignore="true" placeholder="John Doe" required class="block w-full px-3 py-1.5 text-xs placeholder:text-meta placeholder:text-slate-500 border border-slate-200 rounded-lg bg-white shadow-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
                     </div>
                     <div class="sm:col-span-4">
-                        <label class="block text-[11px] font-semibold text-slate-700 mb-1">Phone (E.164)</label>
-                        <input name="phone" type="text" autocomplete="off" data-lpignore="true" data-1p-ignore="true" placeholder="+1234567890" required class="block w-full px-3 py-1.5 text-[12px] placeholder:text-[11px] placeholder:text-slate-400 border border-slate-200 rounded-lg bg-white shadow-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-mono tabular-nums">
+                        <label class="block text-meta font-semibold text-slate-700 mb-1">Phone (E.164)</label>
+                        <input name="phone" type="text" autocomplete="off" data-lpignore="true" data-1p-ignore="true" placeholder="+1234567890" required class="block w-full px-3 py-1.5 text-xs placeholder:text-meta placeholder:text-slate-500 border border-slate-200 rounded-lg bg-white shadow-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-mono tabular-nums">
                     </div>
                     <div class="sm:col-span-4 flex items-center gap-3">
                         <label class="flex items-center gap-2 cursor-pointer select-none shrink-0">
-                            <input name="opt_in" type="checkbox" checked class="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer">
-                            <span class="text-[12px] font-medium text-slate-700">Opt-in</span>
+                            <input name="opt_in" type="checkbox" checked class="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-500 cursor-pointer">
+                            <span class="text-xs font-medium text-slate-700">Opt-in</span>
                         </label>
-                        <button type="submit" class="flex-1 px-4 py-2 text-[12px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-subtle transition-all btn-tactile active:scale-[0.98] flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation">
+                        <button type="submit" class="flex-1 px-4 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-subtle transition btn-tactile active:scale-[0.98] flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path></svg>
                             <span>Save</span>
                         </button>
@@ -72,13 +72,13 @@
                 <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
                     <div class="sm:col-span-8">
                         <div class="flex items-center justify-between mb-1">
-                            <label class="block text-[11px] font-semibold text-slate-700">CSV <span class="text-slate-400 font-normal">(name, phone, opt_in, notes)</span></label>
-                            <span class="text-[10px] text-slate-400 font-mono">Max 5MB</span>
+                            <label class="block text-meta font-semibold text-slate-700">CSV <span class="text-slate-500 font-normal">(name, phone, opt_in, notes)</span></label>
+                            <span class="text-meta text-slate-500 font-mono">Max 5MB</span>
                         </div>
-                        <input name="contacts_csv" type="file" accept=".csv,text/csv" required class="block w-full px-3 py-1.5 text-[12px] border border-slate-200 rounded-lg bg-white shadow-subtle focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 cursor-pointer file:mr-3 file:py-0.5 file:px-2.5 file:rounded file:border-0 file:text-[11px] file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200">
+                        <input name="contacts_csv" type="file" accept=".csv,text/csv" required class="block w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white shadow-subtle focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 cursor-pointer file:mr-3 file:py-0.5 file:px-2.5 file:rounded file:border-0 file:text-meta file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200">
                     </div>
                     <div class="sm:col-span-4">
-                        <button type="submit" class="w-full px-4 py-2 text-[12px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-subtle transition-all btn-tactile active:scale-[0.98] flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation">
+                        <button type="submit" class="w-full px-4 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-subtle transition btn-tactile active:scale-[0.98] flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path></svg>
                             <span>Import CSV</span>
                         </button>
@@ -91,19 +91,19 @@
     <!-- Contacts Table -->
     <section class="bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden">
         <div class="px-4 sm:px-5 py-3 border-b border-slate-100 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <h2 class="text-[13px] font-bold text-slate-900 tracking-tight">Saved Contacts</h2>
+            <h2 class="text-body-sm font-bold text-slate-900 tracking-tight">Saved Contacts</h2>
 
             <div class="flex flex-wrap items-center gap-2">
                 <div class="relative flex-1 sm:flex-initial sm:w-60 min-w-[160px]">
-                    <input id="contactSearchInput" type="text" autocomplete="off" data-lpignore="true" placeholder="Search name or phone..." class="w-full pl-8 pr-3 py-1.5 text-[12px] placeholder:text-[11px] placeholder:text-slate-400 border border-slate-200 rounded-lg bg-white shadow-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
-                    <div class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
+                    <input id="contactSearchInput" type="text" autocomplete="off" data-lpignore="true" placeholder="Search name or phone..." class="w-full pl-8 pr-3 py-1.5 text-xs placeholder:text-meta placeholder:text-slate-500 border border-slate-200 rounded-lg bg-white shadow-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
+                    <div class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-500">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
                     </div>
                 </div>
 
-                <div class="inline-flex items-center p-0.5 bg-slate-100 rounded-lg text-[11px] font-medium shrink-0">
-                    <button type="button" data-filter="all" class="contact-filter-btn px-2.5 py-1 rounded-md text-slate-800 bg-white shadow-xs font-semibold transition-all cursor-pointer">All</button>
-                    <button type="button" data-filter="opted-in" class="contact-filter-btn px-2.5 py-1 rounded-md text-slate-500 hover:text-slate-800 transition-all cursor-pointer">Opted In</button>
+                <div class="inline-flex items-center p-0.5 bg-slate-100 rounded-lg text-meta font-medium shrink-0">
+                    <button type="button" data-filter="all" class="contact-filter-btn px-2.5 py-1 rounded-md text-slate-800 bg-white shadow-sm font-semibold transition-colors cursor-pointer">All</button>
+                    <button type="button" data-filter="opted-in" class="contact-filter-btn px-2.5 py-1 rounded-md text-slate-500 hover:text-slate-800 transition-colors cursor-pointer">Opted in</button>
                 </div>
             </div>
         </div>
@@ -111,7 +111,7 @@
         <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse whitespace-nowrap" id="contactsTable">
                 <thead>
-                    <tr class="bg-slate-50/70 text-[10px] font-bold text-slate-400 uppercase tracking-widest border-b border-slate-100 font-mono">
+                    <tr class="bg-slate-50/70 text-meta font-bold text-slate-500 uppercase tracking-widest border-b border-slate-100 font-mono">
                         <th class="px-4 sm:px-5 py-3">Contact</th>
                         <th class="px-4 sm:px-5 py-3">Phone</th>
                         <th class="px-4 sm:px-5 py-3">Status</th>
@@ -123,9 +123,9 @@
                     $colors = [
                         'bg-emerald-50 text-emerald-700 border-emerald-200',
                         'bg-blue-50 text-blue-700 border-blue-200',
-                        'bg-indigo-50 text-indigo-700 border-indigo-200',
+                        'bg-slate-50 text-slate-600 border-slate-200',
                         'bg-amber-50 text-amber-700 border-amber-200',
-                        'bg-purple-50 text-purple-700 border-purple-200',
+                        'bg-slate-50 text-slate-600 border-slate-200',
                         'bg-teal-50 text-teal-700 border-teal-200'
                     ];
                     foreach ($contacts as $contact):
@@ -140,35 +140,35 @@
                         <tr class="contact-row hover:bg-slate-50/70 transition-colors" data-name="<?= strtolower(e($name)) ?>" data-phone="<?= e($phone) ?>" data-optin="<?= $isOptedIn ? '1' : '0' ?>">
                             <td class="px-4 sm:px-5 py-3">
                                 <div class="flex items-center gap-3">
-                                    <div class="w-8 h-8 rounded-full border flex items-center justify-center font-bold text-[11px] shrink-0 <?= $colorClass ?>">
+                                    <div class="w-8 h-8 rounded-full border flex items-center justify-center font-bold text-meta shrink-0 <?= $colorClass ?>">
                                         <?= e($initials) ?>
                                     </div>
                                     <div class="min-w-0">
-                                        <div class="text-[13px] font-semibold text-slate-900 truncate max-w-[180px] sm:max-w-xs"><?= e($name) ?></div>
+                                        <div class="text-body-sm font-semibold text-slate-900 truncate max-w-[180px] sm:max-w-xs"><?= e($name) ?></div>
                                         <?php if (!empty($contact['notes'])): ?>
-                                            <div class="text-[11px] text-slate-400 truncate max-w-[180px] sm:max-w-xs"><?= e($contact['notes']) ?></div>
+                                            <div class="text-meta text-slate-500 truncate max-w-[180px] sm:max-w-xs"><?= e($contact['notes']) ?></div>
                                         <?php endif; ?>
                                     </div>
                                 </div>
                             </td>
                             <td class="px-4 sm:px-5 py-3">
-                                <span class="text-[12px] font-mono text-slate-700 font-medium tabular-nums"><?= e($phone) ?></span>
+                                <span class="text-xs font-mono text-slate-700 font-medium tabular-nums"><?= e($phone) ?></span>
                             </td>
                             <td class="px-4 sm:px-5 py-3">
-                                <span class="px-2 py-0.5 text-[10px] font-semibold rounded-md border inline-flex items-center gap-1.5 <?= $isOptedIn ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80' : 'bg-slate-100 text-slate-600 border-slate-200/80' ?>">
+                                <span class="px-2 py-0.5 text-meta font-semibold rounded-md border inline-flex items-center gap-1.5 <?= $isOptedIn ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80' : 'bg-slate-100 text-slate-600 border-slate-200/80' ?>">
                                     <span class="w-1.5 h-1.5 rounded-full <?= $isOptedIn ? 'bg-emerald-500' : 'bg-slate-400' ?>"></span>
-                                    <?= $isOptedIn ? 'Opted In' : 'No Opt-In' ?>
+                                    <?= $isOptedIn ? 'Opted in' : 'No Opt-In' ?>
                                 </span>
                             </td>
                             <td class="px-4 sm:px-5 py-3 text-right">
                                 <div class="flex items-center justify-end gap-1">
-                                    <a href="<?= e(base_url('index.php?page=message&contact_id=' . (int) $contact['id'])) ?>" class="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors touch-manipulation" title="Send message" aria-label="Send message">
+                                    <a href="<?= e(base_url('index.php?page=message&contact_id=' . (int) $contact['id'])) ?>" class="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors touch-manipulation" title="Send message" aria-label="Send message">
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path></svg>
                                     </a>
                                     <form method="post" action="<?= e(base_url('index.php?page=contact-delete')) ?>" onsubmit="return confirm('Delete contact <?= e(addslashes($name)) ?>?');" class="inline">
                                         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                         <input type="hidden" name="id" value="<?= (int) $contact['id'] ?>">
-                                        <button type="submit" class="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer touch-manipulation" title="Delete contact" aria-label="Delete contact">
+                                        <button type="submit" class="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer touch-manipulation" title="Delete contact" aria-label="Delete contact">
                                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
                                         </button>
                                     </form>
@@ -177,12 +177,12 @@
                         </tr>
                     <?php endforeach; ?>
                     <?php if (!$contacts): ?>
-                        <tr id="emptyContactsRow" class="whitespace-normal"><td colspan="4" class="px-5 py-12 text-center text-[13px] text-slate-500">
+                        <tr id="emptyContactsRow" class="whitespace-normal"><td colspan="4" class="px-5 py-12 text-center text-body-sm text-slate-500">
                             <p class="font-semibold text-slate-700">No contacts yet</p>
-                            <p class="text-[12px] text-slate-400 mt-1">Add a contact or import a CSV above.</p>
+                            <p class="text-xs text-slate-500 mt-1">Add a contact or import a CSV above.</p>
                         </td></tr>
                     <?php endif; ?>
-                    <tr id="noSearchResultsRow" class="hidden whitespace-normal"><td colspan="4" class="px-5 py-10 text-center text-[12px] text-slate-500">
+                    <tr id="noSearchResultsRow" class="hidden whitespace-normal"><td colspan="4" class="px-5 py-10 text-center text-xs text-slate-500">
                         No contacts match your filter.
                     </td></tr>
                 </tbody>
@@ -200,13 +200,13 @@
         if (tab === 'manual') {
             if (paneManual) paneManual.classList.remove('hidden');
             if (paneCsv) paneCsv.classList.add('hidden');
-            if (tabManualBtn) tabManualBtn.className = 'px-2.5 py-1 rounded-md text-slate-800 bg-white shadow-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer';
-            if (tabCsvBtn) tabCsvBtn.className = 'px-2.5 py-1 rounded-md text-slate-500 hover:text-slate-800 flex items-center gap-1.5 transition-all cursor-pointer';
+            if (tabManualBtn) tabManualBtn.className = 'px-2.5 py-1 rounded-md text-slate-800 bg-white shadow-sm font-semibold flex items-center gap-1.5 transition-colors cursor-pointer';
+            if (tabCsvBtn) tabCsvBtn.className = 'px-2.5 py-1 rounded-md text-slate-500 hover:text-slate-800 flex items-center gap-1.5 transition-colors cursor-pointer';
         } else {
             if (paneManual) paneManual.classList.add('hidden');
             if (paneCsv) paneCsv.classList.remove('hidden');
-            if (tabCsvBtn) tabCsvBtn.className = 'px-2.5 py-1 rounded-md text-slate-800 bg-white shadow-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer';
-            if (tabManualBtn) tabManualBtn.className = 'px-2.5 py-1 rounded-md text-slate-500 hover:text-slate-800 flex items-center gap-1.5 transition-all cursor-pointer';
+            if (tabCsvBtn) tabCsvBtn.className = 'px-2.5 py-1 rounded-md text-slate-800 bg-white shadow-sm font-semibold flex items-center gap-1.5 transition-colors cursor-pointer';
+            if (tabManualBtn) tabManualBtn.className = 'px-2.5 py-1 rounded-md text-slate-500 hover:text-slate-800 flex items-center gap-1.5 transition-colors cursor-pointer';
         }
 
         try {
@@ -264,9 +264,9 @@
         filterBtns.forEach(btn => {
             btn.addEventListener('click', function() {
                 filterBtns.forEach(b => {
-                    b.className = 'contact-filter-btn px-2.5 py-1 rounded-md text-slate-500 hover:text-slate-800 transition-all cursor-pointer';
+                    b.className = 'contact-filter-btn px-2.5 py-1 rounded-md text-slate-500 hover:text-slate-800 transition-colors cursor-pointer';
                 });
-                this.className = 'contact-filter-btn px-2.5 py-1 rounded-md text-slate-800 bg-white shadow-xs font-semibold transition-all cursor-pointer';
+                this.className = 'contact-filter-btn px-2.5 py-1 rounded-md text-slate-800 bg-white shadow-sm font-semibold transition-colors cursor-pointer';
                 currentFilter = this.getAttribute('data-filter') || 'all';
                 applyFilter();
             });

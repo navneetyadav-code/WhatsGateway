@@ -24,7 +24,6 @@ final class DatabaseMaintenance
         'ai_custom_tools'       => 'User custom registered tools and functions',
         'ai_knowledge_chunks'   => 'User AI knowledge base and RAG documents',
         'ai_training_examples'  => 'User AI few-shot training dataset examples',
-        'chatbot_rules'         => 'User automated chatbot response rules',
         'webhooks'              => 'User webhook dispatch URLs and secret configurations',
         'whatsapp_sessions'     => 'WhatsApp Baileys device pairing credentials and sessions',
         'whatsapp_groups'       => 'WhatsApp groups directory and metadata',

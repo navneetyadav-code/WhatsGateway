@@ -2,24 +2,24 @@
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
             <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">API Keys</h1>
-            <p class="text-[13px] text-slate-500 mt-0.5 font-medium">Manage Bearer tokens, rate limits, and IP allowlists.</p>
+            <p class="text-body-sm text-slate-500 mt-0.5 font-medium">Manage Bearer tokens, rate limits, and IP allowlists.</p>
         </div>
 
         <div class="flex flex-wrap items-center gap-2.5">
-            <a href="<?= e(base_url('index.php?page=docs')) ?>" class="px-3.5 py-2 text-[12px] font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg shadow-subtle hover:bg-slate-50 hover:text-slate-900 transition-all flex items-center gap-1.5 btn-tactile touch-manipulation">
-                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"></path></svg>
+            <a href="<?= e(base_url('index.php?page=docs')) ?>" class="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg shadow-subtle hover:bg-slate-50 hover:text-slate-900 transition-colors flex items-center gap-1.5 btn-tactile touch-manipulation">
+                <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"></path></svg>
                 <span>Docs</span>
             </a>
 
             <form method="post" action="<?= e(base_url('index.php?page=api-key-regenerate')) ?>" class="inline-block" onsubmit="return confirm('Regenerate API key? This will immediately revoke ALL existing API keys and issue a new full-access key.');">
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                 <input type="hidden" name="scopes[]" value="*">
-                <button type="submit" class="px-3.5 py-2 text-[12px] font-semibold text-rose-700 bg-white border border-rose-200 rounded-lg shadow-subtle hover:bg-rose-50 transition-all flex items-center gap-1.5 cursor-pointer">
+                <button type="submit" class="px-3.5 py-2 text-xs font-semibold text-rose-700 bg-white border border-rose-200 rounded-lg shadow-subtle hover:bg-rose-50 transition-colors flex items-center gap-1.5 cursor-pointer">
                     <span>Regenerate All</span>
                 </button>
             </form>
 
-            <button type="button" onclick="openCreateModal()" class="px-4 py-2 text-[12px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-subtle focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-600 transition-all flex items-center gap-1.5 btn-tactile active:scale-[0.98] touch-manipulation cursor-pointer">
+            <button type="button" onclick="openCreateModal()" class="px-4 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-subtle focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-600 transition flex items-center gap-1.5 btn-tactile active:scale-[0.98] touch-manipulation cursor-pointer">
                 <svg class="w-3.5 h-3.5 text-emerald-100" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path></svg>
                 <span>Create API Key</span>
             </button>
@@ -31,50 +31,51 @@
         <div class="mb-6 p-4 sm:p-6 bg-emerald-50/80 border border-emerald-200 rounded-xl shadow-card relative overflow-hidden">
             <div class="flex items-start justify-between gap-4 mb-4">
                 <div class="flex items-start gap-3">
-                    <div class="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                    <div class="w-8 h-8 rounded-lg bg-emerald-700 text-white flex items-center justify-center shrink-0">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path></svg>
                     </div>
                     <div>
-                        <h3 class="text-[14px] font-bold text-slate-900 tracking-tight">API Key Created</h3>
-                        <p class="text-[12px] text-slate-600 mt-0.5">
+                        <h3 class="text-sm font-bold text-slate-900 tracking-tight">API Key Created</h3>
+                        <p class="text-xs text-slate-600 mt-0.5">
                             Copy your token now. <strong class="text-rose-700 font-semibold">It won't be shown again.</strong>
                         </p>
                     </div>
                 </div>
-                <button type="button" onclick="this.closest('.mb-6').remove()" class="text-slate-400 hover:text-slate-600 p-1.5 rounded-md" aria-label="Dismiss">
+                <button type="button" onclick="this.closest('.mb-6').remove()" class="text-slate-500 hover:text-slate-600 p-1.5 rounded-md" aria-label="Dismiss">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
                 </button>
             </div>
 
             <div class="space-y-3">
                 <div class="relative flex items-center">
-                    <input id="newBearerToken" readonly value="<?= e($newCredentials['api_key']) ?>" onclick="copyTokenToClipboard('newBearerToken', document.getElementById('copyNewTokenBtn'))" class="block w-full pr-24 pl-3.5 py-2.5 text-[12px] border border-emerald-300 rounded-lg bg-white text-slate-900 font-mono shadow-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/20 select-all cursor-pointer">
-                    <button id="copyNewTokenBtn" type="button" onclick="copyTokenToClipboard('newBearerToken', this)" class="absolute right-1.5 px-3 py-1.5 text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-md transition-all flex items-center gap-1.5">
+                    <input id="newBearerToken" readonly value="<?= e($newCredentials['api_key']) ?>" onclick="copyTokenToClipboard('newBearerToken', document.getElementById('copyNewTokenBtn'))" class="block w-full pr-24 pl-3.5 py-2.5 text-xs border border-emerald-300 rounded-lg bg-white text-slate-900 font-mono shadow-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/20 select-all cursor-pointer">
+                    <button id="copyNewTokenBtn" type="button" onclick="copyTokenToClipboard('newBearerToken', this)" class="absolute right-1.5 px-3 py-1.5 text-meta font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-md transition-colors flex items-center gap-1.5">
                         <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"></path></svg>
                         <span>Copy</span>
                     </button>
                 </div>
 
                 <div class="flex flex-wrap items-center gap-2">
-                    <button type="button" onclick="downloadApiKey('<?= e($newCredentials['api_key']) ?>')" class="px-3.5 py-1.5 text-[12px] font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-subtle transition-all flex items-center gap-1.5">
+                    <button type="button" onclick="downloadApiKey('<?= e($newCredentials['api_key']) ?>')" class="px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-subtle transition-colors flex items-center gap-1.5">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
                         <span>Download JSON</span>
                     </button>
-                    <button type="button" onclick="document.getElementById('curlQuickSnippet').classList.toggle('hidden')" class="px-3.5 py-1.5 text-[12px] font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg shadow-subtle transition-all flex items-center gap-1.5">
+                    <button type="button" onclick="document.getElementById('curlQuickSnippet').classList.toggle('hidden')" class="px-3.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg shadow-subtle transition-colors flex items-center gap-1.5">
                         <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"></path></svg>
                         <span>cURL Example</span>
                     </button>
                 </div>
 
-                <div id="curlQuickSnippet" class="hidden mt-2 p-3.5 bg-slate-900 rounded-lg text-slate-200 font-mono text-[11px] overflow-x-auto relative group">
-                    <div class="text-[10px] text-slate-400 mb-1 flex items-center justify-between">
+                <div id="curlQuickSnippet" class="hidden mt-2 p-3.5 bg-slate-900 rounded-lg text-slate-200 font-mono text-meta overflow-x-auto relative group">
+                    <div class="text-meta text-slate-500 mb-1 flex items-center justify-between">
                         <span>Authorization: Bearer &lt;token&gt;</span>
-                        <button type="button" onclick="copySnippetText(this)" class="text-emerald-400 hover:text-emerald-300 font-sans text-[11px]">Copy</button>
+                        <button type="button" onclick="copySnippetText(this)" class="text-emerald-400 hover:text-emerald-300 font-sans text-meta">Copy</button>
                     </div>
                     <pre class="leading-relaxed select-all">curl -X POST "<?= e(public_url('api/send.php')) ?>" \
   -H "Authorization: Bearer <?= e($newCredentials['api_key']) ?>" \
   -H "Content-Type: application/json" \
-  -d '{"to": "1234567890", "message": "Hello from API"}'</pre>
+  -d '{"to": "<?= e($ownWhatsAppNumber !== '' ? $ownWhatsAppNumber : 'YOUR_NUMBER_WITH_COUNTRY_CODE') ?>", "message": "Hello from API"}'</pre>
+                    <p class="mt-2 font-sans text-meta text-slate-400"><?= $ownWhatsAppNumber !== '' ? 'This sends to your own linked number, so you can test safely.' : 'Replace YOUR_NUMBER_WITH_COUNTRY_CODE with a number you can test on, e.g. your own.' ?></p>
                 </div>
             </div>
         </div>
@@ -101,15 +102,15 @@
     <!-- Credentials Table -->
     <section class="bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden">
         <div class="px-4 sm:px-5 py-3.5 border-b border-slate-100 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <h2 class="text-[13px] font-bold text-slate-900 tracking-tight">Credentials</h2>
+            <h2 class="text-body-sm font-bold text-slate-900 tracking-tight">Your keys</h2>
 
             <div class="flex flex-wrap items-center gap-2">
                 <div class="relative flex-1 sm:flex-initial sm:w-56 min-w-[160px]">
-                    <input id="keySearchInput" type="text" placeholder="Filter by name or prefix..." oninput="filterKeyRows()" class="w-full pl-8 pr-3 py-1.5 text-[12px] border border-slate-200 rounded-lg bg-white shadow-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all">
-                    <svg class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+                    <input id="keySearchInput" type="text" placeholder="Filter by name or prefix..." oninput="filterKeyRows()" class="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white shadow-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-colors">
+                    <svg class="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2.5 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
                 </div>
-                <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200/80 text-[11px] font-semibold text-slate-600 shrink-0">
-                    <button type="button" onclick="setFilterStatus('all', this)" class="filter-status-btn px-2.5 py-1 rounded-md bg-white shadow-xs text-slate-900 cursor-pointer">All</button>
+                <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200/80 text-meta font-semibold text-slate-600 shrink-0">
+                    <button type="button" onclick="setFilterStatus('all', this)" class="filter-status-btn px-2.5 py-1 rounded-md bg-white shadow-sm text-slate-900 cursor-pointer">All</button>
                     <button type="button" onclick="setFilterStatus('active', this)" class="filter-status-btn px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 cursor-pointer">Active</button>
                     <button type="button" onclick="setFilterStatus('disabled', this)" class="filter-status-btn px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 cursor-pointer">Disabled</button>
                 </div>
@@ -119,8 +120,8 @@
         <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse whitespace-nowrap">
                 <thead>
-                    <tr class="bg-slate-50/70 text-[10px] font-bold text-slate-400 uppercase tracking-widest border-b border-slate-100 font-mono">
-                        <th class="px-4 py-3 w-14">S.No</th>
+                    <tr class="bg-slate-50/70 text-meta font-bold text-slate-500 uppercase tracking-widest border-b border-slate-100 font-mono">
+                        <th class="px-4 py-3 w-14">#</th>
                         <th class="px-4 py-3">Key</th>
                         <th class="px-4 py-3">Scopes / Status</th>
                         <th class="px-4 py-3">Expires</th>
@@ -133,7 +134,11 @@
                         $isExpired = !empty($key['expires_at']) && strtotime((string) $key['expires_at'] . ' UTC') <= time();
                         $isActiveKey = !$isRevoked && !$isExpired;
                         $statusLabel = $isExpired ? 'Expired' : (!empty($key['revoked_at']) ? 'Revoked' : ucfirst((string) $key['status']));
-                        $scopesText = (($key['scopes'] ?? '*') === '*') ? 'all (*)' : (string) $key['scopes'];
+                        $rawScopes = trim((string) ($key['scopes'] ?? '*'));
+                        $scopeList = array_values(array_filter(array_map('trim', explode(',', $rawScopes))));
+                        $allScopes = ['send', 'read', 'chat', 'memory', 'tools', 'contacts', 'groups'];
+                        $hasAllScopes = $rawScopes === '*' || (count($scopeList) >= count($allScopes) && array_diff($allScopes, $scopeList) === []);
+                        $scopesText = $hasAllScopes ? 'all (*)' : $rawScopes;
                         $modalPayload = [
                             'id' => (int) $key['id'],
                             'name' => (string) $key['name'],
@@ -154,32 +159,32 @@
                         <tr id="keyRow-<?= (int) $key['id'] ?>" class="key-row hover:bg-slate-50/70 transition-colors" data-id="<?= (int) $key['id'] ?>" data-name="<?= e(strtolower($key['name'])) ?>" data-prefix="<?= e(strtolower($key['key_prefix'])) ?>" data-status="<?= e($key['status']) ?>">
                             <td class="key-sno px-4 py-3 text-xs font-mono text-slate-500"><?= $idx + 1 ?></td>
                             <td class="px-4 py-3">
-                                <div class="text-[13px] font-semibold text-slate-900"><?= e($key['name']) ?></div>
-                                <div class="text-[11px] font-mono text-slate-500 mt-0.5 flex items-center gap-1.5">
+                                <div class="text-body-sm font-semibold text-slate-900"><?= e($key['name']) ?></div>
+                                <div class="text-meta font-mono text-slate-500 mt-0.5 flex items-center gap-1.5">
                                     <span><?= e($key['key_prefix']) ?>••••</span>
-                                    <button type="button" onclick="copyPrefix('<?= e($key['key_prefix']) ?>', this)" class="text-slate-400 hover:text-slate-600 transition-colors cursor-pointer" title="Copy prefix">
+                                    <button type="button" onclick="copyPrefix('<?= e($key['key_prefix']) ?>', this)" class="text-slate-500 hover:text-slate-600 transition-colors cursor-pointer" title="Copy prefix">
                                         <i data-lucide="copy" class="w-3 h-3"></i>
                                     </button>
                                 </div>
                             </td>
                             <td class="key-scope-cell px-4 py-3">
                                 <?php if ($isActiveKey): ?>
-                                    <span class="px-2 py-0.5 text-[11px] font-mono font-semibold bg-emerald-50 text-emerald-700 rounded-md border border-emerald-200/80 inline-flex items-center gap-1.5">
+                                    <span class="px-2 py-0.5 text-meta font-mono font-semibold bg-emerald-50 text-emerald-700 rounded-md border border-emerald-200/80 inline-flex items-center gap-1.5">
                                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
                                         <?= e($scopesText) ?>
                                     </span>
                                 <?php else: ?>
-                                    <span class="px-2 py-0.5 text-[10px] font-semibold rounded-md border inline-flex items-center gap-1.5 bg-slate-100 text-slate-600 border-slate-200">
+                                    <span class="px-2 py-0.5 text-meta font-semibold rounded-md border inline-flex items-center gap-1.5 bg-slate-100 text-slate-600 border-slate-200">
                                         <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
                                         <?= e($statusLabel) ?>
                                     </span>
                                 <?php endif; ?>
                             </td>
-                            <td class="px-4 py-3 text-[11px] font-mono text-slate-500">
+                            <td class="px-4 py-3 text-meta font-mono text-slate-500">
                                 <?= e($modalPayload['expires_label']) ?>
                             </td>
                             <td class="px-4 py-3 text-right">
-                                <button type="button" class="key-manage-btn inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer" data-key='<?= e(json_encode($modalPayload, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP)) ?>' onclick="openApiKeyActionModal(JSON.parse(this.dataset.key))">
+                                <button type="button" class="key-manage-btn inline-flex items-center gap-1.5 px-2.5 py-1 text-meta font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer" data-key='<?= e(json_encode($modalPayload, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP)) ?>' onclick="openApiKeyActionModal(JSON.parse(this.dataset.key))">
                                     <i data-lucide="sliders-horizontal" class="w-3 h-3 text-slate-500"></i>
                                     <span>Manage</span>
                                 </button>
@@ -190,9 +195,9 @@
                     <?php if (!$apiKeys): ?>
                         <tr id="emptyTableRow" class="whitespace-normal">
                             <td colspan="5" class="px-5 py-12 text-center">
-                                <p class="text-[13px] font-semibold text-slate-900">No API keys yet</p>
-                                <p class="text-[12px] text-slate-500 mt-1 mb-4">Create a Bearer token to authenticate REST API requests.</p>
-                                <button type="button" onclick="openCreateModal()" class="px-4 py-2 text-[12px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-subtle transition-all inline-flex items-center gap-1.5 cursor-pointer">
+                                <p class="text-body-sm font-semibold text-slate-900">No API keys yet</p>
+                                <p class="text-xs text-slate-500 mt-1 mb-4">Create a Bearer token to authenticate REST API requests.</p>
+                                <button type="button" onclick="openCreateModal()" class="px-4 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-subtle transition-colors inline-flex items-center gap-1.5 cursor-pointer">
                                     <i data-lucide="plus" class="w-3.5 h-3.5"></i>
                                     <span>Create API Key</span>
                                 </button>
@@ -200,7 +205,7 @@
                         </tr>
                     <?php endif; ?>
                     <tr id="noSearchResultsRow" class="hidden whitespace-normal">
-                        <td colspan="5" class="px-5 py-8 text-center text-[12px] text-slate-500">
+                        <td colspan="5" class="px-5 py-8 text-center text-xs text-slate-500">
                             No API keys match your filter.
                         </td>
                     </tr>
@@ -213,30 +218,30 @@
     <div id="apiKeyActionModal" class="fixed inset-0 z-50 hidden opacity-0 transition-opacity duration-150" role="dialog" aria-modal="true" aria-labelledby="akModalName">
         <div class="fixed inset-0 bg-slate-900/45 backdrop-blur-[1px]" onclick="closeApiKeyActionModal()"></div>
         <div class="fixed inset-0 z-10 flex items-center justify-center p-4">
-            <div id="apiKeyActionPanel" class="w-full max-w-md rounded-xl bg-white border border-slate-200 shadow-2xl overflow-hidden transform scale-95 opacity-0 transition-all duration-150 ease-out">
+            <div id="apiKeyActionPanel" class="w-full max-w-md rounded-xl bg-white border border-slate-200 shadow-2xl overflow-hidden transform scale-95 opacity-0 transition duration-150 ease-out">
                 <!-- Header -->
                 <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3">
                     <div class="flex items-center gap-2 min-w-0">
                         <h3 id="akModalName" class="text-sm font-semibold text-slate-900 truncate"></h3>
-                        <span id="akModalStatusBadge" class="px-2 py-0.5 rounded text-[10px] font-semibold border shrink-0"></span>
+                        <span id="akModalStatusBadge" class="px-2 py-0.5 rounded text-meta font-semibold border shrink-0"></span>
                     </div>
-                    <button type="button" onclick="closeApiKeyActionModal()" class="text-slate-400 hover:text-slate-700 p-1 rounded-md hover:bg-slate-100 transition-colors cursor-pointer" aria-label="Close">
+                    <button type="button" onclick="closeApiKeyActionModal()" class="text-slate-500 hover:text-slate-700 p-1 rounded-md hover:bg-slate-100 transition-colors cursor-pointer" aria-label="Close">
                         <i data-lucide="x" class="w-4 h-4"></i>
                     </button>
                 </div>
 
                 <!-- Structured 3-Column Metadata Strip -->
-                <div class="grid grid-cols-3 divide-x divide-slate-200 border-b border-slate-200 bg-slate-50/70 text-[11px]">
+                <div class="grid grid-cols-3 divide-x divide-slate-200 border-b border-slate-200 bg-slate-50/70 text-meta">
                     <div class="px-3.5 py-2 min-w-0">
-                        <span class="block text-[10px] font-medium uppercase tracking-wider text-slate-400">Prefix</span>
+                        <span class="block text-meta font-medium uppercase tracking-wider text-slate-500">Prefix</span>
                         <span id="akModalPrefix" class="font-mono font-semibold text-slate-800 truncate block mt-0.5"></span>
                     </div>
                     <div class="px-3.5 py-2 min-w-0">
-                        <span class="block text-[10px] font-medium uppercase tracking-wider text-slate-400">Scopes</span>
+                        <span class="block text-meta font-medium uppercase tracking-wider text-slate-500">Scopes</span>
                         <span id="akModalScopes" class="font-mono font-semibold text-slate-800 truncate block mt-0.5"></span>
                     </div>
                     <div class="px-3.5 py-2 min-w-0">
-                        <span class="block text-[10px] font-medium uppercase tracking-wider text-slate-400">Expires</span>
+                        <span class="block text-meta font-medium uppercase tracking-wider text-slate-500">Expires</span>
                         <span id="akModalExpires" class="font-mono font-semibold text-slate-800 truncate block mt-0.5"></span>
                     </div>
                 </div>
@@ -248,21 +253,21 @@
 
                     <div class="grid grid-cols-3 gap-2.5">
                         <label class="block">
-                            <span class="block text-[11px] font-medium text-slate-600 mb-1">Per Min</span>
+                            <span class="block text-meta font-medium text-slate-600 mb-1">Per minute</span>
                             <input name="rate_per_minute" id="akModalRateMin" type="number" min="1" max="300" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white font-mono">
                         </label>
                         <label class="block">
-                            <span class="block text-[11px] font-medium text-slate-600 mb-1">Per Hour</span>
+                            <span class="block text-meta font-medium text-slate-600 mb-1">Per hour</span>
                             <input name="rate_per_hour" id="akModalRateHour" type="number" min="1" max="5000" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white font-mono">
                         </label>
                         <label class="block">
-                            <span class="block text-[11px] font-medium text-slate-600 mb-1">Per Day</span>
+                            <span class="block text-meta font-medium text-slate-600 mb-1">Per day</span>
                             <input name="rate_per_day" id="akModalRateDay" type="number" min="1" max="50000" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white font-mono">
                         </label>
                     </div>
 
                     <label class="block">
-                        <span class="block text-[11px] font-medium text-slate-600 mb-1">IP Allowlist <span class="text-slate-400 font-normal">(blank = any)</span></span>
+                        <span class="block text-meta font-medium text-slate-600 mb-1">IP Allowlist <span class="text-slate-500 font-normal">(blank = any)</span></span>
                         <input name="ip_allowlist" id="akModalIpAllowlist" placeholder="192.168.1.1, 10.0.0.0/24" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white font-mono">
                     </label>
 
@@ -311,13 +316,13 @@
 
     <!-- Single-Step Create API Key Modal -->
     <div id="createKeyModal" class="fixed inset-0 z-50 overflow-y-auto hidden" aria-labelledby="modal-title" role="dialog" aria-modal="true">
-        <div class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs transition-opacity opacity-0" id="createKeyBackdrop" onclick="closeCreateModal()"></div>
+        <div class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm transition-opacity opacity-0" id="createKeyBackdrop" onclick="closeCreateModal()"></div>
 
         <div class="min-h-full flex items-center justify-center p-3 sm:p-4">
-            <div id="createKeyCard" class="relative bg-white rounded-xl sm:rounded-2xl border border-slate-200 shadow-2xl text-left overflow-hidden transform transition-all sm:max-w-md w-full scale-95 opacity-0 max-h-[92dvh] overflow-y-auto">
+            <div id="createKeyCard" class="relative bg-white rounded-xl sm:rounded-2xl border border-slate-200 shadow-2xl text-left overflow-hidden transform transition sm:max-w-md w-full scale-95 opacity-0 max-h-[92dvh] overflow-y-auto">
                 <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
-                    <h3 class="text-[13px] sm:text-[14px] font-bold text-slate-900 tracking-tight" id="modal-title">Create API Key</h3>
-                    <button type="button" onclick="closeCreateModal()" class="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer touch-manipulation" aria-label="Close">
+                    <h3 class="text-body-sm sm:text-sm font-bold text-slate-900 tracking-tight" id="modal-title">Create API Key</h3>
+                    <button type="button" onclick="closeCreateModal()" class="w-8 h-8 rounded-lg text-slate-500 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer touch-manipulation" aria-label="Close">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
                     </button>
                 </div>
@@ -326,51 +331,51 @@
                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
 
                     <div>
-                        <label for="modalKeyNameInput" class="block text-[11px] font-semibold text-slate-700 mb-1">
+                        <label for="modalKeyNameInput" class="block text-meta font-semibold text-slate-700 mb-1">
                             Name <span class="text-rose-500">*</span>
                         </label>
-                        <input id="modalKeyNameInput" name="name" type="text" autocomplete="off" data-lpignore="true" data-1p-ignore="true" placeholder="Production API" required class="block w-full px-3 py-1.5 text-[12px] placeholder:text-[11px] placeholder:text-slate-400 border border-slate-200 rounded-lg bg-white text-slate-900 shadow-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
+                        <input id="modalKeyNameInput" name="name" type="text" autocomplete="off" data-lpignore="true" data-1p-ignore="true" placeholder="Production API" required class="block w-full px-3 py-1.5 text-xs placeholder:text-meta placeholder:text-slate-500 border border-slate-200 rounded-lg bg-white text-slate-900 shadow-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
                     </div>
 
                     <div>
-                        <label class="block text-[11px] font-semibold text-slate-700 mb-1">Rate Limit Preset</label>
+                        <label class="block text-meta font-semibold text-slate-700 mb-1">Rate Limit Preset</label>
                         <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
-                            <button type="button" onclick="applyLimitTemplate(20, 300, 1000, this)" class="limit-template-btn p-2 rounded-lg border border-emerald-500 bg-emerald-50/50 text-left transition-all cursor-pointer flex sm:block items-center justify-between">
-                                <div class="text-[11px] font-bold text-emerald-950">Standard</div>
-                                <div class="text-[10px] text-emerald-700 font-mono">20/m &bull; 300/h</div>
+                            <button type="button" onclick="applyLimitTemplate(20, 300, 1000, this)" class="limit-template-btn p-2 rounded-lg border border-emerald-500 bg-emerald-50/50 text-left transition-colors cursor-pointer flex sm:block items-center justify-between">
+                                <div class="text-meta font-bold text-emerald-950">Standard</div>
+                                <div class="text-meta text-emerald-700 font-mono">20/m &bull; 300/h</div>
                             </button>
-                            <button type="button" onclick="applyLimitTemplate(60, 1200, 10000, this)" class="limit-template-btn p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-left transition-all cursor-pointer flex sm:block items-center justify-between">
-                                <div class="text-[11px] font-bold text-slate-900">High Volume</div>
-                                <div class="text-[10px] text-slate-500 font-mono">60/m &bull; 1.2k/h</div>
+                            <button type="button" onclick="applyLimitTemplate(60, 1200, 10000, this)" class="limit-template-btn p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-left transition-colors cursor-pointer flex sm:block items-center justify-between">
+                                <div class="text-meta font-bold text-slate-900">High Volume</div>
+                                <div class="text-meta text-slate-500 font-mono">60/m &bull; 1.2k/h</div>
                             </button>
-                            <button type="button" onclick="applyLimitTemplate(5, 60, 500, this)" class="limit-template-btn p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-left transition-all cursor-pointer flex sm:block items-center justify-between">
-                                <div class="text-[11px] font-bold text-slate-900">Strict</div>
-                                <div class="text-[10px] text-slate-500 font-mono">5/m &bull; 60/h</div>
+                            <button type="button" onclick="applyLimitTemplate(5, 60, 500, this)" class="limit-template-btn p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-left transition-colors cursor-pointer flex sm:block items-center justify-between">
+                                <div class="text-meta font-bold text-slate-900">Strict</div>
+                                <div class="text-meta text-slate-500 font-mono">5/m &bull; 60/h</div>
                             </button>
                         </div>
                     </div>
 
                     <div class="grid grid-cols-3 gap-2">
                         <div>
-                            <label class="block text-[10px] sm:text-[11px] font-semibold text-slate-700 mb-1">Per Min</label>
-                            <input id="rateMinuteInput" name="rate_per_minute" type="number" min="1" max="300" value="20" autocomplete="off" required class="block w-full px-2.5 py-1.5 text-[12px] border border-slate-200 rounded-lg bg-white font-mono tabular-nums">
+                            <label class="block text-meta sm:text-meta font-semibold text-slate-700 mb-1">Per minute</label>
+                            <input id="rateMinuteInput" name="rate_per_minute" type="number" min="1" max="300" value="20" autocomplete="off" required class="block w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white font-mono tabular-nums">
                         </div>
                         <div>
-                            <label class="block text-[10px] sm:text-[11px] font-semibold text-slate-700 mb-1">Per Hour</label>
-                            <input id="rateHourInput" name="rate_per_hour" type="number" min="1" max="5000" value="300" autocomplete="off" required class="block w-full px-2.5 py-1.5 text-[12px] border border-slate-200 rounded-lg bg-white font-mono tabular-nums">
+                            <label class="block text-meta sm:text-meta font-semibold text-slate-700 mb-1">Per hour</label>
+                            <input id="rateHourInput" name="rate_per_hour" type="number" min="1" max="5000" value="300" autocomplete="off" required class="block w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white font-mono tabular-nums">
                         </div>
                         <div>
-                            <label class="block text-[10px] sm:text-[11px] font-semibold text-slate-700 mb-1">Per Day</label>
-                            <input id="rateDayInput" name="rate_per_day" type="number" min="1" max="50000" value="1000" autocomplete="off" required class="block w-full px-2.5 py-1.5 text-[12px] border border-slate-200 rounded-lg bg-white font-mono tabular-nums">
+                            <label class="block text-meta sm:text-meta font-semibold text-slate-700 mb-1">Per day</label>
+                            <input id="rateDayInput" name="rate_per_day" type="number" min="1" max="50000" value="1000" autocomplete="off" required class="block w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white font-mono tabular-nums">
                         </div>
                     </div>
 
                     <div>
-                        <label class="block text-[11px] font-semibold text-slate-700 mb-1.5">Scopes</label>
-                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                        <label class="block text-meta font-semibold text-slate-700 mb-1.5">Scopes</label>
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-meta">
                             <?php foreach (['send' => 'Send', 'read' => 'Read', 'chat' => 'Live Chat', 'memory' => 'Memory', 'tools' => 'Tools', 'contacts' => 'Contacts', 'groups' => 'Groups'] as $scVal => $scLabel): ?>
                                 <label class="flex items-center gap-1.5 cursor-pointer select-none">
-                                    <input type="checkbox" name="scopes[]" value="<?= e($scVal) ?>" checked class="w-3.5 h-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
+                                    <input type="checkbox" name="scopes[]" value="<?= e($scVal) ?>" checked class="w-3.5 h-3.5 rounded border-slate-300 text-emerald-700 focus:ring-emerald-500">
                                     <span class="text-slate-700 font-medium"><?= e($scLabel) ?></span>
                                 </label>
                             <?php endforeach; ?>
@@ -378,32 +383,32 @@
                     </div>
 
                     <div>
-                        <label class="block text-[11px] font-semibold text-slate-700 mb-1">Expires At <span class="text-slate-400 font-normal">(optional, blank = never)</span></label>
-                        <input name="expires_at" type="datetime-local" class="block w-full px-3 py-1.5 text-[12px] border border-slate-200 rounded-lg bg-white font-mono">
+                        <label class="block text-meta font-semibold text-slate-700 mb-1">Expires At <span class="text-slate-500 font-normal">(optional, blank = never)</span></label>
+                        <input name="expires_at" type="datetime-local" class="block w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white font-mono">
                     </div>
 
                     <div>
-                        <label class="block text-[11px] font-semibold text-slate-700 mb-1">IP Allowlist <span class="text-slate-400 font-normal">(optional)</span></label>
-                        <input name="ip_allowlist" type="text" autocomplete="off" data-lpignore="true" data-1p-ignore="true" placeholder="192.168.1.1 (blank = any)" class="block w-full px-3 py-1.5 text-[12px] placeholder:text-[11px] placeholder:text-slate-400 border border-slate-200 rounded-lg bg-white font-mono">
+                        <label class="block text-meta font-semibold text-slate-700 mb-1">IP Allowlist <span class="text-slate-500 font-normal">(optional)</span></label>
+                        <input name="ip_allowlist" type="text" autocomplete="off" data-lpignore="true" data-1p-ignore="true" placeholder="192.168.1.1 (blank = any)" class="block w-full px-3 py-1.5 text-xs placeholder:text-meta placeholder:text-slate-500 border border-slate-200 rounded-lg bg-white font-mono">
                     </div>
 
                     <label class="flex items-center gap-2 cursor-pointer select-none pt-0.5">
-                        <input type="checkbox" name="allow_humanize" value="1" checked class="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer">
-                        <span class="text-[11px] sm:text-[12px] font-medium text-slate-700">Humanized delivery</span>
+                        <input type="checkbox" name="allow_humanize" value="1" checked class="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-500 cursor-pointer">
+                        <span class="text-meta sm:text-xs font-medium text-slate-700">Humanized delivery</span>
                     </label>
 
                     <?php if (!has_recent_reauth($_SESSION) && !empty($user['password_hash'])): ?>
                     <div class="pt-1">
-                        <label class="block text-[11px] font-semibold text-slate-700 mb-1">Current Password (Required to mint key)</label>
-                        <input name="current_password" type="password" required autocomplete="current-password" placeholder="Confirm account password" class="block w-full px-3 py-1.5 text-[12px] border border-slate-200 rounded-lg bg-white">
+                        <label class="block text-meta font-semibold text-slate-700 mb-1">Current Password (Required to mint key)</label>
+                        <input name="current_password" type="password" required autocomplete="current-password" placeholder="Confirm account password" class="block w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white">
                     </div>
                     <?php endif; ?>
 
                     <div class="pt-3 border-t border-slate-100 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2">
-                        <button type="button" onclick="closeCreateModal()" class="px-3.5 py-2 text-[12px] font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer text-center">
+                        <button type="button" onclick="closeCreateModal()" class="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer text-center">
                             Cancel
                         </button>
-                        <button id="submitCreateKeyBtn" type="submit" class="px-4 py-2 text-[12px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-subtle transition-all inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                        <button id="submitCreateKeyBtn" type="submit" class="px-4 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-subtle transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer">
                             <span>Create Key</span>
                         </button>
                     </div>
@@ -442,18 +447,18 @@
             document.getElementById('rateDayInput').value = day;
 
             document.querySelectorAll('.limit-template-btn').forEach(btn => {
-                btn.className = 'limit-template-btn p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-left transition-all cursor-pointer flex sm:block items-center justify-between';
+                btn.className = 'limit-template-btn p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-left transition-colors cursor-pointer flex sm:block items-center justify-between';
                 const title = btn.querySelector('div:first-child');
                 const sub = btn.querySelector('div:last-child');
-                if (title) title.className = 'text-[11px] font-bold text-slate-900';
-                if (sub) sub.className = 'text-[10px] text-slate-500 font-mono';
+                if (title) title.className = 'text-meta font-bold text-slate-900';
+                if (sub) sub.className = 'text-meta text-slate-500 font-mono';
             });
 
-            btnElement.className = 'limit-template-btn p-2 rounded-lg border border-emerald-500 bg-emerald-50/50 text-left transition-all cursor-pointer flex sm:block items-center justify-between';
+            btnElement.className = 'limit-template-btn p-2 rounded-lg border border-emerald-500 bg-emerald-50/50 text-left transition-colors cursor-pointer flex sm:block items-center justify-between';
             const title = btnElement.querySelector('div:first-child');
             const sub = btnElement.querySelector('div:last-child');
-            if (title) title.className = 'text-[11px] font-bold text-emerald-950';
-            if (sub) sub.className = 'text-[10px] text-emerald-700 font-mono';
+            if (title) title.className = 'text-meta font-bold text-emerald-950';
+            if (sub) sub.className = 'text-meta text-emerald-700 font-mono';
         }
 
         function handleFormSubmit() {
@@ -495,13 +500,13 @@
             if (scopeCell) {
                 if (updated.is_active) {
                     scopeCell.innerHTML = `
-                        <span class="px-2 py-0.5 text-[11px] font-mono font-semibold bg-emerald-50 text-emerald-700 rounded-md border border-emerald-200/80 inline-flex items-center gap-1.5">
+                        <span class="px-2 py-0.5 text-meta font-mono font-semibold bg-emerald-50 text-emerald-700 rounded-md border border-emerald-200/80 inline-flex items-center gap-1.5">
                             <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
                             ${escapeKeyHtml(updated.scopes)}
                         </span>`;
                 } else {
                     scopeCell.innerHTML = `
-                        <span class="px-2 py-0.5 text-[10px] font-semibold rounded-md border inline-flex items-center gap-1.5 bg-slate-100 text-slate-600 border-slate-200">
+                        <span class="px-2 py-0.5 text-meta font-semibold rounded-md border inline-flex items-center gap-1.5 bg-slate-100 text-slate-600 border-slate-200">
                             <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
                             ${escapeKeyHtml(updated.status_label)}
                         </span>`;
@@ -552,7 +557,7 @@
 
             const badge = document.getElementById('akModalStatusBadge');
             badge.textContent = data.status_label || 'Active';
-            badge.className = 'px-2 py-0.5 rounded text-[10px] font-semibold border shrink-0 ' + (
+            badge.className = 'px-2 py-0.5 rounded text-meta font-semibold border shrink-0 ' + (
                 data.is_active ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200'
             );
 
@@ -679,7 +684,7 @@
                 const targetBtn = button || document.getElementById('copyNewTokenBtn');
                 if (targetBtn) {
                     const originalHtml = targetBtn.innerHTML;
-                    targetBtn.innerHTML = '<span class="text-emerald-700 font-bold">Copied!</span>';
+                    targetBtn.innerHTML = '<span class="text-emerald-700 font-bold">Copied</span>';
                     setTimeout(() => { targetBtn.innerHTML = originalHtml; }, 2000);
                 }
                 if (typeof showToast === 'function') showToast('API Key copied to clipboard!', 'success');
@@ -689,7 +694,7 @@
         function copyPrefix(prefix, btn) {
             navigator.clipboard.writeText(prefix).then(() => {
                 const orig = btn.innerHTML;
-                btn.innerHTML = '<svg class="w-3 h-3 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path></svg>';
+                btn.innerHTML = '<svg class="w-3 h-3 text-emerald-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path></svg>';
                 setTimeout(() => { btn.innerHTML = orig; }, 1500);
             });
         }
@@ -698,7 +703,7 @@
             const pre = btn.closest('.group').querySelector('pre');
             navigator.clipboard.writeText(pre.innerText).then(() => {
                 const orig = btn.innerText;
-                btn.innerText = 'Copied!';
+                btn.innerText = 'Copied';
                 setTimeout(() => { btn.innerText = orig; }, 2000);
             });
         }
@@ -710,7 +715,7 @@
             document.querySelectorAll('.filter-status-btn').forEach(b => {
                 b.className = 'filter-status-btn px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 cursor-pointer';
             });
-            btn.className = 'filter-status-btn px-2.5 py-1 rounded-md bg-white shadow-xs text-slate-900 cursor-pointer';
+            btn.className = 'filter-status-btn px-2.5 py-1 rounded-md bg-white shadow-sm text-slate-900 cursor-pointer';
             filterKeyRows();
         }
 

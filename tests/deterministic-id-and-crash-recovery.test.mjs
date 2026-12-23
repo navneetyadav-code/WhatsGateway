@@ -275,7 +275,6 @@ test('Simulation: Crash after dispatch is safely reconciled without duplicate de
     storeBaileysMessage: async () => {},
     resolveJidToPhone: async (_u, r) => r,
     triggerUserQueue: () => {},
-    chatbotReplyTracker: new Map(),
     providerFallbackTracker: { shouldSend: () => false },
   });
   await handleMessageStatusUpdate(1, deterministicId, 'delivered', 1700000000);
