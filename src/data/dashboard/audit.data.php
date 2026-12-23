@@ -5,10 +5,10 @@ $apiRequestCountStmt = $pdo->prepare('SELECT COUNT(*) FROM api_request_logs WHER
 $apiRequestCountStmt->execute([(int) $user['id']]);
 $apiRequestCount = (int) $apiRequestCountStmt->fetchColumn();
 
-$auditPage = max(1, (int) ($_GET['p'] ?? 1));
 $auditPerPage = 25;
-$auditOffset = ($auditPage - 1) * $auditPerPage;
 $totalAuditPages = max(1, (int) ceil($apiRequestCount / $auditPerPage));
+$auditPage = max(1, min((int) ($_GET['p'] ?? 1), $totalAuditPages));
+$auditOffset = ($auditPage - 1) * $auditPerPage;
 
 $auditLogsStmt = $pdo->prepare('
     SELECT api_request_logs.*, api_keys.name AS key_name, api_keys.key_prefix 

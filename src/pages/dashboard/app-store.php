@@ -62,7 +62,7 @@ foreach (($installedRows ?? []) as $ir) {
     ];
 }
 
-// Category metadata (Cal.diy Featured Categories)
+// Category metadata (Cal.diy Categories)
 $catCounts = [
     'all' => $totalPresets,
     'api' => 0,
@@ -113,6 +113,7 @@ $presetsJson = json_encode(array_map(function ($preset) use ($installedMap, $too
 }, $catalogItems), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES);
 ?>
 
+<h1 class="sr-only">Tools store</h1>
 <div class="space-y-6 mb-10">
     <!-- Compact Toolbar (single header comes from navbar) -->
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3.5 border-b border-slate-200">
@@ -129,11 +130,11 @@ $presetsJson = json_encode(array_map(function ($preset) use ($installedMap, $too
         <div class="flex items-center gap-2">
             <!-- Search -->
             <div class="relative flex-1 sm:w-56">
-                <span class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
+                <span class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-500">
                     <i data-lucide="search" class="w-3.5 h-3.5"></i>
                 </span>
-                <input type="search" id="appSearchInput" placeholder="Search apps..." autocomplete="off"
-                    class="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900 transition-all">
+                <input type="search" id="appSearchInput" placeholder="Search tools" autocomplete="off"
+                    class="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900 transition-colors">
             </div>
 
             <a href="<?= e(base_url('index.php?page=tools')) ?>" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition-colors shrink-0">
@@ -151,9 +152,9 @@ $presetsJson = json_encode(array_map(function ($preset) use ($installedMap, $too
         </button>
     </div>
 
-    <!-- Cal.diy Featured Categories -->
+    <!-- Cal.diy Categories -->
     <section id="categoriesSection">
-        <h2 class="text-sm font-semibold text-slate-900 mb-3">Featured Categories</h2>
+        <h2 class="text-sm font-semibold text-slate-900 mb-3">Categories</h2>
         <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
             <?php foreach ($featuredCategories as $catKey => $catMeta): ?>
                 <?php if ($catMeta['count'] > 0): ?>
@@ -179,7 +180,7 @@ $presetsJson = json_encode(array_map(function ($preset) use ($installedMap, $too
     <!-- Cal.diy All Apps Grid -->
     <section>
         <div class="flex items-center justify-between mb-3">
-            <h2 class="text-sm font-semibold text-slate-900" id="gridHeading">All Apps</h2>
+            <h2 class="text-sm font-semibold text-slate-900" id="gridHeading">All tools</h2>
             <button type="button" id="clearCatBtn" onclick="resetFilters()" class="hidden text-xs text-slate-600 hover:text-slate-900 underline cursor-pointer">
                 Clear filter
             </button>
@@ -241,11 +242,11 @@ $presetsJson = json_encode(array_map(function ($preset) use ($installedMap, $too
 
         <!-- Empty State -->
         <div id="noAppsState" class="hidden bg-white rounded-md border border-slate-200 p-10 text-center">
-            <div class="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center mx-auto mb-2.5 text-slate-400">
+            <div class="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center mx-auto mb-2.5 text-slate-500">
                 <i data-lucide="search" class="w-5 h-5"></i>
             </div>
-            <p class="text-sm font-semibold text-slate-800">No matching apps found</p>
-            <p class="text-xs text-slate-500 mt-1">Try a different search term or clear your active filter.</p>
+            <p class="text-sm font-semibold text-slate-800">No tools match</p>
+            <p class="text-xs text-slate-500 mt-1">Try another search, or clear the filter.</p>
             <button type="button" onclick="resetFilters()" class="mt-3 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium rounded-md transition-colors cursor-pointer">
                 Reset Filters
             </button>
@@ -281,12 +282,12 @@ $presetsJson = json_encode(array_map(function ($preset) use ($installedMap, $too
                     <div>
                         <div class="flex items-center gap-2 flex-wrap">
                             <h2 id="modalTitle" class="text-base font-semibold text-slate-900"></h2>
-                            <span id="modalCategoryBadge" class="px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-slate-100 text-slate-700 border border-slate-200"></span>
+                            <span id="modalCategoryBadge" class="px-2 py-0.5 rounded text-meta font-semibold uppercase tracking-wider bg-slate-100 text-slate-700 border border-slate-200"></span>
                         </div>
                         <p class="text-xs font-mono text-slate-500 mt-0.5">slug: <strong id="modalSlug" class="text-slate-800"></strong></p>
                     </div>
                 </div>
-                <button type="button" onclick="closeAppModal()" class="text-slate-400 hover:text-slate-700 p-1 rounded-md hover:bg-slate-100 transition-colors cursor-pointer" aria-label="Close dialog">
+                <button type="button" onclick="closeAppModal()" class="text-slate-500 hover:text-slate-700 p-1 rounded-md hover:bg-slate-100 transition-colors cursor-pointer" aria-label="Close dialog">
                     <i data-lucide="x" class="w-4 h-4"></i>
                 </button>
             </div>
@@ -313,7 +314,7 @@ $presetsJson = json_encode(array_map(function ($preset) use ($installedMap, $too
                     <div id="modalParametersContainer" class="space-y-1.5"></div>
                 </div>
 
-                <div class="pt-2 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
+                <div class="pt-2 border-t border-slate-100 text-meta text-slate-500 flex items-center justify-between">
                     <span>Access Roles: <strong id="modalRoles" class="text-slate-700 font-mono"></strong></span>
                     <span id="modalHandler" class="text-slate-500 font-mono"></span>
                 </div>
@@ -402,7 +403,7 @@ $presetsJson = json_encode(array_map(function ($preset) use ($installedMap, $too
     function applyFilters() {
         const query = searchQuery.trim().toLowerCase();
 
-        // Hide Featured Categories when searching or viewing Installed tab (Cal.diy behavior)
+        // Hide Categories when searching or viewing Installed tab (Cal.diy behavior)
         const catSection = document.getElementById('categoriesSection');
         if (catSection) {
             catSection.classList.toggle('hidden', !!query || activeTab === 'installed');
@@ -601,7 +602,7 @@ $presetsJson = json_encode(array_map(function ($preset) use ($installedMap, $too
         paramsContainer.innerHTML = '';
         const params = preset.parameters || [];
         if (params.length === 0) {
-            paramsContainer.innerHTML = '<p class="text-xs text-slate-400 italic">No parameters required — executes directly.</p>';
+            paramsContainer.innerHTML = '<p class="text-xs text-slate-500 italic">No parameters required — executes directly.</p>';
         } else {
             params.forEach(p => {
                 const item = document.createElement('div');
@@ -610,11 +611,11 @@ $presetsJson = json_encode(array_map(function ($preset) use ($installedMap, $too
                     <div class="flex items-center justify-between">
                         <div class="flex items-center gap-1.5">
                             <span class="font-mono font-semibold text-slate-800">${escapeHtml(p.name)}</span>
-                            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-600">${escapeHtml(p.type)}</span>
+                            <span class="text-meta font-mono px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-600">${escapeHtml(p.type)}</span>
                         </div>
-                        <span class="text-[10px] font-semibold ${p.required ? 'text-amber-700' : 'text-slate-400'}">${p.required ? 'Required' : 'Optional'}</span>
+                        <span class="text-meta font-semibold ${p.required ? 'text-amber-700' : 'text-slate-500'}">${p.required ? 'Required' : 'Optional'}</span>
                     </div>
-                    ${p.description ? `<p class="text-[11px] text-slate-500">${escapeHtml(p.description)}</p>` : ''}
+                    ${p.description ? `<p class="text-meta text-slate-500">${escapeHtml(p.description)}</p>` : ''}
                 `;
                 paramsContainer.appendChild(item);
             });

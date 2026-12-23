@@ -229,14 +229,14 @@
             if (isBuzzerMuted) {
                 icon.textContent = '🔕';
                 if (label) label.textContent = 'Muted';
-                btn.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 transition-all shadow-subtle btn-tactile';
+                btn.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 text-meta font-semibold rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 transition-colors shadow-subtle btn-tactile';
             } else {
                 icon.textContent = '🔔';
                 if (label) label.textContent = 'Buzzer';
                 if (isBuzzerRunning) {
-                    btn.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold rounded-lg border border-rose-500 bg-rose-600 text-white animate-pulse transition-all shadow-md btn-tactile';
+                    btn.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 text-meta font-bold rounded-lg border border-rose-500 bg-rose-600 text-white animate-pulse transition-colors shadow-md btn-tactile';
                 } else {
-                    btn.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold rounded-lg border border-slate-200/90 bg-white hover:bg-slate-50 text-slate-700 transition-all shadow-subtle btn-tactile';
+                    btn.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 text-meta font-semibold rounded-lg border border-slate-200/90 bg-white hover:bg-slate-50 text-slate-700 transition-colors shadow-subtle btn-tactile';
                 }
             }
 
@@ -257,13 +257,13 @@
             if (isBuzzerMuted) {
                 lcIcon.textContent = '🔕';
                 if (lcLabel) lcLabel.textContent = 'Muted';
-                lcBtn.className = 'inline-flex items-center gap-1 px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg text-xs font-semibold border border-rose-200 transition-all';
+                lcBtn.className = 'inline-flex items-center gap-1 px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg text-xs font-semibold border border-rose-200 transition-colors';
             } else {
                 lcIcon.textContent = '🔔';
                 if (lcLabel) lcLabel.textContent = 'Buzzer';
                 lcBtn.className = isBuzzerRunning
-                    ? 'inline-flex items-center gap-1 px-2 py-1 bg-rose-600 text-white rounded-lg text-xs font-bold border border-rose-700 animate-pulse transition-all'
-                    : 'inline-flex items-center gap-1 px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold border border-slate-200 transition-all';
+                    ? 'inline-flex items-center gap-1 px-2 py-1 bg-rose-600 text-white rounded-lg text-xs font-bold border border-rose-700 animate-pulse transition-colors'
+                    : 'inline-flex items-center gap-1 px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold border border-slate-200 transition-colors';
             }
         }
     }
@@ -311,10 +311,10 @@
 
         if (totalUnread > 0) {
             badge.textContent = String(totalUnread);
-            badge.className = 'px-1.5 py-0.2 rounded-full bg-emerald-500 text-white text-[10px] font-bold font-mono shadow-xs animate-pulse';
+            badge.className = 'px-1.5 py-0.5 rounded-full bg-emerald-500 text-white text-meta font-bold font-mono shadow-sm animate-pulse';
         } else {
             badge.textContent = 'Live';
-            badge.className = 'px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 text-[10px] font-semibold border border-emerald-200/60 font-mono';
+            badge.className = 'px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-meta font-semibold border border-emerald-200/60 font-mono';
         }
     }
 

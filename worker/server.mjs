@@ -168,7 +168,6 @@ const {
 } = createWebhookDispatcher({ db, logger, workerId: WORKER_ID });
 const {
   msgRetryCounterCache,
-  chatbotReplyTracker,
   storeBaileysMessage,
   getBaileysMessage,
   verifyRecipientLookup,
@@ -190,7 +189,6 @@ const {
   storeBaileysMessage,
   resolveJidToPhone,
   triggerUserQueue: (uid) => triggerUserQueue(uid),
-  chatbotReplyTracker,
   providerFallbackTracker,
 });
 

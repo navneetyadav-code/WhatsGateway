@@ -23,6 +23,7 @@ final class DashboardContext
             return [
                 'userId' => 0,
                 'initials' => 'AD',
+                'avatar' => '',
                 'agentMode' => 'support',
                 'workspaceMode' => 'support',
                 'isPersonalMode' => false,
@@ -61,6 +62,7 @@ final class DashboardContext
         return self::$userContextCache[$userId] = [
             'userId' => $userId,
             'initials' => $initials,
+            'avatar' => Profile::avatarDataUri($user),
             'agentMode' => $agentMode,
             'workspaceMode' => $workspaceMode,
             'isPersonalMode' => ($workspaceMode === 'personal'),

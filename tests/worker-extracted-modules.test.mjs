@@ -70,7 +70,6 @@ test('inbound-handler: normalizeInboundMessage and queueBotReply work standalone
     storeBaileysMessage: async () => {},
     resolveJidToPhone: async () => '919876543210',
     triggerUserQueue: (uid) => triggered.push(uid),
-    chatbotReplyTracker: new Map(),
     providerFallbackTracker: { shouldSend: () => false },
   });
 

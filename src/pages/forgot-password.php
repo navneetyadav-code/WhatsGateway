@@ -249,7 +249,7 @@ It expires in 15 minutes.";
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>WhatsGateway - Forgot Password</title>
+    <title>WhatsGateway - Forgot your password?</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -326,11 +326,11 @@ It expires in 15 minutes.";
                     Back to login
                 </a>
                 
-                <h2 class="text-2xl font-bold text-gray-900 tracking-tight">Forgot Password</h2>
+                <h2 class="text-2xl font-bold text-gray-900 tracking-tight">Forgot your password?</h2>
                 <p class="text-sm text-gray-500 mt-1.5 font-medium leading-relaxed">Enter your registered email address, and we'll send a 6-digit OTP to your linked phone via WhatsApp.</p>
             </div>
 
-            <!-- Forgot Password Form -->
+            <!-- Forgot your password? Form -->
             <form id="forgotPasswordForm" onsubmit="handleReset(event)" class="space-y-5">
                 <div id="errorAlert" class="hidden p-3 text-sm rounded-xl bg-red-50 text-red-700"></div>
                 
@@ -338,13 +338,13 @@ It expires in 15 minutes.";
                 <div>
                     <label for="email" class="block text-sm font-semibold text-gray-700 mb-1.5">Registered Email</label>
                     <input type="email" id="email" 
-                           class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-gray-200 bg-gray-50 focus:bg-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-wa_light/10 focus:border-brand-wa_light transition-all duration-200" 
+                           class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-gray-200 bg-gray-50 focus:bg-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-wa_light/10 focus:border-brand-wa_light transition-colors duration-200" 
                            placeholder="name@company.com" 
                            required>
                 </div>
                 
                 <!-- Submit Button -->
-                <button type="submit" id="submitBtn" class="w-full bg-brand-wa_light hover:bg-[#1DA851] text-white font-semibold text-sm py-2.5 rounded-xl transition-all duration-200 shadow-sm shadow-brand-wa_light/20 active:scale-[0.98] flex justify-center items-center gap-2 mt-2">
+                <button type="submit" id="submitBtn" class="w-full bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm py-2.5 rounded-xl transition duration-200 shadow-sm shadow-emerald-700/20 active:scale-[0.98] flex justify-center items-center gap-2 mt-2">
                     Send Reset OTP
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>
                 </button>
@@ -363,13 +363,13 @@ It expires in 15 minutes.";
                     <div id="otpErrorAlert" class="hidden p-3 text-sm rounded-xl bg-red-50 text-red-700"></div>
                     <div>
                         <label for="otp" class="block text-sm font-semibold text-gray-700 mb-1.5">Enter 6-Digit OTP</label>
-                        <input type="text" id="otp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" title="6-digit OTP" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-gray-200 bg-gray-50 focus:bg-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-wa_light/10 focus:border-brand-wa_light transition-all duration-200 text-center tracking-widest text-lg font-bold" placeholder="------" required autocomplete="one-time-code">
+                        <input type="text" id="otp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" title="6-digit OTP" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-gray-200 bg-gray-50 focus:bg-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-wa_light/10 focus:border-brand-wa_light transition-colors duration-200 text-center tracking-widest text-lg font-bold" placeholder="------" required autocomplete="one-time-code">
                     </div>
                     <div>
                         <label for="new_password" class="block text-sm font-semibold text-gray-700 mb-1.5">New Password</label>
-                        <input type="password" id="new_password" minlength="8" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-gray-200 bg-gray-50 focus:bg-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-wa_light/10 focus:border-brand-wa_light transition-all duration-200" placeholder="••••••••" required>
+                        <input type="password" id="new_password" minlength="8" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-gray-200 bg-gray-50 focus:bg-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-wa_light/10 focus:border-brand-wa_light transition-colors duration-200" placeholder="••••••••" required>
                     </div>
-                    <button type="submit" id="verifyBtn" class="w-full bg-brand-wa_light hover:bg-[#1DA851] text-white font-semibold text-sm py-2.5 rounded-xl transition-all duration-200 shadow-sm shadow-brand-wa_light/20 active:scale-[0.98]">
+                    <button type="submit" id="verifyBtn" class="w-full bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm py-2.5 rounded-xl transition duration-200 shadow-sm shadow-emerald-700/20 active:scale-[0.98]">
                         Reset Password
                     </button>
                 </form>
@@ -383,17 +383,17 @@ It expires in 15 minutes.";
             <!-- Footer (Contact Support option if needed) -->
             <p class="mt-8 text-center text-sm font-medium text-gray-500">
                 Having trouble? 
-                <a href="<?= e(base_url('index.php?page=login')) ?>" class="font-semibold text-brand-wa_med hover:text-brand-wa_dark transition-colors">Log In</a>
+                <a href="<?= e(base_url('index.php?page=login')) ?>" class="font-semibold text-brand-wa_med hover:text-brand-wa_dark transition-colors">Sign in</a>
             </p>
 
             <div class="mt-6 pt-4 border-t border-gray-100 text-center space-y-1">
                 <p class="text-xs text-gray-500">
                     Made with open source &bull; <a href="<?= e((string) app_config('app.repo_url')) ?>" target="_blank" rel="noopener noreferrer" class="font-semibold text-gray-800 hover:underline"><?= e((string) app_config('app.author_name')) ?></a>
                 </p>
-                <p class="text-[11px] text-gray-400">
+                <p class="text-meta text-gray-400">
                     Support / Inquiries: <a href="mailto:<?= e((string) app_config('app.support_email')) ?>" class="text-gray-600 hover:underline"><?= e((string) app_config('app.support_email')) ?></a>
                 </p>
-                <p class="text-[10px] text-gray-400">
+                <p class="text-meta text-gray-400">
                     Not affiliated with, sponsored by, or endorsed by Meta or WhatsApp.
                 </p>
             </div>
@@ -542,7 +542,7 @@ It expires in 15 minutes.";
                     }
                 } else {
                     btn.innerHTML = "Password Reset! Redirecting...";
-                    btn.classList.add('bg-emerald-600');
+                    btn.classList.add('bg-emerald-700');
                     setTimeout(() => {
                         window.location.href = '<?= e(base_url("index.php?page=login&reset=success")) ?>';
                     }, 500);

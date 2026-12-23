@@ -80,21 +80,6 @@ CREATE TABLE `campaigns` (
   CONSTRAINT `fk_campaigns_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-DROP TABLE IF EXISTS `chatbot_rules`;
-CREATE TABLE `chatbot_rules` (
-  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-  `user_id` bigint(20) unsigned NOT NULL,
-  `keyword` varchar(255) NOT NULL,
-  `match_type` enum('exact','contains','starts_with','catch_all') DEFAULT 'exact',
-  `reply_text` text NOT NULL,
-  `status` enum('active','disabled') DEFAULT 'active',
-  `created_at` datetime DEFAULT current_timestamp(),
-  `updated_at` datetime DEFAULT current_timestamp() ON UPDATE current_timestamp(),
-  PRIMARY KEY (`id`),
-  KEY `user_id` (`user_id`),
-  CONSTRAINT `chatbot_rules_ibfk_1` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-
 DROP TABLE IF EXISTS `contacts`;
 CREATE TABLE `contacts` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,

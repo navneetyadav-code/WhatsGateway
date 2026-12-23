@@ -49,7 +49,6 @@ test('Phase 2 Behavioral: handleMessageStatusUpdate enforces tenant isolation, m
     storeBaileysMessage: async () => {},
     resolveJidToPhone: async (_u, r) => r,
     triggerUserQueue: () => {},
-    chatbotReplyTracker: new Map(),
     providerFallbackTracker: { shouldSend: () => false },
   });
 

@@ -80,7 +80,7 @@ function setDeviceActionMessage(message, type = 'info') {
     const span = qrPlaceholder?.querySelector('span');
     if (span) {
         span.textContent = message;
-        span.className = 'text-[12px] font-medium max-w-[190px] leading-relaxed ' + (type === 'error' ? 'text-rose-600' : 'text-slate-500');
+        span.className = 'text-xs font-medium max-w-[190px] leading-relaxed ' + (type === 'error' ? 'text-rose-600' : 'text-slate-500');
     }
     if (type === 'error' && typeof window.showToast === 'function') {
         window.showToast(message, 'error');
@@ -134,7 +134,7 @@ function renderStatus(data) {
     // Detail Panel Update
     if (statusBadge) {
         statusBadge.textContent = isSleeping && hasLinkedDevice ? 'sleeping' : state;
-        statusBadge.className = 'px-2.5 py-1 text-[11px] font-semibold rounded-full border shadow-sm flex items-center gap-1.5 ' + (hasLinkedDevice ? (isSleeping || isReconnecting ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200') : 'bg-slate-100 text-slate-700 border-slate-200');
+        statusBadge.className = 'px-2.5 py-1 text-meta font-semibold rounded-full border shadow-sm flex items-center gap-1.5 ' + (hasLinkedDevice ? (isSleeping || isReconnecting ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200') : 'bg-slate-100 text-slate-700 border-slate-200');
     }
     
     if (phoneText) phoneText.textContent = session.phone || 'Not connected';
@@ -412,13 +412,13 @@ const panePairCode = document.getElementById('panePairCode');
 function switchPairingTab(mode) {
     if (!tabQrBtn || !tabPairCodeBtn || !paneQr || !panePairCode) return;
     if (mode === 'code') {
-        tabPairCodeBtn.className = 'flex-1 py-1.5 px-3 text-[12px] font-semibold rounded-lg transition-all shadow-sm bg-white text-slate-900 flex items-center justify-center gap-1.5';
-        tabQrBtn.className = 'flex-1 py-1.5 px-3 text-[12px] font-semibold rounded-lg transition-all text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5';
+        tabPairCodeBtn.className = 'flex-1 py-1.5 px-3 text-xs font-semibold rounded-lg transition-colors shadow-sm bg-white text-slate-900 flex items-center justify-center gap-1.5';
+        tabQrBtn.className = 'flex-1 py-1.5 px-3 text-xs font-semibold rounded-lg transition-colors text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5';
         panePairCode.classList.remove('hidden');
         paneQr.classList.add('hidden');
     } else {
-        tabQrBtn.className = 'flex-1 py-1.5 px-3 text-[12px] font-semibold rounded-lg transition-all shadow-sm bg-white text-slate-900 flex items-center justify-center gap-1.5';
-        tabPairCodeBtn.className = 'flex-1 py-1.5 px-3 text-[12px] font-semibold rounded-lg transition-all text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5';
+        tabQrBtn.className = 'flex-1 py-1.5 px-3 text-xs font-semibold rounded-lg transition-colors shadow-sm bg-white text-slate-900 flex items-center justify-center gap-1.5';
+        tabPairCodeBtn.className = 'flex-1 py-1.5 px-3 text-xs font-semibold rounded-lg transition-colors text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5';
         paneQr.classList.remove('hidden');
         panePairCode.classList.add('hidden');
     }
@@ -613,7 +613,7 @@ const initRichTextEditor = () => {
         
         // Create wrapper
         const wrapper = document.createElement('div');
-        wrapper.className = 'wa-editor-wrapper bg-white border border-slate-200 rounded-lg shadow-sm focus-within:ring-2 focus-within:ring-brand-wa_light/20 focus-within:border-brand-wa_med overflow-hidden transition-all flex flex-col';
+        wrapper.className = 'wa-editor-wrapper bg-white border border-slate-200 rounded-lg shadow-sm focus-within:ring-2 focus-within:ring-brand-wa_light/20 focus-within:border-brand-wa_med overflow-hidden transition-colors flex flex-col';
         
         // Ensure textarea has no borders and no ring so it blends with wrapper
         textarea.classList.remove('border', 'border-slate-200', 'rounded-lg', 'focus:ring-2', 'focus:ring-brand-wa_light/20', 'focus:border-brand-wa_med', 'shadow-sm');
@@ -642,10 +642,10 @@ const initRichTextEditor = () => {
         formats.forEach(f => {
             const btn = document.createElement('button');
             btn.type = 'button';
-            btn.className = 'w-7 h-7 rounded flex items-center justify-center text-slate-600 hover:bg-slate-200 hover:text-slate-900 transition-colors font-bold text-[13px]';
+            btn.className = 'w-7 h-7 rounded flex items-center justify-center text-slate-600 hover:bg-slate-200 hover:text-slate-900 transition-colors font-bold text-body-sm';
             if (f.id === 'italic') btn.className += ' italic';
             if (f.id === 'strike') btn.className += ' line-through';
-            if (f.id === 'code') btn.className += ' font-mono text-[10px]';
+            if (f.id === 'code') btn.className += ' font-mono text-meta';
             
             btn.innerHTML = f.icon;
             btn.title = f.title;
@@ -682,7 +682,7 @@ const initRichTextEditor = () => {
             presets.forEach(p => {
                 const btn = document.createElement('button');
                 btn.type = 'button';
-                btn.className = 'px-2 py-1 rounded text-[11px] font-semibold text-slate-600 bg-white border border-slate-200 shadow-sm hover:bg-slate-50 hover:text-brand-wa_med transition-colors';
+                btn.className = 'px-2 py-1 rounded text-meta font-semibold text-slate-600 bg-white border border-slate-200 shadow-sm hover:bg-slate-50 hover:text-brand-wa_med transition-colors';
                 btn.textContent = p;
                 btn.title = 'Insert ' + p;
                 
@@ -959,7 +959,7 @@ const initQueueLivePolling = () => {
         'processing': 'bg-blue-50 text-blue-700 border-blue-200',
         'sent': 'bg-emerald-50 text-emerald-700 border-emerald-200',
         'delivered': 'bg-teal-50 text-teal-700 border-teal-200',
-        'read': 'bg-indigo-50 text-indigo-700 border-indigo-200',
+        'read': 'bg-slate-50 text-slate-600 border-slate-200',
         'failed': 'bg-rose-50 text-rose-700 border-rose-200',
         'cancelled': 'bg-orange-50 text-orange-700 border-orange-200'
     };
@@ -968,7 +968,7 @@ const initQueueLivePolling = () => {
         'processing': 'bg-blue-500 animate-pulse',
         'sent': 'bg-emerald-500',
         'delivered': 'bg-teal-500',
-        'read': 'bg-indigo-500',
+        'read': 'bg-slate-600',
         'failed': 'bg-rose-500',
         'cancelled': 'bg-orange-500'
     };
@@ -982,10 +982,13 @@ const initQueueLivePolling = () => {
         isPolling = true;
 
         try {
+            if (document.hidden) return;
             const urlParams = new URLSearchParams(window.location.search);
             const currentPage = urlParams.get('p') || '1';
+            const statusParam = urlParams.get('status') || 'all';
+            const searchParam = urlParams.get('q') || '';
 
-            const queueRel = `session.php?action=queue-status&p=${encodeURIComponent(currentPage)}`;
+            const queueRel = `session.php?action=queue-status&p=${encodeURIComponent(currentPage)}&status=${encodeURIComponent(statusParam)}&q=${encodeURIComponent(searchParam)}`;
             const queueUrl = (window.WGCore && typeof window.WGCore.url === 'function')
                 ? window.WGCore.url(queueRel)
                 : queueRel;
@@ -1006,11 +1009,11 @@ const initQueueLivePolling = () => {
             if (failedBadge && data.stats) failedBadge.textContent = data.stats.failed;
 
             // Update full queue table (rows must mirror server-rendered
-            // queue.php rows exactly: 5 cells, same classes/hooks)
+            // queue.php rows exactly: 6 cells incl. Timestamp, same classes/hooks)
             if (tableBody) {
-                const noFilterRow = '<tr id="noQueueFilterRow" class="hidden whitespace-normal"><td colspan="5" class="px-5 py-8 text-center text-xs text-slate-500">No messages match your filter.</td></tr>';
+                const noFilterRow = '<tr id="noQueueFilterRow" class="hidden whitespace-normal"><td colspan="6" class="px-5 py-8 text-center text-xs text-slate-500">No messages match your filter.</td></tr>';
                 if (!data.messages || data.messages.length === 0) {
-                    tableBody.innerHTML = '<tr class="whitespace-normal"><td colspan="5" class="px-5 py-10 text-center text-xs text-slate-500"><p class="font-semibold text-slate-700">No messages in queue</p><p class="text-[11px] text-slate-400 mt-1">Sent and queued messages will appear here.</p></td></tr>' + noFilterRow;
+                    tableBody.innerHTML = '<tr class="whitespace-normal"><td colspan="6" class="px-5 py-10 text-center text-xs text-slate-500"><p class="font-semibold text-slate-700">No messages match this filter</p><p class="text-meta text-slate-500 mt-1">Try a different status or search.</p></td></tr>' + noFilterRow;
                 } else {
                     const rowsHtml = data.messages.map(msg => {
                         const sc = statusColors[msg.status] || 'bg-slate-100 text-slate-700 border-slate-200';
@@ -1032,14 +1035,14 @@ const initQueueLivePolling = () => {
                             message_type: String(msg.message_type || 'text'),
                             body: String(msg.body || ''),
                             error_message: String(msg.error_message || ''),
-                            created_at: String(msg.created_at || '')
+                            created_at: String(msg.created_at_display || msg.created_at || '')
                         }));
 
                         return `<tr id="queueRow-${safeId}" class="queue-row hover:bg-slate-50/70 transition-colors" data-status="${esc(rawStatus)}" data-search="${searchText}">
                             <td class="px-4 py-2.5 text-xs font-mono text-slate-500 tabular-nums">#${safeId}</td>
                             <td class="px-4 py-2.5 text-xs font-mono font-medium text-slate-900 tabular-nums truncate">${safeRecipient}</td>
                             <td class="queue-status-cell px-4 py-2.5">
-                                <span class="px-2 py-0.5 text-[10px] font-semibold rounded border inline-flex items-center gap-1.5 ${sc}">
+                                <span class="px-2 py-0.5 text-meta font-semibold rounded border inline-flex items-center gap-1.5 ${sc}">
                                     <span class="w-1.5 h-1.5 rounded-full ${dc}"></span>
                                     ${capStatus}
                                 </span>
@@ -1047,8 +1050,9 @@ const initQueueLivePolling = () => {
                             <td class="px-4 py-2.5 text-xs text-slate-600">
                                 <div class="truncate" title="${safeBody}">${safeBody}</div>
                             </td>
+                            <td class="px-4 py-2.5 text-xs font-mono text-slate-500 tabular-nums whitespace-nowrap">${esc(msg.created_at_display || '')}</td>
                             <td class="px-4 py-2.5 text-right">
-                                <button type="button" class="queue-view-btn inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer" data-item="${modalItem}" onclick="openQueueDetailModal(JSON.parse(this.dataset.item))">
+                                <button type="button" class="queue-view-btn inline-flex items-center gap-1 px-2.5 py-1 text-meta font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer" data-item="${modalItem}" onclick="openQueueDetailModal(JSON.parse(this.dataset.item))">
                                     <i data-lucide="eye" class="w-3 h-3 text-slate-500"></i>
                                     <span>View</span>
                                 </button>
@@ -1071,26 +1075,26 @@ const initQueueLivePolling = () => {
                         const rawStatus = String(msg.status || '');
                         let badge = '';
                         if (rawStatus === 'sent') {
-                            badge = '<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200/70 shadow-subtle font-mono"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Sent</span>';
+                            badge = '<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-meta font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200/70 shadow-subtle font-mono"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Sent</span>';
                         } else if (rawStatus === 'failed') {
-                            badge = '<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-50 text-rose-800 border border-rose-200/70 shadow-subtle font-mono"><span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span> Failed</span>';
+                            badge = '<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-meta font-semibold bg-rose-50 text-rose-800 border border-rose-200/70 shadow-subtle font-mono"><span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span> Failed</span>';
                         } else if (rawStatus === 'queued' || rawStatus === 'processing') {
-                            badge = '<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200/70 shadow-subtle font-mono"><span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> Pending</span>';
+                            badge = '<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-meta font-semibold bg-amber-50 text-amber-800 border border-amber-200/70 shadow-subtle font-mono"><span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> Pending</span>';
                         } else {
                             const safeStatus = esc(rawStatus ? (rawStatus.charAt(0).toUpperCase() + rawStatus.slice(1)) : '');
-                            badge = `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200/70 shadow-subtle font-mono"><span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span> ${safeStatus}</span>`;
+                            badge = `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-meta font-semibold bg-slate-100 text-slate-700 border border-slate-200/70 shadow-subtle font-mono"><span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span> ${safeStatus}</span>`;
                         }
                         const safeRecipient = esc(msg.recipient || '');
                         const safeBody = esc(msg.body || '');
                         const previewBody = safeBody.length > 48 ? safeBody.substring(0, 48) + '...' : safeBody;
-                        const time = esc(msg.created_at ? msg.created_at.substring(11, 19) : '');
+                        const time = esc(msg.created_time_display || '');
 
                         return `<tr class="hover:bg-slate-50/70 transition-colors group cursor-default">
                             <td class="px-5 py-2.5">${badge}</td>
-                            <td class="px-5 py-2.5"><div class="flex items-center gap-2"><span class="text-[9px] font-bold font-mono text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200/70">POST</span><span class="font-mono text-slate-700 text-[11px]">/api/send.php</span></div></td>
-                            <td class="px-5 py-2.5 text-slate-800 font-mono text-[12px] tabular-nums font-medium">${safeRecipient}</td>
-                            <td class="px-5 py-2.5 text-slate-600 hidden sm:table-cell font-normal truncate max-w-xs text-[12px]">${previewBody}</td>
-                            <td class="px-5 py-2.5 text-right text-slate-400 font-mono text-[11px] tabular-nums group-hover:text-slate-600 transition-colors">${time}</td>
+                            <td class="px-5 py-2.5"><div class="flex items-center gap-2"><span class="text-[9px] font-bold font-mono text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200/70">POST</span><span class="font-mono text-slate-700 text-meta">/api/send.php</span></div></td>
+                            <td class="px-5 py-2.5 text-slate-800 font-mono text-xs tabular-nums font-medium">${safeRecipient}</td>
+                            <td class="px-5 py-2.5 text-slate-600 hidden sm:table-cell font-normal truncate max-w-xs text-xs">${previewBody}</td>
+                            <td class="px-5 py-2.5 text-right text-slate-500 font-mono text-meta tabular-nums group-hover:text-slate-600 transition-colors">${time}</td>
                         </tr>`;
                     }).join('');
                 }

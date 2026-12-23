@@ -17,16 +17,17 @@ test('queue header: Message ID column replaces S.No', () => {
   assert.match(queuePhp, /#<\?= \(int\) \$message\['id'\] \?>/, 'server cell must render #<id>');
 });
 
-test('queue header and server rows have exactly 5 columns', () => {
+test('queue header and server rows have exactly 6 columns', () => {
   const thead = queuePhp.slice(queuePhp.indexOf('<thead>'), queuePhp.indexOf('</thead>'));
-  assert.equal((thead.match(/<th /g) || []).length, 5, 'thead must have 5 th');
+  assert.equal((thead.match(/<th /g) || []).length, 6, 'thead must have 6 th incl. Timestamp');
 });
 
-test('polling rows emit exactly 5 cells, no attempts/error columns', () => {
+test('polling rows emit exactly 6 cells incl. timestamp, no attempts/error columns', () => {
   const rowTemplate = pollingBlock.slice(pollingBlock.indexOf('return `<tr'));
-  assert.equal((rowTemplate.match(/<td /g) || []).length, 5, 'polling row must have 5 td');
-  assert.doesNotMatch(pollingBlock, /colspan="7"/, 'empty state must not span 7');
-  assert.match(pollingBlock, /colspan="5"/, 'empty state must span 5');
+  assert.equal((rowTemplate.match(/<td /g) || []).length, 6, 'polling row must have 6 td');
+  assert.match(pollingBlock, /created_at_display/, 'polling row must render the timezone-formatted timestamp');
+  assert.doesNotMatch(pollingBlock, /colspan="5"/, 'empty state must not span 5');
+  assert.match(pollingBlock, /colspan="6"/, 'empty state must span 6');
 });
 
 test('polling rows keep filter/search/modal hooks identical to server rows', () => {

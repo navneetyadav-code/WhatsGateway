@@ -158,7 +158,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <!-- 2FA TOTP Challenge Header -->
             <div class="mb-7">
                 <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/60 mb-3">
-                    <svg class="w-3.5 h-3.5 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+                    <svg class="w-3.5 h-3.5 text-emerald-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
                     Two-Factor Authentication
                 </div>
                 <h2 class="text-2xl font-bold text-gray-900 tracking-tight">Security Verification</h2>
@@ -174,7 +174,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     </div>
                 <?php endforeach; ?>
                 <?php if ($error): ?>
-                    <div class="p-3 text-sm rounded-xl bg-red-50 text-red-700">
+                    <div role="alert" class="p-3 text-sm rounded-xl bg-red-50 text-red-700">
                         <?= e($error) ?>
                     </div>
                 <?php endif; ?>
@@ -182,13 +182,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <div>
                     <label for="totp_code" class="block text-sm font-semibold text-gray-700 mb-1.5">Verification / Backup Code</label>
                     <input type="text" id="totp_code" name="totp_code" 
-                           class="w-full px-3.5 py-3 text-center tracking-widest text-lg font-mono rounded-xl border border-gray-200 bg-gray-50 focus:bg-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-wa_light/10 focus:border-brand-wa_light transition-all" 
+                           class="w-full px-3.5 py-3 text-center tracking-widest text-lg font-mono rounded-xl border border-gray-200 bg-gray-50 focus:bg-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-wa_light/10 focus:border-brand-wa_light transition-colors" 
                            placeholder="000000 or A1B2C3D4" 
                            inputmode="text" autocomplete="one-time-code" maxlength="16" required autofocus>
-                    <p class="text-[11px] text-gray-400 mt-1 text-center">Google Authenticator, Authy, 1Password, or Single-Use Backup Code</p>
+                    <p class="text-meta text-gray-400 mt-1 text-center">Google Authenticator, Authy, 1Password, or Single-Use Backup Code</p>
                 </div>
 
-                <button type="submit" class="w-full bg-brand-wa_light hover:bg-[#1DA851] text-white font-semibold text-sm py-2 rounded-xl transition-all duration-200 shadow-sm shadow-brand-wa_light/20 active:scale-[0.98] flex justify-center items-center gap-2">
+                <button type="submit" class="w-full bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm py-2 rounded-xl transition duration-200 shadow-sm shadow-emerald-700/20 active:scale-[0.98] flex justify-center items-center gap-2">
                     Verify & Continue
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>
                 </button>
@@ -202,12 +202,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <?php else: ?>
             <!-- Header -->
             <div class="mb-4">
-                <h2 class="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">Welcome Back</h2>
-                <p class="text-xs sm:text-sm text-gray-500 mt-1 font-medium">Log in to manage your API integrations.</p>
+                <h2 class="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">Welcome back</h2>
+                <p class="text-xs sm:text-sm text-gray-500 mt-1 font-medium">Sign in to your dashboard.</p>
             </div>
 
             <!-- Login Form -->
-            <form method="post" class="space-y-4">
+            <form method="post" class="space-y-4" onsubmit="const b=this.querySelector('button[type=submit]'); if(b){b.disabled=true;b.classList.add('opacity-80','cursor-wait');}">
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                 <?php foreach (flashes() as $flash): ?>
                     <div class="p-3 text-sm rounded-xl <?= $flash['type'] === 'error' || $flash['type'] === 'danger' ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700' ?>">
@@ -220,16 +220,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     </div>
                 <?php endif; ?>
                 <?php if ($error): ?>
-                    <div class="p-3 text-sm rounded-xl bg-red-50 text-red-700">
+                    <div role="alert" class="p-3 text-sm rounded-xl bg-red-50 text-red-700">
                         <?= e($error) ?>
                     </div>
                 <?php endif; ?>
                 
                 <!-- Email Field -->
                 <div>
-                    <label for="email" class="block text-sm font-semibold text-gray-700 mb-1.5">Work Email</label>
-                    <input type="email" id="email" name="email" 
-                           class="w-full px-3.5 py-2 text-sm rounded-xl border border-gray-200 bg-gray-50 focus:bg-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-wa_light/10 focus:border-brand-wa_light transition-all duration-200" 
+                    <label for="email" class="block text-sm font-semibold text-gray-700 mb-1.5">Email</label>
+                    <input type="email" id="email" name="email" autocomplete="username" value="<?= e($_POST['email'] ?? '') ?>" 
+                           class="w-full px-3.5 py-2 text-sm rounded-xl border border-gray-200 bg-gray-50 focus:bg-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-wa_light/10 focus:border-brand-wa_light transition-colors duration-200" 
                            placeholder="name@company.com" 
                            required>
                 </div>
@@ -238,8 +238,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <div>
                     <label for="password" class="block text-sm font-semibold text-gray-700 mb-1.5">Password</label>
                     <div class="relative flex items-center">
-                        <input type="password" id="password" name="password" 
-                               class="w-full px-3.5 py-2 text-sm rounded-xl border border-gray-200 bg-gray-50 focus:bg-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-wa_light/10 focus:border-brand-wa_light transition-all duration-200 pr-10" 
+                        <input type="password" id="password" name="password" autocomplete="current-password" 
+                               class="w-full px-3.5 py-2 text-sm rounded-xl border border-gray-200 bg-gray-50 focus:bg-white placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-brand-wa_light/10 focus:border-brand-wa_light transition-colors duration-200 pr-10" 
                                placeholder="••••••••" 
                                required>
                         <!-- Toggle Password Button -->
@@ -262,8 +262,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 </div>
 
                 <!-- Submit Button -->
-                <button type="submit" class="w-full bg-brand-wa_light hover:bg-[#1DA851] text-white font-semibold text-sm py-2.5 rounded-xl transition-all duration-200 shadow-sm shadow-brand-wa_light/20 active:scale-[0.98] flex justify-center items-center gap-2">
-                    Log In
+                <button type="submit" class="w-full bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm py-2.5 rounded-xl transition duration-200 shadow-sm shadow-emerald-700/20 active:scale-[0.98] flex justify-center items-center gap-2">
+                    Sign in
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>
                 </button>
             </form>
@@ -276,7 +276,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             </div>
 
             <!-- Google Login Button -->
-            <a href="<?= e(base_url('google-auth')) ?>" class="w-full flex items-center justify-center gap-3 bg-white border border-gray-200 hover:bg-gray-50 hover:border-gray-300 text-gray-700 font-semibold text-sm py-2 rounded-xl transition-all duration-200 active:scale-[0.98]">
+            <a href="<?= e(base_url('google-auth')) ?>" class="w-full flex items-center justify-center gap-3 bg-white border border-gray-200 hover:bg-gray-50 hover:border-gray-300 text-gray-700 font-semibold text-sm py-2 rounded-xl transition duration-200 active:scale-[0.98]">
                 <svg class="w-4 h-4" viewBox="0 0 24 24">
                     <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
                     <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>

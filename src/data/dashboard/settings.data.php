@@ -43,6 +43,8 @@ $userRecord = $userStmt->fetch() ?: $user;
 $hasPassword = !empty($userRecord['password_hash']) && !empty($sec['password_set']);
 $isGoogleLinked = !empty($sec['google_linked']);
 $isTotpEnabled = !empty($sec['totp_enabled']);
+ensure_user_timezone_column($pdo);
+$userTimezone = user_timezone($userRecord);
 $workspaceMode = (string) ($userRecord['workspace_mode'] ?? 'support');
 if (!in_array($workspaceMode, ['personal', 'support', 'api_only'], true)) {
     $workspaceMode = 'support';

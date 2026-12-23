@@ -22,7 +22,6 @@ test('Audit 1.1: queueBotReply inserts chat_messages, updates conversation, enqu
     storeBaileysMessage: async () => {},
     resolveJidToPhone: async (_u, r) => r,
     triggerUserQueue: (uid) => triggered.push(uid),
-    chatbotReplyTracker: new Map(),
     providerFallbackTracker: { shouldSend: () => false },
   });
 
@@ -97,7 +96,6 @@ test('Audit 1.2: handleMessageStatusUpdate, markMessageSent, and markMessageFail
     storeBaileysMessage: async () => {},
     resolveJidToPhone: async (_u, r) => r,
     triggerUserQueue: () => {},
-    chatbotReplyTracker: new Map(),
     providerFallbackTracker: { shouldSend: () => false },
   });
 

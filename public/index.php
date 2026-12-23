@@ -75,7 +75,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET'
 }
 
 $publicPages = ['login', 'register', 'docs', 'forgot-password', 'google-auth', 'google-contacts', 'privacy', 'privacy-policy', 'terms', 'terms-of-service', 'tos', 'home', 'api', 'send', 'messages', 'api-contacts', 'contacts-api', 'api-contacts-batch', 'contacts-batch', 'api-contacts-delete', 'contacts-delete', 'api-groups', 'groups-api'];
-$dashboardPages = ['dashboard', 'live-chat', 'message', 'groups', 'device', 'api-keys', 'queue', 'contacts', 'feedback', 'webhooks', 'campaigns', 'audit', 'bot-activity', 'chatbot', 'ai-agent', 'knowledge', 'tools', 'connectors', 'app-store', 'presets', 'escalations', 'rules', 'keyword-rules', 'security', 'ai-credentials', 'ai-keys', 'memory', 'training', 'settings'];
+$dashboardPages = ['dashboard', 'live-chat', 'message', 'groups', 'device', 'api-keys', 'queue', 'contacts', 'feedback', 'webhooks', 'campaigns', 'audit', 'bot-activity', 'chatbot', 'ai-agent', 'knowledge', 'tools', 'connectors', 'app-store', 'presets', 'escalations', 'security', 'ai-credentials', 'ai-keys', 'memory', 'training', 'settings'];
 
 if ($page === 'logout' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
@@ -584,59 +584,6 @@ if ($page === 'campaign-test-send' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         flash('error', 'Failed to dispatch test message: ' . $e->getMessage());
     }
     redirect_to('index.php?page=campaigns&tab=test');
-}
-
-if ($page === 'chatbot-create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    $user = require_auth();
-    verify_csrf();
-    
-    $keyword = trim((string) ($_POST['keyword'] ?? ''));
-    $matchType = $_POST['match_type'] ?? 'exact';
-    $replyText = trim((string) ($_POST['reply_text'] ?? ''));
-    
-    if (!in_array($matchType, ['exact', 'contains', 'starts_with', 'catch_all'])) {
-        $matchType = 'exact';
-    }
-    
-    if ($matchType !== 'catch_all' && $keyword === '') {
-        flash('error', 'Keyword is required unless match type is catch_all.');
-        redirect_to('index.php?page=rules');
-    }
-    if ($replyText === '') {
-        flash('error', 'Reply text cannot be empty.');
-        redirect_to('index.php?page=rules');
-    }
-
-    $stmt = Database::pdo()->prepare(
-        'INSERT INTO chatbot_rules (user_id, keyword, match_type, reply_text) VALUES (?, ?, ?, ?)'
-    );
-    $stmt->execute([(int) $user['id'], $keyword, $matchType, $replyText]);
-    
-    flash('success', 'Keyword trigger rule created successfully.');
-    redirect_to('index.php?page=rules');
-}
-
-if ($page === 'chatbot-status' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    $user = require_auth();
-    verify_csrf();
-    $id = (int) ($_POST['id'] ?? 0);
-    $status = ($_POST['status'] ?? 'disabled') === 'active' ? 'active' : 'disabled';
-    
-    $stmt = Database::pdo()->prepare('UPDATE chatbot_rules SET status = ? WHERE id = ? AND user_id = ?');
-    $stmt->execute([$status, $id, (int) $user['id']]);
-    redirect_to('index.php?page=rules');
-}
-
-if ($page === 'chatbot-delete' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    $user = require_auth();
-    verify_csrf();
-    $id = (int) ($_POST['id'] ?? 0);
-    
-    $stmt = Database::pdo()->prepare('DELETE FROM chatbot_rules WHERE id = ? AND user_id = ?');
-    $stmt->execute([$id, (int) $user['id']]);
-    
-    flash('success', 'Keyword trigger rule deleted.');
-    redirect_to('index.php?page=rules');
 }
 
 if ($page === 'ai-agent-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -1554,6 +1501,63 @@ if ($page === 'settings-storage-driver' && $_SERVER['REQUEST_METHOD'] === 'POST'
     }
 
     redirect_to('index.php?page=settings');
+}
+
+if ($page === 'settings-profile' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $user = require_auth();
+    verify_csrf();
+    $pdo = Database::pdo();
+    Profile::ensureColumn($pdo);
+    $name = trim((string) ($_POST['name'] ?? ''));
+    if ($name === '' || mb_strlen($name) > 80) {
+        flash('error', 'Please enter a display name (80 characters max).');
+        redirect_to('index.php?page=settings');
+    }
+    try {
+        if (!empty($_POST['remove_photo'])) {
+            $pdo->prepare('UPDATE users SET name = ?, avatar_data = NULL WHERE id = ?')->execute([$name, (int) $user['id']]);
+        } elseif (!empty($_POST['photo_data'])) {
+            // Browser-canvas cropped 256px JPEG (works without GD/Imagick);
+            // fully re-validated + metadata-stripped server-side.
+            $avatar = Profile::processClientData((string) $_POST['photo_data']);
+            $pdo->prepare('UPDATE users SET name = ?, avatar_data = ? WHERE id = ?')->execute([$name, $avatar, (int) $user['id']]);
+        } elseif (!empty($_FILES['photo']) && ($_FILES['photo']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            $avatar = Profile::processUpload($_FILES['photo']);
+            $pdo->prepare('UPDATE users SET name = ?, avatar_data = ? WHERE id = ?')->execute([$name, $avatar, (int) $user['id']]);
+        } else {
+            $pdo->prepare('UPDATE users SET name = ? WHERE id = ?')->execute([$name, (int) $user['id']]);
+        }
+        flash('success', 'Profile updated.');
+    } catch (Throwable $e) {
+        flash('error', $e->getMessage());
+    }
+    redirect_to('index.php?page=settings');
+}
+
+if ($page === 'settings-timezone' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $user = require_auth();
+    verify_csrf();
+    $tz = trim((string) ($_POST['timezone'] ?? 'Asia/Kolkata'));
+    if (!Timezone::isValid($tz)) {
+        $tz = 'Asia/Kolkata';
+    }
+    $pdo = Database::pdo();
+    ensure_user_timezone_column($pdo);
+    Timezone::save((int) $user['id'], $tz);
+    flash('success', "Timezone updated to {$tz}. All timestamps now show in your local time.");
+    redirect_to('index.php?page=settings');
+}
+
+if ($page === 'settings-timezone-auto' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $user = require_auth();
+    verify_csrf();
+    $tz = trim((string) ($_POST['timezone'] ?? ''));
+    $pdo = Database::pdo();
+    ensure_user_timezone_column($pdo);
+    if (empty($user['timezone_set'])) {
+        Timezone::save((int) $user['id'], $tz, onlyIfUnset: true);
+    }
+    json_response(['ok' => true, 'timezone' => user_timezone($user)]);
 }
 
 if ($page === 'settings-workspace-mode' && $_SERVER['REQUEST_METHOD'] === 'POST') {
