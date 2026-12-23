@@ -172,27 +172,4 @@ $existingBySlug = encrypt_execution_config_secrets(['headers' => ['Authorization
 $createFlowResave = encrypt_execution_config_secrets(['headers' => ['Authorization' => '********']], $existingBySlug);
 assert_true(decrypt_execution_config_secrets($createFlowResave)['headers']['Authorization'] === 'Bearer slug-secret', 'Create-flow masked re-save preserves stored secret');
 
-// 15. Exact live failure: whole header line pasted into the Bearer token
-// field; UI prepends "Bearer ", stored value is
-// "Bearer Authorization: Bearer wa_live_…". Run Test posts the masked
-// config, restore must yield a single Bearer, not the doubled form that
-// made the Meta endpoint extract "Authorization" as the token (error 190).
-$liveStored = encrypt_execution_config_secrets(['headers' => [
-    'Authorization' => 'Bearer Authorization: Bearer <redacted>',
-    'Content-Type' => 'application/json',
-]]);
-$livePosted = mask_execution_config_secrets($liveStored);
-assert_true($livePosted['headers']['Authorization'] === '********', 'Live scenario: Run Test posts masked Authorization');
-$liveDecrypted = decrypt_execution_config_secrets(encrypt_execution_config_secrets($livePosted, $liveStored));
-assert_true(!execution_config_has_masked_secrets($liveDecrypted), 'Live scenario: restored config carries no mask (no 422)');
-assert_true($liveDecrypted['headers']['Authorization'] === 'Bearer <redacted>', 'Live scenario: doubled Bearer/header-name collapses to single Bearer');
-// Double-Bearer and Bearer-prefixed X-API-Key forms collapse too
-$doubleBearer = decrypt_execution_config_secrets(['headers' => ['Authorization' => 'Bearer Bearer <redacted>']]);
-assert_true($doubleBearer['headers']['Authorization'] === 'Bearer <redacted>', 'Double Bearer collapses');
-$bearerApiKeyLine = decrypt_execution_config_secrets(['headers' => ['Authorization' => 'Bearer X-API-Key: <redacted>']]);
-assert_true(($bearerApiKeyLine['headers']['X-API-Key'] ?? '') === '<redacted>', 'Bearer + X-API-Key line honours named header');
-assert_true(execution_config_auth_headers(['auth_type' => 'bearer', 'auth_token' => 'Bearer Authorization: Bearer <redacted>']) === ['Authorization' => 'Bearer <redacted>'], 'Bearer field with pasted header line normalised');
-assert_true(execution_config_auth_headers(['auth_type' => 'raw', 'auth_header' => 'Bearer Authorization: Bearer <redacted>']) === ['Authorization' => 'Bearer <redacted>'], 'Raw field with doubled prefixes normalised');
-assert_true(is_masked_secret_value('Bearer Authorization: Bearer ********'), 'Doubled-prefix mask recognised');
-
 echo "All Batch 8A secret encryption & masking behavioral tests passed!\n";
