@@ -4,7 +4,8 @@ import {
   encryptCredential,
   decryptCredential,
   decryptExecutionConfigSecrets,
-  signWebhookPayload
+  signWebhookPayload,
+  executionConfigAuthHeaders
 } from '../worker/crypto-helper.mjs';
 
 test('decryptExecutionConfigSecrets decrypts encrypted auth headers and passes through non-sensitive/legacy values', () => {
@@ -42,4 +43,17 @@ test('encrypted webhook secret decrypts to produce identical HMAC signature', ()
   const sigDecrypted = signWebhookPayload(decryptCredential(encSecret), ts, body);
 
   assert.equal(sigDecrypted, sigPlain);
+});
+
+test('executionConfigAuthHeaders builds headers for each auth type and never sends masks', () => {
+  assert.deepEqual(executionConfigAuthHeaders({ auth_type: 'bearer', auth_token: 'tok123' }), { Authorization: 'Bearer tok123' });
+  assert.deepEqual(executionConfigAuthHeaders({ auth_type: 'bearer', auth_token: 'Bearer tok123' }), { Authorization: 'Bearer tok123' });
+  assert.deepEqual(executionConfigAuthHeaders({ auth_type: 'x_api_key', auth_token: 'key123' }), { 'X-API-Key': 'key123' });
+  assert.deepEqual(executionConfigAuthHeaders({ auth_type: 'raw', auth_header: 'Authorization: Bearer raw123' }), { Authorization: 'Bearer raw123' });
+  assert.deepEqual(executionConfigAuthHeaders({ auth_type: 'raw', auth_header: 'Bearer raw123' }), { Authorization: 'Bearer raw123' });
+  assert.deepEqual(executionConfigAuthHeaders({ bearer_token: 'tok999' }), { Authorization: 'Bearer tok999' });
+  assert.deepEqual(executionConfigAuthHeaders({ api_key: 'key999' }), { 'X-API-Key': 'key999' });
+  assert.deepEqual(executionConfigAuthHeaders({ auth_type: 'none', auth_token: 'tok123' }), {});
+  assert.deepEqual(executionConfigAuthHeaders({ auth_type: 'bearer', auth_token: '********' }), {});
+  assert.deepEqual(executionConfigAuthHeaders({ headers: { Authorization: 'Bearer in-headers' } }), {});
 });

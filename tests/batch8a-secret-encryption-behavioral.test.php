@@ -107,4 +107,32 @@ assert_true(str_starts_with($whAfter['secret_alt'], 'enc:v1:') && decrypt_creden
 $run2 = backfill_encrypt_legacy_secrets($pdo);
 assert_true($run2 === ['ai_agent_settings' => 0, 'ai_custom_tools' => 0, 'webhooks' => 0], 'Second backfill run is idempotent (0 updates)');
 
+
+// 8. Explicit auth fields build real outbound headers (tester + agent parity)
+assert_true(execution_config_auth_headers(['auth_type' => 'bearer', 'auth_token' => 'tok123']) === ['Authorization' => 'Bearer tok123'], 'Bearer auth_type builds Authorization header');
+assert_true(execution_config_auth_headers(['auth_type' => 'bearer', 'auth_token' => 'Bearer tok123']) === ['Authorization' => 'Bearer tok123'], 'Bearer prefix is not doubled');
+assert_true(execution_config_auth_headers(['auth_type' => 'x_api_key', 'auth_token' => 'key123']) === ['X-API-Key' => 'key123'], 'X-API-Key auth_type builds header');
+assert_true(execution_config_auth_headers(['auth_type' => 'raw', 'auth_header' => 'Authorization: Bearer raw123']) === ['Authorization' => 'Bearer raw123'], 'Raw header with name is parsed');
+assert_true(execution_config_auth_headers(['auth_type' => 'raw', 'auth_header' => 'Bearer raw123']) === ['Authorization' => 'Bearer raw123'], 'Raw header without name defaults to Authorization');
+assert_true(execution_config_auth_headers(['bearer_token' => 'tok999']) === ['Authorization' => 'Bearer tok999'], 'Bare bearer_token field implies bearer auth');
+assert_true(execution_config_auth_headers(['api_key' => 'key999']) === ['X-API-Key' => 'key999'], 'Bare api_key field implies X-API-Key auth');
+assert_true(execution_config_auth_headers(['auth_type' => 'none', 'auth_token' => 'tok123']) === [], 'No-auth type sends nothing');
+assert_true(execution_config_auth_headers(['auth_type' => 'bearer', 'auth_token' => '********']) === [], 'Masked token is never sent');
+assert_true(execution_config_auth_headers(['headers' => ['Authorization' => 'Bearer in-headers']]) === [], 'Header-stored auth needs no explicit fields');
+
+// 9. Masked-secret detection + case-insensitive restore from stored tool
+assert_true(execution_config_has_masked_secrets(['headers' => ['Authorization' => '********']]), 'Masked Authorization detected');
+assert_true(!execution_config_has_masked_secrets(['headers' => ['Authorization' => 'Bearer real']]), 'Real Authorization not flagged');
+$storedTool = encrypt_execution_config_secrets(['headers' => ['Authorization' => 'Bearer stored-secret']]);
+$postedMasked = ['headers' => ['authorization' => '********']];
+$restored = decrypt_execution_config_secrets(encrypt_execution_config_secrets($postedMasked, $storedTool));
+assert_true($restored['headers']['authorization'] === 'Bearer stored-secret', 'Masked secret restores case-insensitively from stored tool');
+assert_true(!execution_config_has_masked_secrets($restored), 'Restored config carries no mask');
+
+// 10. auth_header/raw_header fields are encrypted + masked like other secrets
+$rawFieldConfig = encrypt_execution_config_secrets(['auth_type' => 'raw', 'auth_header' => 'Authorization: Bearer field-secret']);
+assert_true(str_starts_with($rawFieldConfig['auth_header'], 'enc:v1:'), 'auth_header encrypted at rest');
+assert_true(mask_execution_config_secrets($rawFieldConfig)['auth_header'] === '********', 'auth_header masked for UI');
+assert_true(decrypt_execution_config_secrets($rawFieldConfig)['auth_header'] === 'Authorization: Bearer field-secret', 'auth_header decrypts for execution');
+
 echo "All Batch 8A secret encryption & masking behavioral tests passed!\n";
