@@ -426,12 +426,29 @@ test('Connectors Phase 2 Global LLM-First Rules: Hinglish/slang variants auto-ge
   const { fileURLToPath } = await import('node:url');
   const { dirname, resolve } = await import('node:path');
   const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-  const impCheck = spawnSync(
-    process.execPath,
-    ['-e', "import('./worker/server.mjs').then(() => process.exit(0)).catch(e => { console.error(e); process.exit(1); })"],
-    { cwd: rootDir, encoding: 'utf8', timeout: 8000 }
-  );
-  assert.equal(impCheck.status, 0, `worker/server.mjs ESM import failed: ${impCheck.stderr}`);
+  // Isolate the import smoke check: server.mjs creates its session dir at
+  // import time, and the production default (/var/www/...) is not writable
+  // in CI. Point WA_SESSION_DIR at a temp dir so the check exercises the
+  // real import without touching the production path.
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const sessionDir = mkdtempSync(join(tmpdir(), 'wg-import-check-'));
+  try {
+    const impCheck = spawnSync(
+      process.execPath,
+      ['-e', "import('./worker/server.mjs').then(() => process.exit(0)).catch(e => { console.error(e); process.exit(1); })"],
+      {
+        cwd: rootDir,
+        encoding: 'utf8',
+        timeout: 8000,
+        env: { ...process.env, WA_SESSION_DIR: sessionDir, APP_ENV: 'test' },
+      }
+    );
+    assert.equal(impCheck.status, 0, `worker/server.mjs ESM import failed: ${impCheck.stderr}`);
+  } finally {
+    rmSync(sessionDir, { recursive: true, force: true });
+  }
 
   // Device status error handling: session.php forwards worker error and dashboard.js never renders "(200)"
   const sessionPhp = readFileSync(new URL('../public/session.php', import.meta.url), 'utf8');
