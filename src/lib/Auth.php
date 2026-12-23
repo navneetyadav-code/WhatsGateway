@@ -8,9 +8,14 @@ function current_user(): ?array
         return null;
     }
 
-    $stmt = Database::pdo()->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
-    $stmt->execute([$_SESSION['user_id']]);
-    $user = $stmt->fetch();
+    try {
+        $stmt = Database::pdo()->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
+        $stmt->execute([$_SESSION['user_id']]);
+        $user = $stmt->fetch();
+    } catch (Throwable) {
+        // Fail closed: DB trouble means "not authenticated" (401), not a 500.
+        return null;
+    }
 
     return $user ?: null;
 }

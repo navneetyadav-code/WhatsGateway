@@ -259,14 +259,20 @@ function authenticate_api_request(): ?array
         return null;
     }
 
-    $stmt = Database::pdo()->prepare(
-        'SELECT api_keys.*, users.email, users.name AS user_name
-         FROM api_keys
-         JOIN users ON users.id = api_keys.user_id
-         WHERE api_keys.key_hash = ? LIMIT 1'
-    );
-    $stmt->execute([hash('sha256', $key)]);
-    $apiKey = $stmt->fetch();
+    try {
+        $stmt = Database::pdo()->prepare(
+            'SELECT api_keys.*, users.email, users.name AS user_name
+             FROM api_keys
+             JOIN users ON users.id = api_keys.user_id
+             WHERE api_keys.key_hash = ? LIMIT 1'
+        );
+        $stmt->execute([hash('sha256', $key)]);
+        $apiKey = $stmt->fetch();
+    } catch (Throwable) {
+        // Fail closed: an unreachable/misconfigured database must reject the
+        // request as unauthenticated (401), never leak a 500 to API clients.
+        return null;
+    }
 
     if (!$apiKey || api_key_is_revoked($apiKey) || api_key_is_expired($apiKey)) {
         return null;
@@ -276,7 +282,11 @@ function authenticate_api_request(): ?array
         return null;
     }
 
-    Database::pdo()->prepare('UPDATE api_keys SET last_used_at = NOW() WHERE id = ?')->execute([$apiKey['id']]);
+    try {
+        Database::pdo()->prepare('UPDATE api_keys SET last_used_at = NOW() WHERE id = ?')->execute([$apiKey['id']]);
+    } catch (Throwable) {
+        // last_used_at bookkeeping must not fail an otherwise valid request.
+    }
 
     return $apiKey;
 }
