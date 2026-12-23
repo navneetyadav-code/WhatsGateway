@@ -12,7 +12,7 @@
 
 import crypto from 'crypto';
 import { assertSafeWebhookUrl } from './ssrf-validator.mjs';
-import { decryptExecutionConfigSecrets, decryptCredential } from './crypto-helper.mjs';
+import { decryptExecutionConfigSecrets, decryptCredential, executionConfigAuthHeaders } from './crypto-helper.mjs';
 import { validateToolAcl } from './ai-security.mjs';
 import { loadAvailableSystemTools, SYSTEM_TOOL_SLUGS, fetchUserToolsConfigRaw, isSystemToolEnabled } from './system-tools/index.mjs';
 import { getPendingActionExpiresAt } from './pending-actions.mjs';
@@ -342,6 +342,15 @@ async function executeCustomRestApi(executionConfig, args = {}) {
     'User-Agent': BROWSER_USER_AGENT,
     ...(executionConfig.headers || {})
   };
+
+  // Explicit auth fields (auth_type/auth_token/...) become real headers,
+  // overriding any stale/masked copy inside headers.
+  for (const [authName, authValue] of Object.entries(executionConfigAuthHeaders(executionConfig))) {
+    for (const existingName of Object.keys(headers)) {
+      if (existingName.toLowerCase() === authName.toLowerCase()) delete headers[existingName];
+    }
+    headers[authName] = authValue;
+  }
 
   // Mask autonomous bot agent with standard browser agent to prevent shared host 403 blocks
   for (const k of Object.keys(headers)) {
