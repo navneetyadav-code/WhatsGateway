@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { decryptCredential, signWebhookPayload } from './crypto-helper.mjs';
 import { assertSafeWebhookUrl } from './ssrf-validator.mjs';
+import { buildMetaWebhookPayload, metaWebhookSignature } from './meta-webhook.mjs';
 
 const MAX_CONCURRENT_WEBHOOKS = 10;
 
@@ -83,7 +84,26 @@ export function createWebhookDispatcher({ db, logger, workerId, fetchImpl = fetc
     }
 
     const payload = typeof job.payload === 'string' ? JSON.parse(job.payload) : job.payload;
-    const bodyString = typeof job.payload === 'string' ? job.payload : JSON.stringify(job.payload);
+    let bodyString = typeof job.payload === 'string' ? job.payload : JSON.stringify(job.payload);
+    const isMetaFormat = webhook.format === 'meta';
+    if (isMetaFormat) {
+      // Transform the stored gateway payload into Meta entry[].changes[] shape.
+      let displayPhone = '';
+      try {
+        const [sessionRows] = await db.execute(
+          'SELECT phone FROM whatsapp_sessions WHERE user_id = ? LIMIT 1',
+          [job.user_id]
+        );
+        displayPhone = sessionRows[0]?.phone ? `+${String(sessionRows[0].phone).replace(/\D/g, '')}` : '';
+      } catch (_) {}
+      const metaPayload = buildMetaWebhookPayload(job.event || payload.event, payload, {
+        user_id: job.user_id,
+        display_phone_number: displayPhone
+      });
+      if (metaPayload) {
+        bodyString = JSON.stringify(metaPayload);
+      }
+    }
 
     // 1. SSRF Guard
     try {
@@ -110,7 +130,11 @@ export function createWebhookDispatcher({ db, logger, workerId, fetchImpl = fetc
       const plainSecret = decryptCredential(webhook.secret);
       const sig = signWebhookPayload(plainSecret, timestamp, bodyString);
       headers['X-WA-Hub-Signature'] = sig;
-      headers['X-Hub-Signature-256'] = `sha256=${sig}`;
+      // Meta format: X-Hub-Signature-256 is HMAC over the raw body only.
+      // Gateway format keeps the legacy timestamp-bound value for compat.
+      headers['X-Hub-Signature-256'] = isMetaFormat
+        ? metaWebhookSignature(plainSecret, bodyString)
+        : `sha256=${sig}`;
     }
 
     // Secret rotation support: if secondary secret exists, sign with that too

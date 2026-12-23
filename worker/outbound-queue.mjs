@@ -1,3 +1,4 @@
+import { buildMetaContent } from './meta-content.mjs';
 import { existsSync, statSync } from 'fs';
 import { shouldSkipQueuePacing } from './inbound-context.mjs';
 import { isMissingSleepingColumnError } from './server-utils.mjs';
@@ -317,7 +318,10 @@ export function createOutboundQueue(deps) {
     const attachment = payload?.attachment;
     let outgoingMessage;
 
-    if (attachment?.path) {
+    const metaContent = buildMetaContent(payload, recipient.jid);
+    if (metaContent) {
+      outgoingMessage = metaContent;
+    } else if (attachment?.path) {
       if (!existsSync(attachment.path)) {
         await markMessageFailed(message, 'Attachment file is missing from storage.', recipient.normalizedTo);
         return;
@@ -343,6 +347,8 @@ export function createOutboundQueue(deps) {
         outgoingMessage = { image: { url: attachment.path }, ...commonMedia };
       } else if (attachmentType === 'video') {
         outgoingMessage = { video: { url: attachment.path }, ...commonMedia };
+      } else if (attachmentType === 'sticker') {
+        outgoingMessage = { sticker: { url: attachment.path }, mimetype: attachment.mime || 'image/webp' };
       } else if (attachmentType === 'audio') {
         outgoingMessage = {
           audio: { url: attachment.path },
@@ -400,7 +406,29 @@ export function createOutboundQueue(deps) {
     session.lastActivityAt = Date.now();
     let result;
     try {
-      result = await session.sock.sendMessage(recipient.jid, outgoingMessage, { messageId: clientMessageId });
+      const sendOptions = { messageId: clientMessageId };
+      if (payload?.context_message_id) {
+        try {
+          const [quotedRows] = await db.execute(
+            'SELECT remote_jid, message_id, from_me, participant, message_data FROM baileys_message_store WHERE user_id = ? AND message_id = ? LIMIT 1',
+            [message.user_id, String(payload.context_message_id)]
+          );
+          if (quotedRows[0]) {
+            const quotedMessage = typeof quotedRows[0].message_data === 'string'
+              ? JSON.parse(quotedRows[0].message_data) : quotedRows[0].message_data;
+            sendOptions.quoted = {
+              key: {
+                remoteJid: quotedRows[0].remote_jid,
+                id: quotedRows[0].message_id,
+                fromMe: Boolean(quotedRows[0].from_me),
+                ...(quotedRows[0].participant ? { participant: quotedRows[0].participant } : {})
+              },
+              message: quotedMessage
+            };
+          }
+        } catch (_) {}
+      }
+      result = await session.sock.sendMessage(recipient.jid, outgoingMessage, sendOptions);
       if (result?.key?.id && result?.message) {
         await storeBaileysMessage(message.user_id, recipient.jid, result.key.id, true, null, result.message);
       }

@@ -29,6 +29,15 @@
                 </div>
 
                 <div>
+                    <label class="block text-meta font-semibold text-slate-700 mb-1">Payload Format</label>
+                    <select name="format" class="block w-full sm:w-72 px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white shadow-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
+                        <option value="gateway" <?= (($webhook['format'] ?? 'gateway') !== 'meta') ? 'selected' : '' ?>>WhatsGateway (default)</option>
+                        <option value="meta" <?= (($webhook['format'] ?? 'gateway') === 'meta') ? 'selected' : '' ?>>Meta WhatsApp Cloud API</option>
+                    </select>
+                    <p class="text-meta text-slate-500 mt-1">Meta format sends entry[].changes[] payloads signed with X-Hub-Signature-256, for CRMs expecting Meta webhooks.</p>
+                </div>
+
+                <div>
                     <label class="block text-meta font-semibold text-slate-700 mb-1">Signing Secret (HMAC-SHA256)</label>
                     <input name="secret" type="text" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="<?= !empty($hasWebhookSecret) ? '•••••••• (secret configured — leave blank to keep)' : 'Enter signing secret or check Rotate below' ?>" value="" class="secret-mask block w-full px-3 py-2 text-xs placeholder:text-meta placeholder:text-slate-500 border border-slate-200 rounded-lg bg-white shadow-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-mono">
                 </div>

@@ -1819,9 +1819,10 @@ if ($page === 'webhook' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $secretToStore = encrypt_credential($rawSecret);
     }
 
+    $webhookFormat = (($_POST['format'] ?? 'gateway') === 'meta') ? 'meta' : 'gateway';
     $stmt = Database::pdo()->prepare(
-        'INSERT INTO webhooks (user_id, target_url, secret, secret_alt, secret_rotated_at, enabled) VALUES (?, ?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE target_url = VALUES(target_url), secret = VALUES(secret), secret_alt = VALUES(secret_alt), secret_rotated_at = COALESCE(VALUES(secret_rotated_at), secret_rotated_at), enabled = VALUES(enabled)'
+        'INSERT INTO webhooks (user_id, target_url, secret, secret_alt, secret_rotated_at, enabled, format) VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE target_url = VALUES(target_url), secret = VALUES(secret), secret_alt = VALUES(secret_alt), secret_rotated_at = COALESCE(VALUES(secret_rotated_at), secret_rotated_at), enabled = VALUES(enabled), format = VALUES(format)'
     );
     $stmt->execute([
         (int) $user['id'],
@@ -1830,6 +1831,7 @@ if ($page === 'webhook' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $secretAlt,
         $secretRotatedAt,
         isset($_POST['enabled']) && $targetUrl ? 1 : 0,
+        $webhookFormat,
     ]);
     flash('success', 'Webhook settings saved.');
     redirect_to('index.php?page=webhooks');

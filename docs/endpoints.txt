@@ -170,3 +170,61 @@ Run complete programs directly from the quickstart folder:
   - Go:      go run quickstart/go/main.go
   - Java:    java quickstart/java/SendWhatsApp.java
 ================================================================================
+
+--------------------------------------------------------------------------------
+8. META CLOUD API COMPATIBILITY (GRAPH-STYLE ROUTES)
+--------------------------------------------------------------------------------
+Point any Meta WhatsApp Cloud API client at this gateway by changing one
+base URL (e.g. WHATSAPP_GRAPH_BASE=https://whatsgateway.onrender.com) and
+using your WhatsGateway API key as the Bearer token. Any Graph version
+(v19.0, v20.0, v21.0, ...) and any numeric phone-number/WABA ID is accepted;
+the sender is always the paired WhatsApp number of the API key's account.
+
+Supported:
+  POST   /v{version}/{phone_number_id}/messages
+         text, image/document/video/audio/sticker (by media id or link),
+         template (stored templates render body params + quick-reply
+         buttons; unknown templates flatten params to text),
+         interactive button (max 3) / list (max 10 rows) / cta_url,
+         location, contacts, reaction, context.message_id replies,
+         and mark-read {status:"read", message_id} -> {success:true}
+         Response: {messaging_product, contacts[], messages[{id:"wamid...."}]}
+  GET    /v{version}/{phone_number_id}?fields=display_phone_number,...
+         -> number info (display_phone_number, verified_name,
+            quality_rating GREEN, messaging_limit_tier)
+  POST   /v{version}/{waba_id}/subscribed_apps -> {success:true}
+         (also switches the account webhook to Meta payload format)
+  GET    /v{version}/{waba_id}/subscribed_apps -> {data:[...]}
+  POST   /v{version}/{phone_number_id}/media   (multipart file) -> {id}
+  GET    /v{version}/{media_id}  -> {url, mime_type, file_size, sha256, id}
+  GET    /v{version}/{media_id}/download (Bearer auth, owner only)
+  GET    /v{version}/{waba_id}/message_templates -> {data:[...], paging:{}}
+  POST   /v{version}/{waba_id}/message_templates -> {id, status:"APPROVED"}
+  DELETE /v{version}/{waba_id}/message_templates?name=... -> {success:true}
+  GET    /v{version}/app, POST /v{version}/{app_id}/uploads -> {id}
+  GET    /meta/webhook?hub.mode=subscribe&hub.verify_token=...&hub.challenge=...
+         (verify token = webhook secret or META_WEBHOOK_VERIFY_TOKEN env)
+
+Errors on Graph routes use the exact Meta shape:
+  {error:{message, type:"OAuthException", code, error_subcode, fbtrace_id}}
+  (190 invalid token, 100 invalid parameter, 200 missing scope, 80007 rate limit)
+
+Meta webhooks (opt-in): set Webhooks -> Payload Format = "Meta WhatsApp
+Cloud API" in the dashboard (or POST subscribed_apps). Incoming messages and
+sent/delivered/read/failed statuses are then delivered as
+{object:"whatsapp_business_account", entry:[{id, changes:[{field:"messages",
+value:{messaging_product, metadata, contacts, messages|statuses}}]}]}
+signed with X-Hub-Signature-256: sha256=HMAC-SHA256(webhook secret, raw body).
+Inbound media is downloaded and referenced by media id for GET /{media_id}.
+Default remains the WhatsGateway event format; nothing changes unless opted in.
+
+Honest limits:
+  - Templates are stored locally and auto-approved; there is no Meta review,
+    no marketing-category enforcement and no 24-hour window enforcement.
+  - Interactive buttons/lists use WhatsApp native-flow messages; rendering
+    can vary by client and WhatsApp can change server behaviour.
+  - quality_rating/messaging_limit_tier are static compatibility values.
+  - Media IDs expire after 30 days. Uploads are capped by the existing
+    media validation (20 MB).
+  - Unsupported interactive types (flow, product, catalog, address) return a
+    Meta-shaped 400 error instead of silently dropping the message.
