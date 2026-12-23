@@ -34,6 +34,7 @@ import { logBotActivity } from './activity-log.mjs';
 import { isEnumTruncationError } from './status-update.mjs';
 import { getProviderFailureFallbackText, recordFailedAiRequest } from './provider-fallback.mjs';
 import { buildOrderedProviderKeys } from './provider-keys.mjs';
+import { defaultPersonalSystemPrompt, defaultPersonalInternalPrompt } from './prompt-defaults.mjs';
 
 export function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone = null) {
   const remoteJid = String(msg.key?.remoteJid || '');
@@ -1178,11 +1179,11 @@ export function createInboundHandlers(deps) {
                                   const pPrompt = (toolsConfig?.personal_system_prompt || '').trim();
                                   const isLegacySupport = pPrompt.toLowerCase().includes('customer support assistant') || pPrompt.toLowerCase().includes('company knowledge base');
                                   activeSystemPrompt = (!pPrompt || isLegacySupport)
-                                    ? `You are the Executive Chief of Staff and Personal AI Assistant to ${aiSettings.owner_name || 'the owner'}. Proactively manage daily schedules, triage priority communications, coordinate outbound correspondence, and execute connected tools with high precision. Keep briefings concise, structured, and action-oriented.`
+                                    ? defaultPersonalSystemPrompt(aiSettings.owner_name || '')
                                     : pPrompt;
                                 }
                                 const activeInternalPrompt = isPersonalMode
-                                  ? toolsConfig?.personal_internal_prompt
+                                  ? (String(toolsConfig?.personal_internal_prompt || '').trim() || defaultPersonalInternalPrompt(aiSettings.owner_name || ''))
                                   : toolsConfig?.support_internal_prompt;
 
                                 const { systemPrompt, userMessage } = buildPromptWithRag(

@@ -202,7 +202,8 @@ function create_user_records(PDO $pdo, string $name, string $email, string $phon
     $pdo->prepare('INSERT INTO whatsapp_sessions (user_id) VALUES (?)')->execute([$userId]);
     $pdo->prepare('INSERT INTO webhooks (user_id) VALUES (?)')->execute([$userId]);
     $ownerName = trim($name) !== '' ? trim($name) : 'Boss';
-    $pdo->prepare('INSERT IGNORE INTO ai_agent_settings (user_id, enabled, auto_reply_enabled, provider_priority, agent_mode, owner_name) VALUES (?, 1, 1, "gemini", "support", ?)')->execute([$userId, $ownerName]);
+    $toolsConfig = function_exists('default_tools_config') ? json_encode(default_tools_config($ownerName)) : null;
+    $pdo->prepare('INSERT IGNORE INTO ai_agent_settings (user_id, enabled, auto_reply_enabled, provider_priority, agent_mode, owner_name, tools_config) VALUES (?, 1, 1, "gemini", "support", ?, ?)')->execute([$userId, $ownerName, $toolsConfig]);
     return $userId;
 }
 

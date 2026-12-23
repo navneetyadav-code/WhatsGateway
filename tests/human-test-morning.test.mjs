@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import {
   handleReminderChatCommand,
@@ -489,4 +490,29 @@ test('Regression: reschedule updates same row (no duplicate), cancel keeps 9:00,
   assert.equal(activeCount, 1);
   assert.equal(db.state.reminders[0].status, 'sent');
   assert.equal(db.state.reminders[1].status, 'pending');
+});
+
+test('default personal prompt template renders owner name dynamically', async () => {
+  const { defaultPersonalSystemPrompt, defaultPersonalInternalPrompt, promptDefaults } = await import('../worker/prompt-defaults.mjs');
+  const persona = defaultPersonalSystemPrompt('Nav Test');
+  assert.match(persona, /^You are Nav's dedicated Personal AI Assistant on WhatsApp\./);
+  assert.ok(!persona.includes('Navneet'), 'default must not hardcode Navneet');
+  assert.ok(!persona.includes('{{'), 'placeholders must be rendered');
+  const internal = defaultPersonalInternalPrompt('Nav Test');
+  assert.match(internal, /Operating Rules/);
+  assert.match(internal, /Security & Privacy/);
+  assert.match(internal, /External Contacts/);
+  assert.match(internal, /Communication/);
+  assert.ok(!internal.includes('Navneet'));
+  assert.ok(promptDefaults().personal_system_prompt.includes('{{owner_first_name}}'));
+});
+
+test('php and worker share one prompt template source and new users are seeded', () => {
+  const php = readFileSync(new URL('../src/lib/PromptDefaults.php', import.meta.url), 'utf8');
+  const auth = readFileSync(new URL('../src/lib/Auth.php', import.meta.url), 'utf8');
+  const inbound = readFileSync(new URL('../worker/inbound-handler.mjs', import.meta.url), 'utf8');
+  assert.ok(php.includes('config/prompt-defaults.json'));
+  assert.ok(auth.includes('default_tools_config($ownerName)'));
+  assert.ok(inbound.includes('defaultPersonalSystemPrompt'));
+  assert.ok(inbound.includes('defaultPersonalInternalPrompt'));
 });
