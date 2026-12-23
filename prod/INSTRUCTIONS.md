@@ -6,7 +6,7 @@ This guide provides full instructions for hosting the **WhatsApp API Gateway** 1
 
 ## Architecture Overview
 
-- **Web Server & Backend**: PHP 8.2 (Apache) running the web dashboard and REST API.
+- **Web Server & Backend**: PHP 8.4 (Apache) running the web dashboard and REST API.
 - **WhatsApp Worker**: Node.js 20 running Baileys WhatsApp Web socket engine on internal port `3107`.
 - **Process Manager**: Supervisord inside a Docker container orchestrating both Apache & Node.js simultaneously.
 - **Database**: TiDB Cloud Serverless (MySQL-compatible, 5 GB storage, always free tier).

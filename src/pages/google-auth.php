@@ -63,7 +63,6 @@ if (isset($_GET['code'])) {
     ]));
     $response = curl_exec($ch);
     $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
 
     $tokenData = json_decode((string) $response, true);
     if ($status !== 200 || empty($tokenData['access_token'])) {
@@ -82,7 +81,6 @@ if (isset($_GET['code'])) {
     ]);
     $response = curl_exec($ch);
     $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
 
     $userInfo = json_decode((string) $response, true);
     if ($status !== 200 || empty($userInfo['email'])) {

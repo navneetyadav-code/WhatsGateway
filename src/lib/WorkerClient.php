@@ -108,7 +108,6 @@ function worker_request(string $method, string $path, array $payload = [], int $
     $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
     $contentType = (string) curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
     $peerAddress = (string) curl_getinfo($ch, CURLINFO_PRIMARY_IP);
-    curl_close($ch);
 
     if ($raw === false) {
         if ($isHealthProbe) {

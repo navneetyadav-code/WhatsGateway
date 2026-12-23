@@ -300,7 +300,7 @@ $memoryEndpoint = public_url('api/memory.php');
             <section id="overview" class="doc-section mb-14">
                 <h2 class="text-2xl font-bold text-slate-900 tracking-tight mb-3">1. Overview & Key Capabilities</h2>
                 <p class="text-sm text-slate-600 leading-relaxed mb-4">
-                    WhatsGateway provides a developer-friendly HTTP interface layered on top of the open-source Baileys library and PHP 8.2 backend. Unlike commercial cloud brokers that charge $0.05 to $0.15+ per message conversation, WhatsGateway is completely self-hosted with zero licensing or subscription fees.
+                    WhatsGateway provides a developer-friendly HTTP interface layered on top of the open-source Baileys library and PHP 8.4 backend. Unlike commercial cloud brokers that charge $0.05 to $0.15+ per message conversation, WhatsGateway is completely self-hosted with zero licensing or subscription fees.
                 </p>
 
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-4 my-6">
@@ -1183,7 +1183,6 @@ curl_setopt_array($ch, [
 ]);
 
 $response = curl_exec($ch);
-curl_close($ch);
 echo $response;</code></pre>
                         </div>
 
