@@ -204,84 +204,10 @@ function is_masked_secret_value(?string $value): bool
         return true;
     }
     $trimmed = trim($value);
-    // A mask may carry the header/scheme it was rendered with, e.g.
-    // "Bearer ********" or "Authorization: Bearer ********". Strip those
-    // prefixes before checking, or the mask gets sent as the credential.
-    while (preg_match('/^(?:authorization|proxy-authorization|x-api-key|api-key)\s*:\s*/i', $trimmed, $m)
-        || preg_match('/^bearer\s+/i', $trimmed, $m)) {
-        $trimmed = trim(substr($trimmed, strlen($m[0])));
-    }
     return $trimmed === ''
         || $trimmed === '__REDACTED__'
         || (bool) preg_match('/^\*+$/', $trimmed)
         || str_starts_with($trimmed, '••••');
-}
-
-/**
- * Normalise an auth header name/value pair.
- *
- * Raw-header entry often pastes the whole line ("Authorization: Bearer
- * wa_live_…") as the VALUE of an Authorization header, which then goes out
- * as "Authorization: Authorization: Bearer …" and every API rejects it.
- * Strip any leading header-name prefix (repeatedly), honour the header the
- * prefix named, and route bare WhatsGateway keys to X-API-Key while
- * "Bearer wa_live_…" stays Authorization.
- *
- * @return array{0:string,1:string} [header name, header value]
- */
-function normalize_auth_header_pair(string $name, string $value): array
-{
-    $canonical = [
-        'authorization' => 'Authorization',
-        'proxy-authorization' => 'Proxy-Authorization',
-        'x-api-key' => 'X-API-Key',
-        'api-key' => 'Api-Key',
-    ];
-    $headerName = trim($name);
-    $headerValue = trim($value);
-    while (preg_match('/^(authorization|proxy-authorization|x-api-key|api-key)\s*:\s*/i', $headerValue, $m)) {
-        $headerName = $canonical[strtolower($m[1])];
-        $headerValue = trim(substr($headerValue, strlen($m[0])));
-    }
-    if (strtolower($headerName) === 'authorization'
-        && (bool) preg_match('/^wa_(?:live|test)_[A-Za-z0-9]+$/', $headerValue)) {
-        return ['X-API-Key', $headerValue];
-    }
-    if (in_array(strtolower($headerName), ['x-api-key', 'api-key'], true)
-        && (bool) preg_match('/^bearer\s+wa_(?:live|test)_[A-Za-z0-9]+$/i', $headerValue)) {
-        return ['Authorization', $headerValue];
-    }
-    return [$headerName, $headerValue];
-}
-
-/**
- * Repair malformed auth headers inside an execution_config (see
- * normalize_auth_header_pair). Applied on save and again at execution time
- * so already-stored malformed values are fixed on send.
- */
-function normalize_execution_config_auth_headers(array $config): array
-{
-    if (empty($config['headers']) || !is_array($config['headers'])) {
-        return $config;
-    }
-    $authNames = ['authorization', 'proxy-authorization', 'x-api-key', 'api-key'];
-    $headers = [];
-    foreach ($config['headers'] as $name => $val) {
-        if (!is_string($name) || !is_scalar($val)
-            || !in_array(strtolower(trim($name)), $authNames, true)) {
-            $headers[$name] = $val;
-            continue;
-        }
-        [$normName, $normValue] = normalize_auth_header_pair($name, (string) $val);
-        foreach (array_keys($headers) as $existingName) {
-            if (is_string($existingName) && strcasecmp($existingName, $normName) === 0) {
-                unset($headers[$existingName]);
-            }
-        }
-        $headers[$normName] = $normValue;
-    }
-    $config['headers'] = $headers;
-    return $config;
 }
 
 function is_sensitive_header_name(string $name): bool
@@ -298,9 +224,6 @@ function is_sensitive_header_name(string $name): bool
  */
 function encrypt_execution_config_secrets(array $config, ?array $existingConfig = null): array
 {
-    // Repair malformed auth headers ("Authorization: Bearer …" stored as a
-    // value, bare wa_live_ under Authorization) before they are persisted.
-    $config = normalize_execution_config_auth_headers($config);
     if (!empty($config['headers']) && is_array($config['headers'])) {
         $existingHeaders = is_array($existingConfig['headers'] ?? null) ? $existingConfig['headers'] : [];
         $existingByLower = [];
@@ -361,9 +284,7 @@ function decrypt_execution_config_secrets(array $config): array
         }
     }
 
-    // Execution-time repair: already-stored malformed auth headers
-    // ("Authorization: Authorization: Bearer …") are fixed on send.
-    return normalize_execution_config_auth_headers($config);
+    return $config;
 }
 
 /**
@@ -396,22 +317,17 @@ function mask_execution_config_secrets(array $config, string $mask = '********')
  */
 function execution_config_has_masked_secrets(array $config): bool
 {
-    // A value still carrying enc:v1: after decrypt_execution_config_secrets()
-    // means decryption failed (key mismatch); sending the ciphertext as the
-    // credential only produces a confusing 401, so flag it like a mask.
-    $unusable = static fn (string $val): bool => trim($val) !== ''
-        && (is_masked_secret_value($val) || is_encrypted_credential(trim($val)));
     if (!empty($config['headers']) && is_array($config['headers'])) {
         foreach ($config['headers'] as $name => $val) {
             if (is_string($name) && is_scalar($val) && is_sensitive_header_name($name)
-                && $unusable((string) $val)) {
+                && trim((string) $val) !== '' && is_masked_secret_value((string) $val)) {
                 return true;
             }
         }
     }
     foreach (['auth_token', 'api_key', 'bearer_token', 'secret', 'auth_header', 'raw_header'] as $keyField) {
         if (isset($config[$keyField]) && is_scalar($config[$keyField])
-            && $unusable((string) $config[$keyField])) {
+            && trim((string) $config[$keyField]) !== '' && is_masked_secret_value((string) $config[$keyField])) {
             return true;
         }
     }
@@ -462,21 +378,11 @@ function execution_config_auth_headers(array $config): array
         if ($value === '') {
             return [];
         }
-        // "Authorization: Bearer …" pasted as the token must not double up.
-        [, $value] = normalize_auth_header_pair('Authorization', $value);
-        if (preg_match('/^wa_(?:live|test)_[A-Za-z0-9]+$/', $value) && $token === '' && $rawHeader !== '') {
-            return ['X-API-Key' => $value];
-        }
         return ['Authorization' => preg_match('/^bearer\s+/i', $value) ? $value : 'Bearer ' . $value];
     }
     if ($type === 'x_api_key' || $type === 'api_key' || $type === 'x-api-key') {
         $value = $token !== '' ? $token : $rawHeader;
-        if ($value === '') {
-            return [];
-        }
-        [, $value] = normalize_auth_header_pair('X-API-Key', $value);
-        $value = (string) preg_replace('/^bearer\s+/i', '', $value);
-        return ['X-API-Key' => $value];
+        return $value === '' ? [] : ['X-API-Key' => $value];
     }
     if ($type === 'raw') {
         $value = $rawHeader !== '' ? $rawHeader : $token;
