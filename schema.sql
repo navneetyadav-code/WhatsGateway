@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS `webhooks` (
   `secret_alt` varchar(120) DEFAULT NULL,
   `secret_rotated_at` timestamp NULL DEFAULT NULL,
   `enabled` tinyint(1) NOT NULL DEFAULT 0,
+  `format` enum('gateway','meta') NOT NULL DEFAULT 'gateway',
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
@@ -212,7 +213,7 @@ CREATE TABLE IF NOT EXISTS `message_queue` (
   `idempotency_key` varchar(128) DEFAULT NULL,
   `recipient` varchar(80) NOT NULL,
   `normalized_recipient` varchar(80) DEFAULT NULL,
-  `message_type` enum('text','image','document','video') NOT NULL DEFAULT 'text',
+  `message_type` varchar(40) NOT NULL DEFAULT 'text',
   `body` text NOT NULL,
   `payload` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL CHECK (json_valid(`payload`)),
   `status` enum('queued','processing','sent','delivered','read','failed','cancelled') NOT NULL DEFAULT 'queued',
@@ -375,7 +376,7 @@ CREATE TABLE IF NOT EXISTS `chat_messages` (
   `conversation_id` bigint(20) unsigned NOT NULL,
   `sender_type` enum('contact', 'agent', 'bot') NOT NULL DEFAULT 'contact',
   `sender_name` varchar(120) DEFAULT NULL,
-  `message_type` enum('text', 'image', 'document', 'audio', 'video') NOT NULL DEFAULT 'text',
+  `message_type` varchar(40) NOT NULL DEFAULT 'text',
   `body` text DEFAULT NULL,
   `media_url` varchar(500) DEFAULT NULL,
   `wa_message_id` varchar(120) DEFAULT NULL,
@@ -809,4 +810,35 @@ CREATE TABLE IF NOT EXISTS `ai_pending_actions` (
   UNIQUE KEY `uq_ai_pending_action_code` (`action_code`),
   KEY `idx_ai_pending_lookup` (`user_id`, `conversation_id`, `status`, `expires_at`),
   KEY `idx_ai_pending_expiry` (`status`, `expires_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+CREATE TABLE IF NOT EXISTS `meta_media` (
+  `id` varchar(64) NOT NULL,
+  `user_id` bigint(20) unsigned NOT NULL,
+  `file_path` varchar(500) NOT NULL,
+  `original_name` varchar(255) NOT NULL DEFAULT '',
+  `mime_type` varchar(120) NOT NULL,
+  `file_size` bigint(20) unsigned NOT NULL DEFAULT 0,
+  `source` enum('upload','inbound') NOT NULL DEFAULT 'upload',
+  `expires_at` timestamp NULL DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_meta_media_user` (`user_id`),
+  KEY `idx_meta_media_expires` (`expires_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `meta_templates` (
+  `id` varchar(64) NOT NULL,
+  `user_id` bigint(20) unsigned NOT NULL,
+  `name` varchar(512) NOT NULL,
+  `language` varchar(20) NOT NULL DEFAULT 'en_US',
+  `category` varchar(40) NOT NULL DEFAULT 'UTILITY',
+  `status` varchar(40) NOT NULL DEFAULT 'APPROVED',
+  `components` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL CHECK (json_valid(`components`)),
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_meta_templates_user_name_lang` (`user_id`, `name`(191), `language`),
+  KEY `idx_meta_templates_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

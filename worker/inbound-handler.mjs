@@ -51,6 +51,8 @@ export function normalizeInboundMessage(userId, msg, session = {}, resolvedSende
   let body = '';
   let caption = null;
   let mediaInfo = null;
+  let replyId = null;
+  let replyDescription = null;
 
   const content = unwrapEphemeralContent(msg.message);
 
@@ -118,11 +120,43 @@ export function normalizeInboundMessage(userId, msg, session = {}, resolvedSende
     };
   } else if (content.buttonsResponseMessage) {
     messageType = 'button_reply';
-    body = content.buttonsResponseMessage.selectedDisplayText || content.buttonsResponseMessage.selectedButtonId || '';
+    replyId = content.buttonsResponseMessage.selectedButtonId || null;
+    body = content.buttonsResponseMessage.selectedDisplayText || replyId || '';
+  } else if (content.templateButtonReplyMessage) {
+    // Reply to a native-flow quick-reply (replyButtons) message.
+    messageType = 'button_reply';
+    replyId = content.templateButtonReplyMessage.selectedId || null;
+    body = content.templateButtonReplyMessage.selectedDisplayText || replyId || '';
   } else if (content.listResponseMessage) {
     messageType = 'list_reply';
-    body = content.listResponseMessage.title || content.listResponseMessage.singleSelectReply?.selectedRowId || '';
+    replyId = content.listResponseMessage.singleSelectReply?.selectedRowId || null;
+    replyDescription = content.listResponseMessage.description || null;
+    body = content.listResponseMessage.title || replyId || '';
+  } else if (content.interactiveResponseMessage) {
+    const nativeFlow = content.interactiveResponseMessage.nativeFlowResponseMessage;
+    let params = {};
+    try { params = JSON.parse(nativeFlow?.paramsJson || '{}'); } catch (_) {}
+    if (nativeFlow?.name === 'single_select' || params.id) {
+      messageType = 'list_reply';
+      replyId = params.id || null;
+      body = params.title || replyId || '';
+      replyDescription = params.description || null;
+    } else {
+      messageType = 'button_reply';
+      replyId = params.id || null;
+      body = params.display_text || params.title || replyId || '';
+    }
   }
+
+  const quotedId = content.extendedTextMessage?.contextInfo?.stanzaId
+    || content.imageMessage?.contextInfo?.stanzaId
+    || content.videoMessage?.contextInfo?.stanzaId
+    || content.documentMessage?.contextInfo?.stanzaId
+    || content.buttonsResponseMessage?.contextInfo?.stanzaId
+    || content.templateButtonReplyMessage?.contextInfo?.stanzaId
+    || content.listResponseMessage?.contextInfo?.stanzaId
+    || content.interactiveResponseMessage?.contextInfo?.stanzaId
+    || null;
 
   const payload = {
     id: messageId,
@@ -135,6 +169,9 @@ export function normalizeInboundMessage(userId, msg, session = {}, resolvedSende
     text: body,
     caption: caption,
     media: mediaInfo,
+    reply_id: replyId,
+    reply_description: replyDescription,
+    quoted_id: quotedId,
     timestamp: timestamp
   };
 
@@ -524,6 +561,46 @@ export function createInboundHandlers(deps) {
               }
             } catch (convErr) {
               logger.warn({ convErr: convErr.message, userId }, 'Failed to record native chat message');
+            }
+          }
+
+          // Download inbound media so Meta-format webhooks can carry a media
+          // ID the CRM can fetch via GET /v{version}/{media_id}.
+          if (['image', 'video', 'audio', 'document', 'sticker'].includes(norm.messageType) && norm.payload.media) {
+            try {
+              const declaredSize = Number(norm.payload.media.fileLength || 0);
+              if (!declaredSize || declaredSize <= 20 * 1024 * 1024) {
+                const buffer = await downloadMediaMessage(msg, 'buffer', {}, {
+                  logger,
+                  reuploadRequest: session.sock?.updateMediaMessage
+                });
+                if (buffer?.length) {
+                  const { mkdir, writeFile } = await import('node:fs/promises');
+                  const { join } = await import('node:path');
+                  const mediaDir = process.env.WA_MEDIA_DIR || join(process.cwd(), 'public', 'uploads');
+                  await mkdir(mediaDir, { recursive: true });
+                  const extByMime = {
+                    'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp',
+                    'video/mp4': 'mp4', 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3',
+                    'application/pdf': 'pdf'
+                  };
+                  const mime = String(norm.payload.media.mimetype || 'application/octet-stream').split(';')[0].trim();
+                  const ext = extByMime[mime] || 'bin';
+                  const mediaId = crypto.randomBytes(16).toString('hex');
+                  const filePath = join(mediaDir, `media_${mediaId}.${ext}`);
+                  await writeFile(filePath, buffer);
+                  const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+                  await db.execute(
+                    `INSERT INTO meta_media (id, user_id, file_path, original_name, mime_type, file_size, source, expires_at)
+                     VALUES (?, ?, ?, ?, ?, ?, 'inbound', DATE_ADD(NOW(), INTERVAL 30 DAY))`,
+                    [mediaId, userId, filePath, norm.payload.media.fileName || '', mime, buffer.length]
+                  );
+                  norm.payload.media.id = mediaId;
+                  norm.payload.media.sha256 = sha256;
+                }
+              }
+            } catch (mediaErr) {
+              logger.warn({ mediaErr: mediaErr.message, userId }, 'Inbound media download failed; webhook will carry caption only');
             }
           }
 

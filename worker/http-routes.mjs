@@ -506,6 +506,29 @@ export function registerWorkerHttpRoutes(app, deps) {
     }
   });
 
+  // Mark an inbound message as read (Meta status:"read" forwarding).
+  app.post('/sessions/:userId/read', async (req, res) => {
+    const session = getSession(req.params.userId);
+    const remoteJid = String(req.body?.remote_jid || '').trim();
+    const messageId = String(req.body?.message_id || '').trim();
+    if (!remoteJid || !messageId) {
+      res.status(422).json({ ok: false, error: 'remote_jid and message_id are required.' });
+      return;
+    }
+    if (!session.sock || typeof session.sock.readMessages !== 'function') {
+      res.status(409).json({ ok: false, error: 'WhatsApp device is not connected.' });
+      return;
+    }
+    try {
+      const key = { remoteJid, id: messageId, fromMe: false };
+      if (req.body?.participant) key.participant = String(req.body.participant);
+      await session.sock.readMessages([key]);
+      res.json({ ok: true });
+    } catch (error) {
+      res.status(500).json({ ok: false, error: error.message });
+    }
+  });
+
   app.post('/sessions/:userId/send', async (req, res) => {
     const session = getSession(req.params.userId);
     const targetRecipient = await resolveJidToPhone(req.params.userId, req.body.to, session);

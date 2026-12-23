@@ -163,7 +163,11 @@ curl -X POST "http://localhost:8080/api/send.php" \
 | Endpoint | Method | What It Does |
 | :--- | :---: | :--- |
 | 📤 `/api/send.php` | `POST` | Queue text, `media_url`, `base64`, or `multipart` file (`ptt`, `humanize`, `priority`) |
-| 🌐 `/v20.0/{phone_number_id}/messages` | `POST` | Meta Cloud API drop-in route (accepts standard Meta Graph payloads) |
+| 🌐 `/v20.0/{phone_number_id}/messages` | `POST` | Meta Cloud API drop-in: text/media/template/interactive/location/contacts/reaction + mark-read |
+| 🌐 `/v20.0/{phone_number_id}` | `GET` | Meta number verify (display number, verified name, quality, tier) |
+| 🌐 `/v20.0/{phone_number_id}/media` + `/v20.0/{media_id}` | `POST` / `GET` | Meta media upload by ID, download info + owner-only file |
+| 🌐 `/v20.0/{waba_id}/message_templates` | `GET` / `POST` / `DELETE` | Meta templates (stored locally, auto-approved) |
+| 🌐 `/v20.0/{waba_id}/subscribed_apps` | `POST` / `GET` | Meta webhook subscription (enables Meta-format webhooks) |
 | 📇 `/api/contacts.php` | `GET` / `POST` / `DELETE` | List (`?id=` / `?search=`), single or batch upsert, or delete contacts *(phone in JSON body)* |
 | ❤️ `/api/health.php` | `GET` | Check if PHP, database tables, and Node worker are healthy (no auth needed) |
 
@@ -229,7 +233,7 @@ Yes—100% free under the MIT License with zero per-message fees. Because it con
 <details>
 <summary><strong>🔄 Can I use it with existing Meta Cloud API code?</strong></summary>
 
-Yes! Point your existing client to `POST /v20.0/{phone_number_id}/messages` with `Authorization: Bearer <your_api_key>`.
+Yes! Change one base URL (e.g. `WHATSAPP_GRAPH_BASE=https://your-gateway`) and use your WhatsGateway API key as the Bearer token. Messages, number verify, media upload/download by ID, templates, subscribed_apps and Meta-shaped errors are supported; set Webhooks → Payload Format to "Meta WhatsApp Cloud API" for `entry[].changes[]` webhooks signed with `X-Hub-Signature-256`. Honest limits (local auto-approved templates, no 24-hour window enforcement, native-flow buttons) are listed in [`docs/endpoints.txt`](docs/endpoints.txt).
 </details>
 
 ### 🤝 Contributing
