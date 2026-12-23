@@ -23,10 +23,10 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
-      - name: Set up PHP 8.2
+      - name: Set up PHP 8.4
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.2'
+          php-version: '8.4'
           extensions: pdo, pdo_mysql, pdo_sqlite, curl, mbstring, json, zip
 
       - name: Lint all PHP files
@@ -71,6 +71,12 @@ jobs:
           node-version: 20
           cache: 'npm'
           cache-dependency-path: worker/package-lock.json
+
+      - name: Set up PHP 8.4 (cross-language tests spawn php)
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo, pdo_mysql, pdo_sqlite, curl, mbstring, json, zip
 
       - name: Install worker dependencies
         run: |
@@ -155,7 +161,7 @@ jobs:
         run: docker compose config --quiet
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Build Docker image
         uses: docker/build-push-action@v7
