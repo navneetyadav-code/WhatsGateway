@@ -170,7 +170,6 @@ test('Audit 1.4: queueBotReply and handleMessageStatusUpdate synchronize chat_me
     storeBaileysMessage: async () => {},
     resolveJidToPhone: async (_u, r) => r,
     triggerUserQueue: () => {},
-    chatbotReplyTracker: new Map(),
     providerFallbackTracker: { shouldSend: () => false },
   });
 

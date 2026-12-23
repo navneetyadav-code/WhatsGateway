@@ -13,7 +13,7 @@ const workerClient = readFileSync(new URL('../src/lib/WorkerClient.php', import.
 const healthEndpoint = readFileSync(new URL('../public/api/health.php', import.meta.url), 'utf8');
 
 const requiredTables = [
-  'users', 'api_keys', 'api_request_logs', 'campaigns', 'chatbot_rules', 'contacts',
+  'users', 'api_keys', 'api_request_logs', 'campaigns', 'contacts',
   'login_attempts', 'message_logs', 'message_queue', 'password_resets',
   'webhooks', 'webhook_deliveries', 'whatsapp_sessions'
 ];

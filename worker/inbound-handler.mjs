@@ -197,7 +197,6 @@ export function createInboundHandlers(deps) {
     storeBaileysMessage,
     resolveJidToPhone,
     triggerUserQueue,
-    chatbotReplyTracker,
     providerFallbackTracker,
   } = deps;
 
@@ -1304,7 +1303,7 @@ export function createInboundHandlers(deps) {
                   }
                 }
               } catch (aiErr) {
-                logger.warn({ aiErr: aiErr.message, userId }, 'AI Agent processing error, falling back to rule-based chatbot');
+                logger.warn({ aiErr: aiErr.message, userId }, 'AI Agent processing error');
               }
             }
           }
@@ -1315,52 +1314,9 @@ export function createInboundHandlers(deps) {
 
           if (feedbackHandled || isBotPaused === 1 || convStatus === 'closed') {
             if (isBotPaused === 1) {
-              logger.info({ userId, senderPhone }, 'Skipping chatbot auto-reply: bot is paused by human agent for this conversation');
+              logger.info({ userId, senderPhone }, 'Skipping auto-reply: bot is paused by human agent for this conversation');
             }
             continue;
-          }
-          const text = norm.body || '';
-          if (!text.trim()) continue;
-
-          const chatbotCooldownKey = `${userId}:${msg.key.remoteJid}`;
-          const nowTs = Date.now();
-          const tracker = chatbotReplyTracker.get(chatbotCooldownKey) || { count: 0, resetAt: nowTs + 300000 };
-          if (nowTs > tracker.resetAt) {
-            tracker.count = 0;
-            tracker.resetAt = nowTs + 300000;
-          }
-          if (tracker.count >= 3) {
-            logger.warn({ userId, remoteJid: msg.key.remoteJid }, 'Chatbot reply rate limit exceeded; skipping to prevent loops');
-            continue;
-          }
-
-          const [rules] = await db.execute('SELECT * FROM chatbot_rules WHERE user_id = ? AND status = "active"', [userId]);
-          if (!rules || rules.length === 0) continue;
-
-          let matchedRule = null;
-          const lowerText = text.toLowerCase().trim();
-
-          for (const rule of rules) {
-            if (rule.match_type === 'catch_all') continue;
-            const lowerKeyword = rule.keyword.toLowerCase();
-            if (rule.match_type === 'exact' && lowerText === lowerKeyword) { matchedRule = rule; break; }
-            if (rule.match_type === 'starts_with' && lowerText.startsWith(lowerKeyword)) { matchedRule = rule; break; }
-            if (rule.match_type === 'contains' && lowerText.includes(lowerKeyword)) { matchedRule = rule; break; }
-          }
-
-          if (!matchedRule) {
-            matchedRule = rules.find(r => r.match_type === 'catch_all');
-          }
-
-          if (matchedRule) {
-            tracker.count += 1;
-            chatbotReplyTracker.set(chatbotCooldownKey, tracker);
-
-            const payload = JSON.stringify({ source: 'chatbot', rule_id: matchedRule.id, type: 'text' });
-            await db.execute(
-              `INSERT INTO message_queue (user_id, api_key_id, recipient, message_type, body, payload, priority) VALUES (?, NULL, ?, 'text', ?, ?, ?)`,
-              [userId, msg.key.remoteJid, matchedRule.reply_text, payload, CAMPAIGN_NORMAL_PRIORITY]
-            );
           }
         }
       } catch (err) {

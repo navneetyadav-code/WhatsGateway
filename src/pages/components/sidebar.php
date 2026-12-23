@@ -158,12 +158,6 @@ if ($isPersonalMode) {
                     'pages' => ['memory', 'training'],
                     'icon' => 'memory',
                 ],
-                [
-                    'label' => 'Keyword Replies',
-                    'page' => 'rules',
-                    'pages' => ['rules', 'keyword-rules'],
-                    'icon' => 'chat',
-                ],
             ],
         ],
         'administration' => $adminCategory,
@@ -240,12 +234,6 @@ if ($isPersonalMode) {
                     'page' => 'memory',
                     'pages' => ['memory', 'training'],
                     'icon' => 'memory',
-                ],
-                [
-                    'label' => 'Keyword Replies',
-                    'page' => 'rules',
-                    'pages' => ['rules', 'keyword-rules'],
-                    'icon' => 'chat',
                 ],
                 [
                     'label' => 'Campaigns',

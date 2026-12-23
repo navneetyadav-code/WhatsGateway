@@ -525,7 +525,7 @@ test('personal sidebar labels: Groups, Assistant, Memory & Instructions; support
   // support/api shared labels remain
   assert.ok(sidebar.includes("'label' => 'WhatsApp Groups',"));
   assert.ok(sidebar.includes("'label' => 'Memory & Training',"));
-  for (const label of ['Overview','Connect WhatsApp','New Message','API Keys','Contacts','Message Queue','Webhooks','AI & Email','Connectors','Custom Tools','Tools Store','Keyword Replies','Settings','Audit Logs','Bot Activity']) {
+  for (const label of ['Overview','Connect WhatsApp','New Message','API Keys','Contacts','Message Queue','Webhooks','AI & Email','Connectors','Custom Tools','Tools Store','Settings','Audit Logs','Bot Activity']) {
     assert.ok(sidebar.includes(`'label' => '${label}'`), label);
   }
 });

@@ -17,7 +17,6 @@ $pageLabels = [
     'app-store'   => 'Tools Store',
     'presets'     => 'Tools Store',
     'escalations' => 'Escalations',
-    'rules'       => 'Keyword Replies',
     'webhooks'    => 'Webhooks',
     'campaigns'   => 'Campaigns',
     'audit'       => 'Audit Logs',
@@ -30,7 +29,6 @@ $pageLabels = [
     'settings'       => 'Settings',
     'personal-assistant' => 'Personal Assistant',
     'support-bot'    => 'Customer Support',
-    'keyword-rules'  => 'Keyword Replies',
     'docs'           => 'API Docs',
     'onboarding'     => 'Setup',
 ];

@@ -231,7 +231,7 @@ test('Phase 2.1: Direct send route rejects missing fields and disconnected sessi
   assert.equal(inserted, false);
 });
 
-test('Phase 7: Chatbot auto-reply loop protection caps replies at 3 per window via attachMessagesUpsertListener', async () => {
+test('Keyword replies retired: inbound keyword message queues no auto-reply', async () => {
   let upsertHandler = null;
   const fakeSock = {
     ev: {
@@ -242,7 +242,6 @@ test('Phase 7: Chatbot auto-reply loop protection caps replies at 3 per window v
   };
   const queuedChatbotReplies = [];
   const warnLogs = [];
-  const chatbotReplyTracker = new Map();
 
   const db = {
     async execute(sql, params = []) {
@@ -253,9 +252,6 @@ test('Phase 7: Chatbot auto-reply loop protection caps replies at 3 per window v
       }
       if (q.includes('FROM chat_conversations')) {
         return [[{ id: 1, session_uuid: 'sess-loop', bot_paused: 0, status: 'open', awaiting_feedback: 0 }]];
-      }
-      if (q.startsWith('SELECT * FROM chatbot_rules')) {
-        return [[{ id: 12, keyword: 'hi', match_type: 'exact', reply_text: 'Auto reply!' }]];
       }
       if (q.startsWith('INSERT INTO message_queue') && String(params[3] || '').includes('"chatbot"')) {
         queuedChatbotReplies.push(params);
@@ -276,7 +272,6 @@ test('Phase 7: Chatbot auto-reply loop protection caps replies at 3 per window v
     storeBaileysMessage: async () => {},
     resolveJidToPhone: async (_u, r) => String(r).replace(/@.*$/, ''),
     triggerUserQueue: () => {},
-    chatbotReplyTracker,
     providerFallbackTracker: { shouldSend: () => false },
   });
 
@@ -295,8 +290,5 @@ test('Phase 7: Chatbot auto-reply loop protection caps replies at 3 per window v
     });
   }
 
-  assert.equal(queuedChatbotReplies.length, 3, 'Only 3 chatbot auto-replies may be queued within the cooldown window');
-  assert.equal(queuedChatbotReplies[0][4], CAMPAIGN_NORMAL_PRIORITY);
-  assert.equal(chatbotReplyTracker.get('1:15550001111@s.whatsapp.net')?.count, 3);
-  assert.ok(warnLogs.some((w) => String(w.msg).includes('rate limit exceeded')));
+  assert.equal(queuedChatbotReplies.length, 0, 'Keyword replies are retired; no auto-reply may be queued');
 });

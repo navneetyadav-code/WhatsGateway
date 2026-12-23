@@ -75,7 +75,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET'
 }
 
 $publicPages = ['login', 'register', 'docs', 'forgot-password', 'google-auth', 'google-contacts', 'privacy', 'privacy-policy', 'terms', 'terms-of-service', 'tos', 'home', 'api', 'send', 'messages', 'api-contacts', 'contacts-api', 'api-contacts-batch', 'contacts-batch', 'api-contacts-delete', 'contacts-delete', 'api-groups', 'groups-api'];
-$dashboardPages = ['dashboard', 'live-chat', 'message', 'groups', 'device', 'api-keys', 'queue', 'contacts', 'feedback', 'webhooks', 'campaigns', 'audit', 'bot-activity', 'chatbot', 'ai-agent', 'knowledge', 'tools', 'connectors', 'app-store', 'presets', 'escalations', 'rules', 'keyword-rules', 'security', 'ai-credentials', 'ai-keys', 'memory', 'training', 'settings'];
+$dashboardPages = ['dashboard', 'live-chat', 'message', 'groups', 'device', 'api-keys', 'queue', 'contacts', 'feedback', 'webhooks', 'campaigns', 'audit', 'bot-activity', 'chatbot', 'ai-agent', 'knowledge', 'tools', 'connectors', 'app-store', 'presets', 'escalations', 'security', 'ai-credentials', 'ai-keys', 'memory', 'training', 'settings'];
 
 if ($page === 'logout' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
@@ -584,59 +584,6 @@ if ($page === 'campaign-test-send' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         flash('error', 'Failed to dispatch test message: ' . $e->getMessage());
     }
     redirect_to('index.php?page=campaigns&tab=test');
-}
-
-if ($page === 'chatbot-create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    $user = require_auth();
-    verify_csrf();
-    
-    $keyword = trim((string) ($_POST['keyword'] ?? ''));
-    $matchType = $_POST['match_type'] ?? 'exact';
-    $replyText = trim((string) ($_POST['reply_text'] ?? ''));
-    
-    if (!in_array($matchType, ['exact', 'contains', 'starts_with', 'catch_all'])) {
-        $matchType = 'exact';
-    }
-    
-    if ($matchType !== 'catch_all' && $keyword === '') {
-        flash('error', 'Keyword is required unless match type is catch_all.');
-        redirect_to('index.php?page=rules');
-    }
-    if ($replyText === '') {
-        flash('error', 'Reply text cannot be empty.');
-        redirect_to('index.php?page=rules');
-    }
-
-    $stmt = Database::pdo()->prepare(
-        'INSERT INTO chatbot_rules (user_id, keyword, match_type, reply_text) VALUES (?, ?, ?, ?)'
-    );
-    $stmt->execute([(int) $user['id'], $keyword, $matchType, $replyText]);
-    
-    flash('success', 'Keyword trigger rule created successfully.');
-    redirect_to('index.php?page=rules');
-}
-
-if ($page === 'chatbot-status' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    $user = require_auth();
-    verify_csrf();
-    $id = (int) ($_POST['id'] ?? 0);
-    $status = ($_POST['status'] ?? 'disabled') === 'active' ? 'active' : 'disabled';
-    
-    $stmt = Database::pdo()->prepare('UPDATE chatbot_rules SET status = ? WHERE id = ? AND user_id = ?');
-    $stmt->execute([$status, $id, (int) $user['id']]);
-    redirect_to('index.php?page=rules');
-}
-
-if ($page === 'chatbot-delete' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    $user = require_auth();
-    verify_csrf();
-    $id = (int) ($_POST['id'] ?? 0);
-    
-    $stmt = Database::pdo()->prepare('DELETE FROM chatbot_rules WHERE id = ? AND user_id = ?');
-    $stmt->execute([$id, (int) $user['id']]);
-    
-    flash('success', 'Keyword trigger rule deleted.');
-    redirect_to('index.php?page=rules');
 }
 
 if ($page === 'ai-agent-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
