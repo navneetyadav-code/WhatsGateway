@@ -239,41 +239,17 @@ function normalize_auth_header_pair(string $name, string $value): array
     ];
     $headerName = trim($name);
     $headerValue = trim($value);
-    // Strip header-name and Bearer prefixes in any order/repetition. The
-    // dashboard Bearer field prepends "Bearer " to whatever was pasted, so
-    // pasting the whole line stores "Bearer Authorization: Bearer wa_live_…"
-    // — that must collapse to a single "Bearer wa_live_…", or the target
-    // API extracts "Authorization" as the token and rejects it (Meta 190).
-    $hadBearer = false;
-    $explicitName = null;
-    while (true) {
-        if (preg_match('/^(authorization|proxy-authorization|x-api-key|api-key)\s*:\s*/i', $headerValue, $m)) {
-            $explicitName = $canonical[strtolower($m[1])];
-            $headerValue = trim(substr($headerValue, strlen($m[0])));
-        } elseif (preg_match('/^bearer\s+/i', $headerValue, $m)) {
-            $hadBearer = true;
-            $headerValue = trim(substr($headerValue, strlen($m[0])));
-        } else {
-            break;
-        }
+    while (preg_match('/^(authorization|proxy-authorization|x-api-key|api-key)\s*:\s*/i', $headerValue, $m)) {
+        $headerName = $canonical[strtolower($m[1])];
+        $headerValue = trim(substr($headerValue, strlen($m[0])));
     }
-    if ($explicitName !== null) {
-        $headerName = $explicitName;
+    if (strtolower($headerName) === 'authorization'
+        && (bool) preg_match('/^wa_(?:live|test)_[A-Za-z0-9]+$/', $headerValue)) {
+        return ['X-API-Key', $headerValue];
     }
-    $isWaKey = (bool) preg_match('/^wa_(?:live|test)_[A-Za-z0-9]+$/', $headerValue);
-    if (in_array(strtolower($headerName), ['x-api-key', 'api-key'], true)) {
-        if ($explicitName === null && $hadBearer && $isWaKey) {
-            return ['Authorization', 'Bearer ' . $headerValue];
-        }
-        return [$headerName, $headerValue];
-    }
-    if (strtolower($headerName) === 'authorization') {
-        if ($isWaKey && !$hadBearer) {
-            return ['X-API-Key', $headerValue];
-        }
-        if ($hadBearer) {
-            return [$headerName, 'Bearer ' . $headerValue];
-        }
+    if (in_array(strtolower($headerName), ['x-api-key', 'api-key'], true)
+        && (bool) preg_match('/^bearer\s+wa_(?:live|test)_[A-Za-z0-9]+$/i', $headerValue)) {
+        return ['Authorization', $headerValue];
     }
     return [$headerName, $headerValue];
 }
@@ -506,12 +482,6 @@ function execution_config_auth_headers(array $config): array
         $value = $rawHeader !== '' ? $rawHeader : $token;
         if ($value === '') {
             return [];
-        }
-        if (preg_match('/^(authorization|proxy-authorization|x-api-key|api-key)\s*:/i', $value)
-            || preg_match('/^bearer\s+(?:authorization|proxy-authorization|x-api-key|api-key)\s*:/i', $value)
-            || preg_match('/^bearer\s+bearer\s+/i', $value)) {
-            [$rawName, $rawValue] = normalize_auth_header_pair('Authorization', $value);
-            return [$rawName => $rawValue];
         }
         if (preg_match('/^([!#$%&\'*+\-.^_`|~0-9A-Za-z]+)\s*:\s*(.+)$/', $value, $m)) {
             return [trim($m[1]) => trim($m[2])];
