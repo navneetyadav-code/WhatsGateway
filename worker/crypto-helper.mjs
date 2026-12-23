@@ -207,17 +207,32 @@ export function normalizeAuthHeaderPair(name, value) {
   };
   let headerName = String(name || '').trim();
   let headerValue = String(value ?? '').trim();
+  // Strip header-name and Bearer prefixes in any order/repetition:
+  // "Bearer Authorization: Bearer wa_live_…" (whole line pasted into the
+  // Bearer field, UI prepends "Bearer ") must collapse to one Bearer.
+  let hadBearer = false;
+  let explicitName = null;
   let prefix;
-  while ((prefix = headerValue.match(/^(authorization|proxy-authorization|x-api-key|api-key)\s*:\s*/i))) {
-    headerName = canonical[prefix[1].toLowerCase()];
-    headerValue = headerValue.slice(prefix[0].length).trim();
+  while (true) {
+    if ((prefix = headerValue.match(/^(authorization|proxy-authorization|x-api-key|api-key)\s*:\s*/i))) {
+      explicitName = canonical[prefix[1].toLowerCase()];
+      headerValue = headerValue.slice(prefix[0].length).trim();
+    } else if ((prefix = headerValue.match(/^bearer\s+/i))) {
+      hadBearer = true;
+      headerValue = headerValue.slice(prefix[0].length).trim();
+    } else {
+      break;
+    }
   }
-  if (headerName.toLowerCase() === 'authorization' && /^wa_(?:live|test)_[A-Za-z0-9]+$/.test(headerValue)) {
-    return ['X-API-Key', headerValue];
+  if (explicitName) headerName = explicitName;
+  const isWaKey = /^wa_(?:live|test)_[A-Za-z0-9]+$/.test(headerValue);
+  if (['x-api-key', 'api-key'].includes(headerName.toLowerCase())) {
+    if (!explicitName && hadBearer && isWaKey) return ['Authorization', `Bearer ${headerValue}`];
+    return [headerName, headerValue];
   }
-  if (['x-api-key', 'api-key'].includes(headerName.toLowerCase())
-    && /^bearer\s+wa_(?:live|test)_[A-Za-z0-9]+$/i.test(headerValue)) {
-    return ['Authorization', headerValue];
+  if (headerName.toLowerCase() === 'authorization') {
+    if (isWaKey && !hadBearer) return ['X-API-Key', headerValue];
+    if (hadBearer) return [headerName, `Bearer ${headerValue}`];
   }
   return [headerName, headerValue];
 }
@@ -287,6 +302,12 @@ export function executionConfigAuthHeaders(config) {
   if (type === 'raw') {
     const value = rawHeader || token;
     if (!value) return {};
+    if (/^(authorization|proxy-authorization|x-api-key|api-key)\s*:/i.test(value)
+      || /^bearer\s+(?:authorization|proxy-authorization|x-api-key|api-key)\s*:/i.test(value)
+      || /^bearer\s+bearer\s+/i.test(value)) {
+      const [rawName, rawValue] = normalizeAuthHeaderPair('Authorization', value);
+      return { [rawName]: rawValue };
+    }
     const match = value.match(/^([!#$%&'*+\-.^_`|~0-9A-Za-z]+)\s*:\s*(.+)$/);
     return match ? { [match[1].trim()]: match[2].trim() } : { Authorization: value };
   }

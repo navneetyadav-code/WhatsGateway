@@ -193,7 +193,7 @@
         const tokenEl = document.getElementById('modalRestAuthToken');
         const hiddenEl = document.getElementById('modalRestAuth');
         if (!typeEl || !tokenEl || !hiddenEl) return;
-        const raw = (tokenEl.value || '').trim();
+        let raw = (tokenEl.value || '').trim();
         if (typeEl.value === 'none' || !raw) {
             hiddenEl.value = '';
             return;
@@ -202,8 +202,20 @@
             hiddenEl.value = raw;
             return;
         }
+        // Pasting the whole header line must not double up:
+        // "Authorization: Bearer x" / "Bearer Authorization: Bearer x"
+        // collapse to the bare token before the scheme is applied.
+        let prefix;
+        while ((prefix = raw.match(/^(?:authorization|proxy-authorization|x-api-key|api-key)\s*:\s*/i))
+            || (prefix = raw.match(/^bearer\s+/i))) {
+            raw = raw.slice(prefix[0].length).trim();
+        }
+        if (!raw || /^\*{4,}$/.test(raw)) {
+            hiddenEl.value = raw;
+            return;
+        }
         if (typeEl.value === 'bearer') {
-            hiddenEl.value = /^bearer\s+/i.test(raw) ? raw : `Bearer ${raw}`;
+            hiddenEl.value = `Bearer ${raw}`;
         } else {
             hiddenEl.value = raw;
         }
