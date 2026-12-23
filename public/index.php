@@ -14,7 +14,7 @@ declare(strict_types=1);
  *   - Dashboard sections: dashboard (overview), device (Baileys pairing), message (composer),
  *     queue (delivery monitor), api-keys (credentials), contacts (address book),
  *     campaigns (broadcasts), chatbot (auto-reply rules), webhooks (notifications), audit (logs)
- *   - POST handlers: credentials, api-key-status, api-key-limits, api-key-delete,
+ *   - POST handlers: credentials, api-key-rotate, api-key-status, api-key-limits, api-key-delete,
  *     message-send, message-retry, message-cancel, contact-create, contact-import,
  *     contact-delete, campaign-create, chatbot-create, chatbot-status, chatbot-delete, webhook, logout
  */
@@ -126,6 +126,24 @@ if ($page === 'api-key-regenerate' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         flash('success', 'API key regenerated. All previous API keys have been revoked.');
     } catch (InvalidArgumentException $e) {
         flash('error', $e->getMessage());
+    }
+    redirect_to('index.php?page=api-keys');
+}
+
+if ($page === 'api-key-rotate' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $user = require_auth();
+    verify_csrf();
+    $reauth = verify_action_reauth((int) $user['id'], (string) ($user['email'] ?? ''), $_POST, $_SESSION);
+    if (!$reauth['ok']) {
+        flash('error', $reauth['error']);
+        redirect_to('index.php?page=api-keys');
+    }
+    $creds = rotate_api_key((int) $user['id'], (int) ($_POST['id'] ?? 0));
+    if ($creds === null) {
+        flash('error', 'That API key could not be rotated. Only your own active keys can be rotated.');
+    } else {
+        $_SESSION['new_api_credentials'] = $creds;
+        flash('success', 'API key rotated. The old secret no longer works; copy the new one now, it is shown once.');
     }
     redirect_to('index.php?page=api-keys');
 }

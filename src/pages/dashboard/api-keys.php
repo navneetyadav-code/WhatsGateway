@@ -11,7 +11,7 @@
                 <span>Docs</span>
             </a>
 
-            <form method="post" action="<?= e(base_url('index.php?page=api-key-regenerate')) ?>" class="inline-block" onsubmit="return confirm('Regenerate API key? This will immediately revoke ALL existing API keys and issue a new full-access key.');">
+            <form method="post" action="<?= e(base_url('index.php?page=api-key-regenerate')) ?>" class="inline-block" onsubmit="return confirm('Emergency only: regenerate ALL API keys? This immediately revokes all <?= (int) $activeApiKeyCount ?> active key(s) and issues one new full-access key. Every integration using the old keys will break. To replace just one key, use Rotate on that key instead.');">
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                 <input type="hidden" name="scopes[]" value="*">
                 <button type="submit" class="px-3.5 py-2 text-xs font-semibold text-rose-700 bg-white border border-rose-200 rounded-lg shadow-subtle hover:bg-rose-50 transition-colors flex items-center gap-1.5 cursor-pointer">
@@ -35,9 +35,9 @@
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path></svg>
                     </div>
                     <div>
-                        <h3 class="text-sm font-bold text-slate-900 tracking-tight">API Key Created</h3>
+                        <h3 class="text-sm font-bold text-slate-900 tracking-tight"><?= !empty($newCredentials['rotated']) ? 'API Key Rotated' : 'API Key Created' ?><?= !empty($newCredentials['name']) ? ' — ' . e($newCredentials['name']) : '' ?></h3>
                         <p class="text-xs text-slate-600 mt-0.5">
-                            Copy your token now. <strong class="text-rose-700 font-semibold">It won't be shown again.</strong>
+                            <?= !empty($newCredentials['rotated']) ? 'The old secret no longer works. ' : '' ?>Copy your token now. <strong class="text-rose-700 font-semibold">It won't be shown again.</strong>
                         </p>
                     </div>
                 </div>
@@ -67,15 +67,28 @@
                 </div>
 
                 <div id="curlQuickSnippet" class="hidden mt-2 p-3.5 bg-slate-900 rounded-lg text-slate-200 font-mono text-meta overflow-x-auto relative group">
-                    <div class="text-meta text-slate-500 mb-1 flex items-center justify-between">
-                        <span>Authorization: Bearer &lt;token&gt;</span>
-                        <button type="button" onclick="copySnippetText(this)" class="text-emerald-400 hover:text-emerald-300 font-sans text-meta">Copy</button>
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                        <div class="inline-flex items-center bg-slate-800 p-0.5 rounded-lg border border-slate-700 text-meta font-sans font-semibold" role="tablist" aria-label="cURL example format">
+                            <button type="button" id="curlTabSimple" role="tab" aria-selected="true" onclick="switchCurlExample('simple')" class="curl-example-tab px-3 py-1 rounded-md bg-white text-slate-900 shadow-sm cursor-pointer">Simple</button>
+                            <button type="button" id="curlTabMeta" role="tab" aria-selected="false" onclick="switchCurlExample('meta')" class="curl-example-tab px-3 py-1 rounded-md text-slate-300 hover:text-white cursor-pointer">Meta</button>
+                        </div>
+                        <button type="button" onclick="copySnippetText(this)" class="text-emerald-400 hover:text-emerald-300 font-sans text-meta cursor-pointer">Copy</button>
                     </div>
-                    <pre class="leading-relaxed select-all">curl -X POST "<?= e(public_url('api/send.php')) ?>" \
+                    <pre id="curlExampleSimple" class="curl-example-panel leading-relaxed select-all">curl -X POST "<?= e(public_url('api/send.php')) ?>" \
   -H "Authorization: Bearer <?= e($newCredentials['api_key']) ?>" \
   -H "Content-Type: application/json" \
   -d '{"to": "<?= e($ownWhatsAppNumber !== '' ? $ownWhatsAppNumber : 'YOUR_NUMBER_WITH_COUNTRY_CODE') ?>", "message": "Hello from API"}'</pre>
-                    <p class="mt-2 font-sans text-meta text-slate-400"><?= $ownWhatsAppNumber !== '' ? 'This sends to your own linked number, so you can test safely.' : 'Replace YOUR_NUMBER_WITH_COUNTRY_CODE with a number you can test on, e.g. your own.' ?></p>
+                    <pre id="curlExampleMeta" class="curl-example-panel hidden leading-relaxed select-all">curl -X POST "<?= e(public_url('v21.0/1234567890/messages')) ?>" \
+  -H "Authorization: Bearer <?= e($newCredentials['api_key']) ?>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "messaging_product": "whatsapp",
+    "recipient_type": "individual",
+    "to": "<?= e($ownWhatsAppNumber !== '' ? $ownWhatsAppNumber : 'YOUR_NUMBER_WITH_COUNTRY_CODE') ?>",
+    "type": "text",
+    "text": { "preview_url": false, "body": "Hello from API" }
+  }'</pre>
+                    <p class="mt-2 font-sans text-meta text-slate-400"><?= $ownWhatsAppNumber !== '' ? 'This sends to your own linked number, so you can test safely.' : 'Replace YOUR_NUMBER_WITH_COUNTRY_CODE with a number you can test on, e.g. your own.' ?> <span id="curlMetaNote" class="hidden">Meta format: replace 1234567890 with your phone number ID if your app expects one; your paired number is always the sender.</span></p>
                 </div>
             </div>
         </div>
@@ -184,10 +197,18 @@
                                 <?= e($modalPayload['expires_label']) ?>
                             </td>
                             <td class="px-4 py-3 text-right">
-                                <button type="button" class="key-manage-btn inline-flex items-center gap-1.5 px-2.5 py-1 text-meta font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer" data-key='<?= e(json_encode($modalPayload, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP)) ?>' onclick="openApiKeyActionModal(JSON.parse(this.dataset.key))">
-                                    <i data-lucide="sliders-horizontal" class="w-3 h-3 text-slate-500"></i>
-                                    <span>Manage</span>
-                                </button>
+                                <div class="inline-flex items-center gap-1.5">
+                                    <?php if ($isActiveKey): ?>
+                                        <button type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 text-meta font-medium text-amber-800 bg-white border border-amber-300 rounded-md hover:bg-amber-50 transition-colors cursor-pointer" onclick="openRotateKeyModal(<?= (int) $key['id'] ?>, <?= e(json_encode((string) $key['name'], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP)) ?>, <?= e(json_encode((string) $key['key_prefix'], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP)) ?>)" title="Replace only this key's secret">
+                                            <i data-lucide="refresh-cw" class="w-3 h-3 text-amber-600"></i>
+                                            <span>Rotate</span>
+                                        </button>
+                                    <?php endif; ?>
+                                    <button type="button" class="key-manage-btn inline-flex items-center gap-1.5 px-2.5 py-1 text-meta font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer" data-key='<?= e(json_encode($modalPayload, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP)) ?>' onclick="openApiKeyActionModal(JSON.parse(this.dataset.key))">
+                                        <i data-lucide="sliders-horizontal" class="w-3 h-3 text-slate-500"></i>
+                                        <span>Manage</span>
+                                    </button>
+                                </div>
                             </td>
                         </tr>
                     <?php endforeach; ?>
@@ -310,6 +331,41 @@
                         </button>
                     </form>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Rotate Single API Key Modal -->
+    <div id="rotateKeyModal" class="fixed inset-0 z-50 hidden opacity-0 transition-opacity duration-150" role="dialog" aria-modal="true" aria-labelledby="rotateKeyTitle">
+        <div class="fixed inset-0 bg-slate-900/45 backdrop-blur-[1px]" onclick="closeRotateKeyModal()"></div>
+        <div class="fixed inset-0 z-10 flex items-center justify-center p-4">
+            <div id="rotateKeyPanel" class="w-full max-w-md rounded-xl bg-white border border-slate-200 shadow-2xl overflow-hidden transform scale-95 opacity-0 transition duration-150 ease-out">
+                <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3">
+                    <h3 id="rotateKeyTitle" class="text-sm font-semibold text-slate-900 truncate">Rotate API key</h3>
+                    <button type="button" onclick="closeRotateKeyModal()" class="text-slate-500 hover:text-slate-700 p-1 rounded-md hover:bg-slate-100 transition-colors cursor-pointer" aria-label="Close">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                    </button>
+                </div>
+                <form method="post" action="<?= e(base_url('index.php?page=api-key-rotate')) ?>" class="p-5 space-y-3.5">
+                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                    <input type="hidden" name="id" id="rotateKeyId" value="">
+                    <p class="text-xs text-slate-600 leading-relaxed">
+                        A new secret will be issued for <strong id="rotateKeyName" class="text-slate-900"></strong>
+                        (<span id="rotateKeyPrefix" class="font-mono"></span>••••).
+                        The <strong class="text-rose-700">old secret stops working immediately</strong>, so update every integration using this key.
+                        Its name, scopes, limits and expiry stay the same, and your other keys are not affected.
+                    </p>
+                    <?php if (!has_recent_reauth($_SESSION) && !empty($user['password_hash'])): ?>
+                    <div>
+                        <label class="block text-meta font-semibold text-slate-700 mb-1">Current Password (Required to rotate key)</label>
+                        <input name="current_password" type="password" required autocomplete="current-password" placeholder="Confirm account password" class="block w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white">
+                    </div>
+                    <?php endif; ?>
+                    <div class="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-1">
+                        <button type="button" onclick="closeRotateKeyModal()" class="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer text-center">Cancel</button>
+                        <button type="submit" class="px-4 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-lg shadow-subtle transition-colors cursor-pointer">Rotate Key</button>
+                    </div>
+                </form>
             </div>
         </div>
     </div>
@@ -699,8 +755,51 @@
             });
         }
 
+        function switchCurlExample(format) {
+            const isMeta = format === 'meta';
+            const simplePanel = document.getElementById('curlExampleSimple');
+            const metaPanel = document.getElementById('curlExampleMeta');
+            const simpleTab = document.getElementById('curlTabSimple');
+            const metaTab = document.getElementById('curlTabMeta');
+            const metaNote = document.getElementById('curlMetaNote');
+            if (!simplePanel || !metaPanel || !simpleTab || !metaTab) return;
+            simplePanel.classList.toggle('hidden', isMeta);
+            metaPanel.classList.toggle('hidden', !isMeta);
+            if (metaNote) metaNote.classList.toggle('hidden', !isMeta);
+            simpleTab.setAttribute('aria-selected', String(!isMeta));
+            metaTab.setAttribute('aria-selected', String(isMeta));
+            simpleTab.className = 'curl-example-tab px-3 py-1 rounded-md cursor-pointer ' + (!isMeta ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-300 hover:text-white');
+            metaTab.className = 'curl-example-tab px-3 py-1 rounded-md cursor-pointer ' + (isMeta ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-300 hover:text-white');
+        }
+
+        function openRotateKeyModal(id, name, prefix) {
+            const modal = document.getElementById('rotateKeyModal');
+            const panel = document.getElementById('rotateKeyPanel');
+            if (!modal || !panel) return;
+            document.getElementById('rotateKeyId').value = id;
+            document.getElementById('rotateKeyName').textContent = name || 'this key';
+            document.getElementById('rotateKeyPrefix').textContent = prefix || '';
+            modal.classList.remove('hidden');
+            requestAnimationFrame(() => {
+                modal.classList.remove('opacity-0');
+                panel.classList.remove('scale-95', 'opacity-0');
+                panel.classList.add('scale-100', 'opacity-100');
+            });
+            if (window.refreshLucideIcons) window.refreshLucideIcons(modal);
+        }
+
+        function closeRotateKeyModal() {
+            const modal = document.getElementById('rotateKeyModal');
+            const panel = document.getElementById('rotateKeyPanel');
+            if (!modal || !panel) return;
+            modal.classList.add('opacity-0');
+            panel.classList.remove('scale-100', 'opacity-100');
+            panel.classList.add('scale-95', 'opacity-0');
+            setTimeout(() => { modal.classList.add('hidden'); }, 150);
+        }
+
         function copySnippetText(btn) {
-            const pre = btn.closest('.group').querySelector('pre');
+            const pre = btn.closest('.group').querySelector('.curl-example-panel:not(.hidden)') || btn.closest('.group').querySelector('pre');
             navigator.clipboard.writeText(pre.innerText).then(() => {
                 const orig = btn.innerText;
                 btn.innerText = 'Copied';

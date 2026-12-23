@@ -124,4 +124,70 @@ $pdoNoPass = new StubPdo(['password_hash' => '']);
 $noPassCheck = verify_user_current_password(1, '', $pdoNoPass);
 assert_true($noPassCheck['has_password'] === false && $noPassCheck['valid'] === false, 'Google-only account reports has_password=false');
 
+// 6. Per-key rotation against an in-memory database
+$rotatePdo = new PDO('sqlite::memory:', null, null, [
+    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+]);
+$rotatePdo->exec(
+    'CREATE TABLE api_keys (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        key_hash TEXT NOT NULL,
+        key_prefix TEXT NOT NULL,
+        secret_hash TEXT,
+        scopes TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT \'active\',
+        expires_at TEXT,
+        revoked_at TEXT,
+        last_used_at TEXT
+    )'
+);
+$insertKey = $rotatePdo->prepare(
+    'INSERT INTO api_keys (user_id, name, key_hash, key_prefix, secret_hash, scopes, status, expires_at, revoked_at, last_used_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+);
+$oldSecret = 'wa_live_' . str_repeat('a', 48);
+$otherSecret = 'wa_live_' . str_repeat('b', 48);
+$insertKey->execute([7, 'CRM key', hash('sha256', $oldSecret), substr($oldSecret, 0, 22), 'x', 'send,read', 'active', null, null, '2026-01-01 00:00:00']);
+$rotateKeyId = (int) $rotatePdo->lastInsertId();
+$insertKey->execute([7, 'Other key', hash('sha256', $otherSecret), substr($otherSecret, 0, 22), 'x', '*', 'active', null, null, null]);
+$otherKeyId = (int) $rotatePdo->lastInsertId();
+$insertKey->execute([7, 'Disabled key', hash('sha256', 'disabled-secret'), 'wa_live_disabled', 'x', 'send', 'disabled', null, null, null]);
+$disabledKeyId = (int) $rotatePdo->lastInsertId();
+$insertKey->execute([7, 'Expired key', hash('sha256', 'expired-secret'), 'wa_live_expired', 'x', 'send', 'active', gmdate('Y-m-d H:i:s', time() - 3600), null, null]);
+$expiredKeyId = (int) $rotatePdo->lastInsertId();
+
+assert_true(rotate_api_key(8, $rotateKeyId, $rotatePdo) === null, 'Another user cannot rotate the key');
+assert_true(rotate_api_key(7, $disabledKeyId, $rotatePdo) === null, 'Disabled key cannot be rotated');
+assert_true(rotate_api_key(7, $expiredKeyId, $rotatePdo) === null, 'Expired key cannot be rotated');
+assert_true(rotate_api_key(7, 999999, $rotatePdo) === null, 'Missing key cannot be rotated');
+
+$rotated = rotate_api_key(7, $rotateKeyId, $rotatePdo);
+assert_true(is_array($rotated) && ($rotated['rotated'] ?? false) === true, 'Rotate returns rotated credentials');
+assert_true($rotated['id'] === $rotateKeyId && $rotated['name'] === 'CRM key', 'Rotate keeps the same key row and name');
+assert_true($rotated['scopes'] === 'send,read', 'Rotate preserves scopes');
+assert_true($rotated['api_key'] !== $oldSecret && str_starts_with($rotated['api_key'], 'wa_live_'), 'Rotate issues a new secret');
+
+$rotatedRow = $rotatePdo->query("SELECT * FROM api_keys WHERE id = {$rotateKeyId}")->fetch();
+assert_true($rotatedRow['key_hash'] === hash('sha256', $rotated['api_key']), 'Stored hash matches the new secret');
+assert_true($rotatedRow['key_hash'] !== hash('sha256', $oldSecret), 'Old secret hash is gone, so the old secret no longer authenticates');
+assert_true($rotatedRow['key_prefix'] === substr($rotated['api_key'], 0, 22), 'Stored prefix matches the new secret');
+assert_true($rotatedRow['last_used_at'] === null, 'Rotate clears last_used_at for the new secret');
+
+$otherRow = $rotatePdo->query("SELECT * FROM api_keys WHERE id = {$otherKeyId}")->fetch();
+assert_true($otherRow['key_hash'] === hash('sha256', $otherSecret), 'Rotating one key leaves other keys untouched');
+
+// 7. Rotate route + Simple/Meta cURL example tabs are wired in the UI
+$apiKeysPage = (string) file_get_contents(dirname(__DIR__) . '/src/pages/dashboard/api-keys.php');
+$frontController = (string) file_get_contents(dirname(__DIR__) . '/public/index.php');
+assert_true(str_contains($frontController, "'api-key-rotate'"), 'Rotate route exists');
+assert_true(str_contains($apiKeysPage, 'openRotateKeyModal('), 'Each active key row offers Rotate');
+assert_true(str_contains($apiKeysPage, "switchCurlExample('simple')") && str_contains($apiKeysPage, "switchCurlExample('meta')"), 'cURL example has Simple and Meta buttons');
+assert_true(str_contains($apiKeysPage, 'id="curlTabSimple" role="tab" aria-selected="true"'), 'Simple cURL example is the default tab');
+assert_true(str_contains($apiKeysPage, 'id="curlExampleMeta" class="curl-example-panel hidden'), 'Meta cURL example starts hidden behind its tab');
+assert_true(str_contains($apiKeysPage, '"messaging_product": "whatsapp"'), 'Meta cURL example uses the Meta payload format');
+assert_true(str_contains($apiKeysPage, "public_url('v21.0/1234567890/messages')"), 'Meta cURL example uses the Graph-style messages endpoint');
+
 echo "All behavioral API key & re-auth tests passed!\n";

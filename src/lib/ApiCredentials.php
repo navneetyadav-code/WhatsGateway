@@ -69,6 +69,7 @@ function create_api_key(int $userId, string $name = 'API key', array|string $sco
 
     return [
         'id' => (int) $pdo->lastInsertId(),
+        'name' => trim($name) ?: 'API key',
         'api_key' => $apiKey,
         'api_secret' => $apiKey, // Backwards compatibility for callers inspecting credentials array
         'scopes' => $normalizedScopes,
@@ -92,6 +93,60 @@ function revoke_all_api_keys(int $userId): int
     );
     $stmt->execute([$userId]);
     return $stmt->rowCount();
+}
+
+/**
+ * Rotates a single API key in place: same row, name, scopes, expiry, rate
+ * limits and IP allowlist; only the secret changes. The old secret stops
+ * working immediately and every other key is untouched. Returns the new
+ * credentials (secret shown once by the caller), or null when the key does
+ * not exist, belongs to another user, or is not active.
+ */
+function rotate_api_key(int $userId, int $keyId, ?PDO $pdo = null): ?array
+{
+    $db = $pdo ?? Database::pdo();
+
+    $stmt = $db->prepare(
+        'SELECT id, name, key_hash, scopes, expires_at, status, revoked_at
+         FROM api_keys WHERE id = ? AND user_id = ? LIMIT 1'
+    );
+    $stmt->execute([$keyId, $userId]);
+    $existing = $stmt->fetch();
+    if (!$existing || api_key_is_revoked($existing) || api_key_is_expired($existing)) {
+        return null;
+    }
+
+    $apiKey = 'wa_live_' . bin2hex(random_bytes(24));
+
+    // Conditional on the old hash so two concurrent rotates cannot both win:
+    // the loser updates zero rows and reports failure instead of handing out
+    // a secret that was already replaced.
+    $update = $db->prepare(
+        "UPDATE api_keys
+         SET key_hash = ?, key_prefix = ?, secret_hash = ?, last_used_at = NULL
+         WHERE id = ? AND user_id = ? AND status = 'active' AND revoked_at IS NULL AND key_hash = ?"
+    );
+    $update->execute([
+        hash('sha256', $apiKey),
+        substr($apiKey, 0, 22),
+        password_hash($apiKey, PASSWORD_DEFAULT),
+        $keyId,
+        $userId,
+        (string) $existing['key_hash'],
+    ]);
+    if ($update->rowCount() === 0) {
+        return null;
+    }
+
+    return [
+        'id' => $keyId,
+        'name' => (string) $existing['name'],
+        'api_key' => $apiKey,
+        'api_secret' => $apiKey,
+        'scopes' => (string) $existing['scopes'],
+        'expires_at' => $existing['expires_at'] ?? null,
+        'rotated' => true,
+    ];
 }
 
 /**
