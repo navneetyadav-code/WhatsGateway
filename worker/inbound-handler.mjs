@@ -576,8 +576,14 @@ export function createInboundHandlers(deps) {
                 });
                 if (buffer?.length) {
                   const { mkdir, writeFile } = await import('node:fs/promises');
-                  const { join } = await import('node:path');
-                  const mediaDir = process.env.WA_MEDIA_DIR || join(process.cwd(), 'public', 'uploads');
+                  const { dirname, join } = await import('node:path');
+                  const { fileURLToPath } = await import('node:url');
+                  // Resolve from this module, not cwd: the worker runs with
+                  // cwd=worker/, so cwd-relative 'public' landed in the
+                  // unwritable worker/public. Repo-root public/uploads is
+                  // the writable dir the entrypoint prepares.
+                  const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+                  const mediaDir = process.env.WA_MEDIA_DIR || join(repoRoot, 'public', 'uploads');
                   await mkdir(mediaDir, { recursive: true });
                   const extByMime = {
                     'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp',

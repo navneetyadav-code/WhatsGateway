@@ -23,7 +23,7 @@ if ($voiceMaxSeconds <= 0) {
     $voiceMaxSeconds = 120;
 }
 $voiceProviders = [
-    'groq'          => 'Groq Whisper (whisper-large-v3-turbo)',
+    'groq'          => 'Groq Whisper (whisper-large-v3)',
     'openai'        => 'OpenAI Whisper (whisper-1)',
     'gemini'        => 'Gemini Multimodal Audio',
     'custom_openai' => 'Custom OpenAI-Compatible HTTP',

@@ -37,13 +37,17 @@ const DEFAULT_ENDPOINTS = Object.freeze({
 });
 
 const DEFAULT_MODELS = Object.freeze({
-  groq: 'whisper-large-v3-turbo',
+  groq: 'whisper-large-v3',
   openai: 'whisper-1',
   gemini: 'gemini-2.5-flash',
   custom_openai: 'whisper-1',
   local_http: 'whisper-1',
   local_cli: ''
 });
+
+// Generic guidance only: no domain vocabulary, so the model listens to the
+// speech itself instead of expecting particular words.
+export const TRANSCRIPTION_PROMPT = 'Listen carefully and transcribe the speech accurately and cleanly, in the language and script actually spoken. Preserve the exact meaning, names, numbers, dates and times as spoken. Do not translate, summarise, add or omit words.';
 
 export const DEFAULT_VOICE_CONFIG = Object.freeze({
   enabled: false,
@@ -218,6 +222,7 @@ async function runMultipartAdapter({ buffer, audioFormat, language, target, time
   if (language) {
     form.append('language', language);
   }
+  form.append('prompt', TRANSCRIPTION_PROMPT);
   form.append('response_format', 'verbose_json');
 
   const headers = {};
@@ -271,8 +276,8 @@ async function runMultipartAdapter({ buffer, audioFormat, language, target, time
 async function runGeminiAdapter({ buffer, audioFormat, language, target, timeoutMs, fetchImpl }) {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(target.model)}:generateContent`;
   const instruction = language
-    ? `Transcribe this audio verbatim in ${language}. Return only the spoken words without commentary or formatting.`
-    : 'Transcribe this audio verbatim in its original spoken language. Return only the spoken words without commentary or formatting.';
+    ? `${TRANSCRIPTION_PROMPT} The spoken language is ${language}. Return only the spoken words without commentary or formatting.`
+    : `${TRANSCRIPTION_PROMPT} Return only the spoken words without commentary or formatting.`;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
