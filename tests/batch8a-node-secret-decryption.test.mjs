@@ -86,3 +86,28 @@ test('malformed stored auth headers are normalised at execution and masks never 
   assert.deepEqual(executionConfigAuthHeaders({ auth_type: 'bearer', auth_token: 'Bearer ********' }), {});
   assert.deepEqual(executionConfigAuthHeaders({ auth_type: 'bearer', auth_token: 'Authorization: Bearer ********' }), {});
 });
+
+test('doubled Bearer/header-name prefixes collapse to a single Bearer (live 190 regression)', () => {
+  // Whole header line pasted into the Bearer field; UI prepends "Bearer ",
+  // stored value is "Bearer Authorization: Bearer wa_live_…".
+  const live = decryptExecutionConfigSecrets({
+    headers: { Authorization: encryptCredential('Bearer Authorization: Bearer wa_live_live123') }
+  });
+  assert.equal(live.headers['Authorization'], 'Bearer wa_live_live123');
+  const doubleBearer = decryptExecutionConfigSecrets({
+    headers: { Authorization: 'Bearer Bearer wa_live_double1' }
+  });
+  assert.equal(doubleBearer.headers['Authorization'], 'Bearer wa_live_double1');
+  assert.deepEqual(
+    executionConfigAuthHeaders({ auth_type: 'bearer', auth_token: 'Bearer Authorization: Bearer tok789' }),
+    { Authorization: 'Bearer tok789' }
+  );
+  assert.deepEqual(
+    executionConfigAuthHeaders({ auth_type: 'raw', auth_header: 'Bearer Authorization: Bearer tok789' }),
+    { Authorization: 'Bearer tok789' }
+  );
+  assert.deepEqual(
+    executionConfigAuthHeaders({ auth_type: 'bearer', auth_token: 'Bearer Authorization: Bearer ********' }),
+    {}
+  );
+});
