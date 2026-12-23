@@ -98,6 +98,9 @@ function migrationRun(): void
                 if (preg_match('/^CREATE TABLE IF NOT EXISTS `([a-z0-9_]+)`/i', $statement, $matches)) {
                     $tableDefinitions[$matches[1]] = $statement;
                 }
+                if (preg_match('/^DROP TABLE IF EXISTS `([a-z0-9_]+)`/i', $statement, $matches)) {
+                    unset($tableDefinitions[$matches[1]]);
+                }
                 if (!$isAlreadyApplied) {
                     try {
                         $pdo->exec($statement);
