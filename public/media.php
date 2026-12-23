@@ -100,7 +100,6 @@ if (!$isAuthorized) {
 // Inspect real MIME type via finfo
 $finfo = finfo_open(FILEINFO_MIME_TYPE);
 $mimeType = finfo_file($finfo, $filePath) ?: 'application/octet-stream';
-finfo_close($finfo);
 
 $fileSize = filesize($filePath);
 $ext = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));

@@ -223,8 +223,7 @@ curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode([
     'message' => 'Hello WhatsApp Group!'
 ]));
 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-echo curl_exec($ch);
-curl_close($ch);`;
+echo curl_exec($ch);`;
     }
     if (lang === 'js') {
         return `const res = await fetch('${url}', {

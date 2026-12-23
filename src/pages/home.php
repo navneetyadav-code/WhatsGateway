@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 $user = current_user();
 $seoTitle = 'WhatsGateway — Open-Source Developer WhatsApp API Gateway & Automation Engine';
-$seoDesc = 'Production-grade, self-hosted WhatsApp API gateway powered by Baileys & PHP 8.2. Dual REST API format, drop-in Meta Cloud API compatibility, queue engine, AI agent, HMAC webhooks, and Google Contacts sync.';
+$seoDesc = 'Production-grade, self-hosted WhatsApp API gateway powered by Baileys & PHP 8.4. Dual REST API format, drop-in Meta Cloud API compatibility, queue engine, AI agent, HMAC webhooks, and Google Contacts sync.';
 ?>
 <!doctype html>
 <html lang="en">
@@ -2869,7 +2869,6 @@ curl_setopt_array($ch, [
 ]);
 
 $response = curl_exec($ch);
-curl_close($ch);
 
 echo $response;` },
     node: { file: "send-otp.js", kind: "Node.js", code:

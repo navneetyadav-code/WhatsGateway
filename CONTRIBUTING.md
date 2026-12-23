@@ -32,7 +32,7 @@ Welcome! Thank you for your interest in contributing to **WhatsGateway** (`navne
 
 ## What WhatsGateway Is (and Is Not)
 
-- **What it is:** A self-hosted WhatsApp gateway, web dashboard, and AI assistant built with **PHP 8.2+** (`public/`, `src/`), a **Node.js 20** worker powered by **Baileys** (`worker/`), and **MySQL 8 / MariaDB / TiDB**.
+- **What it is:** A self-hosted WhatsApp gateway, web dashboard, and AI assistant built with **PHP 8.4+** (`public/`, `src/`), a **Node.js 20** worker powered by **Baileys** (`worker/`), and **MySQL 8 / MariaDB / TiDB**.
 - **What it is not:** It is **not** Meta's official WhatsApp Cloud API. It uses WhatsApp Web linked-device automation via Baileys.
 - **Product scope:** AI assistant features are **personal-assistant first** (owner-centric workflows such as reminders, memory, contacts, and owner-approved messaging), while existing **support** mode features remain strictly isolated.
 - **Consent, opt-in & anti-spam:** Contributions must respect recipient consent, opt-in contact management, session rate limiting, and transparent sender behavior. Do not add features designed for unsolicited bulk messaging or anti-bot/platform-policy evasion.
@@ -130,7 +130,7 @@ Welcome! Thank you for your interest in contributing to **WhatsGateway** (`navne
 ### Option B: Local Setup (PHP + Node.js + MySQL/MariaDB/TiDB)
 
 **Prerequisites:**
-- **PHP 8.2+** with extensions: `pdo_mysql`, `curl`, `mbstring`, `openssl`, `fileinfo`, `zip` (CI also uses `pdo`, `pdo_sqlite`, `json`)
+- **PHP 8.4+** with extensions: `pdo_mysql`, `curl`, `mbstring`, `openssl`, `fileinfo`, `zip` (CI also uses `pdo`, `pdo_sqlite`, `json`)
 - **Node.js 20** (matches `.github/workflows/ci.yml`)
 - **MySQL 8**, **MariaDB**, or **TiDB**
 - Apache, Nginx, or XAMPP pointing document root to `public/`

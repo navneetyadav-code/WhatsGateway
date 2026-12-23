@@ -63,7 +63,7 @@ To boost your GitHub repository ranking from 3 stars into hundreds of stars:
 2. **Post on Developer Communities (High Organic Traffic):**
    - **Reddit:**
      - `r/selfhosted`: *"I built a 100% free, self-hosted WhatsApp REST API Gateway with PHP & Baileys (zero Twilio fees)"*
-     - `r/PHP`: *"WhatsGateway: Open-source WhatsApp REST API & Web Dashboard with PHP 8.2 & Node.js"*
+     - `r/PHP`: *"WhatsGateway: Open-source WhatsApp REST API & Web Dashboard with PHP 8.4 & Node.js"*
      - `r/Node`: *"Using @whiskeysockets/baileys with an Express microservice and MySQL queue for WhatsApp automation"*
      - `r/webdev`: *"Show Webdev: Free alternative to Twilio WhatsApp API"*
    - **Dev.to / Hashnode / Medium:**

@@ -756,7 +756,6 @@ function safe_curl_request(string $url, array $options = [], int $maxRedirects =
         $primaryIp = (string) curl_getinfo($ch, CURLINFO_PRIMARY_IP);
         $headerSize = (int) curl_getinfo($ch, CURLINFO_HEADER_SIZE);
         $curlError = curl_error($ch);
-        curl_close($ch);
 
         // Post-connection validation of connected IP to defeat TOCTOU / DNS rebinding
         if (!$allowLoopback && $primaryIp !== '' && is_private_ip($primaryIp)) {
@@ -931,7 +930,6 @@ function send_json_api_email(string $url, array $headers, array $payload, string
     $response = curl_exec($ch);
     $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $error = curl_error($ch);
-    curl_close($ch);
 
     if ($error || $httpCode < 200 || $httpCode >= 300) {
         error_log("{$providerLabel} Email Failed: HTTP {$httpCode} - {$response} ({$error})");
@@ -1337,7 +1335,6 @@ function download_remote_media(string $url, int $maxBytes = 20971520): array
         $redirectUrl = (string) curl_getinfo($ch, CURLINFO_REDIRECT_URL);
         $contentType = (string) curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
         $curlError = curl_error($ch);
-        curl_close($ch);
 
         // SEC-04: Defense against DNS rebinding / TOCTOU
         if ($primaryIp !== '' && is_private_ip($primaryIp)) {
@@ -1386,7 +1383,6 @@ function download_remote_media(string $url, int $maxBytes = 20971520): array
     // Inspect real MIME type via finfo
     $finfo = finfo_open(FILEINFO_MIME_TYPE);
     $realMime = finfo_file($finfo, $tmpPath) ?: 'application/octet-stream';
-    finfo_close($finfo);
 
     // Never trust the remote Content-Type header: only finfo magic bytes
     // decide the stored type (application/octet-stream is rejected).
@@ -1447,7 +1443,6 @@ function save_base64_media(string $base64Data, ?string $filename = null, ?string
     $finfo = finfo_open(FILEINFO_MIME_TYPE);
     // Declared data-URI mime is attacker-controlled; magic bytes only.
     $realMime = finfo_file($finfo, $tmpPath) ?: 'application/octet-stream';
-    finfo_close($finfo);
 
     $finalized = finalize_temp_media_file($tmpPath, $uploadDir, $realMime, $filename, $declaredType, null, $maxBytes);
     $originalName = $filename ? basename($filename) : ('file_' . time() . '.' . $finalized['ext']);
@@ -1502,7 +1497,6 @@ function save_uploaded_media(array $fileInfo, ?string $declaredType = null, int 
     // Verify real MIME via finfo magic bytes; client type is ignored.
     $finfo = finfo_open(FILEINFO_MIME_TYPE);
     $realMime = finfo_file($finfo, $tmpName) ?: 'application/octet-stream';
-    finfo_close($finfo);
 
     $disallowedMimes = ['application/x-php', 'application/x-httpd-php', 'text/x-php', 'application/x-sh', 'application/x-executable', 'text/html', 'image/svg+xml'];
     if (in_array(strtolower($realMime), $disallowedMimes, true)) {
