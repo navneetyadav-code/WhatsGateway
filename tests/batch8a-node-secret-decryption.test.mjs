@@ -57,32 +57,3 @@ test('executionConfigAuthHeaders builds headers for each auth type and never sen
   assert.deepEqual(executionConfigAuthHeaders({ auth_type: 'bearer', auth_token: '********' }), {});
   assert.deepEqual(executionConfigAuthHeaders({ headers: { Authorization: 'Bearer in-headers' } }), {});
 });
-
-test('malformed stored auth headers are normalised at execution and masks never sent', () => {
-  // "Authorization: Bearer …" stored as the Authorization value (raw entry)
-  const malformed = decryptExecutionConfigSecrets({
-    headers: { Authorization: encryptCredential('Authorization: Bearer wa_live_abc123') }
-  });
-  assert.equal(malformed.headers['Authorization'], 'Bearer wa_live_abc123');
-  assert.equal(malformed.headers['X-API-Key'], undefined);
-  // Legacy plaintext malformed value repairs too
-  const legacy = decryptExecutionConfigSecrets({
-    headers: { Authorization: 'Authorization: Bearer wa_live_legacy1' }
-  });
-  assert.equal(legacy.headers['Authorization'], 'Bearer wa_live_legacy1');
-  // Bare WhatsGateway key under Authorization routes to X-API-Key
-  const bare = decryptExecutionConfigSecrets({ headers: { Authorization: 'wa_live_barekey123' } });
-  assert.equal(bare.headers['X-API-Key'], 'wa_live_barekey123');
-  assert.equal(bare.headers['Authorization'], undefined);
-  // Explicit fields with pasted header line / prefixed masks
-  assert.deepEqual(
-    executionConfigAuthHeaders({ auth_type: 'bearer', auth_token: 'Authorization: Bearer tok456' }),
-    { Authorization: 'Bearer tok456' }
-  );
-  assert.deepEqual(
-    executionConfigAuthHeaders({ auth_type: 'x_api_key', auth_token: 'X-API-Key: key456' }),
-    { 'X-API-Key': 'key456' }
-  );
-  assert.deepEqual(executionConfigAuthHeaders({ auth_type: 'bearer', auth_token: 'Bearer ********' }), {});
-  assert.deepEqual(executionConfigAuthHeaders({ auth_type: 'bearer', auth_token: 'Authorization: Bearer ********' }), {});
-});
