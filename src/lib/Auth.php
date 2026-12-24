@@ -407,7 +407,19 @@ function is_owner(?array $user): bool
         return in_array($userEmail, $adminList, true);
     }
 
-    // Default fallback for single-tenant local environments without configured admin_email
+    // No ADMIN_EMAIL configured. In production fail closed: user id 1 is
+    // whoever registered first, not proof of ownership. The id=1 fallback
+    // remains only as a local/dev convenience.
+    $appEnv = function_exists('app_config') ? strtolower(trim((string) (app_config('app.env') ?? ''))) : '';
+    if ($appEnv === 'production') {
+        static $warned = false;
+        if (!$warned) {
+            $warned = true;
+            error_log('WhatsGateway: ADMIN_EMAIL is not configured; is_owner() fails closed in production. Set ADMIN_EMAIL to the owner account email.');
+        }
+        return false;
+    }
+
     return (int) $user['id'] === 1;
 }
 

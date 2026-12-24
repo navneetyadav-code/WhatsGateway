@@ -121,4 +121,19 @@ $apiHttps = implode("\n", security_headers_list(true, true));
 p2_assert(str_contains($apiHttps, 'Strict-Transport-Security'), 'HSTS on API HTTPS');
 p2_assert(!str_contains($apiHttps, 'Content-Security-Policy'), 'no CSP on API JSON responses');
 
+
+// --- is_owner fails closed in production without ADMIN_EMAIL ---
+$savedConfig = $GLOBALS['config'] ?? [];
+$GLOBALS['config']['app']['admin_email'] = '';
+$GLOBALS['config']['app']['env'] = 'production';
+p2_assert(is_owner(['id' => 1, 'email' => 'first@example.com']) === false, 'production + no ADMIN_EMAIL: id=1 is not owner');
+$GLOBALS['config']['app']['env'] = 'local';
+p2_assert(is_owner(['id' => 1, 'email' => 'first@example.com']) === true, 'local dev fallback keeps id=1 owner');
+p2_assert(is_owner(['id' => 2, 'email' => 'second@example.com']) === false, 'local fallback only for id=1');
+$GLOBALS['config']['app']['env'] = 'production';
+$GLOBALS['config']['app']['admin_email'] = 'owner@example.com';
+p2_assert(is_owner(['id' => 9, 'email' => 'Owner@Example.com']) === true, 'ADMIN_EMAIL match is owner (case-insensitive)');
+p2_assert(is_owner(['id' => 1, 'email' => 'first@example.com']) === false, 'ADMIN_EMAIL set: id=1 non-match is not owner');
+$GLOBALS['config'] = $savedConfig;
+
 echo "security-phase2: all checks passed\n";

@@ -39,7 +39,7 @@ $convId = (int) $conv['id'];
 
 // 2. Mark as read when active conversation is viewed or polled
 if ((int) $conv['unread_count'] > 0) {
-    $pdo->prepare('UPDATE chat_conversations SET unread_count = 0 WHERE id = ?')->execute([$convId]);
+    $pdo->prepare('UPDATE chat_conversations SET unread_count = 0 WHERE id = ? AND user_id = ?')->execute([$convId, $userId]);
     $conv['unread_count'] = 0;
 }
 

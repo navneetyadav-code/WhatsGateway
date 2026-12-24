@@ -39,11 +39,11 @@ if ($conv) {
     
     // If resuming bot (bot_paused = 0), reopen the conversation
     if ($newStatus === 0) {
-        $updateStmt = $pdo->prepare("UPDATE chat_conversations SET bot_paused = 0, status = 'open' WHERE id = ?");
-        $updateStmt->execute([$conv['id']]);
+        $updateStmt = $pdo->prepare("UPDATE chat_conversations SET bot_paused = 0, status = 'open' WHERE id = ? AND user_id = ?");
+        $updateStmt->execute([$conv['id'], $userId]);
     } else {
-        $updateStmt = $pdo->prepare('UPDATE chat_conversations SET bot_paused = 1 WHERE id = ?');
-        $updateStmt->execute([$conv['id']]);
+        $updateStmt = $pdo->prepare('UPDATE chat_conversations SET bot_paused = 1 WHERE id = ? AND user_id = ?');
+        $updateStmt->execute([$conv['id'], $userId]);
     }
 } else {
     if (isset($data['bot_paused'])) {

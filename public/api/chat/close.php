@@ -41,9 +41,9 @@ if ($action === 'reopen') {
     $updateStmt = $pdo->prepare(
         'UPDATE chat_conversations
          SET status = \'open\', closed_at = NULL, last_message = \'Chat reopened by agent.\', last_message_at = NOW()
-         WHERE id = ?'
+         WHERE id = ? AND user_id = ?'
     );
-    $updateStmt->execute([$convId]);
+    $updateStmt->execute([$convId, $userId]);
 
     // Insert bot notice in message history
     $reopenNotice = 'Chat reopened by agent.';
@@ -71,9 +71,9 @@ $updateStmt = $pdo->prepare(
     'UPDATE chat_conversations
      SET status = \'closed\', closed_at = NOW(), bot_paused = 0,
          last_message = \'Conversation closed.\', last_message_at = NOW()
-     WHERE id = ?'
+     WHERE id = ? AND user_id = ?'
 );
-$updateStmt->execute([$convId]);
+$updateStmt->execute([$convId, $userId]);
 
 json_response([
     'ok' => true,
