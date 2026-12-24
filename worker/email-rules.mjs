@@ -20,6 +20,26 @@ export const ALLOWED_RULE_ACTIONS = new Set([
   'notify_owner',
 ]);
 
+// Bounded chunk sizes for the batched queries below. Each bound keeps the
+// placeholder count far under MySQL's 65535 prepared-statement parameter
+// limit and caps how many rows one statement can return/insert, so memory
+// stays flat no matter how many rules/users a poll touches.
+const AUDIT_SEEN_PRELOAD_CHUNK = 100; // ids per IN list: <= 1 + 100 + 100 params per query
+const AUDIT_SKIPPED_INSERT_CHUNK = 100; // rows per INSERT: 6 params/row = <= 600 params
+const AI_SETTINGS_BATCH_CHUNK = 100; // user ids per IN list: <= 100 params per query
+
+function chunkArray(values, size) {
+  const chunks = [];
+  for (let i = 0; i < values.length; i += size) {
+    chunks.push(values.slice(i, i + size));
+  }
+  return chunks;
+}
+
+function placeholders(count) {
+  return Array.from({ length: count }, () => '?').join(', ');
+}
+
 function normalizePatterns(raw) {
   if (!raw) return [];
   if (Array.isArray(raw)) {
@@ -277,45 +297,107 @@ function hasAiProvider(aiSettings) {
   return false;
 }
 
-export async function loadUserAiSettingsForRules(db, userId) {
-  if (!db || !userId) return null;
-  try {
-    const [rows] = await db.execute('SELECT * FROM ai_agent_settings WHERE user_id = ? LIMIT 1', [userId]);
-    if (!rows || rows.length === 0) return null;
-    const aiSettings = { ...rows[0] };
-    for (const keyCol of ['gemini_api_key', 'groq_api_key', 'custom_api_key', 'openrouter_api_key']) {
-      if (aiSettings[keyCol]) {
-        aiSettings[keyCol] = decryptCredential(aiSettings[keyCol]);
-      }
+function buildAiSettingsForRules(settingsRow, providerKeyRows, userId) {
+  const aiSettings = { ...settingsRow };
+  for (const keyCol of ['gemini_api_key', 'groq_api_key', 'custom_api_key', 'openrouter_api_key']) {
+    if (aiSettings[keyCol]) {
+      aiSettings[keyCol] = decryptCredential(aiSettings[keyCol]);
     }
-    const canUseGlobalAiFallback = process.env.ALLOW_GLOBAL_AI_FALLBACK === 'true' || Number(userId) === 1;
-    let providerKeyRows = [];
+  }
+  const canUseGlobalAiFallback = process.env.ALLOW_GLOBAL_AI_FALLBACK === 'true' || Number(userId) === 1;
+  aiSettings.provider_keys = buildOrderedProviderKeys({
+    rows: providerKeyRows,
+    aiSettings,
+    envKeys: process.env,
+    canUseGlobalAiFallback,
+  });
+  for (const prov of ['gemini', 'groq', 'openrouter', 'custom']) {
+    const top = aiSettings.provider_keys?.[prov]?.[0];
+    if (top?.apiKey) {
+      aiSettings[`${prov}_api_key`] = top.apiKey;
+      if (top.model) aiSettings[`${prov}_model`] = top.model;
+    }
+  }
+  return aiSettings;
+}
+
+/**
+ * Batched equivalent of calling loadUserAiSettingsForRules once per user:
+ * one settings query + one provider-keys query per chunk of user ids
+ * instead of two queries per user. Returns a Map keyed by String(userId);
+ * users with no settings row (or whose settings fail to build) are simply
+ * absent, matching the single-user null result, and one user's failure
+ * never affects the others.
+ */
+export async function loadUserAiSettingsForRulesBatch(db, userIds) {
+  const result = new Map();
+  if (!db || !Array.isArray(userIds)) return result;
+  const uniqueIds = [...new Set(userIds.filter((id) => Boolean(id)))];
+  if (uniqueIds.length === 0) return result;
+
+  const settingsByUser = new Map();
+  for (const chunk of chunkArray(uniqueIds, AI_SETTINGS_BATCH_CHUNK)) {
+    try {
+      const [rows] = await db.execute(
+        `SELECT * FROM ai_agent_settings WHERE user_id IN (${placeholders(chunk.length)})`,
+        chunk
+      );
+      for (const row of rows || []) {
+        // ai_agent_settings.user_id is unique; first row wins, as LIMIT 1 did.
+        if (!settingsByUser.has(String(row.user_id))) {
+          settingsByUser.set(String(row.user_id), row);
+        }
+      }
+    } catch {
+      // Users in a failed chunk resolve to null, as their single-user load did.
+    }
+  }
+  // No settings rows at all: the single-user path returned null before ever
+  // querying provider keys, so skip that query here too.
+  if (settingsByUser.size === 0) return result;
+
+  const providerKeysByUser = new Map();
+  for (const chunk of chunkArray(uniqueIds, AI_SETTINGS_BATCH_CHUNK)) {
     try {
       const [pKeys] = await db.execute(
-        'SELECT id, provider, label, api_key, model, endpoint, priority, status, fail_count, last_used_at FROM ai_provider_keys WHERE user_id = ? AND is_active = 1 ORDER BY priority ASC, id ASC',
-        [userId]
+        `SELECT user_id, id, provider, label, api_key, model, endpoint, priority, status, fail_count, last_used_at
+         FROM ai_provider_keys
+         WHERE user_id IN (${placeholders(chunk.length)}) AND is_active = 1
+         ORDER BY priority ASC, id ASC`,
+        chunk
       );
-      if (Array.isArray(pKeys)) providerKeyRows = pKeys;
-    } catch {
-      // ignore if ai_provider_keys table unavailable
-    }
-    aiSettings.provider_keys = buildOrderedProviderKeys({
-      rows: providerKeyRows,
-      aiSettings,
-      envKeys: process.env,
-      canUseGlobalAiFallback,
-    });
-    for (const prov of ['gemini', 'groq', 'openrouter', 'custom']) {
-      const top = aiSettings.provider_keys?.[prov]?.[0];
-      if (top?.apiKey) {
-        aiSettings[`${prov}_api_key`] = top.apiKey;
-        if (top.model) aiSettings[`${prov}_model`] = top.model;
+      // Global priority/id ordering, grouped per user, preserves each
+      // user's own key order exactly as the per-user query returned it.
+      for (const row of pKeys || []) {
+        const key = String(row.user_id);
+        if (!providerKeysByUser.has(key)) providerKeysByUser.set(key, []);
+        providerKeysByUser.get(key).push(row);
       }
+    } catch {
+      // ignore if ai_provider_keys table unavailable (users in this chunk
+      // fall back to legacy/env keys, as the single-user path did)
     }
-    return aiSettings;
-  } catch {
-    return null;
   }
+
+  for (const userId of uniqueIds) {
+    const settingsRow = settingsByUser.get(String(userId));
+    if (!settingsRow) continue;
+    try {
+      result.set(
+        String(userId),
+        buildAiSettingsForRules(settingsRow, providerKeysByUser.get(String(userId)) || [], userId)
+      );
+    } catch {
+      // Per-user build failure (e.g. decrypt) -> null for that user only.
+    }
+  }
+  return result;
+}
+
+export async function loadUserAiSettingsForRules(db, userId) {
+  if (!db || !userId) return null;
+  const batch = await loadUserAiSettingsForRulesBatch(db, [userId]);
+  return batch.get(String(userId)) ?? null;
 }
 
 export function extractAdminRecipientFromSettings(aiSettings) {
@@ -397,6 +479,42 @@ async function evaluateRuleConditionSemantically(rule, emailMeta, {
   }
 }
 
+function auditPairKey(ruleId, gmailMessageId) {
+  return `${String(ruleId)}:${String(gmailMessageId)}`;
+}
+
+/**
+ * Preloads the set of (rule_id, gmail_message_id) pairs already recorded in
+ * ai_email_rule_audit_log for this user, in bounded IN-list chunks, instead
+ * of one "seen?" SELECT per email x rule pair. Rows with status 'failed'
+ * are excluded so previously failed actions are retried, exactly as the
+ * per-pair query behaved. Scoped by user_id (the rules themselves are
+ * already loaded for this user only), so another tenant's audit rows can
+ * never mark this user's pairs as seen.
+ */
+async function preloadSeenAuditPairs(db, userId, ruleIds, gmailMessageIds) {
+  const seen = new Set();
+  const uniqueRuleIds = [...new Set(ruleIds)];
+  const uniqueMessageIds = [...new Set(gmailMessageIds)];
+  if (uniqueRuleIds.length === 0 || uniqueMessageIds.length === 0) return seen;
+  for (const ruleChunk of chunkArray(uniqueRuleIds, AUDIT_SEEN_PRELOAD_CHUNK)) {
+    for (const messageChunk of chunkArray(uniqueMessageIds, AUDIT_SEEN_PRELOAD_CHUNK)) {
+      const [rows] = await db.execute(
+        `SELECT rule_id, gmail_message_id FROM ai_email_rule_audit_log
+         WHERE user_id = ?
+           AND rule_id IN (${placeholders(ruleChunk.length)})
+           AND gmail_message_id IN (${placeholders(messageChunk.length)})
+           AND status != 'failed'`,
+        [userId, ...ruleChunk, ...messageChunk]
+      );
+      for (const row of rows || []) {
+        seen.add(auditPairKey(row.rule_id, row.gmail_message_id));
+      }
+    }
+  }
+  return seen;
+}
+
 /**
  * Evaluates all active AI email rules for a user against recent inbox messages.
  * Deduplicates per (rule_id, gmail_message_id) via ai_email_rule_audit_log.
@@ -441,6 +559,42 @@ export async function evaluateEmailRulesForUser(db, userId, {
   let matched = 0;
   let appliedActions = 0;
 
+  // Batched writes collected during the email x rule loop: 'skipped' audit
+  // rows (multi-row INSERT per chunk; the audit log's unique key is
+  // (rule_id, gmail_message_id) and ON DUPLICATE KEY UPDATE id = id keeps
+  // the existing row untouched, as the per-pair insert did) and per-rule
+  // matched_count increments (one aggregated UPDATE per rule instead of
+  // one per match). Both are flushed after the loop, and best-effort in
+  // the failure path below so work already done is still recorded.
+  const pendingSkippedRows = [];
+  const matchedCountByRuleId = new Map();
+  const flushSkippedRows = async () => {
+    while (pendingSkippedRows.length > 0) {
+      const chunk = pendingSkippedRows.splice(0, AUDIT_SKIPPED_INSERT_CHUNK);
+      const valuesSql = chunk.map(() => "(?, ?, ?, ?, ?, ?, 'skipped', 'no_match')").join(', ');
+      await db.execute(
+        `INSERT INTO ai_email_rule_audit_log
+         (user_id, rule_id, gmail_message_id, sender, subject, action_type, status, detail)
+         VALUES ${valuesSql}
+         ON DUPLICATE KEY UPDATE id = id`,
+        chunk.flat()
+      );
+    }
+  };
+  const flushMatchedCounts = async () => {
+    for (const [ruleId, count] of matchedCountByRuleId) {
+      if (count > 0) {
+        await db.execute(
+          `UPDATE ai_email_rules SET matched_count = matched_count + ?, last_evaluated_at = NOW() WHERE id = ? AND user_id = ?`,
+          [count, ruleId, userId]
+        );
+      }
+      // Delete only after this rule's update succeeds, so a best-effort
+      // retry in the failure path can never double-count a flushed rule.
+      matchedCountByRuleId.delete(ruleId);
+    }
+  };
+
   try {
     const listResp = await fetchImpl(`${GMAIL_API_BASE}/messages?maxResults=50&q=${encodeURIComponent('in:inbox newer_than:1d')}`, {
       headers: { Authorization: `Bearer ${auth.accessToken}` },
@@ -451,6 +605,17 @@ export async function evaluateEmailRulesForUser(db, userId, {
     }
     const listData = await listResp.json().catch(() => ({}));
     const refs = Array.isArray(listData.messages) ? listData.messages.slice(0, 50) : [];
+
+    // One chunked preload replaces the per-pair "seen?" SELECT. Pairs
+    // recorded during this run are added to the set as they are written,
+    // so a duplicated message ref in the list is still processed once,
+    // as it was when each pair re-queried the audit log.
+    const seenPairs = await preloadSeenAuditPairs(
+      db,
+      userId,
+      activeRules.map((r) => r.id),
+      refs.map((ref) => String(ref?.id || '').trim()).filter(Boolean)
+    );
 
     for (const ref of refs) {
       const msgId = String(ref?.id || '').trim();
@@ -476,12 +641,10 @@ export async function evaluateEmailRulesForUser(db, userId, {
       processed += 1;
 
       for (const rule of activeRules) {
-        const [seen] = await db.execute(
-          `SELECT id FROM ai_email_rule_audit_log WHERE rule_id = ? AND gmail_message_id = ? AND status != 'failed' LIMIT 1`,
-          [rule.id, msgId]
-        );
         // Flaw 34: Retry previously failed rule actions instead of permanently skipping them
-        if (seen && seen.length > 0) continue;
+        // (the preload excludes 'failed' rows, and a pair that fails during
+        // this run is never added to the set, so it can retry below).
+        if (seenPairs.has(auditPairKey(rule.id, msgId))) continue;
 
         const patRes = matchRulePatterns(emailMeta, rule.include_patterns, rule.exclude_patterns);
         let isMatch = patRes.matched;
@@ -498,13 +661,16 @@ export async function evaluateEmailRulesForUser(db, userId, {
         }
         if (!isMatch) {
           if (evaluated) {
-            await db.execute(
-              `INSERT INTO ai_email_rule_audit_log
-               (user_id, rule_id, gmail_message_id, sender, subject, action_type, status, detail)
-               VALUES (?, ?, ?, ?, ?, ?, 'skipped', 'no_match')
-               ON DUPLICATE KEY UPDATE id = id`,
-              [userId, rule.id, msgId, emailMeta.from.slice(0, 255), emailMeta.subject.slice(0, 255), rule.action_type]
-            );
+            pendingSkippedRows.push([
+              userId, rule.id, msgId,
+              emailMeta.from.slice(0, 255), emailMeta.subject.slice(0, 255), rule.action_type,
+            ]);
+            seenPairs.add(auditPairKey(rule.id, msgId));
+            // Flush full chunks during the loop so pending rows (and the
+            // window in which a write failure surfaces) stay bounded.
+            if (pendingSkippedRows.length >= AUDIT_SKIPPED_INSERT_CHUNK) {
+              await flushSkippedRows();
+            }
           }
           continue;
         }
@@ -579,10 +745,8 @@ export async function evaluateEmailRulesForUser(db, userId, {
              ON DUPLICATE KEY UPDATE status = VALUES(status), detail = VALUES(detail)`,
             [userId, rule.id, msgId, emailMeta.from.slice(0, 255), emailMeta.subject.slice(0, 255), rule.action_type, auditStatus, detail.slice(0, 490)]
           );
-          await db.execute(
-            `UPDATE ai_email_rules SET matched_count = matched_count + 1, last_evaluated_at = NOW() WHERE id = ? AND user_id = ?`,
-            [rule.id, userId]
-          );
+          seenPairs.add(auditPairKey(rule.id, msgId));
+          matchedCountByRuleId.set(rule.id, (matchedCountByRuleId.get(rule.id) || 0) + 1);
         } catch (actErr) {
           await db.execute(
             `INSERT INTO ai_email_rule_audit_log
@@ -595,6 +759,9 @@ export async function evaluateEmailRulesForUser(db, userId, {
       }
     }
 
+    await flushSkippedRows();
+    await flushMatchedCounts();
+
     await db.execute(
       `UPDATE ai_email_rule_eval_state
        SET last_status = 'completed', last_processed = ?, last_matched = ?, last_error = NULL, updated_at = NOW()
@@ -603,6 +770,10 @@ export async function evaluateEmailRulesForUser(db, userId, {
     );
     return { success: true, processed, matched, applied: appliedActions };
   } catch (err) {
+    // Record work already done before reporting failure: the per-pair
+    // writes this batching replaced would already have persisted.
+    try { await flushSkippedRows(); } catch { /* keep original error */ }
+    try { await flushMatchedCounts(); } catch { /* keep original error */ }
     const errMsg = String(err?.message || 'Rule evaluation failed').slice(0, 490);
     await db.execute(
       `UPDATE ai_email_rule_eval_state
@@ -756,12 +927,18 @@ export async function pollEmailRulesForAllUsers(db, {
   } catch {
     return { usersChecked: 0 };
   }
+  // Batch-load every polled user's AI settings up front (2 queries per
+  // chunk of users instead of 2 per user). A caller-supplied loader keeps
+  // its exact per-user behaviour.
+  const aiSettingsByUser = typeof loadAiSettingsFn === 'function'
+    ? null
+    : await loadUserAiSettingsForRulesBatch(db, (rows || []).map((row) => row.user_id));
   let checked = 0;
   for (const row of rows || []) {
     checked += 1;
     const aiSettings = typeof loadAiSettingsFn === 'function'
       ? await loadAiSettingsFn(db, row.user_id)
-      : await loadUserAiSettingsForRules(db, row.user_id);
+      : (aiSettingsByUser.get(String(row.user_id)) ?? null);
     await evaluateEmailRulesForUser(db, row.user_id, {
       fetchImpl,
       aiSettings,

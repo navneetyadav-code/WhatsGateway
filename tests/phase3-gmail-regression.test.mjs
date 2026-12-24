@@ -58,7 +58,7 @@ test('Flaw 34: email rules retry failed actions, support multi-action, and reque
       if (q.includes('FROM ai_email_rules')) {
         return [[{ id: 9, name: 'Clean GitHub', condition_text: 'github', include_patterns: ['github.com'], exclude_patterns: [], action_type: 'mark_read,archive', action_value: null, is_active: 1 }]];
       }
-      if (q.startsWith('SELECT id FROM ai_email_rule_audit_log')) {
+      if (q.startsWith('SELECT rule_id, gmail_message_id FROM ai_email_rule_audit_log')) {
         seenSql = q;
         return [[]];
       }

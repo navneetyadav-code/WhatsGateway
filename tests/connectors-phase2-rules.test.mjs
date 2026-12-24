@@ -83,9 +83,11 @@ function createRulesMockDb({ toolsConfig = null, connected = true } = {}) {
         r.is_active = active;
         return [{ affectedRows: 1 }];
       }
-      if (q.startsWith('UPDATE ai_email_rules SET matched_count = matched_count + 1')) {
-        const r = state.rules.find(x => x.id === Number(params[0]) && x.user_id === params[1]);
-        if (r) r.matched_count += 1;
+      if (q.startsWith('UPDATE ai_email_rules SET matched_count = matched_count +')) {
+        // Aggregated increment: params are [count, id, userId]
+        const [inc, id, userId] = params;
+        const r = state.rules.find(x => x.id === Number(id) && x.user_id === userId);
+        if (r) r.matched_count += inc;
         return [{ affectedRows: 1 }];
       }
       if (q.startsWith('DELETE FROM ai_email_rules')) {
@@ -95,12 +97,44 @@ function createRulesMockDb({ toolsConfig = null, connected = true } = {}) {
         return [{ affectedRows: 1 }];
       }
 
-      if (q.startsWith('SELECT id FROM ai_email_rule_audit_log')) {
-        return [state.auditLog.filter(a => a.rule_id === params[0] && a.gmail_message_id === params[1])];
+      if (q.includes('FROM ai_email_rule_audit_log') && q.startsWith('SELECT')) {
+        // Batched seen-preload: params are [userId, ...ruleIds, ...msgIds];
+        // 'failed' rows are excluded so failed actions retry.
+        const inSizes = [...q.matchAll(/IN \(([^)]*)\)/g)].map(m => (m[1].match(/\?/g) || []).length);
+        const ruleIds = new Set(params.slice(1, 1 + inSizes[0]).map(String));
+        const msgIds = new Set(params.slice(1 + inSizes[0], 1 + inSizes[0] + inSizes[1]).map(String));
+        return [state.auditLog.filter(a =>
+          a.user_id === params[0] && ruleIds.has(String(a.rule_id)) &&
+          msgIds.has(String(a.gmail_message_id)) && a.status !== 'failed')];
       }
       if (q.startsWith('INSERT INTO ai_email_rule_audit_log')) {
-        const [userId, ruleId, msgId, sender, subject, actionType, status, detail] = params;
-        state.auditLog.push({ user_id: userId, rule_id: ruleId, gmail_message_id: msgId, sender, subject, action_type: actionType, status, detail });
+        // Multi-row capable; unique key is (rule_id, gmail_message_id).
+        // 'skipped' rows carry status/detail as SQL literals (6 params/row)
+        // and ON DUPLICATE KEY UPDATE id = id leaves existing rows untouched;
+        // applied/failed rows carry status/detail as params (8 params/row)
+        // and update status/detail on duplicate.
+        const skippedLiteral = q.includes("'skipped'");
+        const failedLiteral = q.includes("'failed'");
+        // skipped: status+detail literals (6 params/row); failed: status
+        // literal (7 params); applied/drafted/notified: all params (8).
+        const perRow = skippedLiteral ? 6 : failedLiteral ? 7 : 8;
+        for (let i = 0; i + perRow <= params.length; i += perRow) {
+          const rowParams = params.slice(i, i + perRow);
+          const [userId, ruleId, msgId, sender, subject, actionType] = rowParams;
+          const status = skippedLiteral ? 'skipped' : failedLiteral ? 'failed' : rowParams[6];
+          const detail = skippedLiteral ? 'no_match' : failedLiteral ? rowParams[6] : rowParams[7];
+          const existing = state.auditLog.find(a => a.rule_id === ruleId && a.gmail_message_id === msgId);
+          if (existing) {
+            if (!skippedLiteral) { existing.status = status; existing.detail = detail; }
+            continue;
+          }
+          state.auditLog.push({
+            user_id: userId, rule_id: ruleId, gmail_message_id: msgId, sender, subject,
+            action_type: actionType,
+            status,
+            detail,
+          });
+        }
         return [{ insertId: state.auditLog.length }];
       }
 
