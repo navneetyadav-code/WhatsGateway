@@ -90,5 +90,14 @@ onboarding_assert(!preg_match('/value="support"\s+checked\b/', $pageSource), 'Cu
 onboarding_assert(str_contains($pageSource, 'logo-bubble-click.svg'), 'Onboarding must use the locked Bubble Click logo');
 onboarding_assert(str_contains($pageSource, 'aria-current'), 'Stepper must expose aria-current');
 onboarding_assert(str_contains($pageSource, 'aria-pressed'), 'Show/Hide toggle must expose aria-pressed');
+// Sticky footer: .actions sticks, and no ancestor may break it with overflow:hidden.
+onboarding_assert(
+    (bool) preg_match('/\.actions\s*\{[^}]*position:\s*sticky;[^}]*bottom:\s*0;/s', $pageSource),
+    'Onboarding actions footer must be sticky at bottom: 0'
+);
+onboarding_assert(
+    !(bool) preg_match('/\.card\s*\{[^}]*overflow:\s*hidden/s', $pageSource),
+    'Card must not use overflow:hidden (it breaks the sticky footer)'
+);
 
 echo "Onboarding Fixes Suite: all assertions passed.\n";

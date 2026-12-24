@@ -74,7 +74,8 @@ $isPreview = !empty($_GET['preview']) && (int) ($user['onboarding_completed'] ??
         }
         .step-pill[aria-current="step"] .step-num { background: #0f172a; color: #fff; }
         .step-pill.done .step-num { background: #047857; color: #fff; }
-        .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; overflow: hidden; box-shadow: 0 1px 3px rgba(15,23,42,.05); }
+        /* No overflow:hidden here: it breaks position:sticky on .actions. */
+        .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; box-shadow: 0 1px 3px rgba(15,23,42,.05); }
         .panel { padding: 24px; }
         .panel[hidden] { display: none; }
         h1, h2 { font-size: 19px; margin: 0; letter-spacing: -0.01em; }
@@ -115,7 +116,8 @@ $isPreview = !empty($_GET['preview']) && (int) ($user['onboarding_completed'] ??
         .notice { padding: 14px; border-radius: 10px; background: #ecfdf5; border: 1px solid #a7f3d0; color: #064e3b; font-size: 14px; margin-top: 20px; }
         .notice[hidden] { display: none; }
         .actions {
-            position: sticky; bottom: 0; background: #fff; border-top: 1px solid #e2e8f0;
+            position: sticky; bottom: 0; z-index: 10; background: #fff; border-top: 1px solid #e2e8f0;
+            border-radius: 0 0 14px 14px; box-shadow: 0 -6px 16px rgba(15,23,42,.06);
             padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
         }
         .btn {
