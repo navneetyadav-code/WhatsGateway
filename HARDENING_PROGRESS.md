@@ -35,8 +35,8 @@ Branch: `private-deploy` only. `main` = `3301d1d`, untouched.
 - [done+verified] Reconcile 32 audit items vs current code with file:line spot checks — table below; no item already-fixed beyond audit; discrepancies noted
 - [done+verified] Confirm N+1 optimizations intact (code spot-check + suites) — email-rules/auth-state/contact/inbound/groups/priority helpers present; suites pass
 - [done+verified] Create HARDENING_PROGRESS.md tracker in repo root — this file
-- [pending] Commit tracker independently and push private-deploy only — in progress this phase; commit SHA recorded in Phase 0 report
-- [pending] Verify CI for the tracker commit; report exact status/link — pending push
+- [done+verified] Commit tracker independently and push private-deploy only — commit 15059fcd4cdf4f91568c097cb900eec9793d1c64, single file, local=remote clean
+- [done+verified] Verify CI for the tracker commit; report exact status/link — success, run 51666929650 https://github.com/navneetyadav-code/WhatsGateway/actions/runs/51666929650
 
 ## Phase 1 — Backups & restore
 
@@ -198,8 +198,8 @@ Branch: `private-deploy` only. `main` = `3301d1d`, untouched.
 
 ## Required deliverables
 
-- [partial] HARDENING_PROGRESS.md tracker (this file) committed on private-deploy
-- [partial] Phase 0 baseline report (HEAD/CI/test counts/inventory/discrepancies/blockers)
+- [done+verified] HARDENING_PROGRESS.md tracker (this file) committed on private-deploy — 15059fc, CI success run 51666929650
+- [done+verified] Phase 0 baseline report (HEAD/CI/test counts/inventory/discrepancies/blockers) — delivered to coordinator 2026-12-25
 - [pending] Backup schedule + offsite + encryption + pruning evidence
 - [pending] Restore drill evidence (scratch DB, synthetic data)
 - [pending] Security fixes with before/after evidence (headers, GET key, scope, Argon2id, RBAC, rate limits)
