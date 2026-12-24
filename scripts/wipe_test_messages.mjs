@@ -42,8 +42,6 @@ async function wipeTestChatData() {
   const tablesToWipe = [
     'chat_messages',
     'chat_conversations',
-    'chat_escalations',
-    'chat_feedback',
     'inbound_messages',
     'baileys_message_store'
   ];

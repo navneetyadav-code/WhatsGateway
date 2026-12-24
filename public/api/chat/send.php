@@ -79,7 +79,7 @@ $insertMsgStmt = $pdo->prepare(
 $insertMsgStmt->execute([$userId, $convId, $agentName, $messageType, $message, $mediaUrl]);
 $messageId = (int) $pdo->lastInsertId();
 
-// 4. Dispatch immediately via message_queue (priority 10 for interactive live chat)
+// 4. Dispatch immediately via message_queue (priority 10 for interactive chat)
 $payload = [
     'source' => 'live_chat',
     'chat_message_id' => $messageId,

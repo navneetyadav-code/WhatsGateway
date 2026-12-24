@@ -113,7 +113,7 @@ declare(strict_types=1);
                 </span>
             </div>
             <div class="mt-2 flex items-baseline gap-2">
-                <span class="text-lg font-bold text-slate-900"><?= $agentMode === 'personal' ? 'Personal Assistant' : 'Customer Support' ?></span>
+                <span class="text-lg font-bold text-slate-900">Personal Assistant</span>
             </div>
             <div class="mt-2 pt-2 border-t border-slate-100 text-meta text-slate-500 truncate">
                 <span>Active for WhatsApp</span>

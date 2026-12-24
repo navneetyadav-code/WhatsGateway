@@ -13,10 +13,10 @@ declare(strict_types=1);
  *   - Public routes: home, docs, login, register, forgot-password, google-auth, google-contacts, privacy, terms
  *   - Dashboard sections: dashboard (overview), device (Baileys pairing), message (composer),
  *     queue (delivery monitor), api-keys (credentials), contacts (address book),
- *     campaigns (broadcasts), chatbot (auto-reply rules), webhooks (notifications), audit (logs)
+ *     personal-assistant (AI agent), webhooks (notifications), audit (logs)
  *   - POST handlers: credentials, api-key-rotate, api-key-status, api-key-limits, api-key-delete,
  *     message-send, message-retry, message-cancel, contact-create, contact-import,
- *     contact-delete, campaign-create, chatbot-create, chatbot-status, chatbot-delete, webhook, logout
+ *     contact-delete, ai-agent-save, webhook, logout
  */
 
 // PERF-01: Persistent OPcache bytecode caching enabled (opcache_reset removed)
@@ -75,7 +75,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET'
 }
 
 $publicPages = ['login', 'register', 'docs', 'forgot-password', 'google-auth', 'google-contacts', 'privacy', 'privacy-policy', 'terms', 'terms-of-service', 'tos', 'home', 'api', 'send', 'messages', 'api-contacts', 'contacts-api', 'api-contacts-batch', 'contacts-batch', 'api-contacts-delete', 'contacts-delete', 'api-groups', 'groups-api'];
-$dashboardPages = ['dashboard', 'live-chat', 'message', 'groups', 'device', 'api-keys', 'queue', 'contacts', 'feedback', 'webhooks', 'campaigns', 'audit', 'bot-activity', 'chatbot', 'ai-agent', 'knowledge', 'tools', 'connectors', 'app-store', 'presets', 'escalations', 'security', 'ai-credentials', 'ai-keys', 'memory', 'training', 'settings'];
+$dashboardPages = ['dashboard', 'message', 'groups', 'device', 'api-keys', 'queue', 'contacts', 'webhooks', 'audit', 'bot-activity', 'chatbot', 'ai-agent', 'personal-assistant', 'tools', 'connectors', 'app-store', 'presets', 'security', 'ai-credentials', 'ai-keys', 'memory', 'training', 'settings'];
 
 if ($page === 'logout' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
@@ -293,13 +293,8 @@ if ($page === 'message-send' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!$groupId) throw new Exception('Group selection or Group JID required');
             $groupId = normalize_phone($groupId);
             $enqueueForRecipient($groupId, $message);
-        } elseif ($type === 'campaign') {
-            $campaignId = (int) ($_POST['campaign_id'] ?? 0);
-            $contacts = campaign_contacts((int) $user['id'], $campaignId);
-            foreach ($contacts as $contact) {
-                $formattedMsg = apply_contact_template($message, $contact);
-                $enqueueForRecipient($contact['phone'], $formattedMsg);
-            }
+        } else {
+            throw new Exception('Invalid recipient mode');
         }
         
         if ($isAjax) {
@@ -456,154 +451,6 @@ if ($page === 'contact-delete' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect_to('index.php?page=contacts');
 }
 
-if ($page === 'campaign-create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    $user = require_auth();
-    verify_csrf();
-    $name = trim((string) ($_POST['name'] ?? 'Campaign'));
-    $template = trim((string) ($_POST['message_template'] ?? ''));
-
-    if ($template === '') {
-        flash('error', 'Campaign message cannot be empty.');
-        redirect_to('index.php?page=campaigns');
-    }
-
-    $scheduledAt = null;
-    $scheduleInput = trim((string) ($_POST['scheduled_at'] ?? ''));
-    if ($scheduleInput !== '') {
-        $timestamp = strtotime($scheduleInput);
-        if ($timestamp !== false && $timestamp > time()) {
-            $scheduledAt = date('Y-m-d H:i:s', $timestamp);
-        }
-    }
-
-    $attachment = null;
-    if (!empty($_FILES['attachment']) && $_FILES['attachment']['error'] !== UPLOAD_ERR_NO_FILE) {
-        try {
-            $saved = save_uploaded_media($_FILES['attachment']);
-            $attachment = [
-                'path' => $saved['path'],
-                'name' => $saved['name'],
-                'type' => $saved['type'],
-                'mime' => $saved['mime'],
-            ];
-        } catch (Throwable $uploadException) {
-            flash('error', $uploadException->getMessage());
-            redirect_to('index.php?page=campaigns');
-        }
-    }
-
-    $campaignId = create_campaign((int) $user['id'], $name, $template, $scheduledAt, $attachment);
-    if ($scheduledAt) {
-        flash('success', "Campaign #{$campaignId} scheduled for " . date('M j, Y g:i A', strtotime($scheduledAt)) . ".");
-    } else {
-        flash('success', "Campaign #{$campaignId} queued for opted-in contacts.");
-    }
-    redirect_to('index.php?page=campaigns&tab=ledger');
-}
-
-if ($page === 'campaign-pause' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    $user = require_auth();
-    verify_csrf();
-    $campaignId = (int) ($_POST['campaign_id'] ?? 0);
-    if ($campaignId > 0) {
-        pause_campaign((int) $user['id'], $campaignId);
-        flash('success', "Campaign #{$campaignId} has been paused.");
-    }
-    redirect_to('index.php?page=campaigns&tab=ledger');
-}
-
-if ($page === 'campaign-resume' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    $user = require_auth();
-    verify_csrf();
-    $campaignId = (int) ($_POST['campaign_id'] ?? 0);
-    if ($campaignId > 0) {
-        resume_campaign((int) $user['id'], $campaignId);
-        try {
-            worker_request('POST', 'queue/notify', ['user_id' => (int) $user['id']], 1);
-        } catch (\Throwable $e) {}
-        flash('success', "Campaign #{$campaignId} has been resumed.");
-    }
-    redirect_to('index.php?page=campaigns&tab=ledger');
-}
-
-if ($page === 'campaign-cancel' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    $user = require_auth();
-    verify_csrf();
-    $campaignId = (int) ($_POST['campaign_id'] ?? 0);
-    if ($campaignId > 0) {
-        cancel_campaign((int) $user['id'], $campaignId);
-        flash('success', "Campaign #{$campaignId} and all pending dispatches were cancelled.");
-    }
-    redirect_to('index.php?page=campaigns&tab=ledger');
-}
-
-if ($page === 'campaign-resend' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    $user = require_auth();
-    verify_csrf();
-    $campaignId = (int) ($_POST['campaign_id'] ?? 0);
-    if ($campaignId > 0) {
-        $newId = resend_campaign((int) $user['id'], $campaignId);
-        if ($newId) {
-            flash('success', "Campaign duplicated and queued as #{$newId}.");
-        } else {
-            flash('error', "Could not resend campaign #{$campaignId}.");
-        }
-    }
-    redirect_to('index.php?page=campaigns&tab=ledger');
-}
-
-if ($page === 'campaign-test-send' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    $user = require_auth();
-    verify_csrf();
-    $phone = trim((string) ($_POST['test_phone'] ?? ''));
-    $testName = trim((string) ($_POST['test_name'] ?? 'Preview Contact'));
-    $template = trim((string) ($_POST['message_template'] ?? ''));
-
-    if ($phone === '') {
-        flash('error', 'Test recipient phone number is required.');
-        redirect_to('index.php?page=campaigns&tab=test');
-    }
-    if ($template === '') {
-        flash('error', 'Message template cannot be empty.');
-        redirect_to('index.php?page=campaigns&tab=test');
-    }
-
-    $phone = normalize_phone($phone);
-    $formattedMsg = apply_contact_template($template, ['name' => $testName, 'phone' => $phone]);
-
-    $payload = [
-        'source' => 'campaign_test',
-        'type' => 'text',
-    ];
-
-    if (!empty($_FILES['attachment']) && $_FILES['attachment']['error'] !== UPLOAD_ERR_NO_FILE) {
-        try {
-            $saved = save_uploaded_media($_FILES['attachment']);
-            $payload['attachment'] = [
-                'path' => $saved['path'],
-                'name' => $saved['name'],
-                'type' => $saved['type'],
-                'mime' => $saved['mime'],
-            ];
-            $payload['type'] = $saved['type'];
-        } catch (Throwable $uploadException) {
-            flash('error', $uploadException->getMessage());
-            redirect_to('index.php?page=campaigns&tab=test');
-        }
-    }
-
-    try {
-        enqueue_message((int) $user['id'], null, $phone, $formattedMsg, $payload, 10);
-        try {
-            worker_request('POST', 'queue/notify', ['user_id' => (int) $user['id']], 1);
-        } catch (\Throwable $e) {}
-        flash('success', "Test message dispatched to {$phone} with priority queue.");
-    } catch (\Throwable $e) {
-        flash('error', 'Failed to dispatch test message: ' . $e->getMessage());
-    }
-    redirect_to('index.php?page=campaigns&tab=test');
-}
-
 if ($page === 'ai-agent-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
@@ -612,16 +459,8 @@ if ($page === 'ai-agent-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $enabled = isset($_POST['enabled']) ? 1 : 0;
     $autoReplyEnabled = isset($_POST['auto_reply_enabled']) ? 1 : 0;
-    // Customer Support mode is removed. Personal is the only agent mode; a
-    // stale support form submission parks the agent disabled on personal so
-    // it can never start auto-replying (as support or as personal).
-    $submittedAgentMode = trim((string) ($_POST['agent_mode'] ?? ''));
+    // Personal is the only agent mode.
     $agentMode = 'personal';
-    if ($submittedAgentMode === 'support') {
-        $enabled = 0;
-        $autoReplyEnabled = 0;
-    }
-    // Feedback surveys were a support feature; always off now.
     $feedbackEnabled = 0;
     $isAlwaysOn = isset($_POST['is_always_on']) ? 1 : 0;
     $ownerName = trim((string) ($_POST['owner_name'] ?? 'Boss')) ?: 'Boss';
@@ -706,16 +545,12 @@ if ($page === 'ai-agent-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             ->execute([$userId]);
     }
 
-    if ($agentMode === 'personal') {
-        // STRICT ISOLATION: Unpause conversations and auto-resolve any active escalations
-        $pdo->prepare("UPDATE chat_conversations SET status = 'open', bot_paused = 0, escalation_reason = NULL, awaiting_feedback = 0 WHERE user_id = ? AND (status = 'escalated' OR bot_paused = 1)")
-            ->execute([$userId]);
-        $pdo->prepare("UPDATE chat_escalations SET status = 'resolved', resolved_at = NOW(), resolved_by = 'Switched to Personal Mode' WHERE user_id = ? AND status = 'active'")
-            ->execute([$userId]);
-    }
+    // Unpause conversations left paused by the removed legacy mode.
+    $pdo->prepare("UPDATE chat_conversations SET status = 'open', bot_paused = 0, escalation_reason = NULL, awaiting_feedback = 0 WHERE user_id = ? AND (status = 'escalated' OR bot_paused = 1)")
+        ->execute([$userId]);
 
     // Persist tools_config updates (admin_phones, personal_system_prompt, internal prompts, screening_policy, voice_stt)
-    if (isset($_POST['admin_phones']) || isset($_POST['personal_system_prompt']) || isset($_POST['support_internal_prompt']) || isset($_POST['personal_internal_prompt']) || isset($_POST['screening_policy']) || isset($_POST['voice_stt_submitted'])) {
+    if (isset($_POST['admin_phones']) || isset($_POST['personal_system_prompt']) || isset($_POST['personal_internal_prompt']) || isset($_POST['screening_policy']) || isset($_POST['voice_stt_submitted'])) {
         $cfgStmt = $pdo->prepare('SELECT tools_config FROM ai_agent_settings WHERE user_id = ? LIMIT 1');
         $cfgStmt->execute([$userId]);
         $existingCfg = json_decode((string) ($cfgStmt->fetchColumn() ?: '{}'), true) ?: [];
@@ -726,9 +561,6 @@ if ($page === 'ai-agent-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         if (isset($_POST['personal_system_prompt'])) {
             $existingCfg['personal_system_prompt'] = trim((string) $_POST['personal_system_prompt']);
-        }
-        if (isset($_POST['support_internal_prompt'])) {
-            $existingCfg['support_internal_prompt'] = trim((string) $_POST['support_internal_prompt']);
         }
         if (isset($_POST['personal_internal_prompt'])) {
             $existingCfg['personal_internal_prompt'] = trim((string) $_POST['personal_internal_prompt']);
@@ -1359,97 +1191,6 @@ if ($page === 'ai-tools-config-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect_to('index.php?page=tools');
 }
 
-if ($page === 'ai-knowledge-create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    $user = require_auth();
-    verify_csrf();
-    $userId = (int) $user['id'];
-    $pdo = Database::pdo();
-
-    $title = trim((string) ($_POST['title'] ?? ''));
-    $content = trim((string) ($_POST['content'] ?? ''));
-
-    if ($title === '' || $content === '') {
-        flash('error', 'Title and content are required.');
-        redirect_to('index.php?page=knowledge');
-    }
-
-    $stmt = $pdo->prepare('INSERT INTO ai_knowledge_chunks (user_id, title, content, is_active) VALUES (?, ?, ?, 1)');
-    $stmt->execute([$userId, $title, $content]);
-
-    flash('success', 'Knowledge chunk added to RAG database.');
-    redirect_to('index.php?page=knowledge');
-}
-
-if ($page === 'ai-knowledge-delete' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    $user = require_auth();
-    verify_csrf();
-    $userId = (int) $user['id'];
-    $id = (int) ($_POST['id'] ?? 0);
-
-    $stmt = Database::pdo()->prepare('DELETE FROM ai_knowledge_chunks WHERE id = ? AND user_id = ?');
-    $stmt->execute([$id, $userId]);
-
-    flash('success', 'Knowledge chunk deleted.');
-    redirect_to('index.php?page=knowledge');
-}
-
-if ($page === 'ai-knowledge-update' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    $user = require_auth();
-    verify_csrf();
-    $userId = (int) $user['id'];
-    $id = (int) ($_POST['id'] ?? 0);
-    $title = trim((string) ($_POST['title'] ?? ''));
-    $content = trim((string) ($_POST['content'] ?? ''));
-
-    $isAjax = (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest')
-              || str_contains($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json');
-
-    if ($id <= 0 || $title === '' || $content === '') {
-        if ($isAjax) {
-            json_response(['success' => false, 'error' => 'Title and content are required.'], 422);
-        }
-        flash('error', 'Title and content are required.');
-        redirect_to('index.php?page=knowledge');
-    }
-
-    $stmt = Database::pdo()->prepare(
-        'UPDATE ai_knowledge_chunks 
-         SET title = ?, content = ?, embedding = NULL, updated_at = NOW() 
-         WHERE id = ? AND user_id = ?'
-    );
-    $stmt->execute([$title, $content, $id, $userId]);
-
-    if ($isAjax) {
-        json_response([
-            'success' => true,
-            'message' => 'Knowledge document updated successfully.',
-            'chunk' => [
-                'id' => $id,
-                'title' => $title,
-                'content' => $content,
-                'char_count' => mb_strlen($content),
-            ]
-        ]);
-    }
-
-    flash('success', 'Knowledge document updated successfully.');
-    redirect_to('index.php?page=knowledge');
-}
-
-if ($page === 'escalation-resolve' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    $user = require_auth();
-    verify_csrf();
-    $userId = (int) $user['id'];
-    $id = (int) ($_POST['id'] ?? 0);
-    $pdo = Database::pdo();
-
-    $stmt = $pdo->prepare("UPDATE chat_escalations SET status = 'resolved', resolved_at = NOW(), resolved_by = ? WHERE id = ? AND user_id = ?");
-    $stmt->execute([$user['name'] ?? 'Admin', $id, $userId]);
-
-    flash('success', 'Escalation incident marked as resolved.');
-    redirect_to('index.php?page=escalations');
-}
-
 if ($page === 'session-auto-sleep' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
@@ -1623,8 +1364,6 @@ if ($page === 'settings-workspace-mode' && $_SERVER['REQUEST_METHOD'] === 'POST'
     }
     if ($agentMode === 'personal' || $previousAgentMode === 'support') {
         $pdo->prepare("UPDATE chat_conversations SET status = 'open', bot_paused = 0, escalation_reason = NULL, awaiting_feedback = 0 WHERE user_id = ? AND (status = 'escalated' OR bot_paused = 1)")
-            ->execute([$userId]);
-        $pdo->prepare("UPDATE chat_escalations SET status = 'resolved', resolved_at = NOW(), resolved_by = 'Switched to Personal Mode' WHERE user_id = ? AND status = 'active'")
             ->execute([$userId]);
     }
 

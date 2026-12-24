@@ -46,10 +46,10 @@ if ($action === 'reopen') {
     $updateStmt->execute([$convId]);
 
     // Insert bot notice in message history
-    $reopenNotice = 'Chat reopened by support agent.';
+    $reopenNotice = 'Chat reopened by agent.';
     $msgStmt = $pdo->prepare(
         'INSERT INTO chat_messages (user_id, conversation_id, sender_type, sender_name, message_type, body, status)
-         VALUES (?, ?, \'bot\', \'Support System\', \'text\', ?, \'sent\')'
+         VALUES (?, ?, \'bot\', \'System\', \'text\', ?, \'sent\')'
     );
     $msgStmt->execute([$userId, $convId, $reopenNotice]);
 
@@ -67,91 +67,26 @@ if ($action === 'reopen') {
     ]);
 }
 
-// Action: Close Chat
-// Check if user has personal assistant mode enabled or has disabled feedback reviews
-$aiSettingsStmt = $pdo->prepare('SELECT agent_mode, feedback_enabled FROM ai_agent_settings WHERE user_id = ? LIMIT 1');
-$aiSettingsStmt->execute([$userId]);
-$aiSettings = $aiSettingsStmt->fetch();
-
-$isPersonalMode = ($aiSettings['agent_mode'] ?? 'support') === 'personal';
-$feedbackActive = !$isPersonalMode && (int) ($aiSettings['feedback_enabled'] ?? 1) === 1;
-
-if (!$feedbackActive) {
-    // Personal Assistant Mode / Feedback Surveys Closed:
-    // Close cleanly without sending any rating prompt or setting awaiting_feedback = 1
-    $updateStmt = $pdo->prepare(
-        'UPDATE chat_conversations
-         SET status = \'closed\', closed_at = NOW(), awaiting_feedback = 0, bot_paused = 0,
-             last_message = \'Conversation closed.\', last_message_at = NOW()
-         WHERE id = ?'
-    );
-    $updateStmt->execute([$convId]);
-
-    json_response([
-        'ok' => true,
-        'action' => 'close',
-        'status' => 'closed',
-        'awaiting_feedback' => 0,
-        'message' => 'Chat closed successfully (feedback surveys closed in personal assistant mode).',
-        'prompt_message_id' => null,
-        'conversation' => [
-            'id' => $convId,
-            'phone' => $phone,
-            'status' => 'closed',
-            'awaiting_feedback' => 0,
-        ],
-    ]);
-}
-
-// Otherwise (Business Support mode with feedback enabled): Request 5-Star Feedback
-$feedbackPrompt = "Thank you for contacting us! 🙏\n"
-    . "Your support chat has been marked as closed.\n\n"
-    . "⭐ How would you rate your support experience today?\n"
-    . "Please reply with a number from 1 to 5 (⭐ 1 = Poor, ⭐⭐⭐⭐⭐ 5 = Excellent) and any comments you'd like to share!\n\n"
-    . "_(Note: To chat with us again at any time, simply send /start or start)_";
-
-// Update conversation to closed and awaiting feedback
+// Action: Close Chat (no feedback survey; that was a support feature)
 $updateStmt = $pdo->prepare(
     'UPDATE chat_conversations
-     SET status = \'closed\', closed_at = NOW(), awaiting_feedback = 1, bot_paused = 0,
-         last_message = \'Support chat closed. 5-star feedback requested.\', last_message_at = NOW()
+     SET status = \'closed\', closed_at = NOW(), awaiting_feedback = 0, bot_paused = 0,
+         last_message = \'Conversation closed.\', last_message_at = NOW()
      WHERE id = ?'
 );
 $updateStmt->execute([$convId]);
-
-// Insert feedback prompt into chat_messages
-$msgStmt = $pdo->prepare(
-    'INSERT INTO chat_messages (user_id, conversation_id, sender_type, sender_name, message_type, body, status)
-     VALUES (?, ?, \'bot\', \'Support Bot\', \'text\', ?, \'sent\')'
-);
-$msgStmt->execute([$userId, $convId, $feedbackPrompt]);
-$promptMsgId = (int) $pdo->lastInsertId();
-
-// Dispatch feedback prompt message via message_queue to WhatsApp
-$queuePayload = [
-    'source' => 'chat_feedback_request',
-    'chat_message_id' => $promptMsgId,
-    'type' => 'text',
-    'priority' => 10,
-];
-
-try {
-    enqueue_message($userId, null, $phone, $feedbackPrompt, $queuePayload, 10);
-} catch (Throwable $e) {
-    // Log enqueue error if any, but conversation is already marked closed
-}
 
 json_response([
     'ok' => true,
     'action' => 'close',
     'status' => 'closed',
-    'awaiting_feedback' => 1,
-    'message' => 'Chat closed successfully and 5-star feedback request has been sent to the customer.',
-    'prompt_message_id' => $promptMsgId,
+    'awaiting_feedback' => 0,
+    'message' => 'Chat closed successfully.',
+    'prompt_message_id' => null,
     'conversation' => [
         'id' => $convId,
         'phone' => $phone,
         'status' => 'closed',
-        'awaiting_feedback' => 1,
+        'awaiting_feedback' => 0,
     ],
 ]);

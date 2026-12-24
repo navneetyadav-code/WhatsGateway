@@ -13,7 +13,7 @@ const workerClient = readFileSync(new URL('../src/lib/WorkerClient.php', import.
 const healthEndpoint = readFileSync(new URL('../public/api/health.php', import.meta.url), 'utf8');
 
 const requiredTables = [
-  'users', 'api_keys', 'api_request_logs', 'campaigns', 'contacts',
+  'users', 'api_keys', 'api_request_logs', 'contacts',
   'login_attempts', 'message_logs', 'message_queue', 'password_resets',
   'webhooks', 'webhook_deliveries', 'whatsapp_sessions'
 ];
@@ -27,6 +27,11 @@ test('repeatable initial migration creates every current application table witho
   assert.match(migration, /idx_message_queue_worker/);
   assert.match(migration, /idx_message_queue_user_created/);
   assert.match(migration, /idx_message_queue_api_key_created/);
+});
+
+test('health checks no longer require the removed campaigns table', () => {
+  assert.doesNotMatch(healthEndpoint, /'campaigns'/);
+  assert.doesNotMatch(worker, /'campaigns',/);
 });
 
 test('container migration runs before Supervisor can start workers', () => {

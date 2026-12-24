@@ -22,7 +22,6 @@
                                 <select name="recipient_mode" id="recipientMode" data-message-mode-select class="block w-full pl-3 pr-8 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white appearance-none transition-colors shadow-subtle font-medium text-slate-700 cursor-pointer">
                                     <?php $defaultRecipientMode = isset($_GET['group']) ? 'group' : (empty($contactOptions) ? 'number' : 'contact'); ?>
                                     <option value="contact" <?= $defaultRecipientMode === 'contact' ? 'selected' : '' ?>>Saved Contact</option>
-                                    <option value="campaign">Campaign Audience</option>
                                     <option value="number" <?= $defaultRecipientMode === 'number' ? 'selected' : '' ?>>Direct Number</option>
                                     <option value="group" <?= (isset($_GET['group']) ? 'selected' : '') ?>>WhatsApp Group</option>
                                 </select>
@@ -39,21 +38,6 @@
                                             <option value="">Choose a recipient</option>
                                             <?php foreach ($contactOptions as $contact): ?>
                                                 <option value="<?= (int) $contact['id'] ?>"><?= e($contact['name']) ?> &middot; <?= e($contact['phone']) ?></option>
-                                            <?php endforeach; ?>
-                                        </select>
-                                        <div class="absolute inset-y-0 right-0 flex items-center px-2.5 pointer-events-none text-slate-500">
-                                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 9l4-4 4 4m0 6l-4 4-4-4"></path></svg>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <!-- Campaign -->
-                                <div data-message-panel="campaign" hidden>
-                                    <div class="relative">
-                                        <select name="campaign_id" class="block w-full pl-3 pr-8 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white appearance-none transition-colors shadow-subtle text-slate-700 font-medium cursor-pointer">
-                                            <option value="">Choose a campaign</option>
-                                            <?php foreach ($campaigns as $campaign): ?>
-                                                <option value="<?= (int) $campaign['id'] ?>">#<?= (int) $campaign['id'] ?> - <?= e($campaign['name']) ?></option>
                                             <?php endforeach; ?>
                                         </select>
                                         <div class="absolute inset-y-0 right-0 flex items-center px-2.5 pointer-events-none text-slate-500">

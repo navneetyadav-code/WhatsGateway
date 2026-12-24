@@ -233,7 +233,7 @@ $memoryEndpoint = public_url('api/memory.php');
                     <h5 class="text-meta font-bold uppercase tracking-wider text-slate-500 font-mono mb-2">Advanced Delivery</h5>
                     <ul class="space-y-1">
                         <li><a href="#anti-ban" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium">Anti-Ban & Presence</a></li>
-                        <li><a href="#send-message" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium">Campaigns & Grouping</a></li>
+                        <li><a href="#send-message" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium">Grouping & Templates</a></li>
                         <li><a href="#google-contacts" class="doc-link block px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium">Google Contacts Sync</a></li>
                     </ul>
                 </div>
@@ -491,12 +491,6 @@ $memoryEndpoint = public_url('api/memory.php');
                                 <td class="p-3.5 font-mono text-slate-500">boolean</td>
                                 <td class="p-3.5"><span class="px-2 py-0.5 rounded text-meta font-bold bg-slate-100 text-slate-600">Optional</span></td>
                                 <td class="p-3.5">Send audio attachments as a playable voice note (Push-to-Talk waveform) instead of a standard audio file.</td>
-                            </tr>
-                            <tr>
-                                <td class="p-3.5 font-mono font-bold text-slate-900">campaign_id</td>
-                                <td class="p-3.5 font-mono text-slate-500">integer</td>
-                                <td class="p-3.5"><span class="px-2 py-0.5 rounded text-meta font-bold bg-slate-100 text-slate-600">Optional</span></td>
-                                <td class="p-3.5">Attach the message to an existing marketing or notification campaign for aggregated dashboard metrics.</td>
                             </tr>
                         </tbody>
                     </table>

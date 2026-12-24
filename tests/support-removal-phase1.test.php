@@ -32,7 +32,6 @@ $phase1Files = [
     'src/lib/Auth.php',
     'src/data/dashboard/settings.data.php',
     'src/data/dashboard/memory.data.php',
-    'src/data/dashboard/feedback.data.php',
     'public/api/credentials/save-ai-key.php',
     'src/pages/onboarding.php',
 ];
@@ -74,8 +73,12 @@ foreach (['ai-agent-save' => $aiAgentSave, 'settings-workspace-mode' => $workspa
 }
 phase1_assert(str_contains($workspaceModeSave, "?? 'api_only'"), 'workspace-mode handler defaults missing input to api_only');
 phase1_assert(
-    str_contains($aiAgentSave, "\$submittedAgentMode === 'support'"),
-    'ai-agent-save explicitly parks a stale support submission'
+    !str_contains($aiAgentSave, 'support'),
+    'ai-agent-save has no support form handling (Phase 3)'
+);
+phase1_assert(
+    str_contains($aiAgentSave, "\$agentMode = 'personal'"),
+    'ai-agent-save always saves the personal agent mode'
 );
 
 // save-ai-key must never auto-enable auto-replies.

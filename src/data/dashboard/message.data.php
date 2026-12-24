@@ -7,9 +7,6 @@ $contactOptionsStmt = $pdo->prepare('SELECT * FROM contacts WHERE user_id = ? OR
 $contactOptionsStmt->execute([$user['id']]);
 $contactOptions = $contactOptionsStmt->fetchAll();
 
-$optedInCount = count(opted_in_contacts((int) $user['id']));
-$campaigns = recent_campaigns((int) $user['id']);
-
 $groupsStmt = $pdo->prepare('SELECT * FROM whatsapp_groups WHERE user_id = ? ORDER BY subject ASC');
 $groupsStmt->execute([$user['id']]);
 $groups = $groupsStmt->fetchAll();

@@ -423,7 +423,7 @@ declare(strict_types=1);
 
                 <div class="rounded-lg bg-slate-50 border border-slate-200/80 p-3 text-meta text-slate-600 space-y-1">
                     <p><strong>Inbound &amp; Chatbot:</strong> Live inbound message listening and chatbot auto-responses are paused while the socket is asleep.</p>
-                    <p><strong>Operational Independence:</strong> Auto-sleep manages idle socket power separately from business hours and campaign scheduling, and is not an anti-ban guarantee.</p>
+                    <p><strong>Operational Independence:</strong> Auto-sleep manages idle socket power separately from business hours and message scheduling, and is not an anti-ban guarantee.</p>
                 </div>
 
                 <div class="pt-2 flex justify-end border-t border-slate-100">

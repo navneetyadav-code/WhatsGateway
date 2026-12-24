@@ -18,12 +18,12 @@ $aiSettings = $aiStmt->fetch() ?: [
     'custom_model' => 'gpt-4o',
     'custom_endpoint' => 'https://api.openai.com/v1',
     'openrouter_model' => 'meta-llama/llama-3.3-70b-instruct:free',
-    'system_prompt' => "You are a friendly, helpful, and professional customer support assistant for our business on WhatsApp. Provide clear, accurate answers grounded in our official company knowledge base. When asked about something not in the knowledge base, politely explain that you don't have that information and offer to connect them to our support team.",
+    'system_prompt' => '',
     'temperature' => '0.40',
     'max_tokens' => 500,
     'auto_reply_enabled' => 1,
-    'agent_mode' => 'support',
-    'feedback_enabled' => 1,
+    'agent_mode' => 'personal',
+    'feedback_enabled' => 0,
     'is_always_on' => 1,
     'owner_name' => 'Boss',
     'frustration_threshold' => '0.65',
@@ -55,11 +55,7 @@ $devicePhone = $waSession['phone'] ?? null;
 
 // 2. Counts for Quick Status Reference
 try {
-    $kStmt = $pdo->prepare('SELECT COUNT(*) FROM ai_knowledge_chunks WHERE user_id = ?');
-    $kStmt->execute([$userId]);
-    $knowledgeCount = (int) $kStmt->fetchColumn();
-
-    $tStmt = $pdo->prepare("SELECT COUNT(*) FROM ai_custom_tools WHERE user_id = ? AND agent_mode = 'support' AND is_active = 1");
+    $tStmt = $pdo->prepare("SELECT COUNT(*) FROM ai_custom_tools WHERE user_id = ? AND agent_mode = 'personal' AND is_active = 1");
     $tStmt->execute([$userId]);
     $toolsCount = (int) $tStmt->fetchColumn();
 
@@ -81,7 +77,6 @@ try {
     $exStmt->execute([$userId]);
     $trainingExamples = $exStmt->fetchAll();
 } catch (\Throwable $e) {
-    $knowledgeCount = 0;
     $toolsCount = 0;
     $userMemories = [];
     $trainingExamples = [];

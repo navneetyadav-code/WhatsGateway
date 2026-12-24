@@ -3,7 +3,7 @@ import { rm } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 
 /**
- * Safely cleans up ephemeral temp media attachments once no active campaign or
+ * Safely cleans up ephemeral temp media attachments once no
  * queued/processing message still references them.
  */
 export async function safelyCleanupAttachment({ db, logger }, message, payload) {
@@ -20,18 +20,7 @@ export async function safelyCleanupAttachment({ db, logger }, message, payload) 
 
     const filename = basename(attachmentPath);
 
-    // 1. If part of an active campaign, retain media until campaign finishes or cancels
-    if (payload?.campaign_id) {
-      const [campRows] = await db.execute(
-        `SELECT status FROM campaigns WHERE id = ? LIMIT 1`,
-        [payload.campaign_id]
-      );
-      if (campRows[0] && ['queued', 'processing', 'running'].includes(campRows[0].status)) {
-        return;
-      }
-    }
-
-    // 2. Check if any other queued or processing messages still reference this attachment
+    // 1. Check if any other queued or processing messages still reference this attachment
     const [activeRows] = await db.execute(
       `SELECT id FROM message_queue
        WHERE id != ?
@@ -44,7 +33,7 @@ export async function safelyCleanupAttachment({ db, logger }, message, payload) 
       return;
     }
 
-    // 3. Decrement or check media_assets record reference count
+    // 2. Decrement or check media_assets record reference count
     try {
       const [assetRows] = await db.execute(
         `SELECT id, reference_count FROM media_assets

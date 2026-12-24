@@ -855,7 +855,7 @@ function seo_meta(?string $page): array {
             break;
         case 'login':
             $defaults['title'] = 'Login | WhatsGateway';
-            $defaults['description'] = 'Sign in to your self-hosted WhatsApp API Dashboard to manage messaging campaigns, webhooks, and API keys.';
+            $defaults['description'] = 'Sign in to your self-hosted WhatsApp API Dashboard to manage messages, webhooks, and API keys.';
             break;
         case 'register':
             $defaults['title'] = 'Create Free Account | WhatsGateway';
@@ -891,17 +891,17 @@ function seo_meta(?string $page): array {
     // Dashboard sections get their own tab title instead of the marketing
     // one, and stay out of search indexes (they require sign-in).
     $dashboardTitles = [
-        'live-chat' => 'Live Chat', 'device' => 'Connect WhatsApp',
+        'device' => 'Connect WhatsApp',
         'contacts' => 'Contacts', 'groups' => 'WhatsApp Groups',
-        'campaigns' => 'Campaigns', 'webhooks' => 'Webhooks',
+        'webhooks' => 'Webhooks',
         'audit' => 'API Requests', 'bot-activity' => 'Bot Activity',
         'chatbot' => 'AI Assistant', 'ai-agent' => 'AI Assistant',
-        'support-bot' => 'Customer Support', 'personal-assistant' => 'Personal Assistant',
-        'knowledge' => 'Knowledge Base', 'tools' => 'Custom Tools',
+        'personal-assistant' => 'Personal Assistant',
+        'tools' => 'Custom Tools',
         'app-store' => 'Tools Store', 'presets' => 'Tools Store',
-        'escalations' => 'Escalations', 'ai-credentials' => 'AI & Email',
+        'ai-credentials' => 'AI & Email',
         'ai-keys' => 'AI & Email', 'memory' => 'Memory & Training',
-        'training' => 'Memory & Training', 'feedback' => 'Customer Feedback',
+        'training' => 'Memory & Training',
         'onboarding' => 'Setup',
     ];
     if (isset($dashboardTitles[$page])) {

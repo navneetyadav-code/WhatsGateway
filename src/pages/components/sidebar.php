@@ -10,7 +10,6 @@ $agentMode = $ctx['agentMode'];
 $workspaceMode = $ctx['workspaceMode'];
 $isPersonalMode = $ctx['isPersonalMode'];
 $isApiOnly = $ctx['isApiOnly'];
-$isSupportMode = $ctx['isSupportMode'];
 $initials = $initials ?? $ctx['initials'];
 
 $isActive = static function (array $pages) use ($currentPage): bool {
@@ -125,7 +124,7 @@ if ($isPersonalMode) {
                 [
                     'label' => 'Assistant',
                     'page' => 'personal-assistant',
-                    'pages' => ['chatbot', 'ai-agent', 'support-bot', 'personal-assistant'],
+                    'pages' => ['chatbot', 'ai-agent', 'personal-assistant'],
                     'icon' => 'bot',
                 ],
                 [
@@ -162,89 +161,6 @@ if ($isPersonalMode) {
         ],
         'administration' => $adminCategory,
     ];
-} elseif ($isSupportMode) {
-    $navigation = [
-        'workspace' => [
-            'title' => 'Workspace',
-            'type' => 'direct',
-            'items' => $workspaceDirectItems,
-        ],
-        'whatsapp' => $whatsappCategory,
-        'customer_support' => [
-            'title' => 'Customer Support',
-            'type' => 'group',
-            'icon' => 'headset',
-            'items' => [
-                [
-                    'label' => 'Live Chat',
-                    'page' => 'live-chat',
-                    'pages' => ['live-chat'],
-                    'icon' => 'chat',
-                ],
-                [
-                    'label' => 'Customer Support',
-                    'page' => 'support-bot',
-                    'pages' => ['chatbot', 'ai-agent', 'support-bot'],
-                    'icon' => 'bot',
-                ],
-                [
-                    'label' => 'Knowledge Base',
-                    'page' => 'knowledge',
-                    'pages' => ['knowledge'],
-                    'icon' => 'book',
-                ],
-                [
-                    'label' => 'Escalations',
-                    'page' => 'escalations',
-                    'pages' => ['escalations'],
-                    'icon' => 'alert',
-                ],
-                [
-                    'label' => 'Customer Feedback',
-                    'page' => 'feedback',
-                    'pages' => ['feedback'],
-                    'icon' => 'star',
-                ],
-                [
-                    'label' => 'AI & Email',
-                    'page' => 'ai-credentials',
-                    'pages' => ['ai-credentials', 'ai-keys'],
-                    'icon' => 'plug',
-                ],
-                [
-                    'label' => 'Connectors',
-                    'page' => 'connectors',
-                    'pages' => ['connectors'],
-                    'icon' => 'plug',
-                ],
-                [
-                    'label' => 'Custom Tools',
-                    'page' => 'tools',
-                    'pages' => ['tools'],
-                    'icon' => 'tools',
-                ],
-                [
-                    'label' => 'Tools Store',
-                    'page' => 'app-store',
-                    'pages' => ['app-store', 'presets'],
-                    'icon' => 'store',
-                ],
-                [
-                    'label' => 'Memory & Training',
-                    'page' => 'memory',
-                    'pages' => ['memory', 'training'],
-                    'icon' => 'memory',
-                ],
-                [
-                    'label' => 'Campaigns',
-                    'page' => 'campaigns',
-                    'pages' => ['campaigns'],
-                    'icon' => 'megaphone',
-                ],
-            ],
-        ],
-        'administration' => $adminCategory,
-    ];
 } else {
     // API & Webhooks Only
     $navigation = [
@@ -262,12 +178,7 @@ foreach ($navigation as $key => &$category) {
     $category['items'] = array_values(
         array_filter(
             $category['items'],
-            static function (array $item) use ($isPersonalMode): bool {
-                if (($item['mode'] ?? null) === 'support' && $isPersonalMode) {
-                    return false;
-                }
-                return true;
-            }
+            static fn (array $item): bool => true
         )
     );
 
@@ -321,58 +232,6 @@ $iconPaths = [
          <circle cx="9" cy="7" r="4"/>
          <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
          <path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
-
-    'chat' =>
-        '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
-
-    'headset' =>
-        '<path d="M3 18v-6a9 9 0 0 1 18 0v6"/>
-         <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>',
-
-    'megaphone' =>
-        '<path d="m3 11 18-5v12L3 14v-3z"/>
-         <path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
-
-    'queue' =>
-        '<path d="M4 6h16M4 12h16M4 18h16"/>',
-
-    'star' =>
-        '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
-
-    'alert' =>
-        '<circle cx="12" cy="12" r="10"/>
-         <line x1="12" y1="8" x2="12" y2="12"/>
-         <line x1="12" y1="16" x2="12.01" y2="16"/>',
-
-    'ai' =>
-        '<rect x="3" y="7" width="18" height="13" rx="2"/>
-         <path d="M8 7V4h8v3M12 11v5m-2.5-2.5h5"/>
-         <path d="M7 20v2m10-2v2"/>',
-
-    'bot' =>
-        '<rect x="4" y="7" width="16" height="13" rx="3"/>
-         <path d="M12 3v4m-4 6h.01M16 13h.01M9 17h6"/>
-         <path d="M2 12h2m16 0h2"/>',
-
-    'plug' =>
-        '<path d="M12 22v-5"/>
-         <path d="M9 8V2m6 6V2"/>
-         <path d="M5 8h14v4a7 7 0 0 1-14 0z"/>',
-
-    'memory' =>
-        '<path d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 1 1 7.072 0l-.548.547A3.374 3.374 0 0 0 14 18.469V19a2 2 0 1 1-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"/>',
-
-    'book' =>
-        '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
-         <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
-
-    'workflow' =>
-        '<rect x="3" y="3" width="7" height="7" rx="1"/>
-         <rect x="14" y="14" width="7" height="7" rx="1"/>
-         <path d="M6.5 10v4a2 2 0 0 0 2 2H14m0-3 3.5 3-3.5 3"/>',
-
-    'tools' =>
-        '<path d="M14.7 6.3a4 4 0 0 0-5.6 5.6l-6.5 6.5a2 2 0 0 0 2.8 2.8l6.5-6.5a4 4 0 0 0 5.6-5.6l-3 3-3-3z"/>',
 
     'store' =>
         '<path d="M3 9h18l-1.5-6h-15z"/>
@@ -585,7 +444,7 @@ $renderItem = static function (array $item, string $type = 'normal') use ($isAct
                     <?= e($userForSidebar['name'] ?? 'Admin') ?>
                 </p>
                 <p class="text-meta text-slate-500 truncate font-mono mt-0.5">
-                    <?= $isApiOnly ? 'REST API & Webhooks' : ($isPersonalMode ? 'Personal Assistant' : 'Customer Support') ?>
+                    <?= $isApiOnly ? 'REST API & Webhooks' : 'Personal Assistant' ?>
                 </p>
             </div>
             <form method="post" action="<?= e(base_url('index.php?page=logout')) ?>" title="Sign out" class="sidebar-user-logout shrink-0">

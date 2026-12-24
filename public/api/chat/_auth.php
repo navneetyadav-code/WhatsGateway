@@ -5,7 +5,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__, 3) . '/src/bootstrap.php';
 
 /**
- * Resolves the authenticated user for Live Chat API endpoints.
+ * Resolves the authenticated user for chat history API endpoints.
  * Supports both web dashboard session authentication and API key headers.
  */
 function get_chat_authenticated_user(): array

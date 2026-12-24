@@ -11,7 +11,6 @@ $pdo = Database::pdo();
 $input = json_decode(file_get_contents('php://input'), true) ?? [];
 $rawText = trim((string) ($input['raw_text'] ?? ''));
 $tone = trim((string) ($input['tone'] ?? 'professional_warm'));
-$agentMode = trim((string) ($input['agent_mode'] ?? ''));
 $ownerName = trim((string) ($input['owner_name'] ?? ''));
 
 if ($rawText === '') {
@@ -26,9 +25,6 @@ $stmt = $pdo->prepare('SELECT * FROM ai_agent_settings WHERE user_id = ? LIMIT 1
 $stmt->execute([$userId]);
 $settings = $stmt->fetch() ?: [];
 
-if ($agentMode === '') {
-    $agentMode = (string) ($settings['agent_mode'] ?? 'support');
-}
 if ($ownerName === '') {
     $ownerName = trim((string) ($settings['owner_name'] ?? ''));
 }
@@ -58,9 +54,8 @@ $toneInstructions = match ($tone) {
 $targetOwner = ($ownerName !== '') ? $ownerName : 'the owner';
 $addressDirective = ($ownerName !== '') ? "Address the owner directly as \"{$ownerName}\"." : "Address the owner respectfully.";
 
-// 5. Build Meta-Prompt based on Operating Mode
-if ($agentMode === 'personal') {
-    $metaPrompt = <<<PROMPT
+// 5. Build Meta-Prompt for the Personal Assistant
+$metaPrompt = <<<PROMPT
 You are a professional prompt writer. Convert the user's raw notes into a clean, concise System Prompt for their WhatsApp Personal Assistant.
 
 [USER NOTES]
@@ -85,30 +80,6 @@ STRICT CONSTRAINTS:
 - DO NOT include meta-commentary, prompt engineering rules, or warnings (NEVER write phrases like "No Hard-Coded Names", "Anti-hallucination", "Scope enforcement", or warnings to the user).
 - Output ONLY the final system prompt text. No markdown code blocks (no ```).
 PROMPT;
-} else {
-    $metaPrompt = <<<PROMPT
-You are a professional prompt writer. Convert the business owner's raw notes into a clean, concise System Prompt for their WhatsApp Customer Support Assistant.
-
-[USER NOTES]
-{$rawText}
-
-[TONE]
-{$toneInstructions}
-
-[TASK]
-Write a high quality system prompt for the support bot based strictly on the user notes above.
-
-Structure the prompt cleanly:
-1. Persona statement: State the assistant is the customer support assistant for the business.
-2. Responsibilities: Structure ONLY the facts, policies, and instructions from [USER NOTES] into clear bullet points. If information is not covered in the notes, instruct the bot to politely offer human support.
-3. Communication & Formatting: Apply the requested tone and standard WhatsApp formatting (*bold* for emphasis, clean single-line bullets).
-
-STRICT CONSTRAINTS:
-- DO NOT invent or assume products, prices, warranties, or services not found in [USER NOTES].
-- DO NOT include meta-commentary, prompt engineering rules, or warnings (NEVER write phrases like "No Hard-Coded Names", "Zero hallucination", or prompt disclaimers).
-- Output ONLY the final system prompt text. No markdown code blocks (no ```).
-PROMPT;
-}
 
 // 6. Determine Provider Order based on User Priority
 $providerOrder = AiProviderClient::providerOrder((string) ($settings['provider_priority'] ?? 'gemini'));

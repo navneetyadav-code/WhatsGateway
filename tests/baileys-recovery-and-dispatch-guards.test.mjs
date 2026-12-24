@@ -113,7 +113,7 @@ test('Phase 3 & 4: Baileys message store, bounded memory cache, and recipient lo
   assert.equal(rErr.exists, true);
 });
 
-test('Phase 2.2: Dispatch boundary aborts cancelled jobs and paused/cancelled campaigns', async () => {
+test('Phase 2.2: Dispatch boundary aborts cancelled jobs; legacy campaign payloads get no campaign lookup', async () => {
   let sendCalled = false;
   let mode = 'cancelled_msg';
   const updates = [];
@@ -123,9 +123,6 @@ test('Phase 2.2: Dispatch boundary aborts cancelled jobs and paused/cancelled ca
       if (sql.includes('SELECT sleeping')) return [[{ sleeping: 0, auto_sleep_enabled: 0 }]];
       if (sql.includes('SELECT status FROM message_queue')) {
         return [[{ status: mode === 'cancelled_msg' ? 'cancelled' : 'processing' }]];
-      }
-      if (sql.includes('SELECT status FROM campaigns')) {
-        return [[{ status: mode === 'cancelled_camp' ? 'cancelled' : 'paused' }]];
       }
       return [{ affectedRows: 1 }];
     }
@@ -156,15 +153,11 @@ test('Phase 2.2: Dispatch boundary aborts cancelled jobs and paused/cancelled ca
   await queue.sendQueuedMessage({ id: 1, user_id: 1, recipient: '15550001111', body: 'x', payload: '{}' });
   assert.equal(sendCalled, false);
 
-  mode = 'cancelled_camp';
+  // A legacy payload still carrying campaign_id must not trigger any
+  // campaigns-table lookup (the table is dropped in Phase 4).
+  mode = 'legacy_campaign_payload';
   await queue.sendQueuedMessage({ id: 2, user_id: 1, recipient: '15550001111', body: 'x', payload: JSON.stringify({ campaign_id: 9 }) });
-  assert.equal(sendCalled, false);
-  assert.ok(updates.some((u) => u.sql.includes('SET status = "cancelled"')));
-
-  mode = 'paused_camp';
-  await queue.sendQueuedMessage({ id: 3, user_id: 1, recipient: '15550001111', body: 'x', payload: JSON.stringify({ campaign_id: 9 }) });
-  assert.equal(sendCalled, false);
-  assert.ok(updates.some((u) => u.sql.includes('SET status = "queued"')));
+  assert.ok(!updates.some((u) => u.sql.includes('campaigns')), 'dispatch must not query the campaigns table');
 });
 
 test('Phase 3.1 & 3.2: Baileys helpers expose bounded msgRetryCounterCache for retry deduplication', () => {

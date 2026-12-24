@@ -7,9 +7,9 @@ declare(strict_types=1);
  *
  * Validates remediation of:
  * - DB-01: Priority Queue Composite Indexing (idx_queue_priority_tenant)
- * - DB-02: Campaign Physical Column & Indexing (campaign_id)
+ * - DB-02: campaign_id column retained until Phase 4 table drop
  * - DB-03: Media Direct Column Lookups & Indexes on media_assets
- * - DB-04: Multi-Row Chunked Batch Inserts for Campaigns
+ * - DB-04: Campaign batch-insert code removed (Phase 3)
  * - DB-05: Bounded API Rate-Limiting Aggregations
  * - DB-06: Rolling Automated Retention Purge (DatabaseMaintenance::purgeExpiredRecords)
  */
@@ -88,16 +88,11 @@ run_test('DB-02: message_queue has physical campaign_id column and dedicated ind
     assert_true(!empty($idx2), 'message_queue must have idx_message_queue_user_campaign');
 });
 
-run_test('DB-02: campaign_contacts and sync_campaign_statuses use indexed campaign_id column', function() {
+run_test('DB-02: campaign query helpers are removed from MessageQueue', function() {
     $mqSource = file_get_contents(__DIR__ . '/../src/lib/MessageQueue.php');
-    assert_true(
-        str_contains($mqSource, 'message_queue.campaign_id = ?'),
-        'campaign_contacts must query message_queue.campaign_id'
-    );
-    assert_true(
-        str_contains($mqSource, 'message_queue.campaign_id = campaigns.id'),
-        'sync_campaign_statuses must join on message_queue.campaign_id'
-    );
+    assert_true(!str_contains($mqSource, 'function campaign_contacts('), 'campaign_contacts must be deleted');
+    assert_true(!str_contains($mqSource, 'function sync_campaign_statuses('), 'sync_campaign_statuses must be deleted');
+    assert_true(!str_contains($mqSource, 'campaigns'), 'MessageQueue must not reference campaigns');
 });
 
 // -----------------------------------------------------------------------------
@@ -124,41 +119,12 @@ run_test('DB-03: public/media.php queries media_assets first before falling back
 });
 
 // -----------------------------------------------------------------------------
-// DB-04: Multi-Row Chunked Batch Inserts for Campaigns
+// DB-04: Campaign Creation Removed (Phase 3)
 // -----------------------------------------------------------------------------
-run_test('DB-04: create_campaign_for_contacts executes multi-row batch inserts with campaign_id', function() use ($pdo) {
-    // Setup test user
-    $userStmt = $pdo->query("SELECT id FROM users LIMIT 1");
-    $testUserId = (int) $userStmt->fetchColumn();
-    if (!$testUserId) {
-        $pdo->exec("INSERT INTO users (name, email, phone, password_hash) VALUES ('Test', 'test_db4@example.com', '15551234567', 'hash')");
-        $testUserId = (int) $pdo->lastInsertId();
-    }
-
-    $contacts = [
-        ['id' => 101, 'name' => 'Alice', 'phone' => '15550000001'],
-        ['id' => 102, 'name' => 'Bob', 'phone' => '15550000002'],
-        ['id' => 103, 'name' => 'Charlie', 'phone' => '15550000003'],
-    ];
-
-    $campaignId = create_campaign_for_contacts($testUserId, 'Batch Insert Test Campaign', 'Hello {name}!', $contacts);
-    assert_true($campaignId > 0, 'Campaign must be created');
-
-    // Verify messages inserted with physical campaign_id populated
-    $checkStmt = $pdo->prepare("SELECT id, campaign_id, recipient, body, status, priority FROM message_queue WHERE campaign_id = ?");
-    $checkStmt->execute([$campaignId]);
-    $queuedMsgs = $checkStmt->fetchAll();
-
-    assert_equals(3, count($queuedMsgs), 'Batch insert must create 3 messages');
-    foreach ($queuedMsgs as $msg) {
-        assert_equals($campaignId, (int) $msg['campaign_id'], 'campaign_id column must match campaign');
-        assert_equals(1, (int) $msg['priority'], 'Campaign messages must have priority = 1');
-        assert_equals('queued', $msg['status'], 'Message status must be queued');
-    }
-
-    // Clean up test campaign messages
-    $pdo->prepare("DELETE FROM message_queue WHERE campaign_id = ?")->execute([$campaignId]);
-    $pdo->prepare("DELETE FROM campaigns WHERE id = ?")->execute([$campaignId]);
+run_test('DB-04: campaign creation functions are deleted, queue enqueue remains', function() {
+    $mqSource = file_get_contents(__DIR__ . '/../src/lib/MessageQueue.php');
+    assert_true(!str_contains($mqSource, 'function create_campaign'), 'create_campaign* must be deleted');
+    assert_true(str_contains($mqSource, 'function enqueue_message('), 'enqueue_message must remain');
 });
 
 // -----------------------------------------------------------------------------

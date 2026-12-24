@@ -55,7 +55,7 @@ test('Phase 2 Problem A & B: queue claiming is atomic with FOR UPDATE SKIP LOCKE
   // Verify PHP layers populate priority properly
   assert.match(messageQueuePhp, /int \$priority = 5/, 'enqueue_message has priority parameter with default 5');
   assert.match(messageQueuePhp, /priority\)\s+VALUES \(\?, \?, \?, \?, \?, \?, \?, \?\)/, 'enqueue_message writes priority column');
-  assert.match(messageQueuePhp, /priority,\s*available_at\)\s+VALUES '/, 'campaign enqueue writes priority and available_at');
+  assert.doesNotMatch(messageQueuePhp, /campaign/, 'MessageQueue.php has no campaign code');
   assert.match(sendApiPhp, /\$priority = 5/, 'send.php default priority is 5');
   assert.match(sendApiPhp, /\$priority = 10/, 'send.php assigns priority 10 to high/urgent');
   assert.match(sendApiPhp, /\$priority = 1;/, 'send.php assigns priority 1 to low/bulk');
@@ -90,7 +90,7 @@ test('Phase 2 Problem C: disconnected sessions do not block worker (scheduled ex
   assert.ok(updates[0].params[3] >= 10 && updates[0].params[3] <= 14);
 });
 
-test('Phase 2 Problem D: shared media is retained while campaign or media_assets references remain', async () => {
+test('Phase 2 Problem D: shared media is retained while queued messages or media_assets reference it', async () => {
   const tmpFile = join(tmpdir(), `wg-shared-${Date.now()}.png`);
   writeFileSync(tmpFile, 'png-bytes');
   try {
@@ -98,17 +98,18 @@ test('Phase 2 Problem D: shared media is retained while campaign or media_assets
     const db = {
       async execute(sql, params) {
         queries.push({ sql: sql.replace(/\s+/g, ' ').trim(), params });
-        if (sql.includes('SELECT status FROM campaigns')) return [[{ status: 'running' }]];
+        if (sql.includes('FROM message_queue')) return [[{ id: 99 }]];
         return [{ affectedRows: 1 }];
       }
     };
     await safelyCleanupAttachment(
       { db, logger: { warn() {} } },
       { id: 1, user_id: 1 },
-      { campaign_id: 3, attachment: { is_temp: true, path: tmpFile } }
+      { attachment: { is_temp: true, path: tmpFile } }
     );
-    assert.ok(queries.some((q) => q.sql.includes('campaigns WHERE id = ?')));
-    assert.equal(existsSync(tmpFile), true, 'Temp media must be retained while campaign is running');
+    assert.ok(queries.some((q) => q.sql.includes('FROM message_queue')));
+    assert.ok(!queries.some((q) => q.sql.includes('campaigns')), 'cleanup must not query campaigns');
+    assert.equal(existsSync(tmpFile), true, 'Temp media must be retained while another queued message references it');
   } finally {
     try { unlinkSync(tmpFile); } catch {}
   }

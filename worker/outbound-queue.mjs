@@ -247,22 +247,6 @@ export function createOutboundQueue(deps) {
       return;
     }
 
-    if (payload?.campaign_id) {
-      const [campRows] = await db.execute('SELECT status FROM campaigns WHERE id = ? LIMIT 1', [payload.campaign_id]);
-      if (campRows && campRows[0]) {
-        if (campRows[0].status === 'cancelled') {
-          logger.info({ messageId: message.id, campaignId: payload.campaign_id }, 'Campaign was cancelled; aborting message send.');
-          await db.execute('UPDATE message_queue SET status = "cancelled", error_message = "Campaign was cancelled" WHERE id = ? AND status = "processing" AND locked_by = ?', [message.id, message.locked_by || workerId]);
-          return;
-        }
-        if (campRows[0].status === 'paused') {
-          logger.info({ messageId: message.id, campaignId: payload.campaign_id }, 'Campaign is paused; deferring message send.');
-          await db.execute('UPDATE message_queue SET status = "queued", attempts = GREATEST(attempts - 1, 0), locked_at = NULL, locked_by = NULL, available_at = DATE_ADD(NOW(), INTERVAL 30 SECOND) WHERE id = ? AND status = "processing" AND locked_by = ?', [message.id, message.locked_by || workerId]);
-          return;
-        }
-      }
-    }
-
     const targetRecipient = await resolveJidToPhone(message.user_id, message.recipient, session);
     const recipient = normalizeRecipient(targetRecipient || message.recipient);
     if (!recipient.jid) {
@@ -373,17 +357,6 @@ export function createOutboundQueue(deps) {
     if (currentQueueStatus[0] && currentQueueStatus[0].status === 'cancelled') {
       logger.info({ messageId: message.id }, 'Message was cancelled during pacing/humanize delay; aborting send.');
       return;
-    }
-    if (payload?.campaign_id) {
-      const [campNow] = await db.execute('SELECT status FROM campaigns WHERE id = ? LIMIT 1', [payload.campaign_id]);
-      if (campNow?.[0]?.status === 'cancelled') {
-        await db.execute('UPDATE message_queue SET status = "cancelled", error_message = "Campaign was cancelled" WHERE id = ? AND status = "processing" AND locked_by = ?', [message.id, message.locked_by || workerId]);
-        return;
-      }
-      if (campNow?.[0]?.status === 'paused') {
-        await db.execute('UPDATE message_queue SET status = "queued", attempts = GREATEST(attempts - 1, 0), locked_at = NULL, locked_by = NULL, available_at = DATE_ADD(NOW(), INTERVAL 30 SECOND) WHERE id = ? AND status = "processing" AND locked_by = ?', [message.id, message.locked_by || workerId]);
-        return;
-      }
     }
     if (currentQueueStatus[0] && ['sent', 'delivered', 'read'].includes(currentQueueStatus[0].status)) {
       logger.info({ messageId: message.id, status: currentQueueStatus[0].status }, 'Message already confirmed via async receipt reconciliation; skipping redundant resend.');

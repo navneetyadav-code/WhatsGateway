@@ -148,9 +148,6 @@ if ($attachment !== null) {
 if (!empty($data['humanize']) || !empty($user['allow_humanize'])) {
     $payload['humanize'] = true;
 }
-if (!empty($data['campaign_id'])) {
-    $payload['campaign_id'] = (int) $data['campaign_id'];
-}
 
 try {
     $idempotencyKey = normalize_idempotency_key($_SERVER['HTTP_IDEMPOTENCY_KEY'] ?? ($data['idempotency_key'] ?? null));

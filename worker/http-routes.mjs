@@ -11,7 +11,7 @@ import {
 } from './auth-state-sync.mjs';
 
 export const REQUIRED_TABLES = [
-  'users', 'api_keys', 'api_request_logs', 'campaigns', 'contacts',
+  'users', 'api_keys', 'api_request_logs', 'contacts',
   'login_attempts', 'message_logs', 'message_queue', 'password_resets',
   'webhooks', 'webhook_deliveries', 'whatsapp_sessions', 'whatsapp_auth_keys'
 ];

@@ -429,7 +429,7 @@
                     <div>
                         <label class="block text-meta font-semibold text-slate-700 mb-1.5">Scopes</label>
                         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-meta">
-                            <?php foreach (['send' => 'Send', 'read' => 'Read', 'chat' => 'Live Chat', 'memory' => 'Memory', 'tools' => 'Tools', 'contacts' => 'Contacts', 'groups' => 'Groups'] as $scVal => $scLabel): ?>
+                            <?php foreach (['send' => 'Send', 'read' => 'Read', 'chat' => 'Chat', 'memory' => 'Memory', 'tools' => 'Tools', 'contacts' => 'Contacts', 'groups' => 'Groups'] as $scVal => $scLabel): ?>
                                 <label class="flex items-center gap-1.5 cursor-pointer select-none">
                                     <input type="checkbox" name="scopes[]" value="<?= e($scVal) ?>" checked class="w-3.5 h-3.5 rounded border-slate-300 text-emerald-700 focus:ring-emerald-500">
                                     <span class="text-slate-700 font-medium"><?= e($scLabel) ?></span>

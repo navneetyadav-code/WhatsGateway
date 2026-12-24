@@ -38,7 +38,7 @@ Scan a QR code once and plug WhatsApp messaging into any app in minutes:
 - 🔐 **OTPs &amp; 2FA Verification** — Instant login codes without per-SMS or per-conversation charges
 - 🛒 **E-Commerce &amp; SaaS Alerts** — Order confirmations, shipping updates, and payment receipts
 - 📄 **Automated Document Delivery** — Send invoices (PDF), tickets, images, and voice notes via API
-- 🤖 **24/7 Support &amp; Webhooks** — Receive incoming messages in real time and reply via AI or live chat
+- 🤖 **24/7 AI Assistant &amp; Webhooks** — Receive incoming messages in real time and reply via your personal AI assistant
 
 ### ⚖️ Why WhatsGateway?
 
@@ -50,7 +50,7 @@ Scan a QR code once and plug WhatsApp messaging into any app in minutes:
 | 🔒 **Data &amp; Privacy** | **100% Self-Hosted** (your server &amp; database) | Hosted on third-party cloud |
 | 🔌 **API Format** | **Flat JSON + Meta Drop-In** (`/v20.0/.../messages`) | Native / proprietary only |
 | 📬 **Queue &amp; Anti-Ban** | **Built-in FIFO Queue + Typing Delays** (`humanize`) | Manual rate-limit &amp; retry handling |
-| 🧰 **Admin Dashboard** | **Included** (Device, Contacts, Campaigns, Logs, Webhooks) | API only / basic logs |
+| 🧰 **Admin Dashboard** | **Included** (Device, Contacts, Assistant, Logs, Webhooks) | API only / basic logs |
 
 ---
 
@@ -59,7 +59,7 @@ Scan a QR code once and plug WhatsApp messaging into any app in minutes:
 - ⚡ **1-Call WhatsApp REST API:** Send messages from **Python, Node.js, PHP, Go, Java, or cURL** using `X-API-Key` or `Authorization: Bearer`—supports both flat JSON and **Meta Cloud API (`/v20.0/.../messages`)** drop-in payloads.
 - 📨 **Rich Media &amp; Voice API:** Dispatch formatted text, emojis, images, videos, PDFs/documents, multi-file attachments, and push-to-talk voice notes (`ptt: true`) via URL, Base64, or `multipart/form-data` (up to 20MB).
 - 🔔 **Real-Time Inbound &amp; Delivery Webhooks:** Get instant HMAC-SHA256 signed HTTP callbacks for incoming messages and delivery status, plus a public `GET /api/health.php` probe.
-- 👥 **Contacts, Campaigns &amp; Live Chat:** Import contacts (CSV, vCard, Google Contacts), schedule bulk broadcasts, and jump into live browser chat whenever a human needs to reply.
+- 👥 **Contacts &amp; Groups:** Import contacts (CSV, vCard, Google Contacts) and message saved contacts, groups, or direct numbers from the dashboard.
 - 🤖 **AI Auto-Replies &amp; Custom Tools:** Connect Gemini, Groq, or OpenRouter for smart replies with contact memory, keyword rules, and custom REST/webhook tools.
 - 📬 **Smart Queue &amp; Anti-Ban Pacing:** Messages are queued safely in the database, survive temporary disconnects, retry automatically, and mimic human typing delays (`humanize: true`).
 - 🛡️ **Security &amp; Privacy Built In:** API keys are stored as SHA-256 hashes, phone numbers in URL query strings are blocked, webhook payloads are HMAC-signed, and media URLs are SSRF-filtered.
