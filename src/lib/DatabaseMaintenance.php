@@ -55,6 +55,11 @@ final class DatabaseMaintenance
     /**
      * Generate a complete SQL backup of the database via PDO.
      *
+     * The dump is written to a `.partial` file (0600, in a 0700 directory)
+     * and atomically renamed on success, so a partial dump can never be
+     * mistaken for a complete one. Prefer scripts/backup.php, which wraps
+     * this in encryption, a manifest, retention and offsite copy.
+     *
      * @param string|null $targetDir Custom output directory (defaults to storage/backups)
      * @return array Backup metadata
      */
@@ -62,134 +67,45 @@ final class DatabaseMaintenance
     {
         $startTime = microtime(true);
         $pdo = Database::pdo();
-
         $dbName = (string) $pdo->query('SELECT DATABASE()')->fetchColumn();
         if ($dbName === '') {
             throw new RuntimeException('Cannot create backup: No active database selected.');
         }
+        $backupDir = $targetDir ?? (dirname(__DIR__, 2) . '/storage/backups');
+        self::ensurePrivateDir($backupDir);
 
-        $baseDir = dirname(__DIR__, 2);
-        $backupDir = $targetDir ?? ($baseDir . '/storage/backups');
-        if (!is_dir($backupDir) && !mkdir($backupDir, 0755, true) && !is_dir($backupDir)) {
-            throw new RuntimeException("Failed to create backup directory: {$backupDir}");
-        }
-
-        $timestamp = date('Y-m-d_His');
+        $timestamp = gmdate('Y-m-d_His');
         $randomSuffix = bin2hex(random_bytes(4));
         $filePath = "{$backupDir}/backup_{$dbName}_{$timestamp}_{$randomSuffix}.sql";
+        $partialPath = $filePath . '.partial';
 
-        $handle = fopen($filePath, 'wb');
-        if (!$handle) {
-            throw new RuntimeException("Failed to open backup file for writing: {$filePath}");
+        $handle = fopen($partialPath, 'xb');
+        if ($handle === false) {
+            throw new RuntimeException("Failed to open backup file for writing: {$partialPath}");
         }
-
-        // Write SQL Header
-        $now = date('Y-m-d H:i:s T');
-        $header = <<<SQL
--- ============================================================
--- WhatsGateway Automated Database Backup
--- Database: `{$dbName}`
--- Generated at: {$now}
--- Server version: {$pdo->getAttribute(PDO::ATTR_SERVER_VERSION)}
--- ============================================================
-
-SET FOREIGN_KEY_CHECKS = 0;
-SET SQL_MODE = "NO_AUTO_VALUE_ON_ZERO";
-SET NAMES utf8mb4;
-SET time_zone = "+00:00";
-
-
-SQL;
-        fwrite($handle, $header);
-
-        // Fetch all base tables
-        $tablesStmt = $pdo->query("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'");
-        $tables = $tablesStmt ? $tablesStmt->fetchAll(PDO::FETCH_NUM) : [];
-
-        $totalTables = 0;
-        $totalRows = 0;
-        $tableSummaries = [];
-
-        foreach ($tables as $tableRow) {
-            $table = $tableRow[0];
-            $totalTables++;
-
-            // Drop and recreate table DDL
-            fwrite($handle, "--\n-- Table structure for table `{$table}`\n--\n");
-            fwrite($handle, "DROP TABLE IF EXISTS `{$table}`;\n");
-
-            $createStmt = $pdo->query("SHOW CREATE TABLE `{$table}`");
-            $createRow = $createStmt ? $createStmt->fetch(PDO::FETCH_ASSOC) : null;
-            $createSql = $createRow['Create Table'] ?? null;
-            if (!$createSql) {
-                continue;
+        @chmod($partialPath, 0600);
+        try {
+            $meta = self::dumpDatabase($pdo, static function (string $chunk) use ($handle): void {
+                self::writeChecked($handle, $chunk);
+            });
+            if (!fflush($handle)) {
+                throw new RuntimeException('Failed flushing backup file.');
             }
-            fwrite($handle, $createSql . ";\n\n");
-
-            // Dump data in chunks
-            fwrite($handle, "--\n-- Dumping data for table `{$table}`\n--\n");
-
-            $countStmt = $pdo->query("SELECT COUNT(*) FROM `{$table}`");
-            $rowCount = (int) ($countStmt ? $countStmt->fetchColumn() : 0);
-            $tableSummaries[$table] = $rowCount;
-
-            if ($rowCount === 0) {
-                fwrite($handle, "-- (Table is empty)\n\n");
-                continue;
+            fclose($handle);
+            $handle = null;
+            if (!rename($partialPath, $filePath)) {
+                throw new RuntimeException("Failed to finalize backup file: {$filePath}");
             }
-
-            $totalRows += $rowCount;
-            $batchSize = 250;
-            $offset = 0;
-
-            // Fetch columns to guarantee deterministic INSERT syntax
-            $colStmt = $pdo->query("SHOW COLUMNS FROM `{$table}`");
-            $columns = $colStmt ? $colStmt->fetchAll(PDO::FETCH_COLUMN) : [];
-            $quotedColumns = implode(', ', array_map(fn($col) => "`{$col}`", $columns));
-
-            while ($offset < $rowCount) {
-                $dataStmt = $pdo->query("SELECT * FROM `{$table}` LIMIT {$batchSize} OFFSET {$offset}");
-                $rows = $dataStmt ? $dataStmt->fetchAll(PDO::FETCH_ASSOC) : [];
-                if (empty($rows)) {
-                    break;
-                }
-
-                $valuesSqlList = [];
-                foreach ($rows as $row) {
-                    $escapedVals = [];
-                    foreach ($columns as $col) {
-                        $val = $row[$col] ?? null;
-                        if ($val === null) {
-                            $escapedVals[] = 'NULL';
-                        } elseif (is_int($val) || is_float($val)) {
-                            $escapedVals[] = (string) $val;
-                        } elseif (is_string($val)) {
-                            $escapedVals[] = $pdo->quote($val);
-                        } else {
-                            $escapedVals[] = $pdo->quote((string) $val);
-                        }
-                    }
-                    $valuesSqlList[] = '(' . implode(', ', $escapedVals) . ')';
-                }
-
-                if (!empty($valuesSqlList)) {
-                    $insertSql = "INSERT INTO `{$table}` ({$quotedColumns}) VALUES\n" . implode(",\n", $valuesSqlList) . ";\n";
-                    fwrite($handle, $insertSql);
-                }
-
-                $offset += $batchSize;
+            @chmod($filePath, 0600);
+        } catch (Throwable $e) {
+            if ($handle !== null) {
+                fclose($handle);
             }
-
-            fwrite($handle, "\n");
+            @unlink($partialPath);
+            throw $e;
         }
-
-        // Footer
-        fwrite($handle, "-- Re-enable Foreign Key constraints\nSET FOREIGN_KEY_CHECKS = 1;\n");
-        fclose($handle);
 
         $fileSize = filesize($filePath) ?: 0;
-        $duration = round(microtime(true) - $startTime, 3);
-
         return [
             'status'          => 'success',
             'file'            => $filePath,
@@ -197,12 +113,225 @@ SQL;
             'database'        => $dbName,
             'size_bytes'      => $fileSize,
             'size_formatted'  => self::formatBytes($fileSize),
-            'tables_dumped'   => $totalTables,
-            'rows_dumped'     => $totalRows,
-            'duration_sec'    => $duration,
-            'table_summaries' => $tableSummaries,
-            'created_at'      => date('c')
+            'tables_dumped'   => $meta['tables_dumped'],
+            'rows_dumped'     => $meta['rows_dumped'],
+            'duration_sec'    => round(microtime(true) - $startTime, 3),
+            'table_summaries' => $meta['table_summaries'],
+            'created_at'      => gmdate('c'),
         ];
+    }
+
+    public static function ensurePrivateDir(string $dir): void
+    {
+        if (!is_dir($dir) && !mkdir($dir, 0700, true) && !is_dir($dir)) {
+            throw new RuntimeException("Failed to create backup directory: {$dir}");
+        }
+        @chmod($dir, 0700);
+    }
+
+    /** @param resource $handle */
+    public static function writeChecked($handle, string $data): void
+    {
+        $offset = 0;
+        $length = strlen($data);
+        while ($offset < $length) {
+            $written = fwrite($handle, substr($data, $offset));
+            if ($written === false || $written === 0) {
+                throw new RuntimeException('Failed writing backup file (disk full or I/O error).');
+            }
+            $offset += $written;
+        }
+    }
+
+    /**
+     * Stream a consistent SQL dump of every base table (plus views) to
+     * $writer. Runs inside a REPEATABLE READ transaction started WITH
+     * CONSISTENT SNAPSHOT (InnoDB), streams rows unbuffered in primary-key
+     * order, and checks every write via the writer contract.
+     *
+     * @param callable(string):void $writer
+     * @return array{tables_dumped:int,rows_dumped:int,table_summaries:array<string,int>,schema_version:?string,database:string}
+     */
+    public static function dumpDatabase(PDO $pdo, callable $writer): array
+    {
+        $dbName = (string) $pdo->query('SELECT DATABASE()')->fetchColumn();
+        if ($dbName === '') {
+            throw new RuntimeException('Cannot create backup: No active database selected.');
+        }
+
+        $writer(
+            "-- ============================================================\n"
+            . "-- WhatsGateway Automated Database Backup\n"
+            . "-- Database: `{$dbName}`\n"
+            . '-- Generated at: ' . gmdate('Y-m-d H:i:s') . " UTC\n"
+            . '-- Server version: ' . $pdo->getAttribute(PDO::ATTR_SERVER_VERSION) . "\n"
+            . "-- ============================================================\n\n"
+            . "SET FOREIGN_KEY_CHECKS = 0;\n"
+            . "SET SQL_MODE = \"NO_AUTO_VALUE_ON_ZERO\";\n"
+            . "SET NAMES utf8mb4;\n"
+            . "SET time_zone = \"+00:00\";\n\n"
+        );
+
+        $bufferedAttr = defined('Pdo\\Mysql::ATTR_USE_BUFFERED_QUERY')
+            ? constant('Pdo\\Mysql::ATTR_USE_BUFFERED_QUERY')
+            : (defined('PDO::MYSQL_ATTR_USE_BUFFERED_QUERY') ? constant('PDO::MYSQL_ATTR_USE_BUFFERED_QUERY') : null);
+        $previousBuffered = $bufferedAttr !== null ? $pdo->getAttribute($bufferedAttr) : null;
+
+        $totalTables = 0;
+        $totalRows = 0;
+        $tableSummaries = [];
+        $schemaVersion = null;
+
+        $pdo->exec('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+        $pdo->exec('START TRANSACTION WITH CONSISTENT SNAPSHOT');
+        try {
+            $tables = $pdo->query("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")
+                ->fetchAll(PDO::FETCH_NUM);
+            $views = $pdo->query("SHOW FULL TABLES WHERE Table_type = 'VIEW'")
+                ->fetchAll(PDO::FETCH_NUM);
+
+            foreach ($tables as $tableRow) {
+                $table = (string) $tableRow[0];
+                $totalTables++;
+                $createRow = $pdo->query("SHOW CREATE TABLE `{$table}`")->fetch(PDO::FETCH_ASSOC);
+                $createSql = $createRow['Create Table'] ?? null;
+                if (!$createSql) {
+                    continue;
+                }
+                $writer("--\n-- Table structure for table `{$table}`\n--\n");
+                $writer("DROP TABLE IF EXISTS `{$table}`;\n" . $createSql . ";\n\n");
+                $writer("--\n-- Dumping data for table `{$table}`\n--\n");
+
+                $columns = $pdo->query("SHOW COLUMNS FROM `{$table}`")->fetchAll(PDO::FETCH_COLUMN);
+                $quotedColumns = implode(', ', array_map(
+                    static fn ($col): string => "`{$col}`",
+                    $columns
+                ));
+                $orderBy = self::primaryKeyOrderBy($pdo, $table, $columns);
+
+                if ($bufferedAttr !== null) {
+                    $pdo->setAttribute($bufferedAttr, false);
+                }
+                try {
+                    $stmt = $pdo->query("SELECT * FROM `{$table}`{$orderBy}");
+                    $rowCount = 0;
+                    $values = [];
+                    $valuesBytes = 0;
+                    $flush = static function () use (&$values, &$valuesBytes, $writer, $table, $quotedColumns): void {
+                        if ($values !== []) {
+                            $writer(
+                                "INSERT INTO `{$table}` ({$quotedColumns}) VALUES\n"
+                                . implode(",\n", $values) . ";\n"
+                            );
+                            $values = [];
+                            $valuesBytes = 0;
+                        }
+                    };
+                    while (($row = $stmt->fetch(PDO::FETCH_ASSOC)) !== false) {
+                        $escaped = [];
+                        foreach ($columns as $col) {
+                            $escaped[] = self::sqlLiteral($pdo, $row[$col] ?? null);
+                        }
+                        $tuple = '(' . implode(', ', $escaped) . ')';
+                        $values[] = $tuple;
+                        $valuesBytes += strlen($tuple);
+                        $rowCount++;
+                        if (count($values) >= 250 || $valuesBytes >= 1048576) {
+                            $flush();
+                        }
+                    }
+                    $stmt->closeCursor();
+                    $flush();
+                } finally {
+                    if ($bufferedAttr !== null) {
+                        $pdo->setAttribute($bufferedAttr, $previousBuffered ?? true);
+                    }
+                }
+                if ($rowCount === 0) {
+                    $writer("-- (Table is empty)\n");
+                }
+                $writer("\n");
+                $tableSummaries[$table] = $rowCount;
+                $totalRows += $rowCount;
+            }
+
+            foreach ($views as $viewRow) {
+                $view = (string) $viewRow[0];
+                $createRow = $pdo->query("SHOW CREATE VIEW `{$view}`")->fetch(PDO::FETCH_ASSOC);
+                $createSql = $createRow['Create View'] ?? null;
+                if ($createSql) {
+                    $writer("--\n-- View `{$view}`\n--\nDROP VIEW IF EXISTS `{$view}`;\n{$createSql};\n\n");
+                }
+            }
+
+            if (isset($tableSummaries['schema_migrations'])) {
+                $version = $pdo->query(
+                    'SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1'
+                )->fetchColumn();
+                $schemaVersion = $version === false ? null : (string) $version;
+            }
+            $pdo->exec('COMMIT');
+        } catch (Throwable $e) {
+            try {
+                $pdo->exec('ROLLBACK');
+            } catch (Throwable) {
+                // Connection may already be gone; surface the original error.
+            }
+            throw $e;
+        }
+
+        $writer("-- Re-enable Foreign Key constraints\nSET FOREIGN_KEY_CHECKS = 1;\n");
+        return [
+            'tables_dumped' => $totalTables,
+            'rows_dumped' => $totalRows,
+            'table_summaries' => $tableSummaries,
+            'schema_version' => $schemaVersion,
+            'database' => $dbName,
+        ];
+    }
+
+    /** @param string[] $columns */
+    private static function primaryKeyOrderBy(PDO $pdo, string $table, array $columns): string
+    {
+        try {
+            $stmt = $pdo->prepare(
+                'SELECT COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE '
+                . 'WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND CONSTRAINT_NAME = \'PRIMARY\' '
+                . 'ORDER BY ORDINAL_POSITION'
+            );
+            $stmt->execute([$table]);
+            $pk = $stmt->fetchAll(PDO::FETCH_COLUMN);
+        } catch (Throwable) {
+            $pk = [];
+        }
+        $orderColumns = $pk !== [] ? $pk : array_slice($columns, 0, 1);
+        if ($orderColumns === []) {
+            return '';
+        }
+        return ' ORDER BY ' . implode(', ', array_map(
+            static fn ($col): string => "`{$col}`",
+            $orderColumns
+        ));
+    }
+
+    private static function sqlLiteral(PDO $pdo, mixed $value): string
+    {
+        if ($value === null) {
+            return 'NULL';
+        }
+        if (is_int($value)) {
+            return (string) $value;
+        }
+        if (is_float($value)) {
+            return is_finite($value) ? sprintf('%.17G', $value) : 'NULL';
+        }
+        $string = (string) $value;
+        // Binary / non-UTF-8 payloads go out as hex literals so blobs and
+        // encrypted session data round-trip byte-for-byte.
+        if (str_contains($string, "\0") || preg_match('//u', $string) !== 1) {
+            return $string === '' ? "''" : '0x' . bin2hex($string);
+        }
+        return $pdo->quote($string);
     }
 
     /**
