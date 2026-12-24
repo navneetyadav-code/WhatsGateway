@@ -162,4 +162,17 @@ putenv('APP_KEY=');
 putenv('APP_ENV=');
 unset($_ENV['APP_KEY']);
 
+
+// --- Plaintext credential fallback can be closed by operator flag ---
+p2_assert(decrypt_credential_strict('legacy-plain') === 'legacy-plain', 'legacy plaintext passes through by default');
+putenv('REQUIRE_ENCRYPTED_CREDENTIALS=true');
+$threw = false;
+try {
+    decrypt_credential_strict('legacy-plain');
+} catch (Throwable) {
+    $threw = true;
+}
+p2_assert($threw, 'REQUIRE_ENCRYPTED_CREDENTIALS rejects plaintext credentials');
+putenv('REQUIRE_ENCRYPTED_CREDENTIALS=');
+
 echo "security-phase2: all checks passed\n";

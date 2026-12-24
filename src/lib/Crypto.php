@@ -125,7 +125,15 @@ final class Crypto
     public static function decryptStrict(string $data): string
     {
         if ($data === '' || !str_starts_with($data, self::PREFIX)) {
-            return $data; // Legacy unencrypted plaintext fallback
+            // Legacy unencrypted plaintext fallback. Operators who have
+            // re-saved every credential can close it with
+            // REQUIRE_ENCRYPTED_CREDENTIALS=true (strict paths then throw;
+            // lenient decrypt() returns the raw value to its caller).
+            $requireEncrypted = strtolower(trim((string) (getenv('REQUIRE_ENCRYPTED_CREDENTIALS') ?: '')));
+            if ($data !== '' && in_array($requireEncrypted, ['1', 'true', 'yes', 'on'], true)) {
+                throw new RuntimeException('Plaintext credential rejected: REQUIRE_ENCRYPTED_CREDENTIALS is enabled. Re-save this credential to encrypt it.');
+            }
+            return $data;
         }
 
         $raw = substr($data, strlen(self::PREFIX));

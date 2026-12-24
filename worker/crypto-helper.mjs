@@ -96,6 +96,10 @@ export function decryptCredentialStrict(data) {
     return '';
   }
   if (!data.startsWith(PREFIX)) {
+    const requireEncrypted = String(process.env.REQUIRE_ENCRYPTED_CREDENTIALS || '').trim().toLowerCase();
+    if (['1', 'true', 'yes', 'on'].includes(requireEncrypted)) {
+      throw new CredentialDecryptError('Plaintext credential rejected: REQUIRE_ENCRYPTED_CREDENTIALS is enabled. Re-save this credential to encrypt it.');
+    }
     return data;
   }
 

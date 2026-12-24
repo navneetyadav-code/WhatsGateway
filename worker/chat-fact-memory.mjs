@@ -116,7 +116,7 @@ export class ChatFactMemory {
         // Update access count and last accessed timestamp in background for analytics
         const selectedIds = selectedRows.map(r => r.id);
         if (selectedIds.length > 0) {
-          db.query(`UPDATE ai_user_memory SET access_count = access_count + 1, last_accessed_at = NOW() WHERE id IN (${selectedIds.join(',')})`).catch(() => {});
+          db.query(`UPDATE ai_user_memory SET access_count = access_count + 1, last_accessed_at = NOW() WHERE id IN (${selectedIds.map(() => '?').join(',')})`, selectedIds).catch(() => {});
         }
       }
 

@@ -66,7 +66,9 @@ final class Database
                 $requestedDb = trim($matches[1]);
             }
 
-            if ($requestedDb === '') {
+            // The name comes from the operator's own DSN, but it is still
+            // interpolated into DDL below: only allow plain identifiers.
+            if ($requestedDb === '' || preg_match('/^[A-Za-z0-9_]+$/', $requestedDb) !== 1) {
                 throw $e;
             }
 
