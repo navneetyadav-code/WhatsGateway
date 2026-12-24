@@ -105,11 +105,27 @@ final class ApiHelper
         $includeMetaError = (bool) ($options['include_meta_error'] ?? false);
         $unauthorizedError = (string) ($options['unauthorized_error'] ?? 'Unauthorized. Please log in or provide a valid X-API-Key header.');
 
-        $resolveSession = static function () use ($method, $csrfMode, $fetchFullUser): ?array {
+        // Identity of whoever authenticated, for rate limiting. Captured in
+        // the resolvers because fetch_full_user discards the API-key row
+        // (and its limits) and the session shape carries id=0.
+        $authIdentity = null;
+
+        $resolveSession = static function () use ($method, $csrfMode, $fetchFullUser, &$authIdentity): ?array {
             $sessionUser = current_user();
             if (!$sessionUser) {
                 return null;
             }
+            $authIdentity = [
+                'user_id' => (int) $sessionUser['id'],
+                'api_key_id' => null,
+                // Generous: dashboard polling (chat/queue/stats) must never
+                // trip this; it exists to stop runaway/abusive session loops.
+                'limits' => [
+                    'per_minute' => max(1, (int) (app_config('security.session_rate_per_minute') ?: 600)),
+                    'per_hour' => max(1, (int) (app_config('security.session_rate_per_hour') ?: 20000)),
+                    'per_day' => max(1, (int) (app_config('security.session_rate_per_day') ?: 100000)),
+                ],
+            ];
 
             if (in_array($method, self::MUTATING_METHODS, true)) {
                 if ($csrfMode === 'strict') {
@@ -144,11 +160,20 @@ final class ApiHelper
             ];
         };
 
-        $resolveApiKey = static function () use ($fetchFullUser, $requiredScope): ?array {
+        $resolveApiKey = static function () use ($fetchFullUser, $requiredScope, &$authIdentity): ?array {
             $apiUser = authenticate_api_request();
             if (!$apiUser) {
                 return null;
             }
+            $authIdentity = [
+                'user_id' => (int) $apiUser['user_id'],
+                'api_key_id' => (int) $apiUser['id'],
+                'limits' => [
+                    'per_minute' => (int) ($apiUser['rate_per_minute'] ?? 20),
+                    'per_hour' => (int) ($apiUser['rate_per_hour'] ?? 300),
+                    'per_day' => (int) ($apiUser['rate_per_day'] ?? 1000),
+                ],
+            ];
 
             if ($requiredScope !== '*' && $requiredScope !== '' && function_exists('require_api_scope')) {
                 require_api_scope($apiUser, $requiredScope);
@@ -180,10 +205,25 @@ final class ApiHelper
             json_response($payload, 401);
         }
 
-        if ($rateEndpoint !== null && !empty($resolved['id']) && isset($resolved['user_id'])) {
-            $rate = api_key_rate_status($resolved);
+        if ($rateEndpoint !== null && $authIdentity !== null) {
+            try {
+                $rate = api_request_rate_status(
+                    $authIdentity['user_id'],
+                    $authIdentity['api_key_id'],
+                    $rateEndpoint,
+                    $authIdentity['limits']
+                );
+            } catch (\Throwable) {
+                // Fail open: rate limiting is defense-in-depth and must not
+                // take the dashboard down if the log table is unavailable.
+                $rate = ['allowed' => true, 'counts' => [], 'limits' => $authIdentity['limits']];
+            }
             if (!$rate['allowed']) {
-                $requestId = log_api_request((int) $resolved['user_id'], (int) $resolved['id'], $rateEndpoint, 429, 'Rate limit exceeded.');
+                try {
+                    $requestId = log_api_request($authIdentity['user_id'], $authIdentity['api_key_id'], $rateEndpoint, 429, 'Rate limit exceeded.');
+                } catch (\Throwable) {
+                    $requestId = bin2hex(random_bytes(12));
+                }
                 json_response([
                     'ok' => false,
                     'error' => 'Rate limit exceeded.',
@@ -195,6 +235,12 @@ final class ApiHelper
                         'code' => 80007,
                     ],
                 ], 429);
+            }
+            // Count this request: status 200 here means "accepted for
+            // processing" (the final handler status is not known yet).
+            try {
+                log_api_request($authIdentity['user_id'], $authIdentity['api_key_id'], $rateEndpoint, 200);
+            } catch (\Throwable) {
             }
         }
 

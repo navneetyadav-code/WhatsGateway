@@ -182,6 +182,57 @@ function clear_failed_logins(string $email, ?PDO $pdo = null): void
     }
 }
 
+/**
+ * Registration throttle: at most 5 attempts per hour per IP and per email,
+ * recorded in login_attempts under a 'register:' sentinel so the login
+ * lockout counters (exact email match) are unaffected. Blocked attempts are
+ * not recorded, so an attacker cannot inflate the IP row count to trip the
+ * IP-level login lockout for everyone behind that address.
+ */
+function registration_throttled(string $email, ?PDO $pdo = null): bool
+{
+    try {
+        $pdo = $pdo ?? Database::pdo();
+        $cutoff = gmdate('Y-m-d H:i:s', time() - 3600);
+        $sentinel = 'register:' . mb_strtolower(trim($email));
+
+        $stmt = $pdo->prepare(
+            'SELECT COUNT(*) FROM login_attempts WHERE email = ? AND attempted_at >= ?'
+        );
+        $stmt->execute([$sentinel, $cutoff]);
+        if ((int) $stmt->fetchColumn() >= 5) {
+            return true;
+        }
+
+        $ip = client_ip();
+        if ($ip !== '') {
+            $stmt = $pdo->prepare(
+                "SELECT COUNT(*) FROM login_attempts
+                 WHERE ip_address = ? AND email LIKE 'register:%' AND attempted_at >= ?"
+            );
+            $stmt->execute([$ip, $cutoff]);
+            if ((int) $stmt->fetchColumn() >= 5) {
+                return true;
+            }
+        }
+    } catch (Throwable) {
+        return false;
+    }
+
+    return false;
+}
+
+function record_registration_attempt(string $email, ?PDO $pdo = null): void
+{
+    try {
+        $pdo = $pdo ?? Database::pdo();
+        $stmt = $pdo->prepare('INSERT INTO login_attempts (email, ip_address) VALUES (?, ?)');
+        $stmt->execute(['register:' . mb_strtolower(trim($email)), client_ip()]);
+    } catch (Throwable) {
+        // Defense-in-depth; never break registration on throttle bookkeeping.
+    }
+}
+
 function register_user(string $name, string $email, string $phone, string $password): array
 {
     $pdo = Database::pdo();

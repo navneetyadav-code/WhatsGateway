@@ -59,10 +59,6 @@ if (!$deleted) {
     ], 404);
 }
 
-if (!empty($user['id'])) {
-    log_api_request($userId, (int) $user['id'], 'contacts:delete', 200, "Deleted contact {$id}/[redacted].");
-}
-
 json_response([
     'ok' => true,
     'message' => 'Contact deleted successfully.',

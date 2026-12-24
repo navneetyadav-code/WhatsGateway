@@ -12,7 +12,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
     if (!$allowRegistration) {
         $error = $restrictedNotice;
+    } elseif (registration_throttled(trim((string) ($_POST['email'] ?? '')))) {
+        $error = 'Too many registration attempts. Please try again in an hour.';
     } else {
+        record_registration_attempt(trim((string) ($_POST['email'] ?? '')));
         $name = trim((string) ($_POST['name'] ?? ''));
         $email = trim((string) ($_POST['email'] ?? ''));
         $phone = trim((string) ($_POST['phone'] ?? ''));

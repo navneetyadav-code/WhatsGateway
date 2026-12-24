@@ -12,6 +12,7 @@ $user = ApiHelper::authenticateSessionOrApiKey([
     'method' => $httpMethod,
     'enforce_session_csrf' => 'strict',
     'fetch_full_user' => true,
+    'rate_limit_endpoint' => 'tools:ai-assist',
     'required_scope' => 'tools',
     'unauthorized_error' => 'Unauthorized. Please log in to your dashboard.',
 ]);

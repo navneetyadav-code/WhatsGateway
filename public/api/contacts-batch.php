@@ -52,10 +52,6 @@ try {
     ], 500);
 }
 
-if (!empty($user['id'])) {
-    log_api_request($userId, (int) $user['id'], 'contacts:batch', 200, "Batch processed {$result['processed']} contacts.");
-}
-
 json_response([
     'ok' => true,
     'message' => "Successfully processed {$result['processed']} contact(s).",

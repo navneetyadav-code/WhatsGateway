@@ -124,10 +124,68 @@ function api_key_rate_status(array $apiKey): array
     ];
 }
 
-function log_api_request(int $userId, ?int $apiKeyId, string $endpoint, int $statusCode, ?string $error = null): string
+/**
+ * Rate status for non-send API endpoints, counted from api_request_logs
+ * (every accepted request is logged by ApiHelper under its rate endpoint).
+ * Send/Meta keep queue-based counting via api_key_rate_status() above:
+ * there the scarce resource is messages, here it is requests. A null
+ * $apiKeyId means dashboard-session traffic, counted per user.
+ */
+function api_request_rate_status(int $userId, ?int $apiKeyId, string $endpoint, array $limits, ?PDO $pdo = null): array
+{
+    $pdo = $pdo ?? Database::pdo();
+    $now = time();
+    // DB session timezone is forced to UTC, so gmdate cutoffs line up with
+    // created_at; string cutoffs also keep this portable to sqlite tests.
+    $cutoffs = [
+        'per_minute' => gmdate('Y-m-d H:i:s', $now - 60),
+        'per_hour' => gmdate('Y-m-d H:i:s', $now - 3600),
+        'per_day' => gmdate('Y-m-d H:i:s', $now - 86400),
+    ];
+
+    if ($apiKeyId !== null) {
+        $where = 'api_key_id = ?';
+        $params = [$apiKeyId];
+    } else {
+        $where = 'api_key_id IS NULL AND user_id = ?';
+        $params = [$userId];
+    }
+
+    $stmt = $pdo->prepare(
+        "SELECT
+            COALESCE(SUM(created_at >= ?), 0) AS per_minute,
+            COALESCE(SUM(created_at >= ?), 0) AS per_hour,
+            COUNT(*) AS per_day
+         FROM api_request_logs
+         WHERE endpoint = ? AND {$where} AND created_at >= ?"
+    );
+    $stmt->execute([$cutoffs['per_minute'], $cutoffs['per_hour'], $endpoint, ...$params, $cutoffs['per_day']]);
+    $row = $stmt->fetch() ?: [];
+
+    $counts = [
+        'per_minute' => (int) ($row['per_minute'] ?? 0),
+        'per_hour' => (int) ($row['per_hour'] ?? 0),
+        'per_day' => (int) ($row['per_day'] ?? 0),
+    ];
+    $normalizedLimits = [
+        'per_minute' => max(1, (int) ($limits['per_minute'] ?? 20)),
+        'per_hour' => max(1, (int) ($limits['per_hour'] ?? 300)),
+        'per_day' => max(1, (int) ($limits['per_day'] ?? 1000)),
+    ];
+
+    return [
+        'allowed' => $counts['per_minute'] < $normalizedLimits['per_minute']
+            && $counts['per_hour'] < $normalizedLimits['per_hour']
+            && $counts['per_day'] < $normalizedLimits['per_day'],
+        'counts' => $counts,
+        'limits' => $normalizedLimits,
+    ];
+}
+
+function log_api_request(int $userId, ?int $apiKeyId, string $endpoint, int $statusCode, ?string $error = null, ?PDO $pdo = null): string
 {
     $requestId = bin2hex(random_bytes(12));
-    $stmt = Database::pdo()->prepare(
+    $stmt = ($pdo ?? Database::pdo())->prepare(
         'INSERT INTO api_request_logs (user_id, api_key_id, endpoint, ip_address, status_code, request_id, error_message)
          VALUES (?, ?, ?, ?, ?, ?, ?)'
     );

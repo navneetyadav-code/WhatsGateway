@@ -11,6 +11,7 @@ $user = ApiHelper::authenticateSessionOrApiKey([
     'method' => $method,
     'enforce_session_csrf' => 'strict',
     'fetch_full_user' => true,
+    'rate_limit_endpoint' => 'memory',
     'required_scope' => 'memory',
     'unauthorized_error' => 'Authentication required.',
 ]);

@@ -120,6 +120,9 @@ return [
         'worker_token' => $workerToken,
         'login_max_attempts' => (int) config_env('LOGIN_MAX_ATTEMPTS', '5'),
         'login_lockout_minutes' => (int) config_env('LOGIN_LOCKOUT_MINUTES', '15'),
+        'session_rate_per_minute' => (int) config_env('SESSION_RATE_PER_MINUTE', '600'),
+        'session_rate_per_hour' => (int) config_env('SESSION_RATE_PER_HOUR', '20000'),
+        'session_rate_per_day' => (int) config_env('SESSION_RATE_PER_DAY', '100000'),
     ],
     'worker' => [
         // PHP and Node run in the same Render container. An omitted/blank URL

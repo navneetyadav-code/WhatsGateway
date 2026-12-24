@@ -9,6 +9,7 @@ ApiHelper::requireMethod('GET', 'Method not allowed. Use GET.');
 
 $user = ApiHelper::authenticateSessionOrApiKey([
     'order' => 'api_first',
+    'rate_limit_endpoint' => 'groups',
     'required_scope' => 'groups',
     'include_meta_error' => true,
     'unauthorized_error' => 'Invalid API key, access token, or active session.',
