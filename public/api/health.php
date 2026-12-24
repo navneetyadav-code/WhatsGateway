@@ -61,7 +61,11 @@ try {
     error_log('[health] database probe failed: ' . get_class($error));
 }
 
-$ok = $workerOk && $databaseOk;
+// Backup staleness only degrades health when backups are enabled/scheduled.
+$backupHealth = BackupManager::healthStatus(
+    BackupConfig::normalize((array) app_config('backup'), dirname(__DIR__, 2))
+);
+$ok = $workerOk && $databaseOk && $backupHealth['ok'];
 $status = $ok ? 200 : 503;
 
 http_response_code($status);
@@ -81,6 +85,7 @@ echo json_encode([
         'missing_tables' => $exposedMissingTables,
         'missing_table_count' => count($missingTables),
     ],
+    'backup' => $backupHealth,
     'worker' => [
         'ok' => $workerOk,
         'status_code' => $worker['status_code'] ?? $worker['status'] ?? null,

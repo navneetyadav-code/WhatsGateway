@@ -1,5 +1,33 @@
 version: '3.8'
 
+# Shared backup settings (see docs/BACKUP_AND_DR.md). Backups stay off until
+# BACKUP_ENABLED=true, a BACKUP_ENCRYPTION_KEY is set, a schedule is chosen
+# and an offsite driver is configured.
+x-backup-env: &backup-env
+  BACKUP_ENABLED: ${BACKUP_ENABLED:-false}
+  BACKUP_DIR: /var/www/html/storage/backups
+  BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
+  BACKUP_ALLOW_PLAINTEXT: ${BACKUP_ALLOW_PLAINTEXT:-false}
+  BACKUP_INCLUDE_UPLOADS: ${BACKUP_INCLUDE_UPLOADS:-true}
+  BACKUP_INCLUDE_SESSIONS: ${BACKUP_INCLUDE_SESSIONS:-true}
+  BACKUP_SCHEDULE: ${BACKUP_SCHEDULE:-off}
+  BACKUP_MAX_AGE_HOURS: ${BACKUP_MAX_AGE_HOURS:-36}
+  BACKUP_MIN_FREE_MB: ${BACKUP_MIN_FREE_MB:-512}
+  BACKUP_KEEP_DAILY: ${BACKUP_KEEP_DAILY:-7}
+  BACKUP_KEEP_WEEKLY: ${BACKUP_KEEP_WEEKLY:-4}
+  BACKUP_KEEP_MONTHLY: ${BACKUP_KEEP_MONTHLY:-3}
+  BACKUP_OFFSITE_DRIVER: ${BACKUP_OFFSITE_DRIVER:-none}
+  BACKUP_OFFSITE_LOCAL_DIR: ${BACKUP_OFFSITE_LOCAL_DIR:-}
+  BACKUP_OFFSITE_COMMAND: ${BACKUP_OFFSITE_COMMAND:-}
+  BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+  BACKUP_S3_REGION: ${BACKUP_S3_REGION:-}
+  BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+  BACKUP_S3_PREFIX: ${BACKUP_S3_PREFIX:-whatsgateway-backups}
+  BACKUP_S3_ACCESS_KEY: ${BACKUP_S3_ACCESS_KEY:-}
+  BACKUP_S3_SECRET_KEY: ${BACKUP_S3_SECRET_KEY:-}
+  BACKUP_ALERT_EMAIL: ${BACKUP_ALERT_EMAIL:-}
+  BACKUP_ALERT_WEBHOOK_URL: ${BACKUP_ALERT_WEBHOOK_URL:-}
+
 services:
   # MySQL Database Service
   db:
@@ -32,6 +60,7 @@ services:
     ports:
       - "8080:80"
     environment:
+      <<: *backup-env
       APP_ENV: production
       APP_KEY: ${APP_KEY:?Set APP_KEY in .env}
       APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:8080}
@@ -43,12 +72,51 @@ services:
       DEFAULT_COUNTRY_CODE: ${DEFAULT_COUNTRY_CODE:-in}
       WORKER_PORT: 3107
       WORKER_TOKEN: ${WORKER_TOKEN:?Set WORKER_TOKEN in .env}
+      WA_SESSION_DIR: /var/www/html/whatsapp-api-data/sessions
       INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL:-}
       INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
       INITIAL_ADMIN_NAME: ${INITIAL_ADMIN_NAME:-}
     volumes:
       - whatsgateway_sessions:/var/www/html/whatsapp-api-data/sessions
       - whatsgateway_uploads:/var/www/html/public/uploads
+      - whatsgateway_backups:/var/www/html/storage/backups
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1/api/health.php || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # Scheduled backups. Default off: start explicitly with
+  #   docker compose --profile backup up -d backup
+  # after setting BACKUP_ENABLED=true, BACKUP_ENCRYPTION_KEY,
+  # BACKUP_SCHEDULE and an offsite driver in .env.
+  backup:
+    profiles: ["backup"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: whatsgateway_backup
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: ["php", "/var/www/html/scripts/backup-scheduler.php"]
+    environment:
+      <<: *backup-env
+      APP_ENV: production
+      APP_KEY: ${APP_KEY:?Set APP_KEY in .env}
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-whatsapp_api}
+      DB_USER: ${DB_USER:-gateway_user}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      WORKER_PORT: 3107
+      WORKER_TOKEN: ${WORKER_TOKEN:?Set WORKER_TOKEN in .env}
+      WA_SESSION_DIR: /var/www/html/whatsapp-api-data/sessions
+    volumes:
+      - whatsgateway_sessions:/var/www/html/whatsapp-api-data/sessions:ro
+      - whatsgateway_uploads:/var/www/html/public/uploads:ro
       - whatsgateway_backups:/var/www/html/storage/backups
 
 volumes:

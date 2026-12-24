@@ -58,6 +58,15 @@ if ($dryRun) {
     echo "[!] DRY RUN MODE ACTIVATED - No database modifications will occur.\n";
 }
 echo "\n";
+if (!$backupOnly && !$purgeExpired && !$dryRun) {
+    echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n";
+    echo "!! WARNING: a bare run of this script backs up AND THEN TRUNCATES !!\n";
+    echo "!! message/queue/log tables (and --clean-uploads deletes ALL     !!\n";
+    echo "!! uploads). For a safe backup-only run use:                      !!\n";
+    echo "!!   php scripts/backup.php                                       !!\n";
+    echo "!! Never put this script on cron. See docs/BACKUP_AND_DR.md.      !!\n";
+    echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n\n";
+}
 
 // -----------------------------------------------------------------------------
 // STEP 1: CREATE SQL BACKUP (unless --clean-only is requested)
