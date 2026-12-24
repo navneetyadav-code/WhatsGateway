@@ -26,6 +26,30 @@ function enqueueAuthWrite(uid, fn) {
   return run;
 }
 
+// Bounded chunk sizes for the batched auth-key writes below. Each bound
+// keeps the placeholder count far under MySQL's 65535 prepared-statement
+// parameter limit and caps how many encrypted values one statement carries,
+// so packet size and memory stay flat no matter how large a keys.set burst
+// or a session backup is. (Same bounds as worker/email-rules.mjs; kept local
+// rather than extracted so Phase 1 code is not churned for two 6-line
+// helpers.)
+const AUTH_KEY_UPSERT_CHUNK = 100; // rows per INSERT: 3 params/row = <= 300 params
+const AUTH_KEY_DELETE_CHUNK = 100; // key ids per IN list: <= 101 params incl. user_id
+const BACKUP_READ_CONCURRENCY = 10; // auth files read in parallel, as before
+
+function chunkArray(values, size) {
+  const chunks = [];
+  for (let i = 0; i < values.length; i += size) {
+    chunks.push(values.slice(i, i + size));
+  }
+  return chunks;
+}
+
+function placeholders(count) {
+  return Array.from({ length: count }, () => '?').join(', ');
+}
+
+
 /**
  * Resolves the configured storage driver for a user ('database_encrypted' | 'persistent_disk').
  */
@@ -259,6 +283,15 @@ export async function restoreSessionFromDb(userId, authDir, db, logger) {
   }
 }
 
+async function insertAuthKeyRow(uid, keyId, payload, db) {
+  await db.execute(
+    `INSERT INTO whatsapp_auth_keys (user_id, key_id, value, updated_at)
+     VALUES (?, ?, ?, NOW())
+     ON DUPLICATE KEY UPDATE value = VALUES(value), updated_at = NOW()`,
+    [uid, keyId, payload]
+  );
+}
+
 /**
  * Upserts a single auth key file content into MySQL with AES-256-GCM encryption.
  * Skips write if driver is 'persistent_disk'.
@@ -275,13 +308,7 @@ async function syncKeyFileToDbInternal(userId, keyId, content, db, logger, skipD
       }
     }
 
-    const payload = encryptCredential(content);
-    await db.execute(
-      `INSERT INTO whatsapp_auth_keys (user_id, key_id, value, updated_at)
-       VALUES (?, ?, ?, NOW())
-       ON DUPLICATE KEY UPDATE value = VALUES(value), updated_at = NOW()`,
-      [uid, keyId, payload]
-    );
+    await insertAuthKeyRow(uid, keyId, encryptCredential(content), db);
     return true;
   } catch (err) {
     logger?.warn?.({ err: err.message, userId: uid, keyId }, 'Failed to sync WhatsApp auth key to database');
@@ -302,6 +329,126 @@ async function deleteKeyFileFromDbInternal(userId, keyId, db, logger) {
     );
   } catch (err) {
     logger?.warn?.({ err: err.message, userId: uid, keyId }, 'Failed to delete WhatsApp auth key from database');
+  }
+}
+
+/**
+ * Multi-row upsert of already-encrypted auth keys for one user, in bounded
+ * chunks. Returns how many rows were written.
+ *
+ * Partial failure: a chunk is one statement, so if it fails none of its rows
+ * land. To keep the old per-key behaviour (one bad key never blocks the
+ * others) a failed chunk falls back to single-row upserts and only the rows
+ * that fail individually are lost, exactly as before. The fallback only runs
+ * on failure, so the happy path stays at one query per chunk. Re-upserting
+ * the same payload is idempotent if a chunk somehow landed before erroring.
+ */
+async function upsertAuthKeysBatched(uid, rows, db, logger) {
+  let written = 0;
+  for (const chunk of chunkArray(rows, AUTH_KEY_UPSERT_CHUNK)) {
+    try {
+      const valuesSql = chunk.map(() => '(?, ?, ?, NOW())').join(', ');
+      await db.execute(
+        `INSERT INTO whatsapp_auth_keys (user_id, key_id, value, updated_at)
+         VALUES ${valuesSql}
+         ON DUPLICATE KEY UPDATE value = VALUES(value), updated_at = NOW()`,
+        chunk.flatMap(({ keyId, payload }) => [uid, keyId, payload])
+      );
+      written += chunk.length;
+    } catch (err) {
+      logger?.warn?.(
+        { err: err.message, userId: uid, chunkSize: chunk.length },
+        'Batched WhatsApp auth key upsert failed; retrying keys individually'
+      );
+      for (const { keyId, payload } of chunk) {
+        try {
+          await insertAuthKeyRow(uid, keyId, payload, db);
+          written++;
+        } catch (rowErr) {
+          logger?.warn?.({ err: rowErr.message, userId: uid, keyId }, 'Failed to sync WhatsApp auth key to database');
+        }
+      }
+    }
+  }
+  return written;
+}
+
+/**
+ * Deletes auth keys for one user with chunked IN lists, scoped by user_id
+ * exactly as the single-key delete. A failed chunk falls back to single-key
+ * deletes so one failure cannot block the rest (old per-key behaviour).
+ */
+async function deleteAuthKeysBatched(uid, keyIds, db, logger) {
+  for (const chunk of chunkArray(keyIds, AUTH_KEY_DELETE_CHUNK)) {
+    try {
+      await db.execute(
+        `DELETE FROM whatsapp_auth_keys WHERE user_id = ? AND key_id IN (${placeholders(chunk.length)})`,
+        [uid, ...chunk]
+      );
+    } catch (err) {
+      logger?.warn?.(
+        { err: err.message, userId: uid, chunkSize: chunk.length },
+        'Batched WhatsApp auth key delete failed; retrying keys individually'
+      );
+      for (const keyId of chunk) {
+        await deleteKeyFileFromDbInternal(uid, keyId, db, logger);
+      }
+    }
+  }
+}
+
+/**
+ * Mirrors one Baileys keys.set batch into MySQL.
+ *
+ * Entries are deduped by keyId keeping the LAST occurrence: the old code
+ * applied entries sequentially, so for a repeated keyId (possible when
+ * sanitising category/id collides, e.g. 'a/b' vs 'a__b') only the last
+ * set/delete decided the final state. Deduping preserves that final state
+ * while making the set and delete sets disjoint, so batching them separately
+ * cannot resurrect or wrongly delete a key.
+ *
+ * The storage driver is resolved once for the whole batch (previously once
+ * per set key). Deletes deliberately keep the old behaviour of not checking
+ * the driver: they run even for 'persistent_disk', and even if resolving the
+ * driver fails (in which case the sets are skipped and logged, instead of
+ * retrying the failing SELECT once per key).
+ */
+async function syncAuthKeyEntriesInternal(uid, entries, db, logger) {
+  if (entries.length === 0) return;
+  const byKeyId = new Map();
+  for (const entry of entries) byKeyId.set(entry.keyId, entry);
+  const sets = [];
+  const deleteKeyIds = [];
+  for (const { keyId, serialized } of byKeyId.values()) {
+    if (serialized) sets.push({ keyId, serialized });
+    else deleteKeyIds.push(keyId);
+  }
+
+  if (sets.length > 0) {
+    let driver = null;
+    try {
+      driver = await getStorageDriver(uid, db);
+    } catch (err) {
+      logger?.warn?.(
+        { err: err.message, userId: uid, keyCount: sets.length },
+        'Failed to resolve storage driver; skipping WhatsApp auth key sync for this batch'
+      );
+    }
+    if (driver && driver !== 'persistent_disk') {
+      const rows = [];
+      for (const { keyId, serialized } of sets) {
+        try {
+          rows.push({ keyId, payload: encryptCredential(serialized) });
+        } catch (err) {
+          logger?.warn?.({ err: err.message, userId: uid, keyId }, 'Failed to sync WhatsApp auth key to database');
+        }
+      }
+      await upsertAuthKeysBatched(uid, rows, db, logger);
+    }
+  }
+
+  if (deleteKeyIds.length > 0) {
+    await deleteAuthKeysBatched(uid, deleteKeyIds, db, logger);
   }
 }
 
@@ -340,20 +487,33 @@ async function backupSessionToDbInternal(userId, authDir, db, logger) {
       return 0;
     }
 
+    // Files are read with the same concurrency as before, but each chunk of
+    // up to AUTH_KEY_UPSERT_CHUNK files lands as one multi-row upsert
+    // instead of one INSERT per file. `synced` still counts files actually
+    // written: unreadable/empty files and per-file encryption failures are
+    // skipped, and a failed chunk falls back to per-file upserts (see
+    // upsertAuthKeysBatched), so the count matches the old semantics.
     let synced = 0;
-    const batchSize = 10;
-    for (let i = 0; i < jsonFiles.length; i += batchSize) {
-      const batch = jsonFiles.slice(i, i + batchSize);
-      const results = await Promise.allSettled(
-        batch.map(async (file) => {
-          const content = await readFile(join(authDir, file), 'utf8').catch(() => null);
-          if (!content) return false;
-          return await syncKeyFileToDbInternal(uid, file, content, db, logger, true);
-        })
-      );
-      for (const r of results) {
-        if (r.status === 'fulfilled' && r.value) synced++;
+    for (const fileChunk of chunkArray(jsonFiles, AUTH_KEY_UPSERT_CHUNK)) {
+      const rows = [];
+      for (const readBatch of chunkArray(fileChunk, BACKUP_READ_CONCURRENCY)) {
+        const results = await Promise.allSettled(
+          readBatch.map(async (file) => {
+            const content = await readFile(join(authDir, file), 'utf8').catch(() => null);
+            if (!content) return null;
+            try {
+              return { keyId: file, payload: encryptCredential(content) };
+            } catch (err) {
+              logger?.warn?.({ err: err.message, userId: uid, keyId: file }, 'Failed to sync WhatsApp auth key to database');
+              return null;
+            }
+          })
+        );
+        for (const r of results) {
+          if (r.status === 'fulfilled' && r.value) rows.push(r.value);
+        }
       }
+      synced += await upsertAuthKeysBatched(uid, rows, db, logger);
     }
 
     logger?.info?.({ userId: uid, synced }, 'Encrypted and backed up active WhatsApp session auth keys to database');
@@ -418,10 +578,7 @@ export function wrapAuthStateWithDbSync(userId, authDir, state, saveCreds, db, l
     return enqueueAuthWrite(uid, async () => {
       await originalKeysSet(data);
       try {
-        for (const { keyId, serialized } of entries) {
-          if (serialized) await syncKeyFileToDbInternal(uid, keyId, serialized, db, logger);
-          else await deleteKeyFileFromDbInternal(uid, keyId, db, logger);
-        }
+        await syncAuthKeyEntriesInternal(uid, entries, db, logger);
       } catch (err) {
         logger?.warn?.({ err: err.message, userId: uid }, 'Non-fatal error syncing keys to DB');
       }
