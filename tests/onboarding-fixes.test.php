@@ -30,7 +30,9 @@ onboarding_assert(onboarding_resolve_mode('garbage', true) === 'api_only', 'Skip
 onboarding_assert(onboarding_resolve_mode(null, true, 'personal') === 'personal', 'Skip keeps an already-chosen personal mode');
 onboarding_assert(onboarding_resolve_mode(null, false) === null, 'Missing mode on submit must be rejected, not defaulted');
 onboarding_assert(onboarding_resolve_mode('garbage', false) === null, 'Invalid mode on submit must be rejected, not defaulted to support');
-onboarding_assert(onboarding_resolve_mode('support', false) === 'support', 'Explicit support choice is honoured');
+onboarding_assert(onboarding_resolve_mode('support', false) === 'api_only', 'Removed support mode maps to api_only, never support');
+onboarding_assert(onboarding_resolve_mode('support', true) === 'api_only', 'Support on skip maps to api_only');
+onboarding_assert(ONBOARDING_MODES === ['personal', 'api_only'], 'Onboarding offers only personal and api_only');
 onboarding_assert(onboarding_resolve_mode('personal', false) === 'personal', 'Explicit personal choice is honoured');
 onboarding_assert(onboarding_resolve_mode('api_only', false) === 'api_only', 'Explicit api_only choice is honoured');
 
@@ -38,7 +40,8 @@ onboarding_assert(onboarding_resolve_mode('api_only', false) === 'api_only', 'Ex
 $apiFlags = onboarding_agent_flags('api_only');
 onboarding_assert($apiFlags['enabled'] === 0 && $apiFlags['auto_reply_enabled'] === 0, 'api_only must disable the agent');
 onboarding_assert($apiFlags['agent_mode'] !== 'support', 'api_only must not park agent_mode on support');
-onboarding_assert(onboarding_agent_flags('support')['agent_mode'] === 'support', 'support mode enables support agent');
+$supportFlags = onboarding_agent_flags('support');
+onboarding_assert($supportFlags['agent_mode'] === 'personal' && $supportFlags['enabled'] === 0 && $supportFlags['auto_reply_enabled'] === 0, 'Legacy support value parks agent disabled on personal');
 onboarding_assert(onboarding_agent_flags('personal')['agent_mode'] === 'personal', 'personal mode enables personal agent');
 
 // 3. OpenRouter endpoint mapping.
@@ -60,7 +63,7 @@ onboarding_assert(
 // 4. Owner name: multibyte-safe truncation and fallback.
 [$name, $error] = onboarding_owner_name(str_repeat('é', 150), 'Account', 'personal');
 onboarding_assert($error === null && mb_strlen($name) === 100, 'Owner name truncates to 100 multibyte chars');
-[$name, $error] = onboarding_owner_name('', 'Navneet', 'support');
+[$name, $error] = onboarding_owner_name('', 'Navneet', 'personal');
 onboarding_assert($name === 'Navneet' && $error === null, 'Empty owner name falls back to account name');
 [$name, $error] = onboarding_owner_name('', '', 'personal');
 onboarding_assert($error !== null, 'No usable name in personal mode is a validation error');
@@ -86,7 +89,8 @@ onboarding_assert(!str_contains($pageSource, 'storage_driver'), 'Onboarding page
 onboarding_assert(!str_contains($pageSource, 'cdn.tailwindcss.com'), 'Onboarding page must not load Tailwind from CDN');
 onboarding_assert(!str_contains($pageSource, 'onclick='), 'Onboarding page must not use inline handlers');
 onboarding_assert(!str_contains($pageSource, 'text-body-sm') && !str_contains($pageSource, 'text-meta'), 'Onboarding page must not use undefined app.css-only classes');
-onboarding_assert(!preg_match('/value="support"\s+checked\b/', $pageSource), 'Customer Support must not be statically preselected');
+onboarding_assert(!str_contains($pageSource, 'value="support"'), 'Onboarding must not offer a Customer Support mode card');
+onboarding_assert(!str_contains($pageSource, 'Customer Support Agent'), 'Onboarding must not show Customer Support copy');
 onboarding_assert(str_contains($pageSource, 'logo-bubble-click.svg'), 'Onboarding must use the locked Bubble Click logo');
 onboarding_assert(str_contains($pageSource, 'aria-current'), 'Stepper must expose aria-current');
 onboarding_assert(str_contains($pageSource, 'aria-pressed'), 'Show/Hide toggle must expose aria-pressed');

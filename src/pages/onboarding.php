@@ -211,18 +211,6 @@ $isPreview = !empty($_GET['preview']) && (int) ($user['onboarding_completed'] ??
                             </span>
                         </label>
 
-                        <label class="mode-card" for="mode_support">
-                            <input type="radio" id="mode_support" name="workspace_mode" value="support" required <?= $savedMode === 'support' ? 'checked' : '' ?>>
-                            <span>
-                                <span class="mode-head">
-                                    <span class="mode-title">Customer Support Agent</span>
-                                    <span class="badge">Business Number</span>
-                                    <span class="badge badge-selected">Selected</span>
-                                </span>
-                                <span class="mode-desc">For a business number. Incoming customer messages get automatic AI replies from your knowledge base, with live-chat handover and escalation alerts. Only choose this for a number customers message.</span>
-                            </span>
-                        </label>
-
                         <label class="mode-card" for="mode_api_only">
                             <input type="radio" id="mode_api_only" name="workspace_mode" value="api_only" required <?= $savedMode === 'api_only' ? 'checked' : '' ?>>
                             <span>

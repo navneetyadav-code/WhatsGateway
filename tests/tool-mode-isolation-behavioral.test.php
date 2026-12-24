@@ -79,15 +79,28 @@ $personalStmt->execute([1, 'personal']);
 $personalSlugs = $personalStmt->fetchAll(PDO::FETCH_COLUMN);
 assert_true($personalSlugs === ['my_calendar'], 'Personal mode sees only personal tools');
 
-// Switch to support mode -> must only see order_lookup
+// Customer Support mode is removed: a stored support value resolves to
+// personal, and legacy support-keyed tools stay unreachable (never shown
+// as personal tools).
 $pdo->exec("UPDATE ai_agent_settings SET agent_mode = 'support' WHERE user_id = 1");
-assert_true(resolve_user_active_agent_mode(1, $pdo) === 'support', 'Resolves updated support mode');
-$supportStmt = $pdo->prepare('SELECT tool_slug FROM ai_custom_tools WHERE user_id = ? AND agent_mode = ?');
-$supportStmt->execute([1, 'support']);
-$supportSlugs = $supportStmt->fetchAll(PDO::FETCH_COLUMN);
-assert_true($supportSlugs === ['order_lookup'], 'Support mode sees only support tools');
+assert_true(resolve_user_active_agent_mode(1, $pdo) === 'personal', 'Stored support mode resolves to personal, never support');
+assert_true(normalize_tool_agent_mode('support') === 'personal', 'normalize maps support to personal');
+assert_true(normalize_tool_agent_mode('garbage') === 'personal', 'normalize maps unknown values to personal');
+assert_true(normalize_tool_agent_mode(null) === 'personal', 'normalize maps missing values to personal');
+assert_true(TOOL_AGENT_MODES === ['personal'], 'Personal is the only tool agent mode');
+$supportRejected = false;
+try {
+    assert_valid_tool_agent_mode('support');
+} catch (InvalidArgumentException) {
+    $supportRejected = true;
+}
+assert_true($supportRejected, 'assert_valid_tool_agent_mode rejects the removed support mode');
+$resolvedStmt = $pdo->prepare('SELECT tool_slug FROM ai_custom_tools WHERE user_id = ? AND agent_mode = ?');
+$resolvedStmt->execute([1, resolve_user_active_agent_mode(1, $pdo)]);
+$resolvedSlugs = $resolvedStmt->fetchAll(PDO::FETCH_COLUMN);
+assert_true($resolvedSlugs === ['my_calendar'], 'Legacy support tools are unreachable, not personal-visible');
 
-// 5. App Store preset filtering in personal vs support mode (no built-in presets remain)
+// 5. App Store preset filtering (personal only; a stale support value maps to personal)
 $user = ['id' => 1];
 $agentMode = 'personal';
 require dirname(__DIR__) . '/src/data/dashboard/app-store.data.php';
@@ -100,8 +113,8 @@ unset($appStorePresets);
 $agentMode = 'support';
 require dirname(__DIR__) . '/src/data/dashboard/app-store.data.php';
 $supportPresetSlugs = array_column($appStorePresets, 'slug');
-assert_true(!in_array('escalate_to_human', $supportPresetSlugs, true), 'escalate_to_human removed from support App Store');
-assert_true(!in_array('draft_email', $supportPresetSlugs, true), 'draft_email removed from support App Store');
-assert_true(in_array('get_weather', $supportPresetSlugs, true), 'REST API preset get_weather visible in support App Store');
+assert_true(!in_array('escalate_to_human', $supportPresetSlugs, true), 'escalate_to_human removed from App Store');
+assert_true(!in_array('draft_email', $supportPresetSlugs, true), 'draft_email removed from App Store');
+assert_true($supportPresetSlugs === $personalPresetSlugs, 'Stale support value sees exactly the personal App Store, nothing support-only');
 
 echo "All behavioral PHP Personal vs Support tool isolation tests passed!\n";

@@ -612,9 +612,17 @@ if ($page === 'ai-agent-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $enabled = isset($_POST['enabled']) ? 1 : 0;
     $autoReplyEnabled = isset($_POST['auto_reply_enabled']) ? 1 : 0;
-    $agentMode = in_array($_POST['agent_mode'] ?? '', ['support', 'personal'], true) ? $_POST['agent_mode'] : 'support';
-    // Feedback requests are explicitly disabled/closed when converted to personal assistant mode:
-    $feedbackEnabled = ($agentMode === 'personal') ? 0 : (isset($_POST['feedback_enabled']) ? 1 : 0);
+    // Customer Support mode is removed. Personal is the only agent mode; a
+    // stale support form submission parks the agent disabled on personal so
+    // it can never start auto-replying (as support or as personal).
+    $submittedAgentMode = trim((string) ($_POST['agent_mode'] ?? ''));
+    $agentMode = 'personal';
+    if ($submittedAgentMode === 'support') {
+        $enabled = 0;
+        $autoReplyEnabled = 0;
+    }
+    // Feedback surveys were a support feature; always off now.
+    $feedbackEnabled = 0;
     $isAlwaysOn = isset($_POST['is_always_on']) ? 1 : 0;
     $ownerName = trim((string) ($_POST['owner_name'] ?? 'Boss')) ?: 'Boss';
 
@@ -651,7 +659,7 @@ if ($page === 'ai-agent-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $currSettingsStmt = $pdo->prepare('SELECT agent_mode, gemini_model, groq_model, custom_model, custom_endpoint, openrouter_model FROM ai_agent_settings WHERE user_id = ? LIMIT 1');
     $currSettingsStmt->execute([$userId]);
     $currRow = $currSettingsStmt->fetch() ?: [];
-    $previousAgentMode = (string) ($currRow['agent_mode'] ?? 'support');
+    $previousAgentMode = (string) ($currRow['agent_mode'] ?? 'personal');
 
     $saveGeminiModel = $geminiModel !== '' ? $geminiModel : ($currRow['gemini_model'] ?? 'gemini-3.5-flash');
     $saveGroqModel = $groqModel !== '' ? $groqModel : ($currRow['groq_model'] ?? 'openai/gpt-oss-120b');
@@ -749,11 +757,8 @@ if ($page === 'ai-agent-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             ->execute([json_encode($existingCfg, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), $userId]);
     }
 
-    $targetRoute = $agentMode === 'personal' ? 'personal-assistant' : 'support-bot';
-    flash('success', $agentMode === 'personal'
-        ? 'Personal AI Assistant configuration updated successfully.'
-        : 'Customer Support Agent configuration updated successfully.');
-    redirect_to('index.php?page=' . $targetRoute);
+    flash('success', 'Personal AI Assistant configuration updated successfully.');
+    redirect_to('index.php?page=personal-assistant');
 }
 
 if ($page === 'custom-tool-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -1582,21 +1587,25 @@ if ($page === 'settings-workspace-mode' && $_SERVER['REQUEST_METHOD'] === 'POST'
     $user = require_auth();
     verify_csrf();
     $userId = (int) $user['id'];
-    $rawMode = trim((string) ($_POST['workspace_mode'] ?? 'support'));
-    if (!in_array($rawMode, ['personal', 'support', 'api_only'], true)) {
-        $rawMode = 'support';
+    // Customer Support mode is removed: missing, invalid, and legacy
+    // 'support' submissions all land on api_only (no auto-reply).
+    $rawMode = trim((string) ($_POST['workspace_mode'] ?? 'api_only'));
+    if (!in_array($rawMode, ['personal', 'api_only'], true)) {
+        $rawMode = 'api_only';
     }
 
     $pdo = Database::pdo();
     $pdo->prepare('UPDATE users SET workspace_mode = ? WHERE id = ?')->execute([$rawMode, $userId]);
 
-    $agentMode = $rawMode === 'personal' ? 'personal' : 'support';
-    $aiEnabled = $rawMode === 'api_only' ? 0 : 1;
-    $autoReplyEnabled = $rawMode === 'api_only' ? 0 : 1;
+    // Agent mode is always parked on personal; only an explicit personal
+    // workspace enables auto-replies.
+    $agentMode = 'personal';
+    $aiEnabled = $rawMode === 'personal' ? 1 : 0;
+    $autoReplyEnabled = $rawMode === 'personal' ? 1 : 0;
 
     $prevModeStmt = $pdo->prepare('SELECT agent_mode FROM ai_agent_settings WHERE user_id = ? LIMIT 1');
     $prevModeStmt->execute([$userId]);
-    $previousAgentMode = (string) ($prevModeStmt->fetchColumn() ?: 'support');
+    $previousAgentMode = (string) ($prevModeStmt->fetchColumn() ?: 'personal');
 
     $ownerName = trim((string) ($user['name'] ?? 'Boss')) ?: 'Boss';
     $pdo->prepare(
@@ -1612,7 +1621,7 @@ if ($page === 'settings-workspace-mode' && $_SERVER['REQUEST_METHOD'] === 'POST'
         $pdo->prepare("UPDATE chat_conversations SET session_uuid = CONCAT('SES-', DATE_FORMAT(NOW(), '%Y%m%d'), '-', UPPER(LEFT(REPLACE(UUID(), '-', ''), 6))), consecutive_bot_replies = 0, awaiting_feedback = 0 WHERE user_id = ?")
             ->execute([$userId]);
     }
-    if ($agentMode === 'personal') {
+    if ($agentMode === 'personal' || $previousAgentMode === 'support') {
         $pdo->prepare("UPDATE chat_conversations SET status = 'open', bot_paused = 0, escalation_reason = NULL, awaiting_feedback = 0 WHERE user_id = ? AND (status = 'escalated' OR bot_paused = 1)")
             ->execute([$userId]);
         $pdo->prepare("UPDATE chat_escalations SET status = 'resolved', resolved_at = NOW(), resolved_by = 'Switched to Personal Mode' WHERE user_id = ? AND status = 'active'")
@@ -1622,7 +1631,6 @@ if ($page === 'settings-workspace-mode' && $_SERVER['REQUEST_METHOD'] === 'POST'
     $modeLabels = [
         'api_only' => 'REST API & Webhooks Only',
         'personal' => 'Personal AI Assistant',
-        'support' => 'Customer Support Agent',
     ];
     flash('success', "Workspace mode switched to {$modeLabels[$rawMode]}.");
     redirect_to('index.php?page=settings');

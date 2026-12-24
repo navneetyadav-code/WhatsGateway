@@ -12,7 +12,10 @@ $pdo = Database::pdo();
 
 $modeStmt = $pdo->prepare('SELECT agent_mode FROM ai_agent_settings WHERE user_id = ? LIMIT 1');
 $modeStmt->execute([$userId]);
-$agentMode = (string) ($modeStmt->fetchColumn() ?: 'support');
+$agentMode = (string) ($modeStmt->fetchColumn() ?: 'personal');
+if ($agentMode !== 'personal') {
+    $agentMode = 'personal';
+}
 $isPersonalMode = ($agentMode === 'personal');
 
 // 1. Telemetry Aggregation

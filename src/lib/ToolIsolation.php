@@ -5,22 +5,21 @@ declare(strict_types=1);
 /**
  * Tool Isolation Policy
  *
- * Enforces strict separation between Personal Assistant tools and Support Assistant tools
- * across database queries, API endpoints, ZIP import/export, App Store presets, and UI.
+ * Customer Support mode is removed (Phase 1): 'personal' is the only agent
+ * mode. Legacy tools keyed agent_mode='support' stay in the database but are
+ * unreachable, because every lookup resolves to 'personal' and no query ever
+ * asks for 'support' rows again. They are never re-labelled personal.
  */
 
-const TOOL_AGENT_MODES = ['personal', 'support'];
+const TOOL_AGENT_MODES = ['personal'];
 
 /**
- * Normalize an agent mode string to 'personal' or 'support'.
+ * Normalize an agent mode string. Unknown and legacy 'support' values map to
+ * 'personal' so mode resolution can never select the removed support mode.
  */
 function normalize_tool_agent_mode(?string $mode): string
 {
-    $clean = strtolower(trim((string) $mode));
-    if ($clean === 'personal') {
-        return 'personal';
-    }
-    return 'support';
+    return 'personal';
 }
 
 /**
@@ -32,7 +31,7 @@ function assert_valid_tool_agent_mode(string $mode): string
 {
     $clean = strtolower(trim($mode));
     if (!in_array($clean, TOOL_AGENT_MODES, true)) {
-        throw new InvalidArgumentException("Invalid tool agent_mode '{$mode}'. Must be 'personal' or 'support'.");
+        throw new InvalidArgumentException("Invalid tool agent_mode '{$mode}'. Must be 'personal'.");
     }
     return $clean;
 }
@@ -57,7 +56,7 @@ function resolve_user_active_agent_mode(int $userId, ?PDO $pdo = null): string
         return 'personal';
     }
 
-    return 'support';
+    return 'personal';
 }
 
 /**

@@ -128,9 +128,11 @@ try {
 
     $pdo->commit();
 
-    // Ensure ai_agent_settings exists and is enabled for this user
+    // Ensure an ai_agent_settings row exists, parked disabled on personal.
+    // Saving a key must never auto-enable auto-replies (and never support):
+    // enabling is an explicit Personal Assistant settings choice.
     $ownerName = trim((string) ($user['name'] ?? 'Boss')) ?: 'Boss';
-    $pdo->prepare('INSERT INTO ai_agent_settings (user_id, enabled, auto_reply_enabled, provider_priority, agent_mode, owner_name) VALUES (?, 1, 1, "gemini", "support", ?) ON DUPLICATE KEY UPDATE enabled = 1, auto_reply_enabled = 1')->execute([$userId, $ownerName]);
+    $pdo->prepare('INSERT INTO ai_agent_settings (user_id, enabled, auto_reply_enabled, provider_priority, agent_mode, owner_name) VALUES (?, 0, 0, "gemini", "personal", ?) ON DUPLICATE KEY UPDATE owner_name = owner_name')->execute([$userId, $ownerName]);
 
     $activeKey = encrypt_credential_if_plain($finalKey ?? $apiKey);
     $activeModel = $finalModel ?? ($model ?: null);

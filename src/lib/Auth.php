@@ -190,7 +190,9 @@ function register_user(string $name, string $email, string $phone, string $passw
 
 function create_user_records(PDO $pdo, string $name, string $email, string $phone, string $password): int
 {
-    $stmt = $pdo->prepare('INSERT INTO users (name, email, phone, password_hash) VALUES (?, ?, ?, ?)');
+    // New accounts start in api_only (no auto-reply) until onboarding records
+    // an explicit mode choice. Customer Support is never a default.
+    $stmt = $pdo->prepare('INSERT INTO users (name, email, phone, password_hash, workspace_mode) VALUES (?, ?, ?, ?, \'api_only\')');
     $stmt->execute([
         trim($name),
         function_exists('mb_strtolower') ? mb_strtolower(trim($email)) : strtolower(trim($email)),

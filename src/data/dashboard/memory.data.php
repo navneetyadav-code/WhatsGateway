@@ -8,12 +8,15 @@ $userId = (int) ($user['id'] ?? ($_SESSION['user_id'] ?? 1));
 $devicePhone = $waSession['phone'] ?? null;
 
 // 2. Load Agent Mode
-$agentMode = 'support';
+$agentMode = 'personal';
 try {
     $modeStmt = $pdo->prepare('SELECT agent_mode, owner_name FROM ai_agent_settings WHERE user_id = ? LIMIT 1');
     $modeStmt->execute([$userId]);
     $agentSettings = $modeStmt->fetch() ?: [];
-    $agentMode = (string) ($agentSettings['agent_mode'] ?? 'support');
+    $agentMode = (string) ($agentSettings['agent_mode'] ?? 'personal');
+    if ($agentMode !== 'personal') {
+        $agentMode = 'personal';
+    }
     $ownerName = trim((string) ($agentSettings['owner_name'] ?? ''));
     if ($ownerName === '' || $ownerName === 'Boss') {
         $ownerName = trim((string) ($user['name'] ?? 'Boss')) ?: 'Boss';

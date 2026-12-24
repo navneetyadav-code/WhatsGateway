@@ -7,13 +7,14 @@ declare(strict_types=1);
  * database or a live request.
  *
  * Safety rules encoded here:
- * - Customer Support is never a default. Missing/invalid input is an error,
- *   and skipping setup lands on the no-auto-reply API-only mode.
+ * - Customer Support mode is removed. It is not offered, a stale 'support'
+ *   submission maps to the no-auto-reply API-only mode, missing/invalid
+ *   input is an error, and skipping setup lands on API-only.
  * - OpenRouter is a Custom (OpenAI-compatible) provider pinned to the
  *   OpenRouter endpoint, matching worker/provider-keys.mjs and migration 027.
  */
 
-const ONBOARDING_MODES = ['personal', 'support', 'api_only'];
+const ONBOARDING_MODES = ['personal', 'api_only'];
 const ONBOARDING_OPENROUTER_ENDPOINT = 'https://openrouter.ai/api/v1';
 const ONBOARDING_OPENROUTER_MODEL = 'meta-llama/llama-3.3-70b-instruct:free';
 
@@ -31,6 +32,11 @@ function onboarding_resolve_mode(?string $rawMode, bool $skip, ?string $existing
     if (in_array($rawMode, ONBOARDING_MODES, true)) {
         return $rawMode;
     }
+    if ($rawMode === 'support') {
+        // Removed mode submitted by a stale form/draft: land on api_only,
+        // the mode with auto-replies disabled. Never honour support.
+        return 'api_only';
+    }
     if ($skip) {
         $existingMode = trim((string) $existingMode);
         // A pre-existing support value here is the old database default, not
@@ -47,10 +53,10 @@ function onboarding_resolve_mode(?string $rawMode, bool $skip, ?string $existing
 function onboarding_agent_flags(string $workspaceMode): array
 {
     return match ($workspaceMode) {
-        'support' => ['agent_mode' => 'support', 'enabled' => 1, 'auto_reply_enabled' => 1],
         'personal' => ['agent_mode' => 'personal', 'enabled' => 1, 'auto_reply_enabled' => 1],
-        // API-only: agent fully off. agent_mode is parked on personal so a
-        // later accidental enable can never start answering as support.
+        // API-only (and any legacy/unknown value): agent fully off.
+        // agent_mode is parked on personal so a later accidental enable can
+        // never start answering as support.
         default => ['agent_mode' => 'personal', 'enabled' => 0, 'auto_reply_enabled' => 0],
     };
 }

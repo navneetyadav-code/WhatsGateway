@@ -401,7 +401,7 @@ CREATE TABLE IF NOT EXISTS `chat_feedback` (
 CREATE TABLE IF NOT EXISTS `ai_agent_settings` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `user_id` bigint(20) unsigned NOT NULL,
-  `enabled` tinyint(1) NOT NULL DEFAULT 1,
+  `enabled` tinyint(1) NOT NULL DEFAULT 0,
   `provider_priority` enum('gemini', 'groq', 'openrouter') NOT NULL DEFAULT 'gemini',
   `gemini_api_key` text DEFAULT NULL,
   `groq_api_key` text DEFAULT NULL,
@@ -415,7 +415,7 @@ CREATE TABLE IF NOT EXISTS `ai_agent_settings` (
   `system_prompt` text DEFAULT NULL,
   `temperature` decimal(3,2) NOT NULL DEFAULT 0.40,
   `max_tokens` int(10) unsigned NOT NULL DEFAULT 500,
-  `auto_reply_enabled` tinyint(1) NOT NULL DEFAULT 1,
+  `auto_reply_enabled` tinyint(1) NOT NULL DEFAULT 0,
   `frustration_threshold` decimal(3,2) NOT NULL DEFAULT 0.65,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),

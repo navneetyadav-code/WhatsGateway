@@ -218,7 +218,7 @@ class ToolsPackageService
 
             foreach ($toolsInFile as $rawTool) {
                 if (!is_array($rawTool)) continue;
-                if (!empty($rawTool['agent_mode']) && normalize_tool_agent_mode((string) $rawTool['agent_mode']) !== $mode) {
+                if (!empty($rawTool['agent_mode']) && strtolower(trim((string) $rawTool['agent_mode'])) !== $mode) {
                     continue;
                 }
                 $sanitized = self::sanitizeToolPayload($rawTool);
@@ -288,7 +288,7 @@ class ToolsPackageService
             );
 
             foreach ($tools as $tool) {
-                if (!empty($tool['agent_mode']) && normalize_tool_agent_mode((string) $tool['agent_mode']) !== $mode) {
+                if (!empty($tool['agent_mode']) && strtolower(trim((string) $tool['agent_mode'])) !== $mode) {
                     continue;
                 }
                 $sanitized = self::sanitizeToolPayload($tool);

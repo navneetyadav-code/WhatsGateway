@@ -24,11 +24,11 @@ final class DashboardContext
                 'userId' => 0,
                 'initials' => 'AD',
                 'avatar' => '',
-                'agentMode' => 'support',
-                'workspaceMode' => 'support',
+                'agentMode' => 'personal',
+                'workspaceMode' => 'api_only',
                 'isPersonalMode' => false,
-                'isApiOnly' => false,
-                'isSupportMode' => true,
+                'isApiOnly' => true,
+                'isSupportMode' => false,
             ];
         }
 
@@ -41,7 +41,7 @@ final class DashboardContext
 
         $pdo = Database::pdo();
         $workspaceMode = (string) ($user['workspace_mode'] ?? '');
-        $agentMode = 'support';
+        $agentMode = 'personal';
 
         try {
             if ($workspaceMode === '') {
@@ -51,12 +51,17 @@ final class DashboardContext
             }
             $modeStmt = $pdo->prepare('SELECT agent_mode FROM ai_agent_settings WHERE user_id = ? LIMIT 1');
             $modeStmt->execute([$userId]);
-            $agentMode = (string) ($modeStmt->fetchColumn() ?: 'support');
+            $agentMode = (string) ($modeStmt->fetchColumn() ?: 'personal');
         } catch (\Throwable) {
         }
 
-        if (!in_array($workspaceMode, ['personal', 'support', 'api_only'], true)) {
-            $workspaceMode = ($agentMode === 'personal') ? 'personal' : 'support';
+        // Customer Support mode is removed: a stored 'support' value (or any
+        // missing/invalid value) resolves to api_only, never to support.
+        if (!in_array($workspaceMode, ['personal', 'api_only'], true)) {
+            $workspaceMode = 'api_only';
+        }
+        if ($agentMode !== 'personal') {
+            $agentMode = 'personal';
         }
 
         return self::$userContextCache[$userId] = [
@@ -67,7 +72,7 @@ final class DashboardContext
             'workspaceMode' => $workspaceMode,
             'isPersonalMode' => ($workspaceMode === 'personal'),
             'isApiOnly' => ($workspaceMode === 'api_only'),
-            'isSupportMode' => ($workspaceMode === 'support'),
+            'isSupportMode' => false,
         ];
     }
 
