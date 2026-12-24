@@ -33,7 +33,7 @@ require_once dirname(__DIR__) . '/src/lib/ContactService.php';
 
 class FakeContactStatement extends PDOStatement
 {
-    protected function __construct(
+    public function __construct(
         private FakeContactPdo $fakePdo,
         private string $sql
     ) {
