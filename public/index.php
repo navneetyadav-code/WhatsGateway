@@ -398,21 +398,26 @@ if ($page === 'contact-import' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $pdo = Database::pdo();
     $pdo->beginTransaction();
     try {
-        $stmt = $pdo->prepare(
-            'INSERT INTO contacts (user_id, name, phone, opt_in, notes) VALUES (?, ?, ?, ?, ?)
-             ON DUPLICATE KEY UPDATE name = VALUES(name), opt_in = VALUES(opt_in), notes = VALUES(notes)'
+        // Chunked multi-row upsert inside the same all-or-nothing
+        // transaction; duplicate phones keep last-row-wins order and
+        // every CSV row still counts toward $imported.
+        $result = ContactService::executeChunkedUpsert(
+            $pdo,
+            'INSERT INTO contacts (user_id, name, phone, opt_in, notes) VALUES',
+            '(?, ?, ?, ?, ?)',
+            array_map(
+                static fn (array $record): array => [
+                    (int) $user['id'],
+                    $record['name'],
+                    $record['phone'],
+                    $record['opt_in'],
+                    $record['notes'],
+                ],
+                $rowsToInsert
+            ),
+            'ON DUPLICATE KEY UPDATE name = VALUES(name), opt_in = VALUES(opt_in), notes = VALUES(notes)'
         );
-
-        foreach ($rowsToInsert as $record) {
-            $stmt->execute([
-                (int) $user['id'],
-                $record['name'],
-                $record['phone'],
-                $record['opt_in'],
-                $record['notes'],
-            ]);
-            $imported++;
-        }
+        $imported = $result['executed'];
         $pdo->commit();
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) {

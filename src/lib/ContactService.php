@@ -16,6 +16,166 @@ class ContactService
     public const MAX_BATCH_SIZE = 500;
 
     /**
+     * Rows per multi-row INSERT ... ON DUPLICATE KEY UPDATE statement.
+     *
+     * Contact rows carry at most 6 bound parameters, so a chunk binds at
+     * most 1,500 parameters (limit: 65,535) and, with name/notes length
+     * bounds applied by callers, stays far below max_allowed_packet.
+     */
+    public const UPSERT_CHUNK_SIZE = 250;
+
+    /**
+     * Phones per WHERE phone IN (...) lookup statement. Each phone binds
+     * twice (raw + normalized) plus the tenant id: at most 1,001 params.
+     */
+    public const PHONE_LOOKUP_CHUNK_SIZE = 500;
+
+    /**
+     * Execute a contact upsert for many rows as chunked multi-row
+     * INSERT ... ON DUPLICATE KEY UPDATE statements.
+     *
+     * Rows are applied in input order, including duplicates of the same
+     * (user_id, phone) unique key inside one statement, so the last row
+     * for a phone wins exactly as with the previous one-statement-per-row
+     * loops. Callers keep their own transaction boundaries: this helper
+     * never begins, commits, or rolls back.
+     *
+     * @param string $insertHead SQL up to and including VALUES, e.g.
+     *        'INSERT INTO contacts (user_id, name, phone) VALUES'
+     * @param string $rowPlaceholder One row's placeholder group, e.g. '(?, ?, ?)'
+     * @param array<int, array<int, mixed>> $paramRows Bound values per row,
+     *        in placeholder order (tenant id included by the caller)
+     * @param string $onDuplicateSql Full ON DUPLICATE KEY UPDATE clause
+     * @param bool $isolateRowFailures When true, a failed chunk statement
+     *        (which InnoDB rolls back as a whole) is retried row by row so
+     *        one bad row is counted and skipped instead of failing its
+     *        whole chunk. When false, the first failure propagates.
+     * @return array{executed: int, failed: int} Row counts; failed is only
+     *         non-zero when $isolateRowFailures is true.
+     */
+    public static function executeChunkedUpsert(
+        PDO $pdo,
+        string $insertHead,
+        string $rowPlaceholder,
+        array $paramRows,
+        string $onDuplicateSql,
+        bool $isolateRowFailures = false
+    ): array {
+        $paramsPerRow = substr_count($rowPlaceholder, '?');
+        foreach ($paramRows as $row) {
+            if (count($row) !== $paramsPerRow) {
+                throw new InvalidArgumentException('Contact upsert row parameter count does not match its placeholder group.');
+            }
+        }
+
+        $executed = 0;
+        $failed = 0;
+
+        foreach (array_chunk($paramRows, self::UPSERT_CHUNK_SIZE) as $chunk) {
+            $params = [];
+            foreach ($chunk as $row) {
+                foreach ($row as $value) {
+                    $params[] = $value;
+                }
+            }
+
+            $sql = $insertHead . ' '
+                . implode(', ', array_fill(0, count($chunk), $rowPlaceholder))
+                . ' ' . $onDuplicateSql;
+
+            try {
+                $pdo->prepare($sql)->execute($params);
+                $executed += count($chunk);
+            } catch (Throwable $e) {
+                if (!$isolateRowFailures) {
+                    throw $e;
+                }
+                // The chunk statement landed nothing; replay it row by row
+                // to preserve per-row success/skip counting.
+                $singleSql = $insertHead . ' ' . $rowPlaceholder . ' ' . $onDuplicateSql;
+                try {
+                    $singleStmt = $pdo->prepare($singleSql);
+                } catch (Throwable) {
+                    $failed += count($chunk);
+                    continue;
+                }
+                foreach ($chunk as $row) {
+                    try {
+                        $singleStmt->execute(array_values($row));
+                        $executed++;
+                    } catch (Throwable) {
+                        $failed++;
+                    }
+                }
+            }
+        }
+
+        return ['executed' => $executed, 'failed' => $failed];
+    }
+
+    /**
+     * Retrieve contact records for many phone numbers in chunked
+     * tenant-scoped IN (...) lookups, keyed by the requested raw phone.
+     *
+     * Matching mirrors getByPhone(): a row matches on exact phone or on
+     * normalized_phone, always within the given tenant. When both an
+     * exact-phone row and a different normalized-only row exist, the
+     * exact-phone row (the one an upsert just wrote) is returned.
+     *
+     * @param array<int, string> $phones Raw phone numbers
+     * @return array<string, array> Map of raw phone => contact row
+     */
+    public static function getByPhones(int $userId, array $phones, ?PDO $pdo = null): array
+    {
+        $requested = [];
+        foreach ($phones as $phone) {
+            $rawPhone = substr(preg_replace('/[^\d+]/', '', trim((string) $phone)), 0, 32);
+            if ($rawPhone !== '') {
+                $requested[$rawPhone] = normalize_phone($rawPhone);
+            }
+        }
+        if ($requested === []) {
+            return [];
+        }
+
+        $pdo ??= Database::pdo();
+        $found = [];
+
+        foreach (array_chunk(array_keys($requested), self::PHONE_LOOKUP_CHUNK_SIZE) as $chunk) {
+            $normalizedChunk = array_map(static fn (string $raw): string => $requested[$raw], $chunk);
+            $placeholders = implode(', ', array_fill(0, count($chunk), '?'));
+            $stmt = $pdo->prepare(
+                "SELECT id, user_id, name, phone, normalized_phone, opt_in, notes, created_at, updated_at
+                 FROM contacts
+                 WHERE user_id = ? AND (phone IN ({$placeholders}) OR normalized_phone IN ({$placeholders}))
+                 ORDER BY id ASC"
+            );
+            $stmt->execute(array_merge([$userId], $chunk, $normalizedChunk));
+
+            $byPhone = [];
+            $byNormalized = [];
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $row['id'] = (int) $row['id'];
+                $row['user_id'] = (int) $row['user_id'];
+                $row['opt_in'] = (int) $row['opt_in'];
+                $byPhone[(string) $row['phone']] ??= $row;
+                if ($row['normalized_phone'] !== null && $row['normalized_phone'] !== '') {
+                    $byNormalized[(string) $row['normalized_phone']] ??= $row;
+                }
+            }
+
+            foreach ($chunk as $rawPhone) {
+                $row = $byPhone[$rawPhone] ?? $byNormalized[$requested[$rawPhone]] ?? null;
+                if ($row !== null) {
+                    $found[$rawPhone] = $row;
+                }
+            }
+        }
+
+        return $found;
+    }
+
+    /**
      * Retrieve paginated contacts directory with optional search and opt-in filtering.
      *
      * @param int $userId Tenant owner ID
@@ -244,19 +404,8 @@ class ContactService
         }
 
         $pdo = Database::pdo();
-        $upsertStmt = $pdo->prepare(
-            'INSERT INTO contacts (user_id, name, phone, normalized_phone, opt_in, notes)
-             VALUES (?, ?, ?, ?, ?, ?)
-             ON DUPLICATE KEY UPDATE
-                name = VALUES(name),
-                normalized_phone = VALUES(normalized_phone),
-                opt_in = VALUES(opt_in),
-                notes = VALUES(notes)'
-        );
-
-        $processed = 0;
         $errors = [];
-        $savedContacts = [];
+        $validItems = [];
 
         if (count($batch) > 1) {
             $pdo->beginTransaction();
@@ -286,13 +435,59 @@ class ContactService
                     ? (filter_var($item['opt_in'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ?? (bool) $item['opt_in'] ? 1 : 0)
                     : 1;
 
-                $upsertStmt->execute([$userId, $rawName, $rawPhone, $normalized, $optIn, $notes]);
+                $validItems[] = [
+                    'name' => $rawName,
+                    'phone' => $rawPhone,
+                    'normalized_phone' => $normalized,
+                    'opt_in' => $optIn,
+                    'notes' => $notes,
+                ];
+            }
 
-                $saved = self::getByPhone($userId, $rawPhone);
-                if ($saved) {
-                    $savedContacts[] = $saved;
+            self::executeChunkedUpsert(
+                $pdo,
+                'INSERT INTO contacts (user_id, name, phone, normalized_phone, opt_in, notes) VALUES',
+                '(?, ?, ?, ?, ?, ?)',
+                array_map(
+                    static fn (array $item): array => [
+                        $userId,
+                        $item['name'],
+                        $item['phone'],
+                        $item['normalized_phone'],
+                        $item['opt_in'],
+                        $item['notes'],
+                    ],
+                    $validItems
+                ),
+                'ON DUPLICATE KEY UPDATE
+                    name = VALUES(name),
+                    normalized_phone = VALUES(normalized_phone),
+                    opt_in = VALUES(opt_in),
+                    notes = VALUES(notes)'
+            );
+
+            $savedByPhone = self::getByPhones(
+                $userId,
+                array_column($validItems, 'phone'),
+                $pdo
+            );
+
+            $savedContacts = [];
+            foreach ($validItems as $item) {
+                $saved = $savedByPhone[$item['phone']] ?? null;
+                if ($saved === null) {
+                    continue;
                 }
-                $processed++;
+                if ((string) $saved['phone'] === $item['phone']) {
+                    // Reflect this item's own values, as the previous
+                    // per-item lookup did, even when a later duplicate of
+                    // the same phone in this batch overwrote the row.
+                    $saved['name'] = $item['name'];
+                    $saved['normalized_phone'] = $item['normalized_phone'];
+                    $saved['opt_in'] = $item['opt_in'];
+                    $saved['notes'] = $item['notes'];
+                }
+                $savedContacts[] = $saved;
             }
 
             if (count($batch) > 1 && $pdo->inTransaction()) {
@@ -306,7 +501,7 @@ class ContactService
         }
 
         return [
-            'processed' => $processed,
+            'processed' => count($validItems),
             'contacts' => $savedContacts,
             'errors' => $errors,
         ];

@@ -65,10 +65,6 @@ if (isset($_GET['code'])) {
     $skipped = 0;
     $nextPageToken = '';
     $pdo = Database::pdo();
-    $stmt = $pdo->prepare(
-        'INSERT INTO contacts (user_id, name, phone, normalized_phone, opt_in, notes) VALUES (?, ?, ?, ?, 1, ?)
-         ON DUPLICATE KEY UPDATE name = VALUES(name), opt_in = VALUES(opt_in)'
-    );
 
     do {
         $queryParams = [
@@ -100,6 +96,10 @@ if (isset($_GET['code'])) {
         $data = json_decode((string) $apiResponse, true);
         $connections = $data['connections'] ?? [];
 
+        // Collect this page first, then upsert in chunked multi-row
+        // statements. No transaction wraps the import (as before), so
+        // earlier pages stay imported if a later page fails.
+        $pageRows = [];
         foreach ($connections as $person) {
             $names = $person['names'] ?? [];
             $displayName = !empty($names[0]['displayName']) ? trim((string) $names[0]['displayName']) : '';
@@ -121,20 +121,29 @@ if (isset($_GET['code'])) {
                 $normalized = normalize_phone($rawPhone);
                 $name = $displayName !== '' ? $displayName : $normalized;
 
-                try {
-                    $stmt->execute([
-                        (int) $user['id'],
-                        $name,
-                        $normalized,
-                        $normalized,
-                        'Imported via Google Contacts'
-                    ]);
-                    $imported++;
-                } catch (Throwable $e) {
-                    $skipped++;
-                }
+                $pageRows[] = [
+                    (int) $user['id'],
+                    $name,
+                    $normalized,
+                    $normalized,
+                    'Imported via Google Contacts',
+                ];
             }
         }
+
+        // isolateRowFailures keeps the previous per-number semantics:
+        // one bad number is skipped and counted, the rest still import,
+        // and duplicate numbers keep last-row-wins order.
+        $result = ContactService::executeChunkedUpsert(
+            $pdo,
+            'INSERT INTO contacts (user_id, name, phone, normalized_phone, opt_in, notes) VALUES',
+            '(?, ?, ?, ?, 1, ?)',
+            $pageRows,
+            'ON DUPLICATE KEY UPDATE name = VALUES(name), opt_in = VALUES(opt_in)',
+            true
+        );
+        $imported += $result['executed'];
+        $skipped += $result['failed'];
 
         $nextPageToken = (string) ($data['nextPageToken'] ?? '');
     } while ($nextPageToken !== '');
