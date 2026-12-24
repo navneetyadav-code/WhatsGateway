@@ -2,6 +2,12 @@
 
 declare(strict_types=1);
 
+/**
+ * Customer Support removal (Phase 3): campaigns are gone.
+ * The shared message queue (enqueue/cancel/opt-out suppression/contact
+ * templating) must survive at full strength.
+ */
+
 function test_assert(bool $condition, string $message): void
 {
     if (!$condition) {
@@ -10,63 +16,40 @@ function test_assert(bool $condition, string $message): void
     }
 }
 
-echo "Running campaign lifecycle, bounded batching, and scheduling tests (Phase 5 / Phase 11.D)...\n";
+echo "Running campaign removal + queue survival tests...\n";
 
-$mqPath = dirname(__DIR__) . '/src/lib/MessageQueue.php';
-test_assert(file_exists($mqPath), 'src/lib/MessageQueue.php must exist');
-$mqSource = (string) file_get_contents($mqPath);
+$root = dirname(__DIR__);
+$mqSource = (string) file_get_contents($root . '/src/lib/MessageQueue.php');
+$indexSource = (string) file_get_contents($root . '/public/index.php');
+$outboundSource = (string) file_get_contents($root . '/worker/outbound-queue.mjs');
+$queueSenderSource = (string) file_get_contents($root . '/worker/queue-sender.mjs');
 
-$workerPath = dirname(__DIR__) . '/worker/server.mjs';
-test_assert(file_exists($workerPath), 'worker/server.mjs must exist');
-$workerSource = (string) file_get_contents($workerPath);
+// 1. Campaign backend functions are deleted.
+foreach (['create_campaign', 'create_campaign_for_contacts', 'recent_campaigns', 'get_campaign',
+          'update_campaign', 'cancel_campaign', 'pause_campaign', 'resume_campaign',
+          'campaign_contacts', 'resend_campaign', 'sync_campaign_statuses'] as $fn) {
+    test_assert(!str_contains($mqSource, "function {$fn}("), "MessageQueue.php must not define {$fn}()");
+}
+test_assert(!str_contains($mqSource, 'campaigns'), 'MessageQueue.php must not reference the campaigns table');
 
-// 1. Verify input validation
-test_assert(
-    str_contains($mqSource, '$userId <= 0') && str_contains($mqSource, "throw new InvalidArgumentException('Invalid user ID.')"),
-    'create_campaign_for_contacts must reject non-positive user ID'
-);
-test_assert(
-    str_contains($mqSource, "throw new InvalidArgumentException('Campaign template cannot be empty.')"),
-    'create_campaign_for_contacts must reject empty message template'
-);
+// 2. Campaign router actions and UI are deleted.
+foreach (['campaign-create', 'campaign-pause', 'campaign-resume', 'campaign-cancel',
+          'campaign-resend', 'campaign-test-send'] as $action) {
+    test_assert(!str_contains($indexSource, "'{$action}'"), "index.php must not route {$action}");
+}
+test_assert(!file_exists($root . '/src/pages/dashboard/campaigns.php'), 'campaigns view must be deleted');
+test_assert(!file_exists($root . '/src/data/dashboard/campaigns.data.php'), 'campaigns data loader must be deleted');
 
-// 2. Verify bounded batching (chunks of 250)
-test_assert(
-    str_contains($mqSource, '$batchSize = 250') && str_contains($mqSource, 'array_chunk($contacts, $batchSize)'),
-    'create_campaign_for_contacts must process contacts in bounded chunks of 250'
-);
+// 3. Worker no longer checks campaign pause/cancel state at dispatch.
+test_assert(!str_contains($outboundSource, 'FROM campaigns'), 'outbound-queue must not query campaigns');
+test_assert(!str_contains($queueSenderSource, 'FROM campaigns'), 'queue-sender must not query campaigns');
+test_assert(str_contains($outboundSource, "status === 'cancelled'"), 'worker still aborts individually cancelled messages');
 
-// 3. Verify transactional integrity with rollback
-test_assert(
-    str_contains($mqSource, '$pdo->beginTransaction()') && str_contains($mqSource, '$pdo->commit()') && str_contains($mqSource, '$pdo->rollBack()'),
-    'create_campaign_for_contacts must wrap queue insertions in a database transaction'
-);
+// 4. Shared queue behaviour survives.
+foreach (['enqueue_message', 'cancel_message', 'retry_message', 'opted_in_contacts',
+          'apply_contact_template', 'is_recipient_suppressed', 'suppress_recipient'] as $fn) {
+    test_assert(str_contains($mqSource, "function {$fn}("), "MessageQueue.php must still define {$fn}()");
+}
+test_assert(str_contains($mqSource, 'recipient_suppressions'), 'opt-out suppression storage must remain');
 
-// 4. Verify campaign cancellation cancels queued jobs
-test_assert(
-    str_contains($mqSource, "SET status = 'cancelled', error_message = 'Campaign cancelled by user'")
-    && str_contains($mqSource, "UPDATE campaigns SET status = ? WHERE id = ? AND user_id = ?"),
-    'cancel_campaign must atomically cancel queued jobs and update campaign status'
-);
-
-// 5. Verify campaign pause and resume functions
-test_assert(
-    str_contains($mqSource, 'function pause_campaign(') && str_contains($mqSource, "UPDATE campaigns SET status = 'paused'"),
-    'MessageQueue.php must define pause_campaign()'
-);
-test_assert(
-    str_contains($mqSource, 'function resume_campaign(') && str_contains($mqSource, "UPDATE campaigns SET status = 'queued' WHERE id = ? AND user_id = ? AND status = 'paused'"),
-    'MessageQueue.php must define resume_campaign()'
-);
-
-// 6. Verify worker checks campaign cancellation and pause state at dispatch time
-test_assert(
-    str_contains($workerSource, "Campaign was cancelled; aborting message send"),
-    'Worker must check if parent campaign was cancelled before dispatching message'
-);
-test_assert(
-    str_contains($workerSource, "Campaign is paused; deferring message send"),
-    'Worker must defer message send if parent campaign is paused'
-);
-
-echo "All campaign lifecycle, bounded batching, and scheduling tests passed successfully!\n";
+echo "All campaign removal + queue survival tests passed successfully!\n";

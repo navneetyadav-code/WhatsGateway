@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const ROOT = process.cwd();
@@ -77,12 +77,12 @@ test('Batch 2C: HTTP security headers emitted across HTML layouts and JSON respo
 test('Batch 2C: remaining frontend innerHTML and inline onclick XSS sinks are escaped', () => {
   const waStudioSrc = readFileSync(resolve(ROOT, 'public/assets/wa-studio.js'), 'utf8');
   const toolsJsSrc = readFileSync(resolve(ROOT, 'public/assets/pages/tools.js'), 'utf8');
-  const liveChatSrc = readFileSync(resolve(ROOT, 'public/assets/live-chat.js'), 'utf8');
 
   assert.doesNotMatch(waStudioSrc, /ICONS\.tag\s*\+\s*'<span>'\s*\+\s*p\b/);
   assert.match(waStudioSrc, /tagLabel\.textContent\s*=\s*String\(p\s*\?\?\s*''\)/);
   assert.match(toolsJsSrc, /\.map\(r\s*=>\s*escapeHtml\(r\)\)\.join\(', '\)/);
   assert.match(toolsJsSrc, /toggleImportItem\(\$\{escapeHtml\(JSON\.stringify\(String\(t\.tool_slug/);
   assert.match(toolsJsSrc, /handleSingleToolDelete\(\$\{Number\(tool\.id\)/);
-  assert.match(liveChatSrc, /\$\{Number\(c\.unread_count\)\}/);
+  assert.equal(existsSync(resolve(ROOT, 'public/assets/live-chat.js')), false, 'live-chat.js must be deleted');
+  assert.equal(existsSync(resolve(ROOT, 'public/assets/global-alerts.js')), false, 'global-alerts.js must be deleted');
 });

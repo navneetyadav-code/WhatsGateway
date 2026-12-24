@@ -40,9 +40,14 @@ $testAiSrc = (string) file_get_contents($root . '/public/api/credentials/test-ai
 assert_true(str_contains($testSmtpSrc, 'Cannot override host, port, or username when testing a saved SMTP password'), 'test-smtp.php must block host/port/username override on saved password');
 assert_true(str_contains($testAiSrc, 'Cannot override provider or endpoint when testing a saved API key'), 'test-ai-key.php must block endpoint/provider override on saved key');
 
-// 4. Escalations endpoint enforces conversation ownership on both GET join and POST escalate_manually
-$escSrc = (string) file_get_contents($root . '/public/api/chat/escalations.php');
-assert_true(str_contains($escSrc, 'JOIN chat_conversations c ON e.conversation_id = c.id AND c.user_id = e.user_id'), 'escalations.php GET must scope conversation JOIN to user_id');
-assert_true(str_contains($escSrc, 'SELECT id FROM chat_conversations WHERE id = ? AND user_id = ? LIMIT 1'), 'escalations.php escalate_manually must verify conversation ownership before insert');
+// 4. Customer Support removal: escalation endpoints/pages are gone, and the
+//    surviving chat APIs stay tenant-scoped.
+assert_true(!file_exists($root . '/public/api/chat/escalations.php'), 'escalations.php endpoint must be deleted');
+assert_true(!file_exists($root . '/public/api/chat/switch-mode.php'), 'switch-mode.php endpoint must be deleted');
+$convSrc = (string) file_get_contents($root . '/public/api/chat/conversations.php');
+assert_true(str_contains($convSrc, 'WHERE user_id = ?'), 'conversations.php must scope to the authenticated user');
+assert_true(!str_contains($convSrc, 'chat_escalations'), 'conversations.php must not query chat_escalations');
+$toggleSrc = (string) file_get_contents($root . '/public/api/chat/toggle-bot.php');
+assert_true(!str_contains($toggleSrc, 'chat_escalations'), 'toggle-bot.php must not query chat_escalations');
 
 echo "All tenant isolation & credential-exposure tests passed!\n";

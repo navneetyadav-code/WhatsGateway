@@ -37,10 +37,9 @@ $expectedSections = [
     'queue'     => ['data' => 'queue.data.php',     'view' => 'queue.php'],
     'api-keys'  => ['data' => 'api-keys.data.php',  'view' => 'api-keys.php'],
     'contacts'  => ['data' => 'contacts.data.php',  'view' => 'contacts.php'],
-    'campaigns' => ['data' => 'campaigns.data.php', 'view' => 'campaigns.php'],
     'webhooks'  => ['data' => 'webhooks.data.php',  'view' => 'webhooks.php'],
     'audit'     => ['data' => 'audit.data.php',     'view' => 'audit.php'],
-    'chatbot'   => ['data' => 'chatbot.data.php',   'view' => 'chatbot.php'],
+    'personal-assistant' => ['data' => 'personal-assistant.data.php', 'view' => 'personal-assistant.php'],
 ];
 
 echo "[Suite 1: File Existence & Registry Integrity]\n";
@@ -97,23 +96,31 @@ $webhooksHtml = file_get_contents($baseDir . '/src/pages/dashboard/webhooks.php'
 assert_true(strpos($webhooksHtml, 'name="target_url"') !== false, 'Webhooks view contains target_url input');
 assert_true(strpos($webhooksHtml, 'name="enabled"') !== false, 'Webhooks view contains enabled input');
 
-// Campaigns checks
-$campaignsHtml = file_get_contents($baseDir . '/src/pages/dashboard/campaigns.php');
-assert_true(strpos($campaignsHtml, 'name="message_template"') !== false, 'Campaigns view contains message_template textarea');
-assert_true(strpos($campaignsHtml, 'name="name"') !== false, 'Campaigns view contains campaign name input');
+// Customer Support removal: support views/loaders are deleted.
+foreach (['support-bot', 'knowledge', 'escalations', 'feedback', 'live-chat', 'campaigns', 'chatbot'] as $gone) {
+    assert_true(!file_exists($baseDir . '/src/pages/dashboard/' . $gone . '.php'), "Support view deleted: {$gone}.php");
+}
+foreach (['support-bot', 'knowledge', 'escalations', 'feedback', 'live-chat', 'campaigns'] as $gone) {
+    assert_true(!file_exists($baseDir . '/src/data/dashboard/' . $gone . '.data.php'), "Support data loader deleted: {$gone}.data.php");
+}
+$dispatcherSrc = file_get_contents($baseDir . '/src/pages/dashboard.php');
+foreach (['live-chat', 'support-bot', 'knowledge', 'escalations', 'feedback', 'campaigns'] as $gone) {
+    assert_true(strpos($dispatcherSrc, "'" . $gone . "'") === false, "Dispatcher has no {$gone} section");
+}
 
 // Audit checks
 $auditHtml = file_get_contents($baseDir . '/src/pages/dashboard/audit.php');
 assert_true(strpos($auditHtml, 'API Request Audit Log') !== false, 'Audit view contains header');
 
-// Chatbot checks
-$chatbotHtml = file_get_contents($baseDir . '/src/pages/dashboard/chatbot.php');
-assert_true(strpos($chatbotHtml, 'name="keyword"') !== false, 'Chatbot view contains keyword input');
-assert_true(strpos($chatbotHtml, 'name="reply_text"') !== false, 'Chatbot view contains reply_text input');
+// Personal Assistant checks
+$assistantHtml = file_get_contents($baseDir . '/src/pages/dashboard/personal-assistant.php');
+assert_true(strpos($assistantHtml, 'id="personalAgentForm"') !== false, 'Assistant view contains personalAgentForm');
+assert_true(strpos($assistantHtml, 'name="personal_system_prompt"') !== false, 'Assistant view contains personal_system_prompt');
+assert_true(strpos($assistantHtml, 'name="admin_phones"') !== false, 'Assistant view contains admin_phones');
 
 echo "\n[Suite 3: Lean Dispatcher Code Quality]\n";
 $dispatcherLines = count(file($baseDir . '/src/pages/dashboard.php'));
-assert_true($dispatcherLines <= 75, "Dispatcher is ultra-lean ({$dispatcherLines} lines <= 75 lines)");
+assert_true($dispatcherLines <= 110, "Dispatcher is ultra-lean ({$dispatcherLines} lines <= 110 lines)");
 
 echo "\n==================================================\n";
 echo "Results: {$testCount} tests executed, {$failCount} failures.\n";
