@@ -203,7 +203,9 @@ function create_user_records(PDO $pdo, string $name, string $email, string $phon
     $pdo->prepare('INSERT INTO webhooks (user_id) VALUES (?)')->execute([$userId]);
     $ownerName = trim($name) !== '' ? trim($name) : 'Boss';
     $toolsConfig = function_exists('default_tools_config') ? json_encode(default_tools_config($ownerName)) : null;
-    $pdo->prepare('INSERT IGNORE INTO ai_agent_settings (user_id, enabled, auto_reply_enabled, provider_priority, agent_mode, owner_name, tools_config) VALUES (?, 1, 1, "gemini", "support", ?, ?)')->execute([$userId, $ownerName, $toolsConfig]);
+    // Agent stays disabled until onboarding records an explicit mode choice.
+    // Never default a new account into an enabled Customer Support agent.
+    $pdo->prepare('INSERT IGNORE INTO ai_agent_settings (user_id, enabled, auto_reply_enabled, provider_priority, agent_mode, owner_name, tools_config) VALUES (?, 0, 0, "gemini", "personal", ?, ?)')->execute([$userId, $ownerName, $toolsConfig]);
     return $userId;
 }
 

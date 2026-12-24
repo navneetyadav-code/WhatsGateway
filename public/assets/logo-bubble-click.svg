@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="WhatsGateway logo, simplified">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#075E4B"/><stop offset="1" stop-color="#128C7E"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="58" fill="url(#sky)"/>
+  <circle cx="118" cy="118" r="76" fill="none" stroke="#3DDC84" stroke-width="13"/>
+  <path d="M118 72 c-27 0-48 19-48 43 c0 13 6 25 16 33 l-4 20 20-11 c5 1 10 2 16 2 c27 0 48-19 48-44 c0-24-21-43-48-43 z" fill="#FFFDF6"/>
+  <path d="M142 124 L142 198 L165 175 L183 212 L200 204 L182 168 L218 168 Z" fill="#FFFDF6" stroke="#063F31" stroke-width="9" stroke-linejoin="round"/>
+</svg>

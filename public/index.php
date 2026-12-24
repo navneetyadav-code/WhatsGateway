@@ -1634,73 +1634,184 @@ if ($page === 'onboarding-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $userId = (int) $user['id'];
     $pdo = Database::pdo();
 
-    $rawMode = trim((string) ($_POST['workspace_mode'] ?? 'support'));
-    if (!in_array($rawMode, ['personal', 'support', 'api_only'], true)) {
-        $rawMode = 'support';
+    // Already-onboarded users manage mode/keys in Settings. Re-running
+    // onboarding (e.g. via ?preview) must not clobber existing settings.
+    if ((int) ($user['onboarding_completed'] ?? 0) === 1) {
+        flash('success', 'Workspace is already set up. Change mode or AI keys anytime in Settings.');
+        redirect_to('index.php?page=settings');
     }
 
-    if (isset($_POST['skip']) && (string) $_POST['skip'] === '1') {
-        $pdo->prepare('UPDATE users SET onboarding_completed = 1, workspace_mode = ? WHERE id = ?')->execute([$rawMode, $userId]);
-        $dest = ($rawMode === 'api_only') ? 'api-keys' : 'device';
-        redirect_to("index.php?page={$dest}");
+    $skip = isset($_POST['skip']) && (string) $_POST['skip'] === '1';
+    $existingMode = isset($user['workspace_mode']) ? (string) $user['workspace_mode'] : null;
+    $rawMode = onboarding_resolve_mode(
+        isset($_POST['workspace_mode']) ? (string) $_POST['workspace_mode'] : null,
+        $skip,
+        $existingMode
+    );
+
+    // Preserve non-secret input across a validation error. The API key is
+    // never stored in the session or echoed back.
+    $preserveInput = static function () use ($rawMode): void {
+        $_SESSION['onboarding_input'] = [
+            'workspace_mode' => $rawMode ?? '',
+            'owner_name' => trim((string) ($_POST['owner_name'] ?? '')),
+            'ai_provider' => trim((string) ($_POST['ai_provider'] ?? 'gemini')),
+        ];
+    };
+
+    if ($rawMode === null) {
+        $preserveInput();
+        flash('error', 'Please choose how you plan to use this workspace.');
+        redirect_to('index.php?page=onboarding');
     }
 
-    $agentMode = $rawMode === 'personal' ? 'personal' : 'support';
-    $aiEnabled = $rawMode === 'api_only' ? 0 : 1;
-    $autoReplyEnabled = $rawMode === 'api_only' ? 0 : 1;
+    $flags = onboarding_agent_flags($rawMode);
 
-    $ownerName = trim((string) ($_POST['owner_name'] ?? ''));
-    if ($ownerName === '') {
-        $ownerName = trim((string) ($user['name'] ?? 'Boss')) ?: 'Boss';
+    if ($skip) {
+        // Safe skip: api_only (or an already-chosen personal/api_only mode),
+        // agent disabled. Never Customer Support, never auto-reply.
+        $pdo->beginTransaction();
+        try {
+            $pdo->prepare('UPDATE users SET onboarding_completed = 1, workspace_mode = ? WHERE id = ?')
+                ->execute([$rawMode, $userId]);
+            $pdo->prepare(
+                'INSERT INTO ai_agent_settings (user_id, enabled, auto_reply_enabled, agent_mode, owner_name)
+                 VALUES (?, ?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE
+                   enabled = VALUES(enabled),
+                   auto_reply_enabled = VALUES(auto_reply_enabled),
+                   agent_mode = VALUES(agent_mode)'
+            )->execute([
+                $userId,
+                $flags['enabled'],
+                $flags['auto_reply_enabled'],
+                $flags['agent_mode'],
+                trim((string) ($user['name'] ?? '')),
+            ]);
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            flash('error', 'Failed to save workspace setup. Please try again.');
+            redirect_to('index.php?page=onboarding');
+        }
+        unset($_SESSION['onboarding_input']);
+        flash('success', 'Setup skipped. Auto-replies are off; generate or manage your API keys below.');
+        redirect_to('index.php?page=api-keys');
     }
-    $ownerName = substr($ownerName, 0, 100);
 
-    $rawDriver = trim((string) ($_POST['storage_driver'] ?? 'database_encrypted'));
-    $storageDriver = ($rawDriver === 'persistent_disk') ? 'persistent_disk' : 'database_encrypted';
-
-    $rawAiProvider = trim((string) ($_POST['ai_provider'] ?? 'gemini'));
-    $aiProvider = in_array($rawAiProvider, ['gemini', 'groq', 'custom', 'openrouter'], true) ? $rawAiProvider : 'gemini';
-    if ($aiProvider === 'openrouter') {
-        $aiProvider = 'custom';
+    [$ownerName, $ownerError] = onboarding_owner_name(
+        isset($_POST['owner_name']) ? (string) $_POST['owner_name'] : null,
+        isset($user['name']) ? (string) $user['name'] : null,
+        $rawMode
+    );
+    if ($ownerError !== null) {
+        $preserveInput();
+        flash('error', $ownerError);
+        redirect_to('index.php?page=onboarding');
     }
+
+    // Session storage is a server/deployment decision, not an onboarding
+    // question. Any storage_driver input is ignored; the encrypted-database
+    // default stays, and the worker is never asked to switch drivers here.
+
     $aiApiKey = trim((string) ($_POST['ai_api_key'] ?? ''));
-    $aiEndpoint = trim((string) ($_POST['ai_endpoint'] ?? ''));
-    if ($aiEndpoint === '' && $aiProvider === 'custom') {
-        $aiEndpoint = 'https://api.openai.com/v1';
+    $providerConfig = null;
+    if ($aiApiKey !== '' && $rawMode !== 'api_only') {
+        $providerConfig = onboarding_provider_config(
+            isset($_POST['ai_provider']) ? (string) $_POST['ai_provider'] : null,
+            isset($_POST['ai_endpoint']) ? (string) $_POST['ai_endpoint'] : null
+        );
+        if ($providerConfig === null) {
+            $preserveInput();
+            flash('error', 'Please choose a valid AI provider, or leave the API key blank to configure it later.');
+            redirect_to('index.php?page=onboarding');
+        }
     }
 
     $pdo->beginTransaction();
     try {
-        $pdo->prepare(
-            'INSERT INTO ai_agent_settings (user_id, enabled, auto_reply_enabled, provider_priority, agent_mode, owner_name, custom_endpoint)
-             VALUES (?, ?, ?, ?, ?, ?, ?)
-             ON DUPLICATE KEY UPDATE
-               enabled = VALUES(enabled),
-               auto_reply_enabled = VALUES(auto_reply_enabled),
-               provider_priority = VALUES(provider_priority),
-               agent_mode = VALUES(agent_mode),
-               owner_name = VALUES(owner_name),
-               custom_endpoint = IF(CHAR_LENGTH(VALUES(custom_endpoint)) > 0, VALUES(custom_endpoint), custom_endpoint)'
-        )->execute([$userId, $aiEnabled, $autoReplyEnabled, $aiProvider, $agentMode, $ownerName, $aiEndpoint]);
-
-        $pdo->prepare('UPDATE whatsapp_sessions SET storage_driver = ?, updated_at = NOW() WHERE user_id = ?')
-            ->execute([$storageDriver, $userId]);
-
-        if ($aiApiKey !== '' && $rawMode !== 'api_only') {
-            $encryptedKey = encrypt_credential($aiApiKey);
-            $label = ($aiProvider === 'custom' ? 'Custom API' : ucfirst($aiProvider)) . ' Key';
+        if ($providerConfig !== null) {
+            // Only an explicitly supplied key changes provider priority and
+            // endpoint; otherwise existing settings are preserved as-is.
             $pdo->prepare(
-                'INSERT INTO ai_provider_keys (user_id, provider, label, api_key, model, endpoint, priority, is_active, status)
-                 VALUES (?, ?, ?, ?, NULL, ?, 1, 1, "active")'
-            )->execute([$userId, $aiProvider, $label, $encryptedKey, $aiEndpoint ?: null]);
+                'INSERT INTO ai_agent_settings (user_id, enabled, auto_reply_enabled, provider_priority, agent_mode, owner_name, custom_endpoint, custom_model)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE
+                   enabled = VALUES(enabled),
+                   auto_reply_enabled = VALUES(auto_reply_enabled),
+                   provider_priority = VALUES(provider_priority),
+                   agent_mode = VALUES(agent_mode),
+                   owner_name = VALUES(owner_name),
+                   custom_endpoint = IF(CHAR_LENGTH(VALUES(custom_endpoint)) > 0, VALUES(custom_endpoint), custom_endpoint),
+                   custom_model = IF(CHAR_LENGTH(VALUES(custom_model)) > 0, VALUES(custom_model), custom_model)'
+            )->execute([
+                $userId,
+                $flags['enabled'],
+                $flags['auto_reply_enabled'],
+                $providerConfig['provider'],
+                $flags['agent_mode'],
+                $ownerName,
+                $providerConfig['endpoint'] ?? '',
+                $providerConfig['model'] ?? '',
+            ]);
+        } else {
+            $pdo->prepare(
+                'INSERT INTO ai_agent_settings (user_id, enabled, auto_reply_enabled, agent_mode, owner_name)
+                 VALUES (?, ?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE
+                   enabled = VALUES(enabled),
+                   auto_reply_enabled = VALUES(auto_reply_enabled),
+                   agent_mode = VALUES(agent_mode),
+                   owner_name = VALUES(owner_name)'
+            )->execute([
+                $userId,
+                $flags['enabled'],
+                $flags['auto_reply_enabled'],
+                $flags['agent_mode'],
+                $ownerName,
+            ]);
+        }
 
-            $colMap = [
-                'gemini' => 'gemini_api_key',
-                'groq' => 'groq_api_key',
-                'custom' => 'custom_api_key',
-                'openrouter' => 'openrouter_api_key',
-            ];
-            $col = $colMap[$aiProvider];
+        if ($providerConfig !== null) {
+            $encryptedKey = encrypt_credential($aiApiKey);
+            // Dedupe: the deterministic onboarding label identifies the key
+            // this flow owns, so a resubmit/double-click updates it instead
+            // of inserting another row. Other keys for the same provider
+            // (failover keys added later) are untouched.
+            $existingStmt = $pdo->prepare(
+                'SELECT id FROM ai_provider_keys WHERE user_id = ? AND provider = ? AND label = ? ORDER BY id ASC LIMIT 1'
+            );
+            $existingStmt->execute([$userId, $providerConfig['provider'], $providerConfig['label']]);
+            $existingKeyId = $existingStmt->fetchColumn();
+            if ($existingKeyId !== false) {
+                $pdo->prepare(
+                    'UPDATE ai_provider_keys
+                     SET api_key = ?, model = ?, endpoint = ?, priority = 1, is_active = 1, status = "active", fail_count = 0, last_error = NULL
+                     WHERE id = ? AND user_id = ?'
+                )->execute([
+                    $encryptedKey,
+                    $providerConfig['model'],
+                    $providerConfig['endpoint'],
+                    (int) $existingKeyId,
+                    $userId,
+                ]);
+            } else {
+                $pdo->prepare(
+                    'INSERT INTO ai_provider_keys (user_id, provider, label, api_key, model, endpoint, priority, is_active, status)
+                     VALUES (?, ?, ?, ?, ?, ?, 1, 1, "active")'
+                )->execute([
+                    $userId,
+                    $providerConfig['provider'],
+                    $providerConfig['label'],
+                    $encryptedKey,
+                    $providerConfig['model'],
+                    $providerConfig['endpoint'],
+                ]);
+            }
+
+            $col = $providerConfig['settings_column'];
             $pdo->prepare("UPDATE ai_agent_settings SET {$col} = ? WHERE user_id = ?")
                 ->execute([$encryptedKey, $userId]);
         }
@@ -1711,17 +1822,12 @@ if ($page === 'onboarding-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
         }
+        $preserveInput();
         flash('error', 'Failed to save workspace setup. Please try again.');
         redirect_to('index.php?page=onboarding');
     }
 
-    try {
-        apply_storage_driver_change($userId, $storageDriver);
-    } catch (\Throwable $e) {
-        flash('error', 'Workspace saved, but worker failed to apply storage driver: ' . $e->getMessage());
-        redirect_to('index.php?page=settings');
-    }
-
+    unset($_SESSION['onboarding_input']);
     if ($rawMode === 'api_only') {
         flash('success', 'REST API & Webhooks gateway configured. Generate or manage your API keys below.');
         redirect_to('index.php?page=api-keys');
