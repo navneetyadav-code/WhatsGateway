@@ -28,7 +28,7 @@ CREATE TABLE `api_keys` (
   `key_prefix` varchar(32) NOT NULL,
   `secret_hash` varchar(255) NOT NULL,
   `status` enum('active','disabled') NOT NULL DEFAULT 'active',
-  `scopes` varchar(255) NOT NULL DEFAULT '*',
+  `scopes` varchar(255) NOT NULL DEFAULT 'send,read',
   `expires_at` timestamp NULL DEFAULT NULL,
   `revoked_at` timestamp NULL DEFAULT NULL,
   `ip_allowlist` text DEFAULT NULL,

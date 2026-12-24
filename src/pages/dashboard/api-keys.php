@@ -11,9 +11,8 @@
                 <span>Docs</span>
             </a>
 
-            <form method="post" action="<?= e(base_url('index.php?page=api-key-regenerate')) ?>" class="inline-block" onsubmit="return confirm('Emergency only: regenerate ALL API keys? This immediately revokes all <?= (int) $activeApiKeyCount ?> active key(s) and issues one new full-access key. Every integration using the old keys will break. To replace just one key, use Rotate on that key instead.');">
+            <form method="post" action="<?= e(base_url('index.php?page=api-key-regenerate')) ?>" class="inline-block" onsubmit="return confirm('Emergency only: regenerate ALL API keys? This immediately revokes all <?= (int) $activeApiKeyCount ?> active key(s) and issues one new key preserving the current scopes. Every integration using the old keys will break. To replace just one key, use Rotate on that key instead.');">
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                <input type="hidden" name="scopes[]" value="*">
                 <button type="submit" class="px-3.5 py-2 text-xs font-semibold text-rose-700 bg-white border border-rose-200 rounded-lg shadow-subtle hover:bg-rose-50 transition-colors flex items-center gap-1.5 cursor-pointer">
                     <span>Regenerate All</span>
                 </button>
@@ -431,7 +430,7 @@
                         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-meta">
                             <?php foreach (['send' => 'Send', 'read' => 'Read', 'chat' => 'Chat', 'memory' => 'Memory', 'tools' => 'Tools', 'contacts' => 'Contacts', 'groups' => 'Groups'] as $scVal => $scLabel): ?>
                                 <label class="flex items-center gap-1.5 cursor-pointer select-none">
-                                    <input type="checkbox" name="scopes[]" value="<?= e($scVal) ?>" checked class="w-3.5 h-3.5 rounded border-slate-300 text-emerald-700 focus:ring-emerald-500">
+                                    <input type="checkbox" name="scopes[]" value="<?= e($scVal) ?>" <?= in_array($scVal, ['send', 'read'], true) ? 'checked' : '' ?> class="w-3.5 h-3.5 rounded border-slate-300 text-emerald-700 focus:ring-emerald-500">
                                     <span class="text-slate-700 font-medium"><?= e($scLabel) ?></span>
                                 </label>
                             <?php endforeach; ?>

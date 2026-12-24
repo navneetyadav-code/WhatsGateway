@@ -25,7 +25,7 @@ $userStmt->execute(['API Test User', $testEmail, $pwdHash]);
 $testUserId = (int) $pdo->lastInsertId();
 
 // Generate API key using project helper
-$creds = create_api_key($testUserId, 'Contacts API Test Key');
+$creds = create_api_key($testUserId, 'Contacts API Test Key', ['contacts', 'send', 'read']);
 $apiKey = $creds['api_key'];
 
 echo "[Suite 1: Authentication & Authorization Guardrails]\n";
@@ -196,7 +196,7 @@ test_assert($resDedicatedDel['code'] === 200, 'Dedicated POST /api/contacts-dele
 $otherEmail = 'contacts_other_' . time() . '_' . bin2hex(random_bytes(4)) . '@example.com';
 $userStmt->execute(['Other User', $otherEmail, $pwdHash]);
 $otherUserId = (int) $pdo->lastInsertId();
-$otherCreds = create_api_key($otherUserId, 'Other Key');
+$otherCreds = create_api_key($otherUserId, 'Other Key', ['contacts', 'send', 'read']);
 $otherApiKey = $otherCreds['api_key'];
 
 $resCrossTenant = call_contacts_api('DELETE', ['id' => $savedId], null, $otherApiKey);

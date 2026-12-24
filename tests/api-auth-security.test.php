@@ -70,12 +70,20 @@ test_assert(
     'POST body api_key must be prioritized before query parameters'
 );
 
-// 5. Verify config option exists
-$allowQueryAuth = (bool) app_config('security.allow_query_auth', false);
+// 5. Query-string auth is removed entirely: no config opt-in can revive it.
 test_assert(
-    $allowQueryAuth === false,
-    'security.allow_query_auth must default to false for security hardening'
+    app_config('security.allow_query_auth') === null,
+    'security.allow_query_auth config must not exist'
 );
+$GLOBALS['config']['security']['allow_query_auth'] = true;
+$_SERVER = ['REQUEST_METHOD' => 'GET', 'REMOTE_ADDR' => '127.0.0.1'];
+$_GET = ['access_token' => 'wa_live_test_query_key_12345'];
+$_POST = [];
+test_assert(
+    authenticate_api_request() === null,
+    'GET access_token must be rejected unconditionally, even with legacy config set'
+);
+unset($GLOBALS['config']['security']['allow_query_auth']);
 
 $_SERVER = $originalServer;
 $_GET = $originalGet;

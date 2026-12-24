@@ -219,7 +219,6 @@ ADMIN_EMAIL={$adminEmail}
 # Authentication & Brute Force Protection
 LOGIN_MAX_ATTEMPTS=5
 LOGIN_LOCKOUT_MINUTES=15
-ALLOW_QUERY_AUTH=false
 
 # Database Configuration
 DB_DSN="mysql:host={$dbHost};port={$dbPort};dbname={$dbName};charset=utf8mb4"

@@ -43,7 +43,7 @@ function normalize_api_key_expiry(?string $expiresAt): ?string
     return gmdate('Y-m-d H:i:s', $ts);
 }
 
-function create_api_key(int $userId, string $name = 'API key', array|string $scopes = ['*'], ?string $expiresAt = null): array
+function create_api_key(int $userId, string $name = 'API key', array|string $scopes = ['send', 'read'], ?string $expiresAt = null): array
 {
     // SEC-06: Formalize Single Bearer Token Model.
     // The API token is a high-entropy 192-bit cryptographic secret token ('wa_live_...').
@@ -153,7 +153,7 @@ function rotate_api_key(int $userId, int $keyId, ?PDO $pdo = null): ?array
  * Regenerates API credentials for a user, revoking all previously active keys.
  * Breaking change: prior keys are immediately invalidated on regeneration.
  */
-function regenerate_api_credentials(int $userId, array|string $scopes = ['*'], ?string $expiresAt = null): array
+function regenerate_api_credentials(int $userId, array|string|null $scopes = null, ?string $expiresAt = null): array
 {
     $pdo = Database::pdo();
     $startedTx = !$pdo->inTransaction();
@@ -162,6 +162,24 @@ function regenerate_api_credentials(int $userId, array|string $scopes = ['*'], ?
     }
 
     try {
+        if ($scopes === null || $scopes === [] || $scopes === '') {
+            // Preserve the union of the scopes being revoked so an emergency
+            // regeneration never silently widens (or narrows) access.
+            $stmt = $pdo->prepare(
+                "SELECT scopes FROM api_keys WHERE user_id = ? AND status = 'active' AND revoked_at IS NULL"
+            );
+            $stmt->execute([$userId]);
+            $union = [];
+            foreach ($stmt->fetchAll() as $row) {
+                foreach (explode(',', (string) ($row['scopes'] ?? '')) as $scope) {
+                    $scope = strtolower(trim($scope));
+                    if ($scope !== '') {
+                        $union[$scope] = true;
+                    }
+                }
+            }
+            $scopes = $union === [] ? ['send', 'read'] : array_keys($union);
+        }
         revoke_all_api_keys($userId);
         $creds = create_api_key($userId, 'Generated key', $scopes, $expiresAt);
         if ($startedTx) {
@@ -304,10 +322,8 @@ function authenticate_api_request(): ?array
             $key = $jsonData['api_key'] ?? $jsonData['key'] ?? $jsonData['access_token'] ?? '';
         }
 
-        // Priority 3: GET query parameter (Guarded to prevent log leakage; requires ALLOW_QUERY_AUTH=true)
-        if (!$key && (bool) app_config('security.allow_query_auth', false)) {
-            $key = $_GET['api_key'] ?? $_GET['key'] ?? $_GET['access_token'] ?? '';
-        }
+        // Query-string keys are never accepted: URLs leak into access logs,
+        // proxies and browser history. Use a header (preferred) or POST body.
     }
 
     if (!is_string($key) || $key === '') {
