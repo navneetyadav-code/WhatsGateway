@@ -63,6 +63,15 @@ export class CredentialDecryptError extends Error {
   }
 }
 
+// Previous APP_KEY during rotation: decrypt-only fallback (see Crypto.php).
+function getPreviousKey() {
+  const previous = String(process.env.APP_KEY_PREVIOUS || '').trim();
+  if (!isValidProductionSecret(previous)) {
+    return null;
+  }
+  return crypto.createHash('sha256').update(previous).digest();
+}
+
 function getLegacyWorkerKey() {
   const workerToken = String(process.env.WORKER_TOKEN || '').trim();
   if (!isValidProductionSecret(workerToken)) {
@@ -104,12 +113,13 @@ export function decryptCredentialStrict(data) {
   try {
     return decryptWithKey(ciphertext, key, iv, tag);
   } catch (err) {
-    const legacyKey = getLegacyWorkerKey();
-    if (legacyKey && !legacyKey.equals(key)) {
-      try {
-        return decryptWithKey(ciphertext, legacyKey, iv, tag);
-      } catch (_) {
-        // Fall through to throw primary error
+    for (const fallbackKey of [getPreviousKey(), getLegacyWorkerKey()]) {
+      if (fallbackKey && !fallbackKey.equals(key)) {
+        try {
+          return decryptWithKey(ciphertext, fallbackKey, iv, tag);
+        } catch (_) {
+          // Try the next fallback key
+        }
       }
     }
     throw new CredentialDecryptError(

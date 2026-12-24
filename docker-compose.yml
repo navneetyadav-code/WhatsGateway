@@ -63,6 +63,7 @@ services:
       <<: *backup-env
       APP_ENV: production
       APP_KEY: ${APP_KEY:?Set APP_KEY in .env}
+      APP_KEY_PREVIOUS: ${APP_KEY_PREVIOUS:-}
       APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:8080}
       DB_HOST: db
       DB_PORT: 3306
@@ -106,6 +107,7 @@ services:
       <<: *backup-env
       APP_ENV: production
       APP_KEY: ${APP_KEY:?Set APP_KEY in .env}
+      APP_KEY_PREVIOUS: ${APP_KEY_PREVIOUS:-}
       DB_HOST: db
       DB_PORT: 3306
       DB_NAME: ${DB_NAME:-whatsapp_api}

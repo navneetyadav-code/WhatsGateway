@@ -136,4 +136,30 @@ p2_assert(is_owner(['id' => 9, 'email' => 'Owner@Example.com']) === true, 'ADMIN
 p2_assert(is_owner(['id' => 1, 'email' => 'first@example.com']) === false, 'ADMIN_EMAIL set: id=1 non-match is not owner');
 $GLOBALS['config'] = $savedConfig;
 
+
+// --- APP_KEY rotation: dual-key decrypt (PHP side) ---
+putenv('APP_ENV=production');
+putenv('APP_KEY=phase2-new-key-0123456789abcdef0123456789');
+$_ENV['APP_KEY'] = 'phase2-new-key-0123456789abcdef0123456789';
+$cipher = encrypt_credential('synthetic-secret');
+putenv('APP_KEY=phase2-rotated-key-0123456789abcdef01234');
+$_ENV['APP_KEY'] = 'phase2-rotated-key-0123456789abcdef01234';
+putenv('APP_KEY_PREVIOUS=phase2-new-key-0123456789abcdef0123456789');
+$_ENV['APP_KEY_PREVIOUS'] = 'phase2-new-key-0123456789abcdef0123456789';
+p2_assert(decrypt_credential_strict($cipher) === 'synthetic-secret', 'APP_KEY_PREVIOUS decrypts pre-rotation value');
+putenv('APP_KEY_PREVIOUS=');
+unset($_ENV['APP_KEY_PREVIOUS']);
+$threw = false;
+try {
+    decrypt_credential_strict($cipher);
+} catch (Throwable) {
+    $threw = true;
+}
+p2_assert($threw, 'without APP_KEY_PREVIOUS old value fails closed');
+$cipher2 = encrypt_credential('synthetic-secret-2');
+p2_assert(decrypt_credential_strict($cipher2) === 'synthetic-secret-2', 'new writes use rotated APP_KEY');
+putenv('APP_KEY=');
+putenv('APP_ENV=');
+unset($_ENV['APP_KEY']);
+
 echo "security-phase2: all checks passed\n";

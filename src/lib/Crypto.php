@@ -92,6 +92,22 @@ final class Crypto
      * Resolves the legacy WORKER_TOKEN-derived key for read-only backward compatibility
      * when upgrading existing installs that previously encrypted credentials without APP_KEY.
      */
+    /**
+     * Previous APP_KEY during rotation: decrypt-only fallback so values
+     * written before rotation keep working while new writes use APP_KEY.
+     * Set APP_KEY=<new> and APP_KEY_PREVIOUS=<old>, deploy, then remove
+     * APP_KEY_PREVIOUS once old values have been re-encrypted or expired
+     * (see docs/SECURITY_PHASE2.md). Weak/placeholder values are ignored.
+     */
+    private static function getPreviousKey(): ?string
+    {
+        $previous = trim((string) (getenv('APP_KEY_PREVIOUS') ?: ($_ENV['APP_KEY_PREVIOUS'] ?? '')));
+        if (!self::isValidProductionSecret($previous)) {
+            return null;
+        }
+        return hash('sha256', $previous, true);
+    }
+
     private static function getLegacyWorkerKey(): ?string
     {
         $workerToken = trim((string) (getenv('WORKER_TOKEN') ?: ($_ENV['WORKER_TOKEN'] ?? '')));
@@ -133,16 +149,21 @@ final class Crypto
         );
 
         if ($decrypted === false) {
-            $legacyKey = self::getLegacyWorkerKey();
-            if ($legacyKey !== null && !hash_equals($key, $legacyKey)) {
+            foreach ([self::getPreviousKey(), self::getLegacyWorkerKey()] as $fallbackKey) {
+                if ($fallbackKey === null || hash_equals($key, $fallbackKey)) {
+                    continue;
+                }
                 $decrypted = openssl_decrypt(
                     $ciphertext,
                     self::CIPHER,
-                    $legacyKey,
+                    $fallbackKey,
                     OPENSSL_RAW_DATA,
                     $iv,
                     $tag
                 );
+                if ($decrypted !== false) {
+                    break;
+                }
             }
         }
 
