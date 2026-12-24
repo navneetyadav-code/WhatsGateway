@@ -126,6 +126,7 @@ if ($mode === 'description') {
         . "Endpoint URL: " . ($url ?: 'N/A') . "\n"
         . "Return ONLY the plain description text, no quotes or markdown.";
 
+    $failedKeyIds = [];
     foreach ($candidates as $k) {
         $apiKey = decrypt_credential(trim((string) ($k['api_key'] ?? '')));
         if ($apiKey === '') {
@@ -142,13 +143,16 @@ if ($mode === 'description') {
         ]);
         $kid = isset($k['id']) ? (int) $k['id'] : null;
         if (!empty($res['ok']) && trim((string) $res['text']) !== '') {
+            AiProviderClient::demoteFailedKeysToEnd($pdo, $userId, $failedKeyIds);
             AiProviderClient::markKeyStatus($pdo, $kid, $userId, true);
             $cleanDesc = trim((string) $res['text'], " \t\n\r\0\x0B\"'");
             json_response(['ok' => true, 'description' => $cleanDesc, 'source' => (string) $k['provider']]);
         }
-        AiProviderClient::markKeyStatus($pdo, $kid, $userId, false, $res['error'] ?? 'AI description failed');
+        AiProviderClient::markKeyStatus($pdo, $kid, $userId, false, $res['error'] ?? 'AI description failed', true);
+        $failedKeyIds[] = $kid;
     }
 
+    AiProviderClient::demoteFailedKeysToEnd($pdo, $userId, $failedKeyIds);
     json_response(['ok' => false, 'error' => 'AI providers failed to generate description.'], 502);
 }
 
@@ -184,6 +188,7 @@ $prompt = "You are an API tool schema assistant. Given the tool metadata below, 
     . "  ]\n"
     . "}";
 
+$failedKeyIds = [];
 foreach ($candidates as $k) {
     $apiKey = decrypt_credential(trim((string) ($k['api_key'] ?? '')));
     if ($apiKey === '') {
@@ -205,6 +210,7 @@ foreach ($candidates as $k) {
         $rawText = preg_replace('/^```(?:json)?\s*|\s*```$/m', '', $rawText) ?? $rawText;
         $decoded = json_decode($rawText, true);
         if (is_array($decoded) && isset($decoded['parameters']) && is_array($decoded['parameters'])) {
+            AiProviderClient::demoteFailedKeysToEnd($pdo, $userId, $failedKeyIds);
             AiProviderClient::markKeyStatus($pdo, $kid, $userId, true);
             json_response([
                 'ok' => true,
@@ -216,8 +222,11 @@ foreach ($candidates as $k) {
             ]);
         }
     }
-    AiProviderClient::markKeyStatus($pdo, $kid, $userId, false, $res['error'] ?? 'AI params generation failed');
+    AiProviderClient::markKeyStatus($pdo, $kid, $userId, false, $res['error'] ?? 'AI params generation failed', true);
+    $failedKeyIds[] = $kid;
 }
+
+AiProviderClient::demoteFailedKeysToEnd($pdo, $userId, $failedKeyIds);
 
 if ($deterministic['parameters']) {
     json_response([

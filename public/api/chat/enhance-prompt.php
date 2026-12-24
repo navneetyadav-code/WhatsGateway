@@ -87,6 +87,7 @@ $providerOrder = AiProviderClient::providerOrder((string) ($settings['provider_p
 $enhanced = null;
 $usedProvider = null;
 $lastError = null;
+$failedKeyIds = [];
 
 $defaultModels = [
     'gemini' => (string) (config_env('DEFAULT_GEMINI_MODEL') ?: 'gemini-2.5-flash'),
@@ -133,7 +134,8 @@ foreach ($providerOrder as $prov) {
                 break 2;
             }
             $lastError = "{$providerLabels[$prov]} [{$res['status']}]: " . ($res['error'] ?: 'Empty response');
-            AiProviderClient::markKeyStatus($pdo, $keyId, $userId, false, $lastError);
+            AiProviderClient::markKeyStatus($pdo, $keyId, $userId, false, $lastError, true);
+            $failedKeyIds[] = $keyId;
         } catch (\Throwable $e) {
             $lastError = "{$providerLabels[$prov]} exception: " . $e->getMessage();
         }
@@ -141,6 +143,7 @@ foreach ($providerOrder as $prov) {
 }
 
 // 7. Failover or Format Output
+AiProviderClient::demoteFailedKeysToEnd($pdo, $userId, $failedKeyIds);
 if (empty($enhanced)) {
     json_response([
         'ok' => false,

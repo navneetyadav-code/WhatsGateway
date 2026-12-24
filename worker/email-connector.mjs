@@ -84,23 +84,26 @@ export async function hasActiveEmailConnector(userId, db) {
 async function demoteConnectorPriority(db, userId, connectorId, status, errorMessage) {
   const cleanErr = String(errorMessage || 'Unknown error').slice(0, 500);
   try {
-    const [maxRows] = await db.execute(
-      'SELECT COALESCE(MAX(priority), 1) AS max_prio FROM user_smtp_credentials WHERE user_id = ?',
-      [userId]
-    );
-    const maxPrio = Number(maxRows?.[0]?.max_prio || 1);
-    const [curRows] = await db.execute(
-      'SELECT priority FROM user_smtp_credentials WHERE id = ? AND user_id = ? LIMIT 1',
-      [connectorId, userId]
-    );
-    const curPrio = Number(curRows?.[0]?.priority || 1);
-    const newPrio = curPrio < maxPrio ? maxPrio + 1 : curPrio;
-
+    // One statement instead of SELECT MAX + SELECT current + UPDATE: the
+    // demotion still happens immediately per failed attempt (status must
+    // exclude the connector from the next send), with the same resulting
+    // priority — max+1 when below the user's current max, otherwise the
+    // current priority, treating a stored 0 as 1 in both places. The
+    // derived-table subqueries read the pre-update max over all of the
+    // user's connectors, exactly as the separate SELECT did.
+    const effectiveMax = `(SELECT CASE WHEN COALESCE(MAX(priority), 1) = 0 THEN 1
+                                    ELSE COALESCE(MAX(priority), 1) END
+                           FROM (SELECT priority FROM user_smtp_credentials WHERE user_id = ?) AS _max_src)`;
     await db.execute(
       `UPDATE user_smtp_credentials
-       SET status = ?, last_error = ?, fail_count = fail_count + 1, priority = ?
+       SET status = ?, last_error = ?, fail_count = fail_count + 1,
+           priority = CASE
+             WHEN (CASE WHEN priority = 0 THEN 1 ELSE priority END) < ${effectiveMax}
+             THEN ${effectiveMax} + 1
+             ELSE (CASE WHEN priority = 0 THEN 1 ELSE priority END)
+           END
        WHERE id = ? AND user_id = ?`,
-      [status, cleanErr, newPrio, connectorId, userId]
+      [status, cleanErr, userId, userId, connectorId, userId]
     );
   } catch (err) {
     console.warn('[EmailConnector] Failed to demote connector priority:', err.message);

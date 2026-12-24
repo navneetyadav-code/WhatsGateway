@@ -238,7 +238,21 @@ final class AiProviderClient
         ];
     }
 
-    public static function markKeyStatus(PDO $pdo, ?int $keyId, int $userId, bool $success, ?string $error = null): void
+    /**
+     * Record one attempt's outcome for a key.
+     *
+     * The status/fail_count write always happens immediately, so a failed
+     * key is visible as failed before the next fallback attempt. The
+     * priority demotion that follows a failure can be deferred with
+     * $deferDemotion when the caller is walking a candidate list it has
+     * already loaded (the next attempt's order does not depend on the
+     * stored priorities): the caller collects the failed ids and calls
+     * demoteFailedKeysToEnd() once when the cascade ends, instead of
+     * renumbering every key after each failure. Final priorities are
+     * identical either way; only the demotion's visibility to concurrent
+     * requests is delayed until the cascade finishes.
+     */
+    public static function markKeyStatus(PDO $pdo, ?int $keyId, int $userId, bool $success, ?string $error = null, bool $deferDemotion = false): void
     {
         if (!$keyId) {
             return;
@@ -252,41 +266,68 @@ final class AiProviderClient
                 'UPDATE ai_provider_keys SET status = "error", last_error = ?, fail_count = fail_count + 1 WHERE id = ? AND user_id = ?'
             )->execute([substr((string) $error, 0, 255), $keyId, $userId]);
 
-            // Demote failed key to last priority and compact remaining keys
-            // cleanly, as one CASE update instead of an UPDATE per key (a
-            // cascade of failures otherwise renumbers every key each time).
-            $stmt = $pdo->prepare('SELECT id, priority FROM ai_provider_keys WHERE user_id = ? ORDER BY priority ASC, id ASC');
-            $stmt->execute([$userId]);
-            $priorityById = [];
-            $orderedIds = [];
-            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-                $priorityById[(int) $row['id']] = (int) $row['priority'];
-                if ((int) $row['id'] !== $keyId) {
-                    $orderedIds[] = (int) $row['id'];
-                }
+            if (!$deferDemotion) {
+                self::demoteFailedKeysToEnd($pdo, $userId, [$keyId]);
             }
-            if (!isset($priorityById[$keyId])) {
-                // Key row vanished (or belongs to another user): the old code
-                // still appended it and renumbered the rest; keep that.
-                $orderedIds[] = $keyId;
-                ApiHelper::updateOwnedPrioritiesBatched($pdo, 'ai_provider_keys', $userId, $orderedIds);
-                return;
-            }
-            $orderedIds[] = $keyId;
+        }
+    }
 
-            // Skip the renumber only when it would write the values already
-            // stored: failed key already last and priorities already the
-            // compact 1..N sequence. Any gap/duplicate still renumbers.
-            $alreadyCompact = true;
-            foreach ($orderedIds as $idx => $kid) {
-                if (($priorityById[$kid] ?? null) !== $idx + 1) {
-                    $alreadyCompact = false;
-                    break;
-                }
+    /**
+     * Move failed keys to the end of the user's priority order, in the
+     * order they failed, and compact priorities to 1..N — as one SELECT
+     * plus at most one CASE update, however many keys failed. This is the
+     * same final order as demoting each key one at a time (unfailed keys
+     * keep their relative order, then failed keys in failure order; a key
+     * that failed twice keeps its last failure position). Ids that no
+     * longer exist for this user are ignored for ordering, matching the
+     * final state of the one-at-a-time form.
+     *
+     * @param array<int, int|null> $failedKeyIds Failed key ids in failure order
+     */
+    public static function demoteFailedKeysToEnd(PDO $pdo, int $userId, array $failedKeyIds): void
+    {
+        $failedOrder = [];
+        foreach ($failedKeyIds as $keyId) {
+            $keyId = (int) $keyId;
+            if ($keyId <= 0) {
+                continue;
             }
-            if (!$alreadyCompact) {
-                ApiHelper::updateOwnedPrioritiesBatched($pdo, 'ai_provider_keys', $userId, $orderedIds);
+            $failedOrder = array_values(array_filter($failedOrder, static fn(int $id): bool => $id !== $keyId));
+            $failedOrder[] = $keyId;
+        }
+        if ($failedOrder === []) {
+            return;
+        }
+        $failedSet = array_flip($failedOrder);
+
+        $stmt = $pdo->prepare('SELECT id, priority FROM ai_provider_keys WHERE user_id = ? ORDER BY priority ASC, id ASC');
+        $stmt->execute([$userId]);
+        $priorityById = [];
+        $orderedIds = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $priorityById[(int) $row['id']] = (int) $row['priority'];
+            if (!isset($failedSet[(int) $row['id']])) {
+                $orderedIds[] = (int) $row['id'];
             }
+        }
+        foreach ($failedOrder as $keyId) {
+            if (isset($priorityById[$keyId])) {
+                $orderedIds[] = $keyId;
+            }
+        }
+
+        // Skip the renumber only when it would write the values already
+        // stored: failed keys already last in failure order and priorities
+        // already the compact 1..N sequence. Any gap/duplicate renumbers.
+        $alreadyCompact = true;
+        foreach ($orderedIds as $idx => $kid) {
+            if (($priorityById[$kid] ?? null) !== $idx + 1) {
+                $alreadyCompact = false;
+                break;
+            }
+        }
+        if (!$alreadyCompact) {
+            ApiHelper::updateOwnedPrioritiesBatched($pdo, 'ai_provider_keys', $userId, $orderedIds);
         }
     }
 }
