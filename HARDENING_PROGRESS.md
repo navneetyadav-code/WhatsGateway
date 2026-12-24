@@ -1,0 +1,418 @@
+# WhatsGateway Hardening Progress
+
+Baseline commit: `31de543d807b8cf7a701eb3f495355f367612b95` (private-deploy)  
+Baseline date: 2026-12-25 IST  
+Branch: `private-deploy` only. `main` = `3301d1d`, untouched.
+
+## Baseline (Phase 0 evidence)
+
+- Remote: origin/private-deploy = 31de543 (ls-remote + connector list_commits agree); tree clean at start.
+- CI for baseline HEAD: **success**, run 51662462590 — https://github.com/navneetyadav-code/WhatsGateway/actions/runs/51662462590
+- Environment: PHP 8.3.6 (no mbstring, no pdo_sqlite; argon2id available), Node v24.22.1. Worker deps: `npm ci --ignore-scripts` (163 packages), tree stayed clean.
+- Execution-risk warning fired on first repo-inspection command; noted and continued per owner instruction.
+- Node full suite `node --test tests/*.test.mjs`: **514 tests / 511 pass / 3 fail** — exactly the N+1 report baseline. Fails: Flaw 43 schema table count; 2x multi-intent completeness.
+- CI-listed Node files (47): **280/280 pass** locally.
+- CI-listed PHP files (21): **13 pass / 8 fail locally**, all 8 from missing host extensions (2x mbstring, 6x pdo_sqlite driver). CI installs both and is green; not code failures.
+- N+1 suites (6 phases, 9 files): node **54/54 pass**; php contact-import/phase5/phase6 all pass.
+- Non-CI PHP files (17): 8 pass / 9 fail locally. Env-caused: Pdo\Mysql (PHP 8.4 class, local 8.3) x4 incl. batch2 6/7, mbstring x1, pdo_sqlite x1. Genuine: consent-and-suppression (suppression abort), dashboard-modular-architecture (3 fails), support-removal-phase4 (prod schema chat_conversations).
+- Legacy tests/test_*.mjs (11): 2 pass, 9 fail (5 need MySQL 127.0.0.1:3306, 3 stale tools-engine imports, 1 mysql2 resolution from tests/). Only test_debouncer is in CI.
+- Syntax: php -l clean across src/config/public/scripts/tests; node --check clean across worker + public/assets (excl. chart.min.js).
+- Test inventory: **139 files in tests/** (101 .mjs + 38 .php). CI lists **68** (47 node + 21 php); **71 not in CI** (54 mjs + 17 php). Audit claim verified exact. Plus 10 test-named files outside tests/ (5 public test endpoints, 5 scripts incl. wipe_test_messages.mjs) — not counted in 139, listed in Appendix A.
+- Type heuristic (tests/): unit/behavioral/other 85, security 24, perf/N+1 12, audit/source-check 7, live/e2e-named 6, regression 5.
+- N+1 intact spot-checks: worker/email-rules.mjs chunked IN preload (:23-36,326-342); worker/auth-state-sync.mjs chunked batch (:29-45,131-137); src/lib/ContactService.php:56 executeChunkedUpsert, :128 getByPhones (callers public/index.php:404, google-contacts.php:137); worker/inbound-handler.mjs cache import :11 + tools_config pass-through :725-729; src/lib/ApiHelper.php:259 updateOwnedPrioritiesBatched (callers AiProviderClient.php:330, save-ai-key.php:69).
+- Discrepancies vs earlier docs: (1) docker-compose fallback passwords — audit correct (required-env), N+1 report note superseded. (2) Migrations: 50 files numbered 001-053 (gaps), not 53 files. (3) reduced-motion exists on 2 dashboard pages, still absent in layout. (4) duration_ms exists on bot_activity_logs (045), not api_request_logs. No audit item found already-fixed beyond audit status.
+
+## Phase 0 — Baseline
+
+- [done+verified] Verify branch is private-deploy and record HEAD commit — private-deploy @ 31de543d807b8cf7a701eb3f495355f367612b95, clean tree
+- [done+verified] Verify remote private-deploy matches local HEAD; record main untouched — ls-remote private-deploy=31de543, main=3301d1d (not touched)
+- [done+verified] Record latest CI status/link for baseline HEAD — success, run 51662462590 https://github.com/navneetyadav-code/WhatsGateway/actions/runs/51662462590
+- [done+verified] Inventory all test files: count, location, type; list every path — 139 in tests/ (101 .mjs, 38 .php); appendix A; 10 test-named files outside tests/ listed separately
+- [done+verified] Verify CI vs non-CI test split from .github/workflows/ci.yml — 68 listed (47 node + 21 php), 71 not listed (54 mjs + 17 php) — audit claim exact
+- [done+verified] Identify the 6 N+1 phase suites and their CI status — 9 files / 6 phases, all NOT in CI (see Baseline)
+- [done+verified] Run eligible offline tests with synthetic/mock data only; record exact results — Node full 514/511/3; CI node 280/280; N+1 54/54 + 3 php pass; PHP local limits documented
+- [done+verified] Inspect lifecycle scripts before any install; install with --ignore-scripts only — worker+quickstart package.json: only start scripts; npm ci --ignore-scripts, 163 pkgs, tree stayed clean
+- [done+verified] Reconcile 32 audit items vs current code with file:line spot checks — table below; no item already-fixed beyond audit; discrepancies noted
+- [done+verified] Confirm N+1 optimizations intact (code spot-check + suites) — email-rules/auth-state/contact/inbound/groups/priority helpers present; suites pass
+- [done+verified] Create HARDENING_PROGRESS.md tracker in repo root — this file
+- [pending] Commit tracker independently and push private-deploy only — in progress this phase; commit SHA recorded in Phase 0 report
+- [pending] Verify CI for the tracker commit; report exact status/link — pending push
+
+## Phase 1 — Backups & restore
+
+- [partial] Audit existing backup code paths (DatabaseMaintenance, CLI script, volumes) — audit: DatabaseMaintenance.php:61, scripts/backup_and_clean.php exist; no schedule in repo
+- [pending] Schedule automated backups (cron/systemd timer, documented)
+- [pending] Offsite copy of backups (not only same VM)
+- [pending] Encrypt backups at rest; store APP_KEY separately from dump — APP_KEY loss = sessions/credentials unrecoverable (audit)
+- [pending] Backup pruning/retention policy implemented — backups never pruned (audit)
+- [pending] Checksum/integrity verification of backup files
+- [pending] Restore function/runbook written — no restore function/test/runbook (audit)
+- [pending] Restore drill into scratch DB with mock/synthetic data, verified — only true data-loss risk (audit item 26)
+- [partial] WhatsApp session (Baileys auth) backup/restore verified in drill — AES-256-GCM in MySQL exists; VM-loss drill unverified
+- [pending] Disk-usage alerting; retention purge safety (cleanUploadFiles deletes ALL uploads — never cron blindly) — sharp edge from audit
+
+## Phase 2 — Security hardening
+
+- [pending] HSTS header added and verified live/repo — no HSTS/CSP in repo (spot-check: none)
+- [pending] CSP header (report-only first, then enforce with nonces if feasible)
+- [pending] Hide version disclosure (X-Powered-By / Server)
+- [pending] Drop GET api_key/key/access_token transport — still present src/lib/ApiCredentials.php:309
+- [pending] Default API-key scope changed from * to least-privilege
+- [pending] Remove legacy plaintext credential decrypt fallback
+- [pending] Argon2id password hashing + rehash-on-login — PASSWORD_DEFAULT everywhere (Auth.php:200 etc.); local PHP 8.3 has argon2id; Oracle PHP build unverified
+- [pending] Real RBAC role column; remove is_owner id=1 fallback — fallback present src/lib/Auth.php:269-289
+- [pending] Rate limiting: contacts endpoint counts real requests (api_request_logs) — currently counts message_queue rows (audit)
+- [pending] Rate limiting: register endpoint throttled — register unthrottled (audit)
+- [pending] Rate limiting: session-auth API path not skipped
+- [pending] Inbound Meta webhook signature verification — absent (audit); required before real Meta inbound
+- [pending] APP_KEY rotation path documented/implemented — no rotation path (audit)
+- [pending] Baileys exact pin 7.3.0 in worker/package.json (remove ^ range) — currently ^7.3.0; lockfile pins 7.3.0; deploy npm ci unverified
+- [partial] docker-compose required-env secrets (no fallback passwords) — verify, keep — verified Phase 0: ${VAR:?error} docker-compose.yml:10,13,42; audit correct, older N+1 note superseded
+- [pending] SQL-injection residuals reviewed (Database.php DB-name, chat-fact-memory IN list) — low residual (audit item 17)
+- [pending] Session lifetime review (7-day) and secure-cookie config verified in repo — live cookie Secure+HttpOnly+Lax (audit); prod env unverified
+
+## Phase 3 — Testing & CI
+
+- [pending] Wire 71 orphaned offline tests into ci.yml (safe subset first, evidence per file) — 68/139 in CI at baseline
+- [pending] Wire 6 N+1 phase suites (9 files) into CI — all 9 not in CI; all pass locally
+- [pending] Wire support-removal suites into CI after fixing/verifying failures — phase1+3 pass locally; phase4 FAILS locally: prod/schema_production.sql must keep chat_conversations
+- [pending] Fix or quarantine genuine non-CI failures with evidence (consent, dashboard-modular) — consent-and-suppression FAIL; dashboard-modular 3 FAILs (auto_sleep toggle/timeout/disclaimer)
+- [pending] Legacy tests/test_*.mjs triage: 9/11 failing (5 need MySQL, 3 stale imports, 1 mysql2 resolution) — only test_debouncer (in CI) + test_greeting_cache pass locally
+- [pending] Pre-existing 3 node failures fixed or formally documented (Flaw 43 schema count, 2x multi-intent completeness) — 514/511/3 baseline reproduced exactly
+- [pending] CI job boots MySQL+PHP+worker (compose smoke / integration) — no such job (audit item 30)
+- [partial] PHP test environment parity (mbstring, pdo_sqlite, PHP 8.4 Pdo\Mysql) documented for local runs — local PHP 8.3.6 lacks mbstring/pdo_sqlite: 8 CI php files fail locally, CI green
+- [blocked] Workflow edit permission confirmed before ci.yml changes (403 risk noted in memory) — blocker: earlier note says new PHP tests not in ci.yml (403); verify permission first
+- [done+verified] No test deleted/weakened to pass CI — assertions stay full strength — standing rule, applied Phase 0 (no test edits)
+- [pending] Coverage of critical workflows/permissions/DB interactions reviewed (item 30)
+
+## Phase 4 — Functional correctness
+
+- [pending] Contacts dashboard 50-cap removed: pagination UI, contact 51+ visible/searchable — cap confirmed src/data/dashboard/contacts.data.php:5 list(...,50,0)
+- [pending] Groups API result limit/pagination — unbounded groups.php:57-69 (audit)
+- [pending] Memory API result limit/pagination
+- [deferred] Pagination scheme consistency across APIs (or documented deferral) — defer until public API consumers beyond own CRM (audit)
+- [pending] Idempotency-Key required/documented for CRM integrators — opt-in only today (audit item 25)
+- [pending] Idempotency extended to other mutating APIs
+- [pending] Dead-letter queue visibility/replay in dashboard — webhook DLQ in data, no surface (audit)
+- [pending] DLQ count shown in dashboard (quick win)
+- [blocked] Settings UI Customer Support card text decision (promises removed features) — blocker: owner choice pending (fix text vs leave as is)
+- [partial] Onboarding flow regression check (Personal+API only, 2 steps) — support-removal suites phase1/3 pass; phase4 fails (see Phase 3)
+- [pending] Custom Tools tester reliability / cleanup decision — open item from memory
+
+## Phase 5 — Database & performance
+
+- [partial] N+1: 28/29 fixed stay fixed; regression suites in CI (link Phase 3) — verified intact Phase 0; CI wiring pending
+- [deferred] N+1 deferred inherent site (inbound debounced fresh check) re-reviewed only with invalidation signal — inherent; removing it replies into paused/rotated conversations
+- [pending] Receipt/status batch loop watch item (server.mjs) assessed — batch UPDATE by wa_message_id IN (...) if batches grow
+- [pending] Applied email audit inserts batching assessed — per-match today (N+1 report)
+- [pending] VALUES() deprecation in ON DUPLICATE KEY clauses migrated safely — pre-existing, semantics kept
+- [pending] Group stale-delete NOT IN parameter bound reviewed (~1001 params @1000 groups) — far under limits; document bound
+- [pending] Compression config committed to repo (deflate+brotli) + mod_brotli on server — no compression config in repo (spot-check: none); live gzip is server-only
+- [pending] Logo/favicon payload swap (logo_white.png 651KB, favicon.png 114KB at small display sizes) — sizes verified Phase 0; 743B SVG exists (audit)
+- [pending] Homepage base64 images externalized (home.php ~1.24MB)
+- [partial] WebP conversion for uploads/avatars with fallback — uploads accept WebP; avatars re-encode JPEG (audit)
+- [partial] Lazy-load chat/media images verified — groups/homepage lazy present; chat/media unverified
+- [pending] Search debounce/throttle for DOM filters over large lists — no debounce in app code (spot-check); client-side filters only
+
+## Phase 6 — Frontend / UX
+
+- [deferred] Skeleton loaders for async swaps (queue poll, overview) or documented deferral — missing; defer to CRM/multi-user (audit item 08)
+- [partial] Optimistic UI extended beyond tools toggle (rollback+toast pattern) — tools.js exemplary; rest pessimistic (audit)
+- [partial] Layout-shift prevention: CLS measured, Tailwind CDN FOUC risk assessed — fixed sizes present; no CLS measurement; compiled Tailwind deferred
+- [partial] Responsive layouts visually verified mobile/tablet/desktop — code-level exists; visual/device unverified
+- [partial] Empty states polish (plain-text empties get next actions) — broad coverage exists (audit item 12)
+- [pending] Global prefers-reduced-motion rule in dashboard layout — homepage + 2 dashboard pages have it; layout.php does not (spot-check)
+- [deferred] Page transitions (lightweight, reduced-motion aware) or deferral — MPA reloads; defer to polish phase
+- [pending] Sidebar layout cleanup (owner calls it messy) — owner decision/design pending
+- [pending] Real-phone visual verification of onboarding + dashboard — pending (memory)
+- [pending] Accessibility pass on key screens (focus, labels, contrast) — not in audit; verify before claiming
+- [pending] Frontend asset caching/versioning verified
+
+## Phase 7 — Observability & reliability
+
+- [pending] duration_ms column on api_request_logs + p95 percentile query — no duration column (schema.sql:146-162 verified); bot_activity_logs has duration_ms (045)
+- [pending] request_id propagation PHP -> worker logs — api_request_logs.request_id exists, does not propagate (audit)
+- [pending] pino redact config + request-id child logger in worker — redaction helpers exist in spots; no pino redact (spot-check)
+- [partial] console.* sweep in worker; PHP structured JSON log helper — worker pino ~87 calls; PHP error_log 13 sites (spot-check)
+- [pending] API timeouts: 4 Google curl sites bounded — google-auth.php:54,77 no CURLOPT_TIMEOUT (verified); google-contacts.php:41,80 (audit)
+- [pending] safeFetch default timeout signal
+- [partial] Circuit breaker for WhatsApp reconnect storms / DB / tool HTTP assessed — LLM provider breaker strong; others timeouts only (audit)
+- [pending] Rollback runbook + compose app healthcheck + pre-deploy backup hook — health endpoint exists; migrations forward-only 001-053, 052/053 destructive
+- [pending] Alerting on DLQ / backup failure / disk usage
+
+## Phase 8 — Deferred / scale (document triggers, do not build now)
+
+- [deferred] Redis caching — DROPPED-BY-OWNER, do not reintroduce — owner decision 2026-12-25; MySQL source of truth; 5s in-process cache worker/inbound-config-cache.mjs
+- [deferred] Load balancing — trigger: second PHP instance / sustained CPU saturation — no LB/replicas; health endpoint ready as LB check
+- [deferred] Horizontal scale-out — trigger: demand; prerequisite per-user Baileys session lease/fencing — auth-state-sync cross-process overlap not fenced (audit)
+- [deferred] OpenTelemetry tracing — trigger: multi-user CRM traffic / cross-service debugging pain — none present; cheap 80% = Phase 7 request_id+duration
+- [deferred] Uploads to object storage — trigger: second instance or disk pressure — uploads on local disk; prod storage_driver unverified
+- [deferred] Compiled Tailwind build — trigger: visible FOUC/CLS complaints — Play CDN runtime generation today
+- [deferred] Stateless servers completion — trigger: second instance — PHP sessions in MySQL; worker in-memory Maps remain
+- [deferred] Pagination scheme unification — trigger: public API consumers beyond own CRM — see Phase 4
+
+## Phase 9 — Final verification
+
+- [pending] Full test suite re-run, exact counts vs baseline 514/511/3
+- [pending] CI green on private-deploy HEAD, run link recorded
+- [pending] Oracle health check 200; deployed version confirmed if exposed — health only; version string not exposed (N+1 report)
+- [pending] Backup restore drill evidence attached (Phase 1)
+- [pending] Security headers verified live (HSTS/CSP/cookies)
+- [partial] No secret values in repo/commits/logs (secret-hygiene suite + scan) — secret-hygiene.test.php in CI and passing locally
+- [pending] Audit 32 items re-scored with evidence; deltas vs baseline explained
+- [pending] Tracker fully cross-checked: every line done/partial/blocked/deferred with evidence
+- [pending] Rollback procedure tested/documented
+- [pending] Owner decisions list closed or explicitly carried over — Settings card text, audit quick-wins vs before-real-users
+- [pending] Final report delivered: commits, CI links, test counts, blockers, risks
+
+## Mandatory operating rules
+
+- [done+verified] Work only on private-deploy; never touch main/other trees without owner word
+- [done+verified] No Redis — dropped by owner; MySQL is source of truth
+- [done+verified] Ignore execution-risk warnings on this clone: note and continue (owner instruction)
+- [done+verified] Stop on data-loss / credential / production-disruption risk
+- [done+verified] No production data, no real WhatsApp/Gmail sends in tests; synthetic/mock only
+- [done+verified] Inspect lifecycle scripts before install; --ignore-scripts for installs
+- [done+verified] Never expose secret values in chat, commits, logs or tracker
+- [done+verified] Never weaken/delete a test to pass CI; fixing flawed test setup allowed, assertions full strength
+- [done+verified] Verify directly (curl/API/tests) before patching; patch only the layer proof indicts
+- [done+verified] No phase marked done on partial evidence; every bullet tracked, none silently skipped
+- [done+verified] Name branch + deploy target separately every report (private-deploy vs main, Oracle vs Render)
+- [done+verified] Commit messages/commits never mention AI/agents
+- [pending] Server-only automation stays on server, not in repo, unless owner says otherwise
+- [pending] Isolate services on Oracle; do not disturb other sites
+
+## Execution workflow
+
+- [done+verified] 1. Read audit + checklist + N+1 report before acting
+- [done+verified] 2. Verify branch/HEAD/tree/remote/CI baseline
+- [done+verified] 3. Inventory tests and CI wiring with exact counts
+- [done+verified] 4. Run offline baseline tests; document blockers exactly
+- [done+verified] 5. Reconcile audit vs code with file:line evidence
+- [done+verified] 6. Split work into phases; one writer in worktree, parallel read-only slices allowed
+- [pending] 7. Implement smallest safe change per bullet; verify at lowest direct layer
+- [pending] 8. Run affected + full suites; compare vs baseline counts
+- [pending] 9. Commit independently per phase on private-deploy; push
+- [pending] 10. Verify CI for new commit; report run link/status exactly
+- [pending] 11. Update tracker statuses with evidence after each phase; never silently skip
+
+## Required deliverables
+
+- [partial] HARDENING_PROGRESS.md tracker (this file) committed on private-deploy
+- [partial] Phase 0 baseline report (HEAD/CI/test counts/inventory/discrepancies/blockers)
+- [pending] Backup schedule + offsite + encryption + pruning evidence
+- [pending] Restore drill evidence (scratch DB, synthetic data)
+- [pending] Security fixes with before/after evidence (headers, GET key, scope, Argon2id, RBAC, rate limits)
+- [pending] CI wiring diff: orphaned tests added, CI green link
+- [pending] Functional fixes evidence (contacts pagination, API limits, idempotency, DLQ surface)
+- [pending] DB/perf evidence (query counts, compression, payload sizes)
+- [pending] Frontend verification evidence (visual mobile/desktop, reduced-motion, CLS)
+- [pending] Observability evidence (duration_ms/p95 query, request_id in logs, timeouts)
+- [done+verified] Deferred items list with triggers (Phase 8)
+- [pending] Rollback runbook
+- [pending] Final verification report vs baseline (Phase 9)
+
+## Audit reconciliation (32 items, Phase 0 spot-checks)
+
+| # | Item | Status | Evidence |
+|---|---|---|---|
+| 01 | Redis caching | DROPPED-BY-OWNER | no Redis in code (grep false positives only); cache worker/inbound-config-cache.mjs:12,29-34 |
+| 02 | Debounce search | PARTIAL | no debounce in app code; DOM filters only |
+| 03 | Lazy-load images | PARTIAL | loading=lazy present groups/homepage; chat/media unverified |
+| 04 | WebP photos | PARTIAL | logo_white.png 651107B, favicon.png 114123B verified on disk |
+| 05 | Paginate API results | PARTIAL | contacts cap src/data/dashboard/contacts.data.php:5 (50,0) |
+| 06 | Fix N+1 queries | EXISTS | 28/29 fixed; suites 54/54 node + 3 php pass Phase 0 |
+| 07 | Brotli compression | PARTIAL | no brotli/deflate/gzip config in repo (grep none) |
+| 08 | Skeleton loaders | MISSING->DEFER | grep skeleton: none |
+| 09 | Optimistic UI | PARTIAL | tools toggle only (audit) |
+| 10 | Prevent layout shifts | PARTIAL | no CLS measurement; Tailwind CDN risk |
+| 11 | Responsive layouts | EXISTS (code-level) | visual unverified |
+| 12 | Empty states | EXISTS | broad coverage (audit) |
+| 13 | Smooth transitions | PARTIAL | reduced-motion: home.php x4, 2 dashboard pages x1, layout.php none |
+| 14 | Argon2id passwords | PARTIAL | PASSWORD_DEFAULT src/lib/Auth.php:200, Security.php:305, ApiCredentials.php:65,132 |
+| 15 | API keys on server | PARTIAL (strong) | GET key src/lib/ApiCredentials.php:309; compose ${VAR:?error} verified |
+| 16 | RBAC | PARTIAL | is_owner id=1 fallback src/lib/Auth.php:269-289; no role column |
+| 17 | SQL injection prevention | EXISTS (spot-check) | 308 prepare sites (audit); residuals noted |
+| 18 | Rate limiting | PARTIAL | contacts/register/session gaps (audit) |
+| 19 | Secure cookies/HTTPS/CSRF | PARTIAL | no HSTS/CSP in repo (grep none) |
+| 20 | Horizontal scaling | PARTIAL->DEFER | Baileys per-user socket blocker (audit) |
+| 21 | Job queue | EXISTS | DB queues with backoff/lease/DLQ (audit) |
+| 22 | Stateless servers | PARTIAL | uploads local disk; worker Maps (audit) |
+| 23 | Load balancing | MISSING->DEFER | none; health endpoint exists |
+| 24 | Circuit breakers | PARTIAL (strong LLM) | provider-key circuit (audit) |
+| 25 | Idempotency keys | PARTIAL | opt-in only (audit) |
+| 26 | Automated backups | PARTIAL | DatabaseMaintenance.php:61 + scripts/backup_and_clean.php; no schedule/restore |
+| 27 | Structured logging | PARTIAL | no pino redact; PHP error_log 13 sites |
+| 28 | OpenTelemetry tracing | MISSING->DEFER | none (docs mention only) |
+| 29 | API timeouts | PARTIAL | google-auth.php:54,77 curl without timeout verified |
+| 30 | Integration tests | PARTIAL | 139 files, 68 in CI, 71 not — verified exact Phase 0 |
+| 31 | Automated rollbacks | PARTIAL | migrations 50 files numbered to 053; forward-only |
+| 32 | p95 latency monitoring | MISSING->DEFER (cheap S first) | api_request_logs schema.sql:146-162 has no duration column |
+
+Scoreboard (unchanged from audit): Exists 5, Partial 22, Missing/Defer 4, Dropped 1.
+
+## Blockers
+
+- Local PHP 8.3.6 lacks mbstring/pdo_sqlite and Pdo\Mysql (8.4): some PHP tests cannot pass locally; CI (PHP 8.4 + extensions) is the reference.
+- ci.yml edit permission (403 risk noted previously) must be verified before Phase 3 wiring.
+- Owner decisions pending: Settings Customer Support card text; audit quick-wins vs before-real-users ordering; sidebar layout.
+- Oracle PHP Argon2id support, prod env values, backup cron existence, deployed version: unverified from repo.
+
+## Appendix A — Test inventory (139 in tests/ + 10 outside)
+
+CI = listed in .github/workflows/ci.yml.
+
+- NOT-CI tests/activity-log.test.mjs
+- NOT-CI tests/adaptive-queue-polling.test.mjs
+- NOT-CI tests/ai-inbound-queue-audit.test.mjs
+- CI     tests/api-auth-security.test.php
+- CI     tests/api-key-scopes-and-reauth.test.php
+- NOT-CI tests/api-message-id-and-status.test.mjs
+- NOT-CI tests/auth-state-n1-batching.test.mjs
+- CI     tests/auth-state-resilience.test.mjs
+- NOT-CI tests/auto-sleep-sync-and-wake.test.mjs
+- NOT-CI tests/baileys-recovery-and-dispatch-guards.test.mjs
+- NOT-CI tests/batch1-security.test.php
+- CI     tests/batch1-worker-security.test.mjs
+- NOT-CI tests/batch2-security.test.php
+- CI     tests/batch2-worker-security.test.mjs
+- CI     tests/batch2a-auth-rbac-csrf.test.mjs
+- CI     tests/batch2b-ssrf-tls-headers.test.mjs
+- CI     tests/batch2c-crypto-headers-xss.test.mjs
+- CI     tests/batch2d-jid-and-regression.test.mjs
+- CI     tests/batch2e-hardening-and-paths.test.mjs
+- CI     tests/batch7-node-ssrf-behavioral.test.mjs
+- CI     tests/batch7-reauth-behavioral.test.php
+- CI     tests/batch8a-node-secret-decryption.test.mjs
+- CI     tests/batch8a-secret-encryption-behavioral.test.php
+- NOT-CI tests/bot-activity-dashboard.test.mjs
+- NOT-CI tests/campaign-lifecycle-and-batching.test.php
+- CI     tests/client-ip-spoofing.test.php
+- NOT-CI tests/configurable-auto-sleep.test.mjs
+- CI     tests/confirm-pending-release.test.mjs
+- CI     tests/connectors-phase1.test.mjs
+- CI     tests/connectors-phase1.test.php
+- CI     tests/connectors-phase2-rules.test.mjs
+- NOT-CI tests/consent-and-suppression.test.php
+- NOT-CI tests/contact-ambiguity-guard.test.mjs
+- NOT-CI tests/contact-import-n1-batching.test.mjs
+- NOT-CI tests/contact-import-n1-batching.test.php
+- NOT-CI tests/contacts-api.test.php
+- CI     tests/csv-import-security.test.php
+- NOT-CI tests/dashboard-modular-architecture.test.php
+- CI     tests/database-init.test.mjs
+- NOT-CI tests/database-performance-and-storage.test.php
+- CI     tests/db-sessions-and-batch8b-behavioral.test.php
+- NOT-CI tests/deterministic-id-and-crash-recovery.test.mjs
+- NOT-CI tests/digest-numbering.test.mjs
+- NOT-CI tests/distributed-systems.test.mjs
+- CI     tests/docker-volume-persistence-audit.test.mjs
+- NOT-CI tests/email-rules-n1-batching.test.mjs
+- NOT-CI tests/emoji-casual-chat.test.mjs
+- CI     tests/env-example-audit.test.mjs
+- NOT-CI tests/exponential-retry-and-reconciliation.test.mjs
+- NOT-CI tests/fake-draft-guard.test.mjs
+- NOT-CI tests/gmail-modify-numbered.test.mjs
+- CI     tests/human-test-morning.test.mjs
+- NOT-CI tests/image-upload.test.php
+- NOT-CI tests/inbound-n1-repeated-reads.test.mjs
+- NOT-CI tests/inbound-webhooks.test.mjs
+- CI     tests/initial-admin.test.php
+- CI     tests/intent-router-scoring.test.mjs
+- CI     tests/latency-optimizations.test.mjs
+- CI     tests/live-test-bugs.test.mjs
+- CI     tests/media-protection.test.php
+- NOT-CI tests/memory-recall-done.test.mjs
+- CI     tests/message-status-tracking.test.mjs
+- CI     tests/messaging-integrity.test.mjs
+- NOT-CI tests/multi-intent-completeness.test.mjs
+- NOT-CI tests/multi-reminder-batch.test.mjs
+- NOT-CI tests/onboarding-fixes.test.php
+- CI     tests/opt-out-commands.test.mjs
+- NOT-CI tests/outbound-queue.test.mjs
+- NOT-CI tests/pending-reply-negation.test.mjs
+- NOT-CI tests/pending-topic-hijack.test.mjs
+- NOT-CI tests/per-user-queue-concurrency.test.mjs
+- NOT-CI tests/perf-api-ops.test.php
+- NOT-CI tests/phase2-pending-tools-regression.test.mjs
+- NOT-CI tests/phase3-gmail-regression.test.mjs
+- NOT-CI tests/phase4-queue-data-regression.test.mjs
+- NOT-CI tests/phase5-n1-batching.test.mjs
+- NOT-CI tests/phase5-n1-batching.test.php
+- NOT-CI tests/phase5-structure-ux-regression.test.mjs
+- NOT-CI tests/phase6-fallback-coalescing.test.mjs
+- NOT-CI tests/phase6-fallback-coalescing.test.php
+- CI     tests/prompt-injection-bounds.test.mjs
+- NOT-CI tests/prompt-token-budget.test.mjs
+- CI     tests/provider-failure-fallback.test.mjs
+- CI     tests/provider-key-rotation.test.mjs
+- NOT-CI tests/queue-architecture.test.mjs
+- NOT-CI tests/queue-table-polling.test.mjs
+- CI     tests/rag-retrieval-pagination.test.mjs
+- CI     tests/reminder-live-failures.test.mjs
+- CI     tests/reminder-origin-recipient.test.mjs
+- CI     tests/reminders-phase1.test.mjs
+- CI     tests/reminders-phase2.test.mjs
+- CI     tests/reminders-phase3.test.mjs
+- CI     tests/reminders-phase4.test.mjs
+- NOT-CI tests/rules-slang.test.mjs
+- CI     tests/secret-hygiene.test.php
+- NOT-CI tests/security-features.test.php
+- CI     tests/security-hardening-audit.test.mjs
+- CI     tests/security-maintenance-isolation.test.mjs
+- CI     tests/server-utils.test.mjs
+- CI     tests/setup-protection.test.php
+- CI     tests/shared-hosting-antibot-bypass-audit.test.mjs
+- NOT-CI tests/silence-guarantee.test.mjs
+- CI     tests/ssrf-rebind-redirect.test.php
+- CI     tests/ssrf-test-console.test.php
+- NOT-CI tests/store-consolidation.test.mjs
+- CI     tests/superior-priority-confirm.test.mjs
+- NOT-CI tests/support-removal-phase1.test.php
+- NOT-CI tests/support-removal-phase3.test.php
+- NOT-CI tests/support-removal-phase4.test.php
+- CI     tests/system-tools-registry.test.mjs
+- CI     tests/tenant-isolation-and-secrets.test.php
+- CI     tests/test-tool-ssrf.test.php
+- CI     tests/test_ai_generate_tool.php
+- CI     tests/test_curl_importer.php
+- CI     tests/test_debouncer.mjs
+- NOT-CI tests/test_dual_tier_memory.mjs
+- NOT-CI tests/test_e2e_conversational_core.mjs
+- NOT-CI tests/test_greeting_cache.mjs
+- NOT-CI tests/test_hybrid_router_and_hitl_email.mjs
+- NOT-CI tests/test_live_api_health.mjs
+- NOT-CI tests/test_live_email_e2e_simulation.mjs
+- NOT-CI tests/test_live_multiturn.mjs
+- NOT-CI tests/test_memory_engine.mjs
+- NOT-CI tests/test_recipient_resolution.mjs
+- NOT-CI tests/test_session_manager.mjs
+- CI     tests/tool-acl-and-intent-hardening.test.mjs
+- CI     tests/tool-mode-isolation-behavioral.test.php
+- CI     tests/tool-mode-isolation-worker.test.mjs
+- CI     tests/tools-dashboard-ui-audit.test.mjs
+- CI     tests/upload-security.test.php
+- CI     tests/wa-studio-editor.test.mjs
+- NOT-CI tests/webhook-dispatcher.test.mjs
+- CI     tests/whatsapp-formatter.test.mjs
+- NOT-CI tests/worker-extracted-modules.test.mjs
+- CI     tests/worker-health.test.php
+- NOT-CI tests/worker-http-diagnostics.test.mjs
+- NOT-CI tests/worker-queue-engine-audit.test.mjs
+- CI     tests/worker-ssrf.test.mjs
+- CI     tests/worker-token-timing.test.mjs
+
+Outside tests/ (not in 139):
+
+- OUT   public/api/chat/test-provider.php
+- OUT   public/api/credentials/test-ai-key.php
+- OUT   public/api/credentials/test-smtp.php
+- OUT   public/api/tools/test-tool.php
+- OUT   public/test-page.php
+- OUT   scripts/test_agent_function_calling_e2e.mjs
+- OUT   scripts/test_agent_universal_tools_e2e.mjs
+- OUT   scripts/test_personal_assistant_mode.mjs
+- OUT   scripts/test_universal_tools_unit.mjs
+- OUT   scripts/wipe_test_messages.mjs
+
+Tracked checklist lines: 151 (phases + rules + workflow + deliverables), plus 32 audit rows and 149 inventory lines.
