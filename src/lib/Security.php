@@ -302,7 +302,7 @@ function update_user_password(int $userId, string $newPassword, ?PDO $pdo = null
         throw new InvalidArgumentException('Password must be at least 8 characters long.');
     }
     $pdo = $pdo ?? Database::pdo();
-    $hash = password_hash($newPassword, PASSWORD_DEFAULT);
+    $hash = hash_password($newPassword);
     $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([$hash, $userId]);
     ensure_security_schema($pdo);
 

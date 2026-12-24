@@ -227,7 +227,7 @@ It expires in 15 minutes.";
         }
 
         $stmt = $pdo->prepare("UPDATE users SET password_hash = ? WHERE email = ?");
-        $stmt->execute([password_hash($newPassword, PASSWORD_DEFAULT), $email]);
+        $stmt->execute([hash_password($newPassword), $email]);
 
         $stmt = $pdo->prepare("DELETE FROM password_resets WHERE email = ?");
         $stmt->execute([$email]);

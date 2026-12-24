@@ -162,6 +162,46 @@ function baileys_version_label(): string
     return $label;
 }
 
+/**
+ * Password hashing: Argon2id (64 MiB, t=3, p=1) when the PHP build supports
+ * it, PASSWORD_DEFAULT otherwise. The runtime guard keeps logins working on
+ * builds without Argon2id; existing bcrypt hashes verify as before and are
+ * upgraded on next successful login (see attempt_login).
+ */
+function password_hash_algo(): string|int
+{
+    return defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_DEFAULT;
+}
+
+function password_hash_options(): array
+{
+    return defined('PASSWORD_ARGON2ID')
+        ? ['memory_cost' => 65536, 'time_cost' => 3, 'threads' => 1]
+        : [];
+}
+
+function hash_password(string $password): string
+{
+    return password_hash($password, password_hash_algo(), password_hash_options());
+}
+
+function password_hash_needs_upgrade(string $hash): bool
+{
+    return $hash !== '' && password_needs_rehash($hash, password_hash_algo(), password_hash_options());
+}
+
+/**
+ * Fixed dummy hash verified when the account does not exist, so unknown-user
+ * and wrong-password logins cost the same. Must match hash_password()'s
+ * algorithm/parameters or the timing equalizer leaks account existence.
+ */
+function dummy_password_hash(): string
+{
+    return defined('PASSWORD_ARGON2ID')
+        ? '$argon2id$v=19$m=65536,t=3,p=1$bWYzTFB1OVpxVEFHa011aQ$rTG+0vjoCETFzwPcd15LumQw1pyfWJT8BFY8db8Tt2E'
+        : '$2y$10$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUV0123456789';
+}
+
 function csrf_token(): string
 {
     if (empty($_SESSION['csrf_token'])) {

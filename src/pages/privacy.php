@@ -141,7 +141,7 @@ $seoTitle = 'Privacy Policy | WhatsGateway';
                 <ul class="list-disc pl-5 space-y-2 text-slate-600">
                     <li><strong>Encryption in Transit:</strong> All HTTP traffic to and from the platform is enforced over Transport Layer Security (TLS 1.2 / TLS 1.3 / HTTPS).</li>
                     <li><strong>End-to-End Encryption:</strong> WhatsApp messages transmitted through your linked device leverage the native Noise protocol and Signal protocol cryptographic ratchets.</li>
-                    <li><strong>Credential Hashing:</strong> Passwords and API secrets are never stored in plaintext and are securely hashed using modern cryptographic algorithms (<code class="text-xs bg-slate-100 px-1.5 py-0.5 rounded text-slate-800">password_hash</code> with BCRYPT and SHA-256).</li>
+                    <li><strong>Credential Hashing:</strong> Passwords and API secrets are never stored in plaintext and are securely hashed using modern cryptographic algorithms (<code class="text-xs bg-slate-100 px-1.5 py-0.5 rounded text-slate-800">password_hash</code> with Argon2id (bcrypt on legacy hashes, upgraded at login) and SHA-256).</li>
                     <li><strong>Session Key Isolation:</strong> Multi-tenant WhatsApp credentials and prekeys are isolated per user on disk and protected against unauthorized cross-user access.</li>
                 </ul>
             </section>

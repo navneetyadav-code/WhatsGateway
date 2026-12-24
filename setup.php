@@ -167,7 +167,9 @@ try {
     echo "  ✔ Applied initial schema ({$createdTables} tables ready).\n";
 
     // Setup Admin account
-    $passwordHash = password_hash($adminPass, PASSWORD_DEFAULT);
+    $passwordHash = defined('PASSWORD_ARGON2ID')
+        ? password_hash($adminPass, PASSWORD_ARGON2ID, ['memory_cost' => 65536, 'time_cost' => 3, 'threads' => 1])
+        : password_hash($adminPass, PASSWORD_DEFAULT);
     $checkUser = $pdo->prepare("SELECT id FROM users WHERE email = ? LIMIT 1");
     $checkUser->execute([$adminEmail]);
     $userRow = $checkUser->fetch();

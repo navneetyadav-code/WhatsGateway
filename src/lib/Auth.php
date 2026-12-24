@@ -61,8 +61,9 @@ function attempt_login(string $email, string $password): bool
     $stmt->execute([$email]);
     $user = $stmt->fetch();
 
-    // Constant-time defense against user enumeration via bcrypt timing
-    $dummyHash = '$2y$10$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUV0123456789';
+    // Timing defense against user enumeration: dummy hash matches the real
+    // algorithm/parameters (Argon2id where available).
+    $dummyHash = dummy_password_hash();
     $hashToVerify = ($user && !empty($user['password_hash'])) ? (string) $user['password_hash'] : $dummyHash;
     $passwordValid = password_verify($password, $hashToVerify);
 
@@ -72,6 +73,18 @@ function attempt_login(string $email, string $password): bool
     }
 
     clear_failed_logins($email);
+
+    // Transparently upgrade legacy (bcrypt) hashes to Argon2id. Done before
+    // the 2FA branch so pending-2FA accounts upgrade too; failure to write
+    // must never block a valid login.
+    if (!empty($user['password_hash']) && password_hash_needs_upgrade((string) $user['password_hash'])) {
+        try {
+            Database::pdo()->prepare('UPDATE users SET password_hash = ? WHERE id = ?')
+                ->execute([hash_password($password), (int) $user['id']]);
+        } catch (Throwable) {
+        }
+    }
+
     session_regenerate_id(true);
 
     if (function_exists('get_user_security')) {
@@ -197,7 +210,7 @@ function create_user_records(PDO $pdo, string $name, string $email, string $phon
         trim($name),
         function_exists('mb_strtolower') ? mb_strtolower(trim($email)) : strtolower(trim($email)),
         trim($phone),
-        password_hash($password, PASSWORD_DEFAULT),
+        hash_password($password),
     ]);
 
     $userId = (int) $pdo->lastInsertId();
