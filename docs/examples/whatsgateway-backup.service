@@ -1,0 +1,11 @@
+# WhatsGateway backup service (systemd example). Pair with
+# whatsgateway-backup.timer. Adjust paths/user to the deployment and set
+# BACKUP_* in the app environment first (see docs/BACKUP_AND_DR.md).
+[Unit]
+Description=WhatsGateway encrypted backup
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/docker exec whatsgateway_app php /var/www/html/scripts/backup.php

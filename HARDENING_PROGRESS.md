@@ -40,16 +40,19 @@ Branch: `private-deploy` only. `main` = `3301d1d`, untouched.
 
 ## Phase 1 — Backups & restore
 
-- [partial] Audit existing backup code paths (DatabaseMaintenance, CLI script, volumes) — audit: DatabaseMaintenance.php:61, scripts/backup_and_clean.php exist; no schedule in repo
-- [pending] Schedule automated backups (cron/systemd timer, documented)
-- [pending] Offsite copy of backups (not only same VM)
-- [pending] Encrypt backups at rest; store APP_KEY separately from dump — APP_KEY loss = sessions/credentials unrecoverable (audit)
-- [pending] Backup pruning/retention policy implemented — backups never pruned (audit)
-- [pending] Checksum/integrity verification of backup files
-- [pending] Restore function/runbook written — no restore function/test/runbook (audit)
-- [pending] Restore drill into scratch DB with mock/synthetic data, verified — only true data-loss risk (audit item 26)
-- [partial] WhatsApp session (Baileys auth) backup/restore verified in drill — AES-256-GCM in MySQL exists; VM-loss drill unverified
-- [pending] Disk-usage alerting; retention purge safety (cleanUploadFiles deletes ALL uploads — never cron blindly) — sharp edge from audit
+Evidence 2026-12-25: offline tests `tests/backup-phase1.test.php` 47 checks pass; gated MariaDB drill `WG_BACKUP_DRILL=1 php tests/backup-restore-drill.test.php` 25 checks pass (synthetic 303 rows, archive 13020 bytes, backup 0.012s, disposable MariaDB in /tmp); node full suite 514/511/3 = baseline; CI PHP files locally 13 pass/8 env-fail = baseline; php -l clean (178 files). Docs: `docs/BACKUP_AND_DR.md`. Backups ship OFF by default; owner manual setup (offsite account, key custody, Oracle schedule/pre-deploy hook, legacy plaintext dump cleanup) remains — see docs checklist.
+
+- [done+verified] Audit existing backup code paths (DatabaseMaintenance, CLI script, volumes) — plaintext PDO dump, no snapshot txn/ORDER BY, unchecked fwrite, 0755 dir, bare backup_and_clean = backup+TRUNCATE, no cron/restore/offsite; all addressed below
+- [done+verified] Harden dump — consistent-snapshot txn, unbuffered streaming in PK order, checked writes, .partial+atomic rename, 0600 file/0700 dir, binary hex literals, views dumped; cleanDatabase/cleanUploadFiles semantics unchanged; warning banner on bare backup_and_clean run pointing to scripts/backup.php
+- [partial] Schedule automated backups (cron/systemd timer, documented) — scripts/backup.php (safe default, --pre-deploy/--dry-run/--no-offsite), scripts/backup-scheduler.php honouring BACKUP_SCHEDULE, compose `backup` profile (default off), cron/systemd examples in docs/examples/; enabling on Oracle is owner manual setup
+- [partial] Offsite copy of backups (not only same VM) — none(default)/local/s3 SigV4 cURL/command drivers, disabled unless configured, missing creds fail loudly, local driver verified to /tmp in tests+drill, SigV4 verified vs AWS vector; real offsite account/credentials are owner manual setup, nothing uploaded in testing
+- [done+verified] Encrypt backups at rest; store APP_KEY separately from dump — separate BACKUP_ENCRYPTION_KEY (APP_KEY reuse refused, placeholder/short refused in production), chunked AES-256-GCM 1MiB + HKDF salt header + index/final AAD, gzip before encrypt, uploads+sessions bundled (sessions only when encrypted, env opt-outs); key-loss consequences + custody in docs/BACKUP_AND_DR.md
+- [done+verified] Backup pruning/retention policy implemented — GFS-lite BACKUP_KEEP_DAILY=7/WEEKLY=4/MONTHLY=3, own-pattern only, newest never deleted, dry-run plan, same algorithm local+offsite, pure function unit-tested
+- [done+verified] Checksum/integrity verification of backup files — manifest JSON sidecar + in-archive manifest with table/file counts and archive SHA-256, verified before restore touches DB; tamper/truncate/reorder/wrong-key all fail in tests+drill
+- [done+verified] Restore function/runbook written — scripts/restore.php + BackupRestore: decrypt/verify first, prod DB_NAME guard with --allow-production + exact confirmation, optional migrate, count/schema-version/decryptStrict-sample verification without printing secrets; runbook incl. VM-loss DR + rollback (pre-deploy backup + previous image) in docs
+- [done+verified] Restore drill into scratch DB with mock/synthetic data, verified — disposable MariaDB drill: seed sentinel incl. APP_KEY-encrypted value + blob + upload + session dummy, backup, restore to second DB, counts/values/files asserted, tamper/wrong-key/prod-guard refusals asserted (25 checks)
+- [done+verified] WhatsApp session (Baileys auth) backup/restore verified in drill — session mirror bundled only inside encrypted archive and restored in drill; DB auth rows ride in the dump and decrypt sample verified
+- [done+verified] Disk-usage alerting; retention purge safety — BACKUP_MIN_FREE_MB warning+alert, health endpoint disk_free + backup staleness degraded past BACKUP_MAX_AGE_HOURS when enabled, heartbeat .last-success.json, failure exit/STDERR/error_log + optional BACKUP_ALERT_EMAIL (existing mailer) / SSRF-guarded webhook; cleanUploadFiles never scheduled, banner warns
 
 ## Phase 2 — Security hardening
 
@@ -137,8 +140,8 @@ Branch: `private-deploy` only. `main` = `3301d1d`, untouched.
 - [pending] API timeouts: 4 Google curl sites bounded — google-auth.php:54,77 no CURLOPT_TIMEOUT (verified); google-contacts.php:41,80 (audit)
 - [pending] safeFetch default timeout signal
 - [partial] Circuit breaker for WhatsApp reconnect storms / DB / tool HTTP assessed — LLM provider breaker strong; others timeouts only (audit)
-- [pending] Rollback runbook + compose app healthcheck + pre-deploy backup hook — health endpoint exists; migrations forward-only 001-053, 052/053 destructive
-- [pending] Alerting on DLQ / backup failure / disk usage
+- [partial] Rollback runbook + compose app healthcheck + pre-deploy backup hook — runbook in docs/BACKUP_AND_DR.md, compose app healthcheck added, scripts/backup.php --pre-deploy exists; wiring the hook on the server is owner manual setup
+- [partial] Alerting on DLQ / backup failure / disk usage — backup failure + low-disk alerting done Phase 1 (email/webhook/health staleness); DLQ alerting still pending
 
 ## Phase 8 — Deferred / scale (document triggers, do not build now)
 
@@ -156,7 +159,7 @@ Branch: `private-deploy` only. `main` = `3301d1d`, untouched.
 - [pending] Full test suite re-run, exact counts vs baseline 514/511/3
 - [pending] CI green on private-deploy HEAD, run link recorded
 - [pending] Oracle health check 200; deployed version confirmed if exposed — health only; version string not exposed (N+1 report)
-- [pending] Backup restore drill evidence attached (Phase 1)
+- [done+verified] Backup restore drill evidence attached (Phase 1) — 25-check gated MariaDB drill, see Phase 1
 - [pending] Security headers verified live (HSTS/CSP/cookies)
 - [partial] No secret values in repo/commits/logs (secret-hygiene suite + scan) — secret-hygiene.test.php in CI and passing locally
 - [pending] Audit 32 items re-scored with evidence; deltas vs baseline explained
@@ -200,8 +203,8 @@ Branch: `private-deploy` only. `main` = `3301d1d`, untouched.
 
 - [done+verified] HARDENING_PROGRESS.md tracker (this file) committed on private-deploy — 15059fc, CI success run 51666929650
 - [done+verified] Phase 0 baseline report (HEAD/CI/test counts/inventory/discrepancies/blockers) — delivered to coordinator 2026-12-25
-- [pending] Backup schedule + offsite + encryption + pruning evidence
-- [pending] Restore drill evidence (scratch DB, synthetic data)
+- [partial] Backup schedule + offsite + encryption + pruning evidence — implemented+verified in repo Phase 1; live enablement (offsite account, key custody, Oracle schedule) is owner manual setup
+- [done+verified] Restore drill evidence (scratch DB, synthetic data) — Phase 1 drill 25 checks pass
 - [pending] Security fixes with before/after evidence (headers, GET key, scope, Argon2id, RBAC, rate limits)
 - [pending] CI wiring diff: orphaned tests added, CI green link
 - [pending] Functional fixes evidence (contacts pagination, API limits, idempotency, DLQ surface)
@@ -209,7 +212,7 @@ Branch: `private-deploy` only. `main` = `3301d1d`, untouched.
 - [pending] Frontend verification evidence (visual mobile/desktop, reduced-motion, CLS)
 - [pending] Observability evidence (duration_ms/p95 query, request_id in logs, timeouts)
 - [done+verified] Deferred items list with triggers (Phase 8)
-- [pending] Rollback runbook
+- [done+verified] Rollback runbook — docs/BACKUP_AND_DR.md (pre-deploy backup + previous image)
 - [pending] Final verification report vs baseline (Phase 9)
 
 ## Audit reconciliation (32 items, Phase 0 spot-checks)

@@ -1,0 +1,11 @@
+# WhatsGateway backup timer (systemd example): daily 02:30 server time.
+[Unit]
+Description=Run WhatsGateway backup daily
+
+[Timer]
+OnCalendar=*-*-* 02:30:00
+Persistent=true
+Unit=whatsgateway-backup.service
+
+[Install]
+WantedBy=timers.target

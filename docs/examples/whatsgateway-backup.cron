@@ -1,0 +1,10 @@
+# WhatsGateway scheduled backup (cron example).
+# Install on the server only after setting BACKUP_* in the app environment
+# (see docs/BACKUP_AND_DR.md). Adjust paths/user to the deployment.
+# NEVER schedule scripts/backup_and_clean.php — a bare run truncates tables.
+#
+# Daily 02:30 server time, inside the running app container:
+30 2 * * * root docker exec whatsgateway_app php /var/www/html/scripts/backup.php >> /var/log/whatsgateway-backup.log 2>&1
+#
+# Pre-deploy hook example (run before pulling/rebuilding a new image):
+#   docker exec whatsgateway_app php /var/www/html/scripts/backup.php --pre-deploy
