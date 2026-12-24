@@ -162,52 +162,9 @@ function baileys_version_label(): string
     return $label;
 }
 
-/**
- * Password hashing: Argon2id (64 MiB, t=3, p=1) when the PHP build supports
- * it, PASSWORD_DEFAULT otherwise. The runtime guard keeps logins working on
- * builds without Argon2id; existing bcrypt hashes verify as before and are
- * upgraded on next successful login (see attempt_login).
- */
-function password_hash_algo(): string|int
+function rotate_csrf_token(): string
 {
-    return defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_DEFAULT;
-}
-
-function password_hash_options(): array
-{
-    return defined('PASSWORD_ARGON2ID')
-        ? ['memory_cost' => 65536, 'time_cost' => 3, 'threads' => 1]
-        : [];
-}
-
-function hash_password(string $password): string
-{
-    return password_hash($password, password_hash_algo(), password_hash_options());
-}
-
-function password_hash_needs_upgrade(string $hash): bool
-{
-    return $hash !== '' && password_needs_rehash($hash, password_hash_algo(), password_hash_options());
-}
-
-/**
- * Fixed dummy hash verified when the account does not exist, so unknown-user
- * and wrong-password logins cost the same. Must match hash_password()'s
- * algorithm/parameters or the timing equalizer leaks account existence.
- */
-function dummy_password_hash(): string
-{
-    return defined('PASSWORD_ARGON2ID')
-        ? '$argon2id$v=19$m=65536,t=3,p=1$bWYzTFB1OVpxVEFHa011aQ$rTG+0vjoCETFzwPcd15LumQw1pyfWJT8BFY8db8Tt2E'
-        : '$2y$10$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUV0123456789';
-}
-
-function csrf_token(): string
-{
-    if (empty($_SESSION['csrf_token'])) {
-        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-    }
-
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
     return $_SESSION['csrf_token'];
 }
 
@@ -228,10 +185,6 @@ function verify_csrf(): void
 
 function verify_api_csrf(): void
 {
-    if (!empty($_SERVER['HTTP_X_API_KEY'])) {
-        return;
-    }
-
     $token = $_POST['csrf_token']
         ?? $_SERVER['HTTP_X_CSRF_TOKEN']
         ?? '';
@@ -250,15 +203,10 @@ function verify_api_csrf(): void
         return;
     }
 
-    $requestedWith = $_SERVER['HTTP_X_REQUESTED_WITH'] ?? '';
-    if (strcasecmp($requestedWith, 'XMLHttpRequest') === 0) {
-        return;
-    }
-
     http_response_code(403);
     json_response([
         'ok' => false,
-        'error' => 'CSRF validation failed. Missing valid CSRF token or X-Requested-With header.'
+        'error' => 'CSRF validation failed. Missing valid CSRF token.'
     ], 403);
     exit;
 }
@@ -299,16 +247,58 @@ function flashes(): array
     return $messages;
 }
 
+function is_https_request(): bool
+{
+    return (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower((string) $_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https')
+        || (isset($_SERVER['SERVER_PORT']) && (int) $_SERVER['SERVER_PORT'] === 443);
+}
+
+/**
+ * Security headers as a list, separated from sending so tests can assert
+ * them without a web SAPI. CSP is Report-Only for now: the dashboard still
+ * uses the Tailwind Play CDN + inline scripts, so violations are collected
+ * (browser console) before any enforcing policy. Inventory: Tailwind CDN,
+ * jsdelivr (intl-tel-input), Google Fonts, data:/blob: images (QR/avatars),
+ * https: images (link previews), wss: (chat), Google OAuth form posts.
+ */
+function security_headers_list(bool $isApi = false, bool $isHttps = false): array
+{
+    $headers = [
+        'X-Content-Type-Options: nosniff',
+        'X-Frame-Options: ' . ($isApi ? 'DENY' : 'SAMEORIGIN'),
+        'Referrer-Policy: strict-origin-when-cross-origin',
+        'Permissions-Policy: camera=(), microphone=(), geolocation=()',
+    ];
+
+    if ($isHttps) {
+        // No preload: that is a one-way commitment for every subdomain.
+        $headers[] = 'Strict-Transport-Security: max-age=31536000; includeSubDomains';
+    }
+
+    if (!$isApi) {
+        $headers[] = "Content-Security-Policy-Report-Only: default-src 'self'; "
+            . "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://cdn.jsdelivr.net; "
+            . "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; "
+            . "font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net; "
+            . "img-src 'self' data: blob: https:; "
+            . "connect-src 'self' https: wss:; "
+            . "frame-ancestors 'self'; base-uri 'self'; object-src 'none'; "
+            . "form-action 'self' https://accounts.google.com";
+    }
+
+    return $headers;
+}
+
 function send_http_security_headers(bool $isApi = false): void
 {
     if (PHP_SAPI === 'cli' || headers_sent()) {
         return;
     }
 
-    header('X-Content-Type-Options: nosniff');
-    header('X-Frame-Options: ' . ($isApi ? 'DENY' : 'SAMEORIGIN'));
-    header('Referrer-Policy: strict-origin-when-cross-origin');
-    header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
+    foreach (security_headers_list($isApi, is_https_request()) as $header) {
+        header($header);
+    }
 }
 
 function json_response(array $payload, int $status = 200): never

@@ -129,6 +129,7 @@ if (isset($_GET['code'])) {
 
         clear_failed_logins($email);
         session_regenerate_id(true);
+        rotate_csrf_token();
 
         // 2FA TOTP verification challenge
         if (!empty($sec['totp_enabled'])) {

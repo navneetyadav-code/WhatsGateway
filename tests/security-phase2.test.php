@@ -90,4 +90,35 @@ if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
     p2_assert(!registration_throttled('other@example.com', $pdo), 'fresh IP + fresh email allowed');
 }
 
+
+// --- CSRF: no X-API-Key-presence or XHR bypass; token rotation ---
+$_SESSION['csrf_token'] = 'phase2-test-token';
+$before = csrf_token();
+$after = rotate_csrf_token();
+p2_assert($before !== $after && csrf_token() === $after, 'CSRF token rotates on auth transition');
+
+$csrfProbe = static function (array $server): string {
+    $code = 'require ' . var_export(dirname(__DIR__) . '/src/lib/Support.php', true) . ';'
+        . '$_SESSION["csrf_token"] = "phase2-test-token";'
+        . '$_SERVER = ' . var_export($server, true) . ';'
+        . '$_POST = []; verify_api_csrf(); echo "ALLOWED";';
+    return (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($code) . ' 2>/dev/null');
+};
+$bogusKey = $csrfProbe(['HTTP_X_API_KEY' => 'wa_live_bogus', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
+p2_assert(str_contains($bogusKey, 'CSRF validation failed'), 'bogus X-API-Key + XHR + session cookie, no token: 403');
+$goodToken = $csrfProbe(['HTTP_X_CSRF_TOKEN' => 'phase2-test-token']);
+p2_assert(str_contains($goodToken, 'ALLOWED'), 'valid CSRF token allowed');
+
+// --- Security headers ---
+$htmlHttps = implode("\n", security_headers_list(false, true));
+p2_assert(str_contains($htmlHttps, 'Strict-Transport-Security: max-age=31536000; includeSubDomains'), 'HSTS on HTTPS');
+p2_assert(!str_contains($htmlHttps, 'preload'), 'HSTS without preload');
+p2_assert(str_contains($htmlHttps, 'Content-Security-Policy-Report-Only:'), 'CSP report-only on HTML');
+p2_assert(str_contains($htmlHttps, 'https://cdn.tailwindcss.com'), 'CSP inventory includes Tailwind CDN');
+$htmlHttp = implode("\n", security_headers_list(false, false));
+p2_assert(!str_contains($htmlHttp, 'Strict-Transport-Security'), 'no HSTS on plain HTTP');
+$apiHttps = implode("\n", security_headers_list(true, true));
+p2_assert(str_contains($apiHttps, 'Strict-Transport-Security'), 'HSTS on API HTTPS');
+p2_assert(!str_contains($apiHttps, 'Content-Security-Policy'), 'no CSP on API JSON responses');
+
 echo "security-phase2: all checks passed\n";
