@@ -517,14 +517,17 @@ test('php and worker share one prompt template source and new users are seeded',
   assert.ok(inbound.includes('defaultPersonalInternalPrompt'));
 });
 
-test('personal sidebar labels: Groups, Assistant, Memory & Instructions; support unchanged', () => {
+test('personal sidebar labels: Groups, Assistant, Memory & Instructions; support removed', () => {
   const sidebar = readFileSync(new URL('../src/pages/components/sidebar.php', import.meta.url), 'utf8');
   assert.ok(sidebar.includes("$personalWhatsappCategory['items'][0]['label'] = 'Groups';"));
   assert.ok(sidebar.includes("'label' => 'Assistant',"));
   assert.ok(sidebar.includes("'label' => 'Memory & Instructions',"));
-  // support/api shared labels remain
+  // api/shared labels remain; Customer Support group is removed (Phase 3)
   assert.ok(sidebar.includes("'label' => 'WhatsApp Groups',"));
-  assert.ok(sidebar.includes("'label' => 'Memory & Training',"));
+  for (const gone of ['Customer Support','Live Chat','Knowledge Base','Escalations','Customer Feedback','Campaigns','Memory & Training']) {
+    assert.ok(!sidebar.includes(`'label' => '${gone}'`), `sidebar must not contain ${gone}`);
+    assert.ok(!sidebar.includes(`'title' => '${gone}'`), `sidebar must not contain group ${gone}`);
+  }
   for (const label of ['Overview','Connect WhatsApp','New Message','API Keys','Contacts','Message Queue','Webhooks','AI & Email','Connectors','Custom Tools','Tools Store','Settings','Audit Logs','Bot Activity']) {
     assert.ok(sidebar.includes(`'label' => '${label}'`), label);
   }
