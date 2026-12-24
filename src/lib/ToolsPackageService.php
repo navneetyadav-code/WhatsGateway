@@ -275,18 +275,10 @@ class ToolsPackageService
 
         $pdo->beginTransaction();
         try {
-            $checkStmt = $pdo->prepare('SELECT id, execution_config FROM ai_custom_tools WHERE user_id = ? AND agent_mode = ? AND tool_slug = ? LIMIT 1');
-            $insertStmt = $pdo->prepare(
-                'INSERT INTO ai_custom_tools 
-                 (user_id, agent_mode, tool_slug, display_name, category, description, parameters_schema, execution_config, rbac_roles, is_active)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-            );
-            $updateStmt = $pdo->prepare(
-                'UPDATE ai_custom_tools 
-                 SET display_name = ?, category = ?, description = ?, parameters_schema = ?, execution_config = ?, rbac_roles = ?, is_active = ?
-                 WHERE id = ? AND user_id = ? AND agent_mode = ?'
-            );
-
+            // Sanitize/filter in input order first (same skip rules as the
+            // old per-tool loop), so existing rows can be preloaded with
+            // chunked IN queries instead of a SELECT per tool.
+            $sanitizedTools = [];
             foreach ($tools as $tool) {
                 if (!empty($tool['agent_mode']) && strtolower(trim((string) $tool['agent_mode'])) !== $mode) {
                     continue;
@@ -296,10 +288,34 @@ class ToolsPackageService
                 if (!is_tool_definition_allowed_for_mode($sanitized['category'], $sanitized['execution_config'], $sanitized['tool_slug'], $mode)) {
                     continue;
                 }
+                $sanitizedTools[] = $sanitized;
+            }
 
+            // Preload existing tools for the imported slugs, scoped by
+            // user + agent mode exactly as the old per-tool check.
+            $existingBySlug = [];
+            $uniqueSlugs = array_values(array_unique(array_column($sanitizedTools, 'tool_slug')));
+            foreach (array_chunk($uniqueSlugs, 100) as $slugChunk) {
+                $inPlaceholders = implode(', ', array_fill(0, count($slugChunk), '?'));
+                $checkStmt = $pdo->prepare(
+                    "SELECT id, tool_slug, execution_config FROM ai_custom_tools WHERE user_id = ? AND agent_mode = ? AND tool_slug IN ({$inPlaceholders})"
+                );
+                $checkStmt->execute(array_merge([$userId, $mode], $slugChunk));
+                foreach ($checkStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                    $existingBySlug[strtolower((string) $row['tool_slug'])] = $row;
+                }
+            }
+
+            // Classify in input order. A slug repeated in one package sees
+            // the row queued by its first occurrence (the old loop re-read
+            // its own uncommitted insert/update), so duplicates merge into
+            // the queued write with last-wins fields while counts still
+            // record each occurrence as new/updated exactly as before.
+            $pendingInserts = []; // slug => param row
+            $pendingUpdates = []; // id => [id, display_name, category, description, paramJson, execJson, rolesJson, isActive]
+            foreach ($sanitizedTools as $sanitized) {
                 $slug = $sanitized['tool_slug'];
-                $checkStmt->execute([$userId, $mode, $slug]);
-                $existingRow = $checkStmt->fetch(PDO::FETCH_ASSOC);
+                $existingRow = $existingBySlug[$slug] ?? null;
 
                 $existingExecConfig = (!empty($existingRow['execution_config']))
                     ? (json_decode((string) $existingRow['execution_config'], true) ?: null)
@@ -314,36 +330,79 @@ class ToolsPackageService
                     if (!$overwriteExisting) {
                         continue;
                     }
-                    $updateStmt->execute([
-                        $sanitized['display_name'],
-                        $sanitized['category'],
-                        $sanitized['description'],
-                        $paramJson,
-                        $execJson,
-                        $rolesJson,
-                        $isActive,
-                        $existingRow['id'],
-                        $userId,
-                        $mode
-                    ]);
+                    if (!empty($existingRow['pending_insert'])) {
+                        $pendingInserts[$slug] = [
+                            $userId, $mode, $slug,
+                            $sanitized['display_name'], $sanitized['category'], $sanitized['description'],
+                            $paramJson, $execJson, $rolesJson, $isActive,
+                        ];
+                    } else {
+                        $pendingUpdates[(int) $existingRow['id']] = [
+                            (int) $existingRow['id'],
+                            $sanitized['display_name'], $sanitized['category'], $sanitized['description'],
+                            $paramJson, $execJson, $rolesJson, $isActive,
+                        ];
+                    }
+                    // Later duplicates encrypt against this occurrence's
+                    // stored config, as the old DB re-read would have seen.
+                    $existingBySlug[$slug]['execution_config'] = $execJson;
                     $updatedCount++;
                     $importedCount++;
                 } else {
-                    $insertStmt->execute([
-                        $userId,
-                        $mode,
-                        $slug,
-                        $sanitized['display_name'],
-                        $sanitized['category'],
-                        $sanitized['description'],
-                        $paramJson,
-                        $execJson,
-                        $rolesJson,
-                        $isActive
-                    ]);
+                    $pendingInserts[$slug] = [
+                        $userId, $mode, $slug,
+                        $sanitized['display_name'], $sanitized['category'], $sanitized['description'],
+                        $paramJson, $execJson, $rolesJson, $isActive,
+                    ];
+                    $existingBySlug[$slug] = [
+                        'id' => null,
+                        'tool_slug' => $slug,
+                        'execution_config' => $execJson,
+                        'pending_insert' => true,
+                    ];
                     $newCount++;
                     $importedCount++;
                 }
+            }
+
+            // Batched writes inside the same transaction: multi-row INSERT
+            // chunks for new tools and CASE-batched UPDATE chunks for
+            // existing ones. Any failure rolls the whole import back, as
+            // the per-row loop inside this transaction did.
+            foreach (array_chunk(array_values($pendingInserts), 50) as $insertChunk) {
+                $valuesSql = implode(', ', array_fill(0, count($insertChunk), '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'));
+                $insertStmt = $pdo->prepare(
+                    "INSERT INTO ai_custom_tools
+                     (user_id, agent_mode, tool_slug, display_name, category, description, parameters_schema, execution_config, rbac_roles, is_active)
+                     VALUES {$valuesSql}"
+                );
+                $insertStmt->execute(array_merge(...$insertChunk));
+            }
+
+            $updateColumns = ['display_name', 'category', 'description', 'parameters_schema', 'execution_config', 'rbac_roles', 'is_active'];
+            foreach (array_chunk(array_values($pendingUpdates), 50) as $updateChunk) {
+                $setClauses = [];
+                $params = [];
+                foreach ($updateColumns as $colIdx => $column) {
+                    $arms = [];
+                    foreach ($updateChunk as $row) {
+                        $arms[] = 'WHEN ? THEN ?';
+                        $params[] = $row[0];
+                        $params[] = $row[$colIdx + 1];
+                    }
+                    $setClauses[] = "{$column} = CASE id " . implode(' ', $arms) . ' END';
+                }
+                $inPlaceholders = implode(', ', array_fill(0, count($updateChunk), '?'));
+                $params[] = $userId;
+                $params[] = $mode;
+                foreach ($updateChunk as $row) {
+                    $params[] = $row[0];
+                }
+                $updateStmt = $pdo->prepare(
+                    'UPDATE ai_custom_tools SET ' . implode(', ', $setClauses)
+                    . " WHERE user_id = ? AND agent_mode = ? AND id IN ({$inPlaceholders})"
+                );
+                $updateStmt->execute($params);
             }
 
             $pdo->commit();

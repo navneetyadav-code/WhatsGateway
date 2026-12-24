@@ -488,6 +488,11 @@ export function createOutboundQueue(deps) {
     }
 
     const now = Date.now();
+    // Idle-expired candidates first (same in-memory filters and expiry
+    // check as the old per-session loop), then the two DB checks below are
+    // batched per chunk of candidate user ids instead of 2 SELECTs per
+    // session on every poll.
+    const idleCandidates = [];
     for (const session of sessions.values()) {
       if (!session.autoSleepEnabled) {
         continue;
@@ -507,30 +512,89 @@ export function createOutboundQueue(deps) {
       const lastActivity = session.lastActivityAt || now;
 
       if (now - lastActivity >= timeoutMs) {
-        try {
-          const [dbRows] = await db.execute(
-            'SELECT auto_sleep_enabled, auto_sleep_timeout_seconds FROM whatsapp_sessions WHERE user_id = ? LIMIT 1',
-            [session.userId]
-          );
-          if (dbRows && dbRows[0]) {
-            if (dbRows[0].auto_sleep_enabled !== undefined && dbRows[0].auto_sleep_enabled !== null) {
-              session.autoSleepEnabled = Number(dbRows[0].auto_sleep_enabled) === 1;
-            }
-            if (dbRows[0].auto_sleep_timeout_seconds) {
-              session.autoSleepTimeoutSeconds = Math.max(15, Math.min(86400, Number(dbRows[0].auto_sleep_timeout_seconds) || 60));
-            }
-          }
-        } catch (_) {}
+        idleCandidates.push({ session, timeoutSeconds });
+      }
+    }
 
+    const applyDbSleepSettings = (session, dbRow) => {
+      if (!dbRow) return;
+      if (dbRow.auto_sleep_enabled !== undefined && dbRow.auto_sleep_enabled !== null) {
+        session.autoSleepEnabled = Number(dbRow.auto_sleep_enabled) === 1;
+      }
+      if (dbRow.auto_sleep_timeout_seconds) {
+        session.autoSleepTimeoutSeconds = Math.max(15, Math.min(86400, Number(dbRow.auto_sleep_timeout_seconds) || 60));
+      }
+    };
+
+    const SLEEP_CHECK_CHUNK = 100; // candidate user ids per IN list
+    for (let i = 0; i < idleCandidates.length; i += SLEEP_CHECK_CHUNK) {
+      const chunk = idleCandidates.slice(i, i + SLEEP_CHECK_CHUNK);
+      const chunkUserIds = chunk.map(({ session }) => session.userId);
+      const inPlaceholders = chunkUserIds.map(() => '?').join(', ');
+
+      // Refresh auto-sleep settings from DB (a settings change made while
+      // the session was idle must be honoured before sleeping it). If the
+      // batched read fails, fall back to the old per-session read, whose
+      // own failure leaves the in-memory settings in place.
+      let settingsByUserId = null;
+      try {
+        const [dbRows] = await db.execute(
+          `SELECT user_id, auto_sleep_enabled, auto_sleep_timeout_seconds FROM whatsapp_sessions WHERE user_id IN (${inPlaceholders})`,
+          chunkUserIds
+        );
+        settingsByUserId = new Map((dbRows || []).map((row) => [String(row.user_id), row]));
+      } catch (_) {
+        settingsByUserId = null;
+      }
+      for (const { session } of chunk) {
+        if (settingsByUserId) {
+          applyDbSleepSettings(session, settingsByUserId.get(String(session.userId)));
+        } else {
+          try {
+            const [dbRows] = await db.execute(
+              'SELECT auto_sleep_enabled, auto_sleep_timeout_seconds FROM whatsapp_sessions WHERE user_id = ? LIMIT 1',
+              [session.userId]
+            );
+            applyDbSleepSettings(session, dbRows && dbRows[0]);
+          } catch (_) {}
+        }
+      }
+
+      // Active-queue check for the candidates still enabled after the
+      // settings refresh. If the batched read fails, the apply loop below
+      // falls back to the old per-session check (whose failure propagates
+      // out of the poll, as before).
+      const enabledChunk = chunk.filter(({ session }) => session.autoSleepEnabled);
+      let activeQueueUserIds = null;
+      if (enabledChunk.length > 0) {
+        try {
+          const enabledIds = enabledChunk.map(({ session }) => session.userId);
+          const [activeRows] = await db.execute(
+            `SELECT DISTINCT user_id FROM message_queue WHERE user_id IN (${enabledIds.map(() => '?').join(', ')}) AND status IN ('queued', 'processing') AND available_at <= NOW()`,
+            enabledIds
+          );
+          activeQueueUserIds = new Set((activeRows || []).map((row) => String(row.user_id)));
+        } catch (_) {
+          activeQueueUserIds = null;
+        }
+      }
+
+      for (const { session, timeoutSeconds } of chunk) {
         if (!session.autoSleepEnabled) {
           continue;
         }
 
-        const [activeQueue] = await db.execute(
-          `SELECT id FROM message_queue WHERE user_id = ? AND status IN ('queued', 'processing') AND available_at <= NOW() LIMIT 1`,
-          [session.userId]
-        );
-        if (activeQueue && activeQueue.length > 0) {
+        let hasActiveQueue;
+        if (activeQueueUserIds) {
+          hasActiveQueue = activeQueueUserIds.has(String(session.userId));
+        } else {
+          const [activeQueue] = await db.execute(
+            `SELECT id FROM message_queue WHERE user_id = ? AND status IN ('queued', 'processing') AND available_at <= NOW() LIMIT 1`,
+            [session.userId]
+          );
+          hasActiveQueue = Boolean(activeQueue && activeQueue.length > 0);
+        }
+        if (hasActiveQueue) {
           session.lastActivityAt = now;
           continue;
         }

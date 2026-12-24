@@ -63,7 +63,7 @@ import {
   clearAuthState,
   quarantineAuthDir,
   validateLocalAuthDir,
-  hasRegisteredDbAuth,
+  loadRegisteredDbAuthUserIds,
   backupSessionToDb,
   syncKeyFileToDb,
   wrapAuthStateWithDbSync
@@ -731,9 +731,17 @@ async function startWorker() {
       if (row.auto_sleep_timeout_seconds) {
         s.autoSleepTimeoutSeconds = Math.max(15, Math.min(86400, Number(row.auto_sleep_timeout_seconds) || 60));
       }
+    }
+
+    // One batched creds.json lookup for every pre-loaded user instead of a
+    // SELECT per user; a failed lookup still resolves to "no DB auth".
+    const registeredAuthUserIds = await loadRegisteredDbAuthUserIds(rows.map((row) => row.user_id), db);
+    for (const row of rows) {
+      const uid = String(row.user_id);
+      const s = getSession(uid);
 
       // Auto-reconnect any registered/previously linked session on worker startup unless sleeping or logged out
-      const hasDbAuth = await hasRegisteredDbAuth(uid, db);
+      const hasDbAuth = registeredAuthUserIds.has(uid);
       if (!s.sleeping && row.status !== 'logged_out' && (row.status === 'connected' || (row.status === 'disconnected' && row.phone) || hasDbAuth)) {
         logger.info({ userId: uid, status: row.status, hasDbAuth }, 'Auto-reconnecting WhatsApp session socket on worker startup');
         startSession(uid, { restart: false, resetAuth: false }, false).catch((reconnectErr) => {

@@ -215,7 +215,8 @@ test('Issue #42: worker/server.mjs and worker/session-helpers.mjs enforce fail-c
   assert.match(serverSource, /const shouldClearDb = isLoggedOut;/);
   assert.match(serverSource, /if \(isQrExpired\)[\s\S]*?validateLocalAuthDir\(authDir\)[\s\S]*?if \(!local\.registered\)/);
   assert.match(serverSource, /startSession\(req\.params\.userId,\s*\{\s*restart,\s*resetAuth:\s*false\s*\},\s*false\)/);
-  assert.match(serverSource, /const hasDbAuth = await hasRegisteredDbAuth\(uid,\s*db\);/);
+  assert.match(serverSource, /const registeredAuthUserIds = await loadRegisteredDbAuthUserIds\(rows\.map\(\(row\) => row\.user_id\),\s*db\);/);
+  assert.match(serverSource, /const hasDbAuth = registeredAuthUserIds\.has\(uid\);/);
   assert.match(serverSource, /'whatsapp_auth_keys'/);
 });
 

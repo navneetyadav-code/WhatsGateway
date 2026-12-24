@@ -244,6 +244,59 @@ final class ApiHelper
     }
 
     /**
+     * Writes sequential 1..N priorities for an ordered list of owned record
+     * ids as chunked single-statement CASE updates instead of one UPDATE
+     * per record. Tenant scoping is identical to the per-row form
+     * (`WHERE id = ? AND user_id = ?` becomes `user_id = ? AND id IN (...)`
+     * with the same ids), priority values and order are unchanged, and the
+     * caller's transaction boundary is preserved (this helper never begins
+     * or commits). A chunk is one statement, so it applies atomically;
+     * inside a caller transaction a failure still rolls everything back.
+     * Duplicate ids keep their first position (callers pass unique ids).
+     *
+     * @param array<int, int> $orderedIds Record ids in final priority order
+     */
+    public static function updateOwnedPrioritiesBatched(PDO $pdo, string $table, int $userId, array $orderedIds): void
+    {
+        $allowedTables = ['ai_provider_keys', 'user_smtp_credentials'];
+        if (!in_array($table, $allowedTables, true)) {
+            throw new \InvalidArgumentException('Invalid resource table.');
+        }
+
+        $priorityById = [];
+        foreach (array_values($orderedIds) as $recordId) {
+            $recordId = (int) $recordId;
+            if ($recordId > 0 && !isset($priorityById[$recordId])) {
+                $priorityById[$recordId] = count($priorityById) + 1;
+            }
+        }
+        if ($priorityById === []) {
+            return;
+        }
+
+        // 100 records per statement: 2 params per CASE arm + 1 per IN id +
+        // user_id = <= 301 params, far under prepared-statement limits.
+        foreach (array_chunk($priorityById, 100, true) as $chunk) {
+            $caseArms = [];
+            $params = [];
+            foreach ($chunk as $recordId => $priority) {
+                $caseArms[] = 'WHEN ? THEN ?';
+                $params[] = $recordId;
+                $params[] = $priority;
+            }
+            $inPlaceholders = implode(', ', array_fill(0, count($chunk), '?'));
+            $params[] = $userId;
+            foreach (array_keys($chunk) as $recordId) {
+                $params[] = $recordId;
+            }
+            $stmt = $pdo->prepare(
+                "UPDATE `{$table}` SET priority = CASE id " . implode(' ', $caseArms) . " END WHERE user_id = ? AND id IN ({$inPlaceholders})"
+            );
+            $stmt->execute($params);
+        }
+    }
+
+    /**
      * Normalizes sequential 1..N priorities for an owned credential table,
      * placing $pinnedId at $targetPriority.
      */
@@ -264,10 +317,7 @@ final class ApiHelper
 
         array_splice($otherIds, $targetPos - 1, 0, [$pinnedId]);
 
-        $upd = $pdo->prepare("UPDATE `{$table}` SET priority = ? WHERE id = ? AND user_id = ?");
-        foreach ($otherIds as $idx => $recordId) {
-            $upd->execute([$idx + 1, $recordId, $userId]);
-        }
+        self::updateOwnedPrioritiesBatched($pdo, $table, $userId, $otherIds);
 
         return $targetPos;
     }
@@ -308,10 +358,7 @@ final class ApiHelper
                 }
             }
 
-            $upd = $pdo->prepare("UPDATE `{$table}` SET priority = ? WHERE id = ? AND user_id = ?");
-            foreach ($finalOrder as $idx => $rid) {
-                $upd->execute([$idx + 1, $rid, $userId]);
-            }
+            self::updateOwnedPrioritiesBatched($pdo, $table, $userId, $finalOrder);
 
             $pdo->commit();
 

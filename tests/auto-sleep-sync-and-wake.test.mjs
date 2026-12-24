@@ -20,10 +20,12 @@ test('Auto-Sleep Behavioral: processQueueOnce verifies DB auto_sleep_enabled=0 b
 
   let dbAutoSleepEnabled = 0;
   const db = {
-    async execute(sql) {
+    async execute(sql, params = []) {
+      if (sql.includes("status IN ('queued', 'processing')")) return [[]];
       if (sql.includes('SELECT DISTINCT user_id FROM message_queue')) return [[]];
-      if (sql.includes('SELECT auto_sleep_enabled, auto_sleep_timeout_seconds FROM whatsapp_sessions')) {
-        return [[{ auto_sleep_enabled: dbAutoSleepEnabled, auto_sleep_timeout_seconds: 15 }]];
+      if (sql.includes('auto_sleep_enabled, auto_sleep_timeout_seconds FROM whatsapp_sessions')) {
+        // Batched IN-list settings read: one row per requested user id.
+        return [params.map((id) => ({ user_id: id, auto_sleep_enabled: dbAutoSleepEnabled, auto_sleep_timeout_seconds: 15 }))];
       }
       if (sql.includes('FROM message_queue WHERE user_id = ?')) return [[]];
       return [{ affectedRows: 1 }];

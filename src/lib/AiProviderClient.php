@@ -252,15 +252,40 @@ final class AiProviderClient
                 'UPDATE ai_provider_keys SET status = "error", last_error = ?, fail_count = fail_count + 1 WHERE id = ? AND user_id = ?'
             )->execute([substr((string) $error, 0, 255), $keyId, $userId]);
 
-            // Demote failed key to last priority and compact remaining keys cleanly
-            $stmt = $pdo->prepare('SELECT id FROM ai_provider_keys WHERE user_id = ? AND id <> ? ORDER BY priority ASC, id ASC');
-            $stmt->execute([$userId, $keyId]);
-            $orderedIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+            // Demote failed key to last priority and compact remaining keys
+            // cleanly, as one CASE update instead of an UPDATE per key (a
+            // cascade of failures otherwise renumbers every key each time).
+            $stmt = $pdo->prepare('SELECT id, priority FROM ai_provider_keys WHERE user_id = ? ORDER BY priority ASC, id ASC');
+            $stmt->execute([$userId]);
+            $priorityById = [];
+            $orderedIds = [];
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $priorityById[(int) $row['id']] = (int) $row['priority'];
+                if ((int) $row['id'] !== $keyId) {
+                    $orderedIds[] = (int) $row['id'];
+                }
+            }
+            if (!isset($priorityById[$keyId])) {
+                // Key row vanished (or belongs to another user): the old code
+                // still appended it and renumbered the rest; keep that.
+                $orderedIds[] = $keyId;
+                ApiHelper::updateOwnedPrioritiesBatched($pdo, 'ai_provider_keys', $userId, $orderedIds);
+                return;
+            }
             $orderedIds[] = $keyId;
 
-            $upd = $pdo->prepare('UPDATE ai_provider_keys SET priority = ? WHERE id = ? AND user_id = ?');
+            // Skip the renumber only when it would write the values already
+            // stored: failed key already last and priorities already the
+            // compact 1..N sequence. Any gap/duplicate still renumbers.
+            $alreadyCompact = true;
             foreach ($orderedIds as $idx => $kid) {
-                $upd->execute([$idx + 1, $kid, $userId]);
+                if (($priorityById[$kid] ?? null) !== $idx + 1) {
+                    $alreadyCompact = false;
+                    break;
+                }
+            }
+            if (!$alreadyCompact) {
+                ApiHelper::updateOwnedPrioritiesBatched($pdo, 'ai_provider_keys', $userId, $orderedIds);
             }
         }
     }

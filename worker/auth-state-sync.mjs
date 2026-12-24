@@ -124,6 +124,37 @@ export async function hasRegisteredDbAuth(userId, db) {
   }
 }
 
+const REGISTERED_AUTH_LOOKUP_CHUNK = 500; // user ids per IN list
+
+/**
+ * Batched form of hasRegisteredDbAuth() for worker startup: one
+ * `key_id = 'creds.json'` SELECT per chunk of user ids instead of one
+ * SELECT per user. Returns a Set of user-id strings (the shape startup
+ * session keys use) that have registered DB auth.
+ *
+ * Failure semantics match the per-user check: a failed chunk resolves to
+ * "no DB auth" for its users (hasRegisteredDbAuth returns false on error),
+ * never throws, and other chunks still resolve.
+ */
+export async function loadRegisteredDbAuthUserIds(userIds, db) {
+  const registered = new Set();
+  const uniqueIds = [...new Set((userIds || []).map((id) => Number(id)).filter((id) => Number.isFinite(id)))];
+  for (const chunk of chunkArray(uniqueIds, REGISTERED_AUTH_LOOKUP_CHUNK)) {
+    try {
+      const [rows] = await db.execute(
+        `SELECT user_id FROM whatsapp_auth_keys WHERE key_id = 'creds.json' AND user_id IN (${placeholders(chunk.length)})`,
+        chunk
+      );
+      for (const row of rows || []) {
+        registered.add(String(row.user_id));
+      }
+    } catch {
+      // Same fail-closed result as hasRegisteredDbAuth() for these users.
+    }
+  }
+  return registered;
+}
+
 /**
  * Quarantines a corrupt/stale local auth directory without deleting DB backup.
  */

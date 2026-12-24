@@ -35,6 +35,78 @@ export async function checkDatabaseHealth(db, safeErrorMessage) {
   }
 }
 
+const GROUP_UPSERT_CHUNK = 50; // rows per INSERT: 9 params/row = <= 450 params
+
+function groupUpsertParams(userId, g) {
+  return [
+    userId,
+    g.id,
+    g.subject,
+    g.participants_count,
+    g.is_admin ? 1 : 0,
+    g.announce ? 1 : 0,
+    g.desc || null,
+    g.profile_picture || null,
+    g.creation ? new Date(g.creation) : null
+  ];
+}
+
+const GROUP_UPSERT_ON_DUPLICATE = `ON DUPLICATE KEY UPDATE
+               subject = VALUES(subject),
+               participants_count = VALUES(participants_count),
+               is_admin = VALUES(is_admin),
+               announce = VALUES(announce),
+               description = VALUES(description),
+               profile_picture = VALUES(profile_picture),
+               last_synced_at = NOW()`;
+
+/**
+ * Persists the fetched-groups cache for one user: stale-row delete (one
+ * NOT IN statement, as before) plus chunked multi-row upserts instead of
+ * one INSERT per group.
+ *
+ * Partial failure matches the old per-group loop: groups are applied in
+ * input order, and if a chunk statement fails its rows are retried one by
+ * one in order, stopping (and rethrowing) at the first row that fails —
+ * so rows before the failure persist, the failing row and everything
+ * after it do not, exactly as the sequential loop behaved. The caller
+ * logs the failure and still returns the live groups.
+ */
+export async function persistGroupsCache(db, userId, groups) {
+  const fetchedJids = groups.map((g) => g.id).filter(Boolean);
+  if (fetchedJids.length === 0) {
+    await db.execute('DELETE FROM whatsapp_groups WHERE user_id = ?', [userId]);
+  } else {
+    const placeholders = fetchedJids.map(() => '?').join(',');
+    await db.execute(
+      `DELETE FROM whatsapp_groups WHERE user_id = ? AND group_jid NOT IN (${placeholders})`,
+      [userId, ...fetchedJids]
+    );
+  }
+
+  for (let i = 0; i < groups.length; i += GROUP_UPSERT_CHUNK) {
+    const chunk = groups.slice(i, i + GROUP_UPSERT_CHUNK);
+    try {
+      const valuesSql = chunk.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())').join(', ');
+      await db.execute(
+        `INSERT INTO whatsapp_groups (user_id, group_jid, subject, participants_count, is_admin, announce, description, profile_picture, created_time, last_synced_at)
+             VALUES ${valuesSql}
+             ${GROUP_UPSERT_ON_DUPLICATE}`,
+        chunk.flatMap((g) => groupUpsertParams(userId, g))
+      );
+    } catch (chunkErr) {
+      for (const g of chunk) {
+        await db.execute(
+          `INSERT INTO whatsapp_groups (user_id, group_jid, subject, participants_count, is_admin, announce, description, profile_picture, created_time, last_synced_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+             ${GROUP_UPSERT_ON_DUPLICATE}`,
+          groupUpsertParams(userId, g)
+        );
+      }
+    }
+  }
+}
+
 export function registerWorkerHttpRoutes(app, deps) {
   const {
     db,
@@ -180,42 +252,7 @@ export function registerWorkerHttpRoutes(app, deps) {
       }
 
       try {
-        const fetchedJids = groups.map((g) => g.id).filter(Boolean);
-        if (fetchedJids.length === 0) {
-          await db.execute('DELETE FROM whatsapp_groups WHERE user_id = ?', [userId]);
-        } else {
-          const placeholders = fetchedJids.map(() => '?').join(',');
-          await db.execute(
-            `DELETE FROM whatsapp_groups WHERE user_id = ? AND group_jid NOT IN (${placeholders})`,
-            [userId, ...fetchedJids]
-          );
-        }
-
-        for (const g of groups) {
-          await db.execute(
-            `INSERT INTO whatsapp_groups (user_id, group_jid, subject, participants_count, is_admin, announce, description, profile_picture, created_time, last_synced_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
-             ON DUPLICATE KEY UPDATE
-               subject = VALUES(subject),
-               participants_count = VALUES(participants_count),
-               is_admin = VALUES(is_admin),
-               announce = VALUES(announce),
-               description = VALUES(description),
-               profile_picture = VALUES(profile_picture),
-               last_synced_at = NOW()`,
-            [
-              userId,
-              g.id,
-              g.subject,
-              g.participants_count,
-              g.is_admin ? 1 : 0,
-              g.announce ? 1 : 0,
-              g.desc || null,
-              g.profile_picture || null,
-              g.creation ? new Date(g.creation) : null
-            ]
-          );
-        }
+        await persistGroupsCache(db, userId, groups);
       } catch (cacheErr) {
         logger.warn({ cacheErr: cacheErr.message }, 'Failed to persist groups cache');
       }

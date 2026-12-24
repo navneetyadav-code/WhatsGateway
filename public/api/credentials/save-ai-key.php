@@ -66,10 +66,7 @@ function normalize_ai_key_priorities(PDO $pdo, int $userId, int $pinnedKeyId, ?i
     $targetPos = $desiredPriority === null ? $total : max(1, min($total, $desiredPriority));
     array_splice($otherIds, $targetPos - 1, 0, [$pinnedKeyId]);
 
-    $upd = $pdo->prepare('UPDATE ai_provider_keys SET priority = ? WHERE id = ? AND user_id = ?');
-    foreach ($otherIds as $idx => $kid) {
-        $upd->execute([$idx + 1, $kid, $userId]);
-    }
+    ApiHelper::updateOwnedPrioritiesBatched($pdo, 'ai_provider_keys', $userId, $otherIds);
 
     return $targetPos;
 }
