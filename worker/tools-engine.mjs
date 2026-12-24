@@ -17,9 +17,15 @@ import { validateToolAcl } from './ai-security.mjs';
 import { loadAvailableSystemTools, SYSTEM_TOOL_SLUGS, fetchUserToolsConfigRaw, isSystemToolEnabled } from './system-tools/index.mjs';
 import { getPendingActionExpiresAt } from './pending-actions.mjs';
 
+/** User-configured tool timeouts are clamped to 1-30s; invalid -> fallback. */
+export function clampToolTimeoutMs(value, fallback = 15000) {
+  const ms = Number(value);
+  if (!Number.isFinite(ms) || ms <= 0) return fallback;
+  return Math.min(30000, Math.max(1000, ms));
+}
+
 export function withToolTimeout(promise, timeoutMs, toolName = 'tool') {
-  const ms = Number(timeoutMs);
-  if (!Number.isFinite(ms) || ms <= 0) return promise;
+  const ms = clampToolTimeoutMs(timeoutMs);
   let timer = null;
   const timeoutPromise = new Promise((_, reject) => {
     timer = setTimeout(() => {
@@ -168,7 +174,9 @@ async function safeFetch(targetUrl, reqOptions = {}, { allowHttp = true, allowLo
   let currentOptions = {
     ...reqOptions,
     headers: { ...(reqOptions.headers || {}) },
-    redirect: 'manual'
+    redirect: 'manual',
+    // Never hang forever on a slow target: default 15s unless caller set one.
+    signal: reqOptions.signal || AbortSignal.timeout(15000)
   };
 
   for (let hop = 0; hop <= maxRedirects; hop++) {
@@ -364,7 +372,7 @@ async function executeCustomRestApi(executionConfig, args = {}) {
   const reqOptions = {
     method,
     headers,
-    signal: AbortSignal.timeout(executionConfig.timeout_ms || 10000)
+    signal: AbortSignal.timeout(clampToolTimeoutMs(executionConfig.timeout_ms, 10000))
   };
 
   // 2. Attach body for write methods (JSON or x-www-form-urlencoded)
@@ -582,7 +590,7 @@ async function executeSharedEnvApi(rawExecutionConfig, args = {}) {
   const reqOptions = {
     method,
     headers,
-    signal: AbortSignal.timeout(executionConfig.timeout_ms || 12000)
+    signal: AbortSignal.timeout(clampToolTimeoutMs(executionConfig.timeout_ms, 12000))
   };
 
   if (['POST', 'PUT', 'PATCH'].includes(method)) {
@@ -668,7 +676,7 @@ async function executeWebhookTool(rawExecutionConfig, args = {}) {
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(executionConfig.timeout_ms || 5000)
+      signal: AbortSignal.timeout(clampToolTimeoutMs(executionConfig.timeout_ms, 5000))
     }, { allowHttp: false, allowLoopback: false });
 
     return {
@@ -1009,7 +1017,7 @@ export class UniversalToolsRegistry {
             ...(context.lang ? { lang: context.lang } : {}),
             ...(context.nowMs !== undefined ? { nowMs: context.nowMs } : {})
           }),
-          Number(tool.timeout_ms) || 15000,
+          clampToolTimeoutMs(tool.timeout_ms),
           `${toolName}.prepare`
         );
         if (prep?.error) {
@@ -1055,7 +1063,7 @@ export class UniversalToolsRegistry {
               ...(context.understandFn ? { understandFn: context.understandFn } : {}),
               ...(context.nowMs !== undefined ? { nowMs: context.nowMs } : {})
             }),
-            Number(tool.timeout_ms) || 15000,
+            clampToolTimeoutMs(tool.timeout_ms),
             `${toolName}.prepare`
           );
         } catch (prepErr) {
@@ -1170,7 +1178,7 @@ export class UniversalToolsRegistry {
     }
 
     // 3. Execute via unified handler or custom DB tool category dispatch (with timeout_ms enforced)
-    const toolTimeoutMs = Number(tool.timeout_ms) || 15000;
+    const toolTimeoutMs = clampToolTimeoutMs(tool.timeout_ms);
     let result;
     try {
       const execPromise = (async () => {
