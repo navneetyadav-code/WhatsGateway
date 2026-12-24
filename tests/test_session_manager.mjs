@@ -69,7 +69,7 @@ async function runTest() {
   console.log('[Test 2C] Closing session with AI resolution remark...');
   await closeSession(db, s1.conversationId, 'Customer asked about pricing, details provided and satisfied.', true);
 
-  const [checkClosed] = await db.execute('SELECT status, is_auto_closed, resolution_remark, awaiting_feedback FROM chat_conversations WHERE id = ?', [s1.conversationId]);
+  const [checkClosed] = await db.execute('SELECT status, is_auto_closed, resolution_remark FROM chat_conversations WHERE id = ?', [s1.conversationId]);
   console.log('Closed record state:', checkClosed[0]);
   if (checkClosed[0].status === 'closed' && checkClosed[0].is_auto_closed === 1 && checkClosed[0].resolution_remark) {
     console.log('✔ Test 2C Passed: Session closed with resolution remark & auto_closed flag.\n');

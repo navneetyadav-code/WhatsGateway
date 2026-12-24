@@ -2,8 +2,7 @@
  * Shared Unicode Tokenization, Sparse TF Vectorization & Cosine Similarity Utilities
  * ----------------------------------------------------------------------------------
  * Centralized text-matching primitives used by persistent fact memory
- * and dynamic tool intent routing. (Knowledge-base RAG was removed with
- * Customer Support; no ai_knowledge_chunks retrieval remains.)
+ * and dynamic tool intent routing.
  */
 
 export const DEFAULT_STOP_WORDS = new Set([

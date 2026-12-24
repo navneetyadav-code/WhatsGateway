@@ -51,20 +51,19 @@ $messagePreview = $message !== '' ? $message : "[{$messageType}]";
 // 2. Upsert conversation
 $botPausedVal = $autoPauseBot ? 1 : 0;
 $upsertConvStmt = $pdo->prepare(
-    'INSERT INTO chat_conversations (user_id, phone, last_message, last_message_at, unread_count, bot_paused, status, closed_at, awaiting_feedback)
-     VALUES (?, ?, ?, NOW(), 0, ?, \'open\', NULL, 0)
+    'INSERT INTO chat_conversations (user_id, phone, last_message, last_message_at, unread_count, bot_paused, status, closed_at)
+     VALUES (?, ?, ?, NOW(), 0, ?, \'open\', NULL)
      ON DUPLICATE KEY UPDATE
        last_message = VALUES(last_message),
        last_message_at = NOW(),
        unread_count = 0,
        status = \'open\',
        closed_at = NULL,
-       awaiting_feedback = 0,
        bot_paused = CASE WHEN ? = 1 THEN 1 ELSE bot_paused END'
 );
 $upsertConvStmt->execute([$userId, $phone, $messagePreview, $botPausedVal, $botPausedVal]);
 
-$convStmt = $pdo->prepare('SELECT id, phone, contact_name, bot_paused, status, awaiting_feedback FROM chat_conversations WHERE user_id = ? AND phone = ? LIMIT 1');
+$convStmt = $pdo->prepare('SELECT id, phone, contact_name, bot_paused, status FROM chat_conversations WHERE user_id = ? AND phone = ? LIMIT 1');
 $convStmt->execute([$userId, $phone]);
 $conv = $convStmt->fetch();
 $convId = (int) $conv['id'];
@@ -114,6 +113,5 @@ json_response([
         'phone' => $phone,
         'bot_paused' => (int) $conv['bot_paused'],
         'status' => (string) ($conv['status'] ?? 'open'),
-        'awaiting_feedback' => (int) ($conv['awaiting_feedback'] ?? 0),
     ],
 ]);

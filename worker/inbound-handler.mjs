@@ -26,7 +26,7 @@ import {
 import { handlePendingClarificationOrHelp } from './pending-clarification.mjs';
 import { handleDisconnectedConnectorChatCue, hasActiveGoogleGmailConnector } from './google-connector.mjs';
 import { runDeterministicCommands } from './deterministic-commands.mjs';
-import { BOT_SUPERIOR_PRIORITY, CAMPAIGN_NORMAL_PRIORITY } from './queue-priority.mjs';
+import { BOT_SUPERIOR_PRIORITY } from './queue-priority.mjs';
 import { logBotActivity } from './activity-log.mjs';
 import { isEnumTruncationError } from './status-update.mjs';
 import { getProviderFailureFallbackText, recordFailedAiRequest } from './provider-fallback.mjs';
@@ -763,7 +763,7 @@ export function createInboundHandlers(deps) {
             logger.info({ userId, senderPhone, isPersonalMode }, '⚡ Wake-up command received (/start or start) - unpausing bot and starting fresh session');
             currentSessionUuid = generateSessionUuid();
             await db.execute(
-              'UPDATE chat_conversations SET session_uuid = ?, bot_paused = 0, status = "open", escalation_reason = NULL, awaiting_feedback = 0 WHERE user_id = ? AND phone = ?',
+              'UPDATE chat_conversations SET session_uuid = ?, bot_paused = 0, status = "open" WHERE user_id = ? AND phone = ?',
               [currentSessionUuid, userId, senderPhone]
             );
             isBotPaused = 0;
@@ -789,7 +789,7 @@ export function createInboundHandlers(deps) {
             logger.info({ userId, senderPhone, isPersonalMode }, '🧹 Topic reset command received (/clear, /new, /reset) - generating fresh session UUID');
             currentSessionUuid = generateSessionUuid();
             await db.execute(
-              'UPDATE chat_conversations SET session_uuid = ?, bot_paused = 0, status = "open", escalation_reason = NULL, awaiting_feedback = 0, consecutive_bot_replies = 0, last_message_at = NOW() WHERE user_id = ? AND phone = ?',
+              'UPDATE chat_conversations SET session_uuid = ?, bot_paused = 0, status = "open", consecutive_bot_replies = 0, last_message_at = NOW() WHERE user_id = ? AND phone = ?',
               [currentSessionUuid, userId, senderPhone]
             );
             isBotPaused = 0;
@@ -835,7 +835,7 @@ export function createInboundHandlers(deps) {
                             'SELECT id, session_uuid, status, bot_paused FROM chat_conversations WHERE id = ? LIMIT 1',
                             [conv.id]
                           );
-                          if (!freshConv || freshConv.length === 0 || freshConv[0].status === 'escalated' || freshConv[0].bot_paused === 1) {
+                          if (!freshConv || freshConv.length === 0 || freshConv[0].bot_paused === 1) {
                             return;
                           }
 

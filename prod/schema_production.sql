@@ -64,22 +64,6 @@ CREATE TABLE `api_request_logs` (
   CONSTRAINT `fk_api_request_logs_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-DROP TABLE IF EXISTS `campaigns`;
-CREATE TABLE `campaigns` (
-  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-  `user_id` bigint(20) unsigned NOT NULL,
-  `name` varchar(160) NOT NULL,
-  `message_template` text NOT NULL,
-  `target_count` int(10) unsigned NOT NULL DEFAULT 0,
-  `queued_count` int(10) unsigned NOT NULL DEFAULT 0,
-  `status` enum('queued','completed','cancelled') NOT NULL DEFAULT 'queued',
-  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
-  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
-  PRIMARY KEY (`id`),
-  KEY `idx_campaigns_user_created` (`user_id`,`created_at`),
-  CONSTRAINT `fk_campaigns_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
 DROP TABLE IF EXISTS `contacts`;
 CREATE TABLE `contacts` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,

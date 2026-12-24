@@ -59,21 +59,6 @@ CREATE TABLE IF NOT EXISTS `webhooks` (
   CONSTRAINT `fk_webhooks_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS `campaigns` (
-  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-  `user_id` bigint(20) unsigned NOT NULL,
-  `name` varchar(160) NOT NULL,
-  `message_template` text NOT NULL,
-  `target_count` int(10) unsigned NOT NULL DEFAULT 0,
-  `queued_count` int(10) unsigned NOT NULL DEFAULT 0,
-  `status` enum('queued','completed','cancelled') NOT NULL DEFAULT 'queued',
-  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
-  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
-  PRIMARY KEY (`id`),
-  KEY `idx_campaigns_user_created` (`user_id`,`created_at`),
-  CONSTRAINT `fk_campaigns_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
 CREATE TABLE IF NOT EXISTS `contacts` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `user_id` bigint(20) unsigned NOT NULL,
@@ -348,7 +333,6 @@ CREATE TABLE IF NOT EXISTS `chat_conversations` (
   `is_pinned` tinyint(1) NOT NULL DEFAULT 0,
   `status` enum('open', 'closed') NOT NULL DEFAULT 'open',
   `closed_at` timestamp NULL DEFAULT NULL,
-  `awaiting_feedback` tinyint(1) NOT NULL DEFAULT 0,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
@@ -379,23 +363,6 @@ CREATE TABLE IF NOT EXISTS `chat_messages` (
   CONSTRAINT `fk_chat_messages_conv` FOREIGN KEY (`conversation_id`) REFERENCES `chat_conversations` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS `chat_feedback` (
-  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-  `user_id` bigint(20) unsigned NOT NULL,
-  `conversation_id` bigint(20) unsigned DEFAULT NULL,
-  `phone` varchar(80) NOT NULL,
-  `contact_name` varchar(120) DEFAULT NULL,
-  `rating` tinyint(1) unsigned NOT NULL,
-  `message` text DEFAULT NULL,
-  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
-  PRIMARY KEY (`id`),
-  KEY `idx_feedback_user_created` (`user_id`, `created_at`),
-  KEY `idx_feedback_phone` (`user_id`, `phone`),
-  KEY `idx_feedback_conv` (`conversation_id`),
-  CONSTRAINT `fk_feedback_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_feedback_conv` FOREIGN KEY (`conversation_id`) REFERENCES `chat_conversations` (`id`) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
 -- Synced missing tables from migrations/*.sql (Flaw 46)
 
 CREATE TABLE IF NOT EXISTS `ai_agent_settings` (
@@ -422,39 +389,6 @@ CREATE TABLE IF NOT EXISTS `ai_agent_settings` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_ai_agent_user` (`user_id`),
   CONSTRAINT `fk_ai_agent_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS `ai_knowledge_chunks` (
-  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-  `user_id` bigint(20) unsigned NOT NULL,
-  `title` varchar(200) NOT NULL,
-  `content` text NOT NULL,
-  `embedding` longtext DEFAULT NULL,
-  `embedding_model` varchar(100) DEFAULT 'local-tfidf',
-  `is_active` tinyint(1) NOT NULL DEFAULT 1,
-  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
-  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
-  PRIMARY KEY (`id`),
-  KEY `idx_knowledge_user_active` (`user_id`, `is_active`),
-  CONSTRAINT `fk_knowledge_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS `chat_escalations` (
-  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-  `user_id` bigint(20) unsigned NOT NULL,
-  `conversation_id` bigint(20) unsigned NOT NULL,
-  `reason_code` varchar(60) NOT NULL,
-  `trigger_text` text DEFAULT NULL,
-  `status` enum('active', 'acknowledged', 'resolved') NOT NULL DEFAULT 'active',
-  `acknowledged_at` timestamp NULL DEFAULT NULL,
-  `resolved_at` timestamp NULL DEFAULT NULL,
-  `resolved_by` varchar(100) DEFAULT NULL,
-  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
-  PRIMARY KEY (`id`),
-  KEY `idx_escalations_user_status` (`user_id`, `status`),
-  KEY `idx_escalations_conv` (`conversation_id`),
-  CONSTRAINT `fk_escalations_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_escalations_conv` FOREIGN KEY (`conversation_id`) REFERENCES `chat_conversations` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `ai_tool_invocations` (

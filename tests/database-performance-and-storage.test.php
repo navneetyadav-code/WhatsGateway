@@ -7,7 +7,7 @@ declare(strict_types=1);
  *
  * Validates remediation of:
  * - DB-01: Priority Queue Composite Indexing (idx_queue_priority_tenant)
- * - DB-02: campaign_id column retained until Phase 4 table drop
+ * - DB-02: campaign_id column and indexes dropped in Phase 4 (migration 053)
  * - DB-03: Media Direct Column Lookups & Indexes on media_assets
  * - DB-04: Campaign batch-insert code removed (Phase 3)
  * - DB-05: Bounded API Rate-Limiting Aggregations
@@ -76,16 +76,16 @@ run_test('DB-01: Tenant priority queue claiming query uses index without filesor
 // -----------------------------------------------------------------------------
 // DB-02: Campaign Physical Column & Indexing
 // -----------------------------------------------------------------------------
-run_test('DB-02: message_queue has physical campaign_id column and dedicated indexes', function() use ($pdo) {
+run_test('DB-02: message_queue campaign_id column and dedicated indexes are dropped', function() use ($pdo) {
     $colStmt = $pdo->query("SHOW COLUMNS FROM message_queue LIKE 'campaign_id'");
     $col = $colStmt->fetch(PDO::FETCH_ASSOC);
-    assert_true(!empty($col), 'message_queue must have campaign_id column');
+    assert_true(empty($col), 'message_queue must not have campaign_id column after migration 053');
 
     $idx1 = $pdo->query("SHOW INDEX FROM message_queue WHERE Key_name = 'idx_message_queue_campaign'")->fetchAll();
-    assert_true(!empty($idx1), 'message_queue must have idx_message_queue_campaign');
+    assert_true(empty($idx1), 'message_queue must not have idx_message_queue_campaign after migration 053');
 
     $idx2 = $pdo->query("SHOW INDEX FROM message_queue WHERE Key_name = 'idx_message_queue_user_campaign'")->fetchAll();
-    assert_true(!empty($idx2), 'message_queue must have idx_message_queue_user_campaign');
+    assert_true(empty($idx2), 'message_queue must not have idx_message_queue_user_campaign after migration 053');
 });
 
 run_test('DB-02: campaign query helpers are removed from MessageQueue', function() {

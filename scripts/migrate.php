@@ -74,6 +74,8 @@ function migrationRun(): void
         $migrationFiles = glob(dirname(__DIR__) . '/migrations/*.sql');
         sort($migrationFiles);
         $tableDefinitions = [];
+        $droppedColumns = [];
+        $droppedIndexes = [];
 
         foreach ($migrationFiles as $migrationPath) {
             $version = basename($migrationPath, '.sql');
@@ -101,6 +103,19 @@ function migrationRun(): void
                 if (preg_match('/^DROP TABLE IF EXISTS `([a-z0-9_]+)`/i', $statement, $matches)) {
                     unset($tableDefinitions[$matches[1]]);
                 }
+                // Columns/indexes dropped by a later migration must not be
+                // resurrected by the ensure-columns/indexes pass below, even
+                // when an earlier CREATE TABLE definition still lists them.
+                // Matches plain ALTERs and guarded prepared-statement drops.
+                if (preg_match_all('/ALTER TABLE `([a-z0-9_]+)`\s+DROP (COLUMN|INDEX) `([a-z0-9_]+)`/i', $statement, $drops, PREG_SET_ORDER)) {
+                    foreach ($drops as $drop) {
+                        if (strtoupper($drop[2]) === 'COLUMN') {
+                            $droppedColumns[$drop[1]][$drop[3]] = true;
+                        } else {
+                            $droppedIndexes[$drop[1]][$drop[3]] = true;
+                        }
+                    }
+                }
                 if (!$isAlreadyApplied) {
                     try {
                         $pdo->exec($statement);
@@ -121,8 +136,8 @@ function migrationRun(): void
         }
 
         foreach ($tableDefinitions as $table => $definition) {
-            migrationEnsureColumns($pdo, $table, $definition);
-            migrationEnsureIndexes($pdo, $table, $definition);
+            migrationEnsureColumns($pdo, $table, $definition, $droppedColumns[$table] ?? []);
+            migrationEnsureIndexes($pdo, $table, $definition, $droppedIndexes[$table] ?? [], $droppedColumns[$table] ?? []);
             migrationEnsureForeignKeys($pdo, $table, $definition);
         }
 
@@ -164,7 +179,7 @@ function migrationRun(): void
     }
 }
 
-function migrationEnsureIndexes(PDO $pdo, string $table, string $definition): void
+function migrationEnsureIndexes(PDO $pdo, string $table, string $definition, array $droppedIndexes = [], array $droppedColumns = []): void
 {
     $indexes = [];
     if (preg_match('/^\s*PRIMARY\s+KEY\s*\(([^)]+)\)/mi', $definition, $primary)) {
@@ -189,6 +204,16 @@ function migrationEnsureIndexes(PDO $pdo, string $table, string $definition): vo
         $unique = $kind === 'UNIQUE' || $kind === 'PRIMARY';
         $name = $index['name'];
         if (isset($present[$name])) {
+            continue;
+        }
+        if (isset($droppedIndexes[$name])) {
+            continue;
+        }
+        $indexColumns = array_map(
+            static fn (string $column): string => trim(str_replace('`', '', $column)),
+            explode(',', $index['columns'])
+        );
+        if (array_intersect($indexColumns, array_keys($droppedColumns)) !== []) {
             continue;
         }
         $indexKind = $kind === 'PRIMARY' ? 'PRIMARY KEY' : ($unique ? 'UNIQUE INDEX' : 'INDEX');
@@ -243,7 +268,7 @@ function migrationEnsureForeignKeys(PDO $pdo, string $table, string $definition)
     }
 }
 
-function migrationEnsureColumns(PDO $pdo, string $table, string $definition): void
+function migrationEnsureColumns(PDO $pdo, string $table, string $definition, array $droppedColumns = []): void
 {
     $lines = preg_split('/\R/', $definition);
     $columnDefs = [];
@@ -262,6 +287,9 @@ function migrationEnsureColumns(PDO $pdo, string $table, string $definition): vo
     $actualSet = array_flip($actual);
 
     foreach ($columnDefs as $colName => $colDef) {
+        if (isset($droppedColumns[$colName])) {
+            continue;
+        }
         if (!isset($actualSet[$colName])) {
             try {
                 $pdo->exec('ALTER TABLE `' . $table . '` ADD COLUMN `' . $colName . '` ' . $colDef);

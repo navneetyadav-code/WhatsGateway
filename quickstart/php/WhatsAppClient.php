@@ -31,20 +31,15 @@ class WhatsAppClient
      * @param string $to Recipient phone number (e.g. 919876543210)
      * @param string $message Message content
      * @param bool $humanize Enable humanized typing delays
-     * @param int|null $campaignId Optional campaign tracking ID
      * @return array [bool $success, array $data, int $httpCode]
      */
-    public function sendStandard(string $to, string $message, bool $humanize = true, ?int $campaignId = null): array
+    public function sendStandard(string $to, string $message, bool $humanize = true): array
     {
         $payload = [
             'to' => trim($to),
             'message' => trim($message),
             'humanize' => $humanize,
         ];
-        if ($campaignId !== null) {
-            $payload['campaign_id'] = $campaignId;
-        }
-
         $headers = [
             'Content-Type: application/json',
             'X-API-Key: ' . $this->apiKey,

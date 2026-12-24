@@ -19,7 +19,7 @@ $limit = min(200, max(1, (int) ($_GET['limit'] ?? 50)));
 
 // 1. Fetch conversation
 $convStmt = $pdo->prepare(
-    'SELECT id, phone, contact_name, last_message, last_message_at, unread_count, bot_paused, is_pinned, status, closed_at, awaiting_feedback, session_uuid, resolution_remark, is_auto_closed
+    'SELECT id, phone, contact_name, last_message, last_message_at, unread_count, bot_paused, is_pinned, status, closed_at, session_uuid, resolution_remark, is_auto_closed
      FROM chat_conversations
      WHERE user_id = ? AND phone = ?
      LIMIT 1'
@@ -106,7 +106,6 @@ json_response([
         'unread_count' => (int) $conv['unread_count'],
         'status' => (string) ($conv['status'] ?? 'open'),
         'closed_at' => $conv['closed_at'] ? (string) $conv['closed_at'] : null,
-        'awaiting_feedback' => (int) ($conv['awaiting_feedback'] ?? 0),
         'session_uuid' => $conv['session_uuid'] ? (string) $conv['session_uuid'] : null,
         'resolution_remark' => $conv['resolution_remark'] ? (string) $conv['resolution_remark'] : null,
         'is_auto_closed' => (int) ($conv['is_auto_closed'] ?? 0),

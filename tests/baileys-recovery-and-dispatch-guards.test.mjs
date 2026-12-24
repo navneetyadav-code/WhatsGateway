@@ -4,7 +4,7 @@ import { registerWorkerHttpRoutes } from '../worker/http-routes.mjs';
 import { createBaileysHelpers, createMemoryCache } from '../worker/baileys-helpers.mjs';
 import { createOutboundQueue } from '../worker/outbound-queue.mjs';
 import { createInboundHandlers } from '../worker/inbound-handler.mjs';
-import { BOT_SUPERIOR_PRIORITY, CAMPAIGN_NORMAL_PRIORITY } from '../worker/queue-priority.mjs';
+import { BOT_SUPERIOR_PRIORITY, NORMAL_QUEUE_PRIORITY } from '../worker/queue-priority.mjs';
 
 test('Phase 2.1 & 6: Direct send route enqueues at BOT_SUPERIOR_PRIORITY, triggers queue, and enforces suppression (403)', async () => {
   const routes = new Map();
@@ -244,7 +244,7 @@ test('Keyword replies retired: inbound keyword message queues no auto-reply', as
         return [[{ user_id: 1, enabled: 0, auto_reply_enabled: 0, agent_mode: 'support' }]];
       }
       if (q.includes('FROM chat_conversations')) {
-        return [[{ id: 1, session_uuid: 'sess-loop', bot_paused: 0, status: 'open', awaiting_feedback: 0 }]];
+        return [[{ id: 1, session_uuid: 'sess-loop', bot_paused: 0, status: 'open' }]];
       }
       if (q.startsWith('INSERT INTO message_queue') && String(params[3] || '').includes('"chatbot"')) {
         queuedChatbotReplies.push(params);

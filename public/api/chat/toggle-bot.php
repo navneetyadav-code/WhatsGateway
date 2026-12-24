@@ -37,9 +37,9 @@ if ($conv) {
         $newStatus = (int) $conv['bot_paused'] === 1 ? 0 : 1;
     }
     
-    // If resuming bot (bot_paused = 0), reset any legacy escalated status back to open
+    // If resuming bot (bot_paused = 0), reopen the conversation
     if ($newStatus === 0) {
-        $updateStmt = $pdo->prepare("UPDATE chat_conversations SET bot_paused = 0, status = 'open', escalation_reason = NULL, escalated_at = NULL WHERE id = ?");
+        $updateStmt = $pdo->prepare("UPDATE chat_conversations SET bot_paused = 0, status = 'open' WHERE id = ?");
         $updateStmt->execute([$conv['id']]);
     } else {
         $updateStmt = $pdo->prepare('UPDATE chat_conversations SET bot_paused = 1 WHERE id = ?');

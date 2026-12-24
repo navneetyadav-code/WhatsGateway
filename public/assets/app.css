@@ -313,8 +313,7 @@ p {
 .auth-form,
 .form,
 .credential-reveal,
-.device-action-stack,
-.campaign-form {
+.device-action-stack {
     display: grid;
     gap: 16px;
 }
@@ -669,8 +668,6 @@ button.ghost,
 .nav-icon.birthday:after,
 .nav-icon.webhooks:before,
 .nav-icon.webhooks:after,
-.nav-icon.campaigns:before,
-.nav-icon.campaigns:after,
 .nav-icon.docs:before,
 .nav-icon.docs:after {
     background: currentColor;
@@ -736,19 +733,6 @@ button.ghost,
 .nav-icon.webhooks:after {
     height: 2px;
     width: 13px;
-}
-
-.nav-icon.campaigns:before {
-    clip-path: polygon(0 30%, 70% 0, 70% 100%, 0 70%);
-    height: 17px;
-    width: 17px;
-}
-
-.nav-icon.campaigns:after {
-    border-radius: 2px;
-    height: 8px;
-    transform: translate(9px, 4px);
-    width: 3px;
 }
 
 .nav-icon.docs:before {
@@ -1892,11 +1876,6 @@ button.ghost,
     margin-bottom: 8px;
 }
 
-.campaign-form {
-    grid-template-columns: 240px 1fr 160px;
-    margin: 18px 0 22px;
-}
-
 .message-compose-form {
     display: grid;
     gap: 18px;
@@ -2350,7 +2329,6 @@ code {
     .limits-form,
     .contact-form,
     .import-form,
-    .campaign-form,
     .compose-grid,
     .device-meta {
         grid-template-columns: 1fr;

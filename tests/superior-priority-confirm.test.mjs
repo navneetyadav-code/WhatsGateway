@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BOT_SUPERIOR_PRIORITY, CAMPAIGN_NORMAL_PRIORITY } from '../worker/queue-priority.mjs';
+import { BOT_SUPERIOR_PRIORITY, NORMAL_QUEUE_PRIORITY } from '../worker/queue-priority.mjs';
 import { handlePendingClarificationOrHelp, isPendingConfirmReply, isPendingCancelReply } from '../worker/pending-clarification.mjs';
 import { processDueReminders, toMysqlUtcDatetime } from '../worker/reminders.mjs';
 import { remindersTool } from '../worker/system-tools/reminders.mjs';
@@ -25,7 +25,7 @@ function createPriorityAndConfirmMockDb() {
       normalized_recipient: `1555000${String(i).padStart(4, '0')}`,
       body: `Campaign message #${i}`,
       payload: JSON.stringify({ source: 'campaign', campaign_id: 99 }),
-      priority: CAMPAIGN_NORMAL_PRIORITY,
+      priority: NORMAL_QUEUE_PRIORITY,
       status: 'queued',
       available_at: '2026-12-15 00:00:00'
     });
@@ -146,7 +146,7 @@ function createPriorityAndConfirmMockDb() {
 
 test('Superior bot priority: reminder and send_whatsapp enqueue at priority 100 and jump ahead of 1000 campaign rows', async () => {
   assert.equal(BOT_SUPERIOR_PRIORITY, 100);
-  assert.equal(CAMPAIGN_NORMAL_PRIORITY, 5);
+  assert.equal(NORMAL_QUEUE_PRIORITY, 5);
 
   const db = createPriorityAndConfirmMockDb();
   const baseMs = Date.parse('2026-12-15T12:00:00Z');

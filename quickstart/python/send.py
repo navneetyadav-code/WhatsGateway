@@ -40,16 +40,13 @@ class WhatsAppHubClient:
         if not self.api_key:
             raise ValueError("API Key is required. Set WA_API_KEY env var or pass api_key parameter.")
 
-    def send_standard(self, to: str, message: str, humanize: bool = True, campaign_id: Optional[int] = None) -> Tuple[bool, Dict[str, Any]]:
+    def send_standard(self, to: str, message: str, humanize: bool = True) -> Tuple[bool, Dict[str, Any]]:
         """Send message using the Standard Clean Flat JSON format."""
         payload: Dict[str, Any] = {
             "to": to.strip(),
             "message": message.strip(),
             "humanize": humanize
         }
-        if campaign_id is not None:
-            payload["campaign_id"] = campaign_id
-
         headers = {
             "Content-Type": "application/json",
             "X-API-Key": self.api_key

@@ -97,7 +97,7 @@ test('sentViaToolCallback is in debounced-callback scope and triggers fallback c
         }]];
       }
       if (q.includes('FROM chat_conversations')) {
-        return [[{ id: 77, bot_paused: 0, status: 'open', session_uuid: 'sess-77', consecutive_bot_replies: 0, awaiting_feedback: 0 }]];
+        return [[{ id: 77, bot_paused: 0, status: 'open', session_uuid: 'sess-77', consecutive_bot_replies: 0 }]];
       }
       if (q.startsWith('SELECT id, sender_type, body, message_type FROM chat_messages')) return [[]];
       if (q.startsWith('SELECT * FROM user_tools')) return [[]];

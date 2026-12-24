@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { dispatchLlmCascade, needsCompletenessCheck, hasMultiIntentSignal } from '../worker/llm-dispatcher.mjs';
 import { MessageDebouncer, resolveDebounceOptions } from '../worker/chat-debouncer.mjs';
 import { loadInboundAiContext, shouldSkipQueuePacing } from '../worker/inbound-context.mjs';
-import { BOT_SUPERIOR_PRIORITY, CAMPAIGN_NORMAL_PRIORITY } from '../worker/queue-priority.mjs';
+import { BOT_SUPERIOR_PRIORITY, NORMAL_QUEUE_PRIORITY } from '../worker/queue-priority.mjs';
 import { sendWhatsappTool } from '../worker/system-tools/send-whatsapp.mjs';
 import { sendMailTool } from '../worker/system-tools/send-mail.mjs';
 import { contactsTool } from '../worker/system-tools/contacts.mjs';
@@ -351,7 +351,7 @@ test('shouldSkipQueuePacing allows only verified Personal-mode owner replies and
   assert.equal(supportSend, false);
 
   // 6. Flaw 21 regression: BOT_SUPERIOR_PRIORITY (100) used by server.mjs must skip pacing,
-  // while CAMPAIGN_NORMAL_PRIORITY (5) must remain paced.
+  // while NORMAL_QUEUE_PRIORITY (5) must remain paced.
   dbMode = 'personal';
   const superiorOwnerOk = await shouldSkipQueuePacing(
     mockDb,
@@ -364,7 +364,7 @@ test('shouldSkipQueuePacing allows only verified Personal-mode owner replies and
 
   const normalPrio = await shouldSkipQueuePacing(
     mockDb,
-    { user_id: 1, priority: CAMPAIGN_NORMAL_PRIORITY, api_key_id: null },
+    { user_id: 1, priority: NORMAL_QUEUE_PRIORITY, api_key_id: null },
     { source: 'ai_assistant' },
     '919507286092',
     isAdminPhoneMatch

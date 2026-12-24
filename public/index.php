@@ -461,7 +461,6 @@ if ($page === 'ai-agent-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $autoReplyEnabled = isset($_POST['auto_reply_enabled']) ? 1 : 0;
     // Personal is the only agent mode.
     $agentMode = 'personal';
-    $feedbackEnabled = 0;
     $isAlwaysOn = isset($_POST['is_always_on']) ? 1 : 0;
     $ownerName = trim((string) ($_POST['owner_name'] ?? 'Boss')) ?: 'Boss';
 
@@ -506,8 +505,8 @@ if ($page === 'ai-agent-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $saveCustomEndpoint = $customEndpoint !== '' ? $customEndpoint : ($currRow['custom_endpoint'] ?? 'https://api.openai.com/v1');
 
     $stmt = $pdo->prepare(
-        'INSERT INTO ai_agent_settings (user_id, enabled, provider_priority, gemini_api_key, groq_api_key, custom_api_key, openrouter_api_key, gemini_model, groq_model, custom_model, custom_endpoint, openrouter_model, system_prompt, temperature, max_tokens, auto_reply_enabled, agent_mode, feedback_enabled, is_always_on, owner_name)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        'INSERT INTO ai_agent_settings (user_id, enabled, provider_priority, gemini_api_key, groq_api_key, custom_api_key, openrouter_api_key, gemini_model, groq_model, custom_model, custom_endpoint, openrouter_model, system_prompt, temperature, max_tokens, auto_reply_enabled, agent_mode, is_always_on, owner_name)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
            enabled = VALUES(enabled),
            provider_priority = VALUES(provider_priority),
@@ -525,7 +524,6 @@ if ($page === 'ai-agent-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
            max_tokens = VALUES(max_tokens),
            auto_reply_enabled = VALUES(auto_reply_enabled),
            agent_mode = VALUES(agent_mode),
-           feedback_enabled = VALUES(feedback_enabled),
            is_always_on = VALUES(is_always_on),
            owner_name = VALUES(owner_name)'
     );
@@ -536,17 +534,17 @@ if ($page === 'ai-agent-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $stmt->execute([
         $userId, $enabled, $providerPriority, $encGeminiKey, $encGroqKey, $encCustomKey, $encCustomKey,
         $saveGeminiModel, $saveGroqModel, $saveCustomModel, $saveCustomEndpoint, $saveCustomModel, $systemPrompt, $temperature, $maxTokens, $autoReplyEnabled,
-        $agentMode, $feedbackEnabled, $isAlwaysOn, $ownerName
+        $agentMode, $isAlwaysOn, $ownerName
     ]);
 
     if ($previousAgentMode !== $agentMode) {
         // Rotate session_uuid on mode switch so prior-mode conversation history never leaks across modes
-        $pdo->prepare("UPDATE chat_conversations SET session_uuid = CONCAT('SES-', DATE_FORMAT(NOW(), '%Y%m%d'), '-', UPPER(LEFT(REPLACE(UUID(), '-', ''), 6))), consecutive_bot_replies = 0, awaiting_feedback = 0 WHERE user_id = ?")
+        $pdo->prepare("UPDATE chat_conversations SET session_uuid = CONCAT('SES-', DATE_FORMAT(NOW(), '%Y%m%d'), '-', UPPER(LEFT(REPLACE(UUID(), '-', ''), 6))), consecutive_bot_replies = 0 WHERE user_id = ?")
             ->execute([$userId]);
     }
 
     // Unpause conversations left paused by the removed legacy mode.
-    $pdo->prepare("UPDATE chat_conversations SET status = 'open', bot_paused = 0, escalation_reason = NULL, awaiting_feedback = 0 WHERE user_id = ? AND (status = 'escalated' OR bot_paused = 1)")
+    $pdo->prepare("UPDATE chat_conversations SET status = 'open', bot_paused = 0 WHERE user_id = ? AND bot_paused = 1")
         ->execute([$userId]);
 
     // Persist tools_config updates (admin_phones, personal_system_prompt, internal prompts, screening_policy, voice_stt)
@@ -1359,11 +1357,11 @@ if ($page === 'settings-workspace-mode' && $_SERVER['REQUEST_METHOD'] === 'POST'
     )->execute([$userId, $aiEnabled, $autoReplyEnabled, $agentMode, $ownerName]);
 
     if ($previousAgentMode !== $agentMode) {
-        $pdo->prepare("UPDATE chat_conversations SET session_uuid = CONCAT('SES-', DATE_FORMAT(NOW(), '%Y%m%d'), '-', UPPER(LEFT(REPLACE(UUID(), '-', ''), 6))), consecutive_bot_replies = 0, awaiting_feedback = 0 WHERE user_id = ?")
+        $pdo->prepare("UPDATE chat_conversations SET session_uuid = CONCAT('SES-', DATE_FORMAT(NOW(), '%Y%m%d'), '-', UPPER(LEFT(REPLACE(UUID(), '-', ''), 6))), consecutive_bot_replies = 0 WHERE user_id = ?")
             ->execute([$userId]);
     }
     if ($agentMode === 'personal' || $previousAgentMode === 'support') {
-        $pdo->prepare("UPDATE chat_conversations SET status = 'open', bot_paused = 0, escalation_reason = NULL, awaiting_feedback = 0 WHERE user_id = ? AND (status = 'escalated' OR bot_paused = 1)")
+        $pdo->prepare("UPDATE chat_conversations SET status = 'open', bot_paused = 0 WHERE user_id = ? AND bot_paused = 1")
             ->execute([$userId]);
     }
 

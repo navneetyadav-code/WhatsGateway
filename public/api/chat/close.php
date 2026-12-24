@@ -26,7 +26,7 @@ $phone = normalize_chat_phone($rawPhone, $userId);
 $action = strtolower(trim((string) ($data['action'] ?? 'close')));
 
 // Check conversation exists
-$stmt = $pdo->prepare('SELECT id, contact_name, status, awaiting_feedback FROM chat_conversations WHERE user_id = ? AND phone = ? LIMIT 1');
+$stmt = $pdo->prepare('SELECT id, contact_name, status FROM chat_conversations WHERE user_id = ? AND phone = ? LIMIT 1');
 $stmt->execute([$userId, $phone]);
 $conv = $stmt->fetch();
 
@@ -40,7 +40,7 @@ $contactName = $conv['contact_name'] ? (string) $conv['contact_name'] : null;
 if ($action === 'reopen') {
     $updateStmt = $pdo->prepare(
         'UPDATE chat_conversations
-         SET status = \'open\', closed_at = NULL, awaiting_feedback = 0, last_message = \'Chat reopened by agent.\', last_message_at = NOW()
+         SET status = \'open\', closed_at = NULL, last_message = \'Chat reopened by agent.\', last_message_at = NOW()
          WHERE id = ?'
     );
     $updateStmt->execute([$convId]);
@@ -62,15 +62,14 @@ if ($action === 'reopen') {
             'id' => $convId,
             'phone' => $phone,
             'status' => 'open',
-            'awaiting_feedback' => 0,
         ],
     ]);
 }
 
-// Action: Close Chat (no feedback survey; that was a support feature)
+// Action: Close Chat
 $updateStmt = $pdo->prepare(
     'UPDATE chat_conversations
-     SET status = \'closed\', closed_at = NOW(), awaiting_feedback = 0, bot_paused = 0,
+     SET status = \'closed\', closed_at = NOW(), bot_paused = 0,
          last_message = \'Conversation closed.\', last_message_at = NOW()
      WHERE id = ?'
 );
@@ -80,13 +79,11 @@ json_response([
     'ok' => true,
     'action' => 'close',
     'status' => 'closed',
-    'awaiting_feedback' => 0,
     'message' => 'Chat closed successfully.',
     'prompt_message_id' => null,
     'conversation' => [
         'id' => $convId,
         'phone' => $phone,
         'status' => 'closed',
-        'awaiting_feedback' => 0,
     ],
 ]);

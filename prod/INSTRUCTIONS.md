@@ -24,13 +24,12 @@ This guide provides full instructions for hosting the **WhatsApp API Gateway** 1
 5. Paste it into the TiDB Cloud SQL Editor.
 6. Select all text (`Ctrl + A`) and click **Run** (or `Ctrl + Enter`).
 7. Verify all statements execute with green checkmarks.
-8. On the left sidebar under **Schemas**, refresh and expand `test`. You should see 14 tables:
+8. On the left sidebar under **Schemas**, refresh and expand `test`. You should see 13 tables:
    - `users`
    - `api_keys`
    - `whatsapp_sessions`
    - `message_queue`
    - `templates`
-   - `campaigns`
    - `campaign_recipients`
    - `scheduled_messages`
    - `quick_replies`

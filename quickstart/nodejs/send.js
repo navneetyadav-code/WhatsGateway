@@ -32,8 +32,7 @@ class WhatsAppClient {
     const payload = {
       to: String(to).trim(),
       message: String(message).trim(),
-      humanize: options.humanize !== false,
-      ...(options.campaignId ? { campaign_id: options.campaignId } : {})
+      humanize: options.humanize !== false
     };
 
     const headers = {
