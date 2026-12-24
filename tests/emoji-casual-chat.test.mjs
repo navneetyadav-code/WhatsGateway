@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildPersonalPrompt } from '../worker/engine-personal.mjs';
-import { buildSupportPrompt } from '../worker/engine-support.mjs';
+import { buildPromptWithRag } from '../worker/ai-agent.mjs';
 
 // Regression (2026-12-15 live test): an emoji-only message got an
 // information-refusal reply instead of a friendly casual response.
@@ -19,10 +19,12 @@ test('personal prompt: emoji-only / casual chat is never a refusal', () => {
   }
 });
 
-test('support prompt: emoji-only / greeting is not a knowledge-base refusal', () => {
-  const prompt = buildSupportPrompt('', [], {});
-  assert.match(prompt, /emoji-only/i);
-  assert.match(prompt, /never (reply with )?a refusal/i);
-  const custom = buildSupportPrompt('', [], { internalPrompt: 'Be brief.' });
-  assert.match(custom, /emoji-only/i);
+test('prompt facade: emoji-only / greeting is never a refusal, even for a legacy support claim', () => {
+  for (const agentMode of ['personal', 'support']) {
+    const { systemPrompt } = buildPromptWithRag('', [], '😊', {
+      agentMode, ownerName: 'Navneet', isAdminCaller: false, availableTools: []
+    });
+    assert.match(systemPrompt, /emoji-only/i);
+    assert.match(systemPrompt, /never (reply with )?a refusal/i);
+  }
 });

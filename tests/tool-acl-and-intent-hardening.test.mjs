@@ -15,7 +15,7 @@ test('validateToolAcl denies guests by default, including legacy name-based trac
   // Mutating DELETE tool named track_order -> denied even if rbac_roles includes guest
   const mutatingTrackOrder = {
     tool_slug: 'track_order',
-    agent_mode: 'support',
+    agent_mode: 'personal',
     category: 'rest_api',
     execution_config: { method: 'DELETE' },
     rbac_roles: ['admin', 'guest']
@@ -25,15 +25,21 @@ test('validateToolAcl denies guests by default, including legacy name-based trac
   // Read-only GET tool explicitly granting guest -> allowed
   const safeGetTool = {
     tool_slug: 'get_business_hours',
-    agent_mode: 'support',
+    agent_mode: 'personal',
     category: 'rest_api',
     execution_config: { method: 'GET' },
     rbac_roles: ['admin', 'guest']
   };
   assert.equal(validateToolAcl('get_business_hours', 'guest', safeGetTool).allowed, true);
 
-  // Admin/owner always allowed
+  // Admin/owner always allowed for personal-scoped tools
   assert.equal(validateToolAcl('track_order', 'admin', mutatingTrackOrder).allowed, true);
+
+  // Legacy support-scoped tools are unreachable for every caller (support removed)
+  const legacySupportTool = { ...safeGetTool, agent_mode: 'support' };
+  assert.equal(validateToolAcl('get_business_hours', 'guest', legacySupportTool).allowed, false);
+  assert.equal(validateToolAcl('get_business_hours', 'customer', legacySupportTool).allowed, false);
+  assert.equal(validateToolAcl('get_business_hours', 'admin', legacySupportTool).allowed, false);
 });
 
 test('system action tools are owner-only and not injected for non-admin callers', () => {

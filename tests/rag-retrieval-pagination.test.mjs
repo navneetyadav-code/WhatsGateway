@@ -1,49 +1,62 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { retrieveRelevantKnowledge } from '../worker/ai-agent.mjs';
-import { retrieveSupportKnowledge } from '../worker/engine-support.mjs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as aiAgent from '../worker/ai-agent.mjs';
+import * as vectorSearch from '../worker/lib/vector-search.mjs';
 
-// Fake DB honoring the keyset contract: user_id/is_active filter, id > cursor,
-// ORDER BY id, LIMIT n parsed from SQL. Records queries to prove pagination.
-function makeDb(chunks) {
-  const queries = [];
-  return {
-    queries,
-    async execute(sql, params = []) {
-      queries.push(sql);
-      const [userId, lastId] = params;
-      const limit = Number(sql.match(/LIMIT (\d+)/)[1]);
-      const rows = chunks
-        .filter((c) => c.user_id === userId && c.is_active === 1 && c.id > lastId)
-        .sort((a, b) => a.id - b.id)
-        .slice(0, limit)
-        .map(({ id, title, content }) => ({ id, title, content }));
-      return [rows];
-    }
-  };
-}
+// Customer Support removal (Phase 2): the knowledge-base RAG retrieval this
+// file used to paginate-test no longer exists. These assertions pin its
+// absence so support RAG cannot quietly return, while the shared text
+// primitives personal fact memory relies on keep working at full strength.
 
-function seed() {
-  const chunks = [];
-  for (let i = 1; i <= 1200; i++) {
-    chunks.push({ id: i, user_id: 1, is_active: 1, title: `Topic ${i}`, content: 'generic opening hours and pricing information' });
+test('worker exposes no support prompt, RAG retrieval, or escalation detector', () => {
+  for (const name of ['buildSupportPrompt', 'retrieveSupportKnowledge', 'retrieveRelevantKnowledge', 'detectFrustrationAndEscalation']) {
+    assert.equal(name in aiAgent, false, `ai-agent must not export ${name}`);
   }
-  // Only the LAST chunk (past the old unordered LIMIT 200) matches.
-  chunks[1199] = { id: 1200, user_id: 1, is_active: 1, title: 'Zebra Refund Policy', content: 'zebra refund policy quixotic guarantee details' };
-  // Exact matches that must never leak: inactive + other tenant.
-  chunks.push({ id: 1201, user_id: 1, is_active: 0, title: 'Zebra Refund Policy', content: 'zebra refund policy quixotic inactive' });
-  chunks.push({ id: 1202, user_id: 2, is_active: 1, title: 'Zebra Refund Policy', content: 'zebra refund policy quixotic other tenant' });
-  return chunks;
-}
+  for (const name of ['fetchAndScoreKnowledgeChunks', 'scoreKnowledgeChunks']) {
+    assert.equal(name in vectorSearch, false, `vector-search must not export ${name}`);
+  }
+});
 
-for (const [name, fn] of [['retrieveRelevantKnowledge', retrieveRelevantKnowledge], ['retrieveSupportKnowledge', retrieveSupportKnowledge]]) {
-  test(`${name}: chunk past old LIMIT 200 is found; inactive/other-tenant never leak`, async () => {
-    const db = makeDb(seed());
-    const out = await fn(db, 1, 'zebra refund policy quixotic', 3, 0.15);
-    assert.equal(out.length, 1);
-    assert.equal(out[0].id, 1200);
-    assert.ok(db.queries.length >= 3, `expected keyset pagination, got ${db.queries.length} queries`);
-    assert.ok(db.queries.every((q) => /ORDER BY id ASC/.test(q)), 'every page must be ordered');
-    assert.ok(db.queries.every((q) => !/embedding/.test(q)), 'unused embedding columns must not be selected');
-  });
-}
+test('no worker module imports the deleted support engines or queries the knowledge base', () => {
+  const workerDir = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'worker');
+  const offenders = [];
+  for (const entry of readdirSync(workerDir, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.mjs')) continue;
+    if (entry.name === 'engine-support.mjs' || entry.name === 'chat-resolution.mjs') continue;
+    const src = readFileSync(resolve(workerDir, entry.name), 'utf8');
+    if (/engine-support|chat-resolution|ai_knowledge_chunks|chat_escalations|chat_feedback/.test(src)) {
+      offenders.push(entry.name);
+    }
+  }
+  assert.deepEqual(offenders, []);
+});
+
+test('buildPromptWithRag builds only the personal prompt and ignores knowledge chunks', () => {
+  const chunk = { title: 'Secret FAQ', content: 'zebra refund policy quixotic guarantee details' };
+  for (const agentMode of ['personal', 'support', 'api_only', undefined]) {
+    const { systemPrompt, userMessage } = aiAgent.buildPromptWithRag('', [chunk], 'hello', {
+      agentMode,
+      ownerName: 'Navneet',
+      isAdminCaller: true,
+      availableTools: []
+    });
+    assert.equal(systemPrompt.includes('zebra refund'), false);
+    assert.equal(systemPrompt.includes('source="knowledge_base"'), false);
+    assert.match(systemPrompt, /Personal AI Assistant/i);
+    assert.equal(userMessage, 'hello');
+  }
+});
+
+test('shared vector primitives still work for personal fact memory', () => {
+  const tokens = vectorSearch.tokenize('The zebra refund policy and the zebra guarantee');
+  assert.ok(tokens.includes('zebra'));
+  assert.equal(tokens.includes('the'), false);
+  const a = vectorSearch.buildTfVector(['zebra', 'refund', 'zebra']);
+  const b = vectorSearch.buildTfVector(['zebra', 'refund']);
+  assert.ok(vectorSearch.cosineSimilarity(a, b) > 0.9);
+  assert.equal(vectorSearch.cosineSimilarity(a, vectorSearch.buildTfVector(['unrelated'])), 0);
+  assert.ok(Math.abs(vectorSearch.denseCosineSimilarity([1, 0], [1, 0]) - 1) < 1e-9);
+});

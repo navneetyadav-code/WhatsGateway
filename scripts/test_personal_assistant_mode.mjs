@@ -69,15 +69,15 @@ async function runTests() {
     assert(!personalPromptResult.systemPrompt.includes('DO NOT answer the out-of-scope question'), 'Personal mode must not restrict out-of-scope');
     console.log('  ✔ Personal Assistant system prompt correctly built with unrestricted general intelligence & feedback silenced.\n');
 
-    const supportPromptResult = buildPromptWithRag(
+    const legacySupportClaim = buildPromptWithRag(
       'Support persona',
-      [],
+      [{ title: 'FAQ', content: 'knowledge chunk secret' }],
       'Random question',
-      { agentMode: 'support' }
+      { agentMode: 'support', ownerName: 'Boss Ankit', isAdminCaller: true }
     );
-    assert(supportPromptResult.systemPrompt.includes('STRICT INSTRUCTIONS FOR THE AI ASSISTANT'), 'Support mode must have strict instructions');
-    assert(supportPromptResult.systemPrompt.includes('DO NOT answer the out-of-scope question'), 'Support mode must restrict out-of-scope');
-    console.log('  ✔ Business Support Bot system prompt maintains strict domain grounding.\n');
+    assert(legacySupportClaim.systemPrompt.includes('PERSONAL ASSISTANT OPERATING DIRECTIVES'), 'Legacy support claim must still build only the personal prompt');
+    assert(!legacySupportClaim.systemPrompt.includes('knowledge chunk secret'), 'Knowledge chunks must never be injected');
+    console.log('  ✔ Legacy support claim builds only the personal prompt; knowledge base never injected.\n');
 
     // --- TEST 4: Operating Hours / 24/7 Clock Verification ---
     console.log('Test 4: 24/7 Always On Clock Verification...');
@@ -119,7 +119,7 @@ async function runTests() {
     // --- TEST 6: Knowledge Base (RAG) Banned in Personal Assistant Mode ---
     console.log('Test 6: Knowledge Base Banned in Personal Assistant Mode...');
     const isPersonalMode = true;
-    // In server.mjs: const relevantChunks = isPersonalMode ? [] : await retrieveRelevantKnowledge(...)
+    // Support RAG removed: no knowledge retrieval exists in the worker.
     const relevantChunks = isPersonalMode ? [] : ['some knowledge chunk'];
     assert.strictEqual(relevantChunks.length, 0, 'Knowledge base chunks must be empty in Personal Assistant mode');
     const finalPrompt = buildPromptWithRag(

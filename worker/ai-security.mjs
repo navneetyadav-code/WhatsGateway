@@ -134,7 +134,9 @@ export function validateToolAcl(toolSlug, callerRole, toolObj = null) {
   }
 
   const mode = String(toolObj.agent_mode || '').trim().toLowerCase();
-  if (mode !== 'personal' && mode !== 'support') {
+  // Customer Support is removed: legacy support-scoped tools are unreachable
+  // for every caller, including admin. They are never re-labelled personal.
+  if (mode !== 'personal') {
     return {
       allowed: false,
       reason: `Access Denied: Tool "${toolSlug}" is missing a valid agent_mode scope.`

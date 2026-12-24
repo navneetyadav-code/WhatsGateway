@@ -256,12 +256,12 @@ test('loadInboundAiContext runs independent reads in parallel and fails when a d
     isPersonalMode: true,
     isAdminCaller: true,
     loadUserTools: async () => [{ tool_slug: 'contacts' }],
-    retrieveRelevantKnowledge: async () => [],
     loadUserFacts: async () => ({ factsText: 'fact1' }),
     getRelevantTrainingExamples: async () => [{ input: 'a', output: 'b' }]
   });
 
   assert.equal(ctx.activeAgentMode, 'personal');
+  assert.equal('relevantChunks' in ctx, false);
   assert.equal(ctx.pendingAction.action_code, 'ACT-123456');
   assert.equal(ctx.callerRole, 'admin');
   assert.equal(ctx.userFacts.factsText, 'fact1');
@@ -277,8 +277,7 @@ test('loadInboundAiContext runs independent reads in parallel and fails when a d
       isPersonalMode: true,
       isAdminCaller: true,
       loadUserTools: async () => { throw new Error('TiDB connection lost'); },
-      retrieveRelevantKnowledge: async () => [],
-      loadUserFacts: async () => ({ factsText: '' }),
+        loadUserFacts: async () => ({ factsText: '' }),
       getRelevantTrainingExamples: async () => []
     }),
     /TiDB connection lost/

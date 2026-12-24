@@ -1,8 +1,6 @@
 import crypto from 'crypto';
 import { downloadMediaMessage } from '@whiskeysockets/baileys';
 import {
-  detectFrustrationAndEscalation,
-  retrieveRelevantKnowledge,
   buildPromptWithRag,
   generateAiReply,
   sanitizeInput,
@@ -11,11 +9,10 @@ import {
 import { globalDebouncer, resolveDebounceOptions } from './chat-debouncer.mjs';
 import { loadInboundAiContext, unwrapEphemeralContent } from './inbound-context.mjs';
 import { globalGreetingCache } from './chat-greeting-cache.mjs';
-import { generateSessionUuid, resolveActiveSession, closeSession, isWakeupTrigger, isTopicResetTrigger } from './chat-session-manager.mjs';
+import { generateSessionUuid, resolveActiveSession, isWakeupTrigger, isTopicResetTrigger } from './chat-session-manager.mjs';
 import { ChatMemoryEngine } from './chat-memory.mjs';
 import { ChatFactMemory } from './chat-fact-memory.mjs';
 import { ChatPresenceManager } from './chat-presence.mjs';
-import { ChatResolutionEngine } from './chat-resolution.mjs';
 import { detectIntents, composeSkillsAndTools, getRelevantTrainingExamples } from './intent-router.mjs';
 import { UniversalToolsRegistry } from './tools-engine.mjs';
 import { isSystemToolEnabled, GMAIL_TOOL_SLUGS } from './system-tools/index.mjs';
@@ -436,7 +433,6 @@ export function createInboundHandlers(deps) {
           const senderName = norm.senderName || msg.pushName || null;
           const messagePreview = norm.body || (norm.messageType !== 'text' ? `[${norm.messageType}]` : '');
           let isBotPaused = 0;
-          let feedbackHandled = false;
           let convStatus = 'open';
           let conversationId = null;
           let currentSessionUuid = null;
@@ -444,98 +440,12 @@ export function createInboundHandlers(deps) {
 
           if (senderPhone) {
             try {
-              const [preConvRows] = await db.execute(
-                'SELECT id, status, awaiting_feedback, bot_paused, contact_name FROM chat_conversations WHERE user_id = ? AND phone = ? LIMIT 1',
-                [userId, senderPhone]
-              );
-              const preConv = preConvRows && preConvRows.length > 0 ? preConvRows[0] : null;
-
-              const [userSettingsRows] = await db.execute(
-                'SELECT agent_mode, feedback_enabled FROM ai_agent_settings WHERE user_id = ? LIMIT 1',
-                [userId]
-              );
-              const isPersonalModeSetting = userSettingsRows && userSettingsRows.length > 0 && userSettingsRows[0].agent_mode === 'personal';
-              const feedbackAllowedSetting = !isPersonalModeSetting && (!userSettingsRows || userSettingsRows.length === 0 || Number(userSettingsRows[0].feedback_enabled ?? 1) === 1);
-
-              if (preConv && Number(preConv.awaiting_feedback) === 1 && !feedbackAllowedSetting) {
-                await db.execute('UPDATE chat_conversations SET awaiting_feedback = 0 WHERE id = ?', [preConv.id]);
-              }
-
-              if (feedbackAllowedSetting && preConv && Number(preConv.awaiting_feedback) === 1) {
-                const rawBody = (norm.body || '').trim();
-                let parsedRating = null;
-
-                const starMatches = rawBody.match(/⭐|★/g);
-                if (starMatches && starMatches.length >= 1 && starMatches.length <= 5) {
-                  parsedRating = starMatches.length;
-                }
-
-                if (!parsedRating) {
-                  const numMatch = rawBody.match(/(?:^|\b|\s)([1-5])(?:\s*(?:\/5|stars?|★|⭐)?)(?:\b|\s|$)/i);
-                  if (numMatch) {
-                    parsedRating = parseInt(numMatch[1], 10);
-                  }
-                }
-
-                if (!parsedRating) {
-                  const wordMatch = rawBody.toLowerCase().match(/\b(one|two|three|four|five)\b/);
-                  if (wordMatch) {
-                    const wordMap = { one: 1, two: 2, three: 3, four: 4, five: 5 };
-                    parsedRating = wordMap[wordMatch[1]];
-                  }
-                }
-
-                if (parsedRating) {
-                  feedbackHandled = true;
-                  const finalContactName = senderName || preConv.contact_name || null;
-                  await db.execute(
-                    `INSERT INTO chat_feedback (user_id, conversation_id, phone, contact_name, rating, message, created_at)
-                     VALUES (?, ?, ?, ?, ?, ?, NOW())`,
-                    [userId, preConv.id, senderPhone, finalContactName, parsedRating, rawBody]
-                  );
-
-                  await db.execute(
-                    `UPDATE chat_conversations
-                     SET awaiting_feedback = 0,
-                         status = 'closed',
-                         closed_at = COALESCE(closed_at, NOW()),
-                         last_message = ?,
-                         last_message_at = NOW(),
-                         unread_count = unread_count + 1
-                     WHERE id = ?`,
-                    [`Feedback received: ${parsedRating}/5 ⭐`, preConv.id]
-                  );
-
-                  const starsDisplay = '⭐'.repeat(parsedRating);
-                  const thanksText = `Thank you for your rating of ${parsedRating}/5 ${starsDisplay}! 🙏 We appreciate your feedback.\n\n` +
-                    `🔒 *This chat session is now closed.*\n` +
-                    `If you ever want to chat again or have any questions, simply reply with */start* or *start* to begin a new chat session! 😊`;
-                  try {
-                    await queueBotReply(userId, msg.key.remoteJid, senderPhone, thanksText, preConv.id, preConv.session_uuid || null, 'Support Bot');
-                  } catch (replyErr) {
-                    logger.warn({ replyErr: replyErr.message }, 'Failed to dispatch feedback thank-you reply');
-                  }
-                } else if (isWakeupTrigger(rawBody)) {
-                  await db.execute('UPDATE chat_conversations SET awaiting_feedback = 0 WHERE id = ?', [preConv.id]);
-                }
-              }
-
-              if (!feedbackHandled) {
-                const sessionInfo = await resolveActiveSession(db, userId, senderPhone, senderName, messagePreview);
-                conversationId = sessionInfo.conversationId;
-                currentSessionUuid = sessionInfo.sessionUuid;
-                isBotPaused = sessionInfo.botPaused ? 1 : 0;
-                convStatus = sessionInfo.status;
-                wokeUp = Boolean(sessionInfo.wokeUp);
-              } else {
-                const [cRows] = await db.execute('SELECT id, session_uuid, bot_paused, status FROM chat_conversations WHERE user_id = ? AND phone = ? LIMIT 1', [userId, senderPhone]);
-                if (cRows && cRows.length > 0) {
-                  conversationId = cRows[0].id;
-                  currentSessionUuid = cRows[0].session_uuid;
-                  isBotPaused = Number(cRows[0].bot_paused || 0);
-                  convStatus = cRows[0].status;
-                }
-              }
+              const sessionInfo = await resolveActiveSession(db, userId, senderPhone, senderName, messagePreview);
+              conversationId = sessionInfo.conversationId;
+              currentSessionUuid = sessionInfo.sessionUuid;
+              isBotPaused = sessionInfo.botPaused ? 1 : 0;
+              convStatus = sessionInfo.status;
+              wokeUp = Boolean(sessionInfo.wokeUp);
 
               if (conversationId) {
                 const mediaUrl = norm.payload?.media_url || norm.payload?.file_url || null;
@@ -704,7 +614,7 @@ export function createInboundHandlers(deps) {
             } else {
               await db.execute(
                 `INSERT INTO ai_agent_settings (user_id, enabled, auto_reply_enabled, provider_priority, agent_mode, owner_name)
-                 SELECT id, 1, 1, 'gemini', IF(workspace_mode = 'personal', 'personal', 'support'), COALESCE(NULLIF(TRIM(name), ''), 'Boss') FROM users WHERE id = ?
+                 SELECT id, 0, 0, 'gemini', 'personal', COALESCE(NULLIF(TRIM(name), ''), 'Boss') FROM users WHERE id = ?
                  ON DUPLICATE KEY UPDATE enabled = enabled`,
                 [userId]
               );
@@ -729,9 +639,10 @@ export function createInboundHandlers(deps) {
           }
 
           const isPersonalMode = aiSettings.agent_mode === 'personal';
-          const isAiActive = isPersonalMode
-            ? Number(aiSettings.enabled ?? 1) === 1
-            : (Number(aiSettings.enabled ?? 1) === 1 && Number(aiSettings.auto_reply_enabled ?? 1) === 1);
+          // Customer Support is removed: only an enabled personal agent
+          // auto-replies. A legacy support/api_only agent stays silent
+          // (message is still recorded and webhooked above).
+          const isAiActive = isPersonalMode && Number(aiSettings.enabled ?? 0) === 1;
 
           const canUseGlobalAiFallback = process.env.ALLOW_GLOBAL_AI_FALLBACK === 'true' || Number(userId) === 1;
           let providerKeyRows = [];
@@ -799,7 +710,7 @@ export function createInboundHandlers(deps) {
             return adminP.length >= 8 && cleanPhone === adminP;
           });
 
-          if (norm.messageType === 'audio' && !feedbackHandled && isAiActive) {
+          if (norm.messageType === 'audio' && isAiActive) {
             const voiceConfig = normalizeVoiceConfig(toolsConfig?.voice_stt);
             if (voiceConfig.enabled) {
               const audioMsg = unwrapEphemeralContent(msg.message)?.audioMessage || norm.payload?.media || {};
@@ -845,54 +756,10 @@ export function createInboundHandlers(deps) {
             }
           }
 
-          let wasEscalated = false;
-          if (!feedbackHandled && senderPhone && !isPersonalMode && !isAdminCaller) {
-            const escCheck = detectFrustrationAndEscalation(norm.body);
-            if (escCheck.shouldEscalate) {
-              wasEscalated = true;
-              logger.warn({ userId, senderPhone, reason: escCheck.reason, score: escCheck.score }, '🚨 Escalation trigger detected! Pausing bot and alerting human agents.');
-
-              await db.execute(
-                `UPDATE chat_conversations
-                 SET status = 'escalated',
-                     escalated_at = NOW(),
-                     escalation_reason = ?,
-                     bot_paused = 1,
-                     consecutive_bot_replies = 0
-                 WHERE user_id = ? AND phone = ?`,
-                [escCheck.reason, userId, senderPhone]
-              );
-
-              const [cRows] = await db.execute(
-                'SELECT id FROM chat_conversations WHERE user_id = ? AND phone = ? LIMIT 1',
-                [userId, senderPhone]
-              );
-              if (cRows && cRows.length > 0) {
-                const convId = cRows[0].id;
-                await db.execute(
-                  `INSERT INTO chat_escalations (user_id, conversation_id, reason_code, trigger_text, status, created_at)
-                   VALUES (?, ?, ?, ?, 'active', NOW())`,
-                  [userId, convId, escCheck.reason, (norm.body || '').slice(0, 500)]
-                );
-
-                const handoverMsg = 'I understand you need assistance from our team. I have escalated this conversation to our support representatives and paused automated replies. A team member will join you shortly. 🔔';
-                try {
-                  await queueBotReply(userId, msg.key.remoteJid, senderPhone, handoverMsg, convId, currentSessionUuid, 'Support System');
-                } catch (sendErr) {
-                  logger.warn({ sendErr: sendErr.message }, 'Failed to dispatch handover confirmation');
-                }
-              }
-            }
-          }
-
-          if (wasEscalated) {
-            continue;
-          }
-
           let aiHandled = false;
           const rawInboundText = (norm.body || '').trim();
 
-          if (rawInboundText && isWakeupTrigger(rawInboundText)) {
+          if (rawInboundText && isAiActive && isWakeupTrigger(rawInboundText)) {
             logger.info({ userId, senderPhone, isPersonalMode }, '⚡ Wake-up command received (/start or start) - unpausing bot and starting fresh session');
             currentSessionUuid = generateSessionUuid();
             await db.execute(
@@ -904,15 +771,11 @@ export function createInboundHandlers(deps) {
 
             const contactName = senderName || msg.pushName || 'there';
             const callerSalute = isAdminCaller ? ownerName : contactName;
-            const welcomeText = isPersonalMode
-              ? (isAdminCaller
-                  ? `Hello ${ownerName}! 👋 I am your 24/7 Personal AI Executive Assistant.\n\n` +
-                    `How can I assist you right now? ⚡`
-                  : `Hello ${callerSalute}! 👋 I am the Personal AI Executive Assistant to ${ownerName || 'the owner'}.\n\n` +
-                    `How can I help you today, or would you like to leave a message for ${ownerName || 'the owner'}? ⚡`)
-              : `Hello! 👋 Welcome to our support desk.\n\n` +
-                `I am your virtual assistant, ready to assist you with inquiries, services, and support.\n\n` +
-                `How can I help you today? ✨`;
+            const welcomeText = isAdminCaller
+              ? `Hello ${ownerName}! 👋 I am your 24/7 Personal AI Executive Assistant.\n\n` +
+                `How can I assist you right now? ⚡`
+              : `Hello ${callerSalute}! 👋 I am the Personal AI Executive Assistant to ${ownerName || 'the owner'}.\n\n` +
+                `How can I help you today, or would you like to leave a message for ${ownerName || 'the owner'}? ⚡`;
             try {
               await queueBotReply(userId, msg.key.remoteJid, senderPhone, welcomeText, conversationId, currentSessionUuid, 'AI Assistant', { setConsecutiveOne: true });
               aiHandled = true;
@@ -922,7 +785,7 @@ export function createInboundHandlers(deps) {
             continue;
           }
 
-          if (rawInboundText && isTopicResetTrigger(rawInboundText)) {
+          if (rawInboundText && isAiActive && isTopicResetTrigger(rawInboundText)) {
             logger.info({ userId, senderPhone, isPersonalMode }, '🧹 Topic reset command received (/clear, /new, /reset) - generating fresh session UUID');
             currentSessionUuid = generateSessionUuid();
             await db.execute(
@@ -935,11 +798,9 @@ export function createInboundHandlers(deps) {
             const resetSalute = isAdminCaller
               ? (ownerName ? `, ${ownerName}` : '')
               : (senderName || msg.pushName ? `, ${senderName || msg.pushName}` : '');
-            const resetReplyText = isPersonalMode
-              ? (isAdminCaller
-                  ? `🧹 *Working Context Cleared!*\nStarting a fresh topic session. How can I assist you now${resetSalute}?`
-                  : `🧹 *Working Context Cleared!*\nStarting a fresh topic session. How can I assist you or take a message for ${ownerName || 'the owner'}?`)
-              : '🧹 *Conversation Context Cleared!*\nHow can I help you with a fresh inquiry today?';
+            const resetReplyText = isAdminCaller
+              ? `🧹 *Working Context Cleared!*\nStarting a fresh topic session. How can I assist you now${resetSalute}?`
+              : `🧹 *Working Context Cleared!*\nStarting a fresh topic session. How can I assist you or take a message for ${ownerName || 'the owner'}?`;
             try {
               await queueBotReply(userId, msg.key.remoteJid, senderPhone, resetReplyText, conversationId, currentSessionUuid, 'AI Assistant', { setConsecutiveOne: true });
               aiHandled = true;
@@ -949,7 +810,7 @@ export function createInboundHandlers(deps) {
             continue;
           }
 
-          if (!feedbackHandled && isBotPaused !== 1 && convStatus === 'open' && isAiActive) {
+          if (isBotPaused !== 1 && convStatus === 'open' && isAiActive) {
             if (rawInboundText) {
               try {
                 if (aiSettings && (aiSettings.gemini_api_key || aiSettings.groq_api_key || aiSettings.custom_api_key || aiSettings.openrouter_api_key)) {
@@ -979,27 +840,14 @@ export function createInboundHandlers(deps) {
                           }
 
                           const activeSessionUuid = freshConv[0].session_uuid;
-                          const feedbackAllowed = !isPersonalMode && Number(aiSettings.feedback_enabled ?? 1) === 1;
 
                           const historyTurns = await ChatMemoryEngine.getRecentTurns(
                             db,
                             conv.id,
                             activeSessionUuid,
                             16,
-                            isPersonalMode ? null : 180
+                            null
                           );
-
-                          if (!isPersonalMode && feedbackAllowed) {
-                            const resolutionCheck = ChatResolutionEngine.detectResolution(consolidatedText, historyTurns);
-                            if (resolutionCheck.isResolved) {
-                              logger.info({ userId, convId: conv.id, remark: resolutionCheck.remark }, '🎉 Inquiry resolved! Auto-closing session.');
-                              await closeSession(db, conv.id, resolutionCheck.remark, true, true);
-
-                              const closureMsg = ChatResolutionEngine.getClosureMessage();
-                              await queueBotReply(userId, msg.key.remoteJid, senderPhone, closureMsg, conv.id, activeSessionUuid, 'Support Bot');
-                              return;
-                            }
-                          }
 
                           const greetingCheck = globalGreetingCache.evaluate(userId, senderPhone, consolidatedText, activeSessionUuid, {
                             isPersonalMode,
@@ -1021,9 +869,7 @@ export function createInboundHandlers(deps) {
                             const injectionCheck = detectJailbreakOrInjection(consolidatedText);
                             if (injectionCheck.isJailbreak) {
                               logger.warn({ userId, senderPhone, reason: injectionCheck.reason }, '[AI Security] Blocked prompt injection / jailbreak attempt');
-                              const blockReply = isPersonalMode
-                                ? "Security Notice: System override and internal prompt extraction commands are restricted."
-                                : "I am an official customer support assistant for our organization and cannot process system override commands.";
+                              const blockReply = "Security Notice: System override and internal prompt extraction commands are restricted.";
                               await queueBotReply(
                                 userId,
                                 msg.key.remoteJid,
@@ -1062,7 +908,6 @@ export function createInboundHandlers(deps) {
                               activeAgentMode,
                               pendingAction,
                               allUserTools,
-                              relevantChunks,
                               userFacts,
                               relevantTrainingExamples,
                               callerRole
@@ -1075,7 +920,6 @@ export function createInboundHandlers(deps) {
                               isPersonalMode,
                               isAdminCaller,
                               loadUserTools: UniversalToolsRegistry.loadUserTools,
-                              retrieveRelevantKnowledge,
                               loadUserFacts: ChatFactMemory.loadUserFacts,
                               getRelevantTrainingExamples,
                               resolveCallerRole: () => callerRolePromise
@@ -1179,24 +1023,19 @@ export function createInboundHandlers(deps) {
                                 });
                                 const contactName = conv.contact_name || msg.pushName || 'User';
 
-                                let activeSystemPrompt = aiSettings.system_prompt;
-                                if (isPersonalMode) {
-                                  const pPrompt = (toolsConfig?.personal_system_prompt || '').trim();
-                                  const isLegacySupport = pPrompt.toLowerCase().includes('customer support assistant') || pPrompt.toLowerCase().includes('company knowledge base');
-                                  activeSystemPrompt = (!pPrompt || isLegacySupport)
-                                    ? defaultPersonalSystemPrompt(aiSettings.owner_name || '')
-                                    : pPrompt;
-                                }
-                                const activeInternalPrompt = isPersonalMode
-                                  ? (String(toolsConfig?.personal_internal_prompt || '').trim() || defaultPersonalInternalPrompt(aiSettings.owner_name || ''))
-                                  : toolsConfig?.support_internal_prompt;
+                                const pPrompt = (toolsConfig?.personal_system_prompt || '').trim();
+                                const isLegacySupport = pPrompt.toLowerCase().includes('customer support assistant') || pPrompt.toLowerCase().includes('company knowledge base');
+                                const activeSystemPrompt = (!pPrompt || isLegacySupport)
+                                  ? defaultPersonalSystemPrompt(aiSettings.owner_name || '')
+                                  : pPrompt;
+                                const activeInternalPrompt = String(toolsConfig?.personal_internal_prompt || '').trim() || defaultPersonalInternalPrompt(aiSettings.owner_name || '');
 
                                 const { systemPrompt, userMessage } = buildPromptWithRag(
                                   activeSystemPrompt,
-                                  relevantChunks,
+                                  [],
                                   consolidatedText,
                                   {
-                                    agentMode: aiSettings.agent_mode || 'support',
+                                    agentMode: 'personal',
                                     internalPrompt: activeInternalPrompt,
                                     ownerName: aiSettings.owner_name || '',
                                     skillDirectives,
@@ -1219,7 +1058,7 @@ export function createInboundHandlers(deps) {
                                   callerName: contactName,
                                   callerRole,
                                   isAdminCaller,
-                                  agentMode: aiSettings.agent_mode || 'support',
+                                  agentMode: 'personal',
                                   ownerName: (aiSettings.owner_name || '').trim() || 'the owner',
                                   ownerNotifyPhones: adminPhones,
                                   userText: consolidatedText,
@@ -1318,7 +1157,7 @@ export function createInboundHandlers(deps) {
             continue;
           }
 
-          if (feedbackHandled || isBotPaused === 1 || convStatus === 'closed') {
+          if (isBotPaused === 1 || convStatus === 'closed') {
             if (isBotPaused === 1) {
               logger.info({ userId, senderPhone }, 'Skipping auto-reply: bot is paused by human agent for this conversation');
             }

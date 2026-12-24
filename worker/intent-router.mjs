@@ -181,9 +181,10 @@ export const SYSTEM_CANCEL_TOOL = {
  */
 export function composeSkillsAndTools(intents = [], allTools = [], isPersonalMode = true, context = {}) {
   const skillDirectives = [];
-  const targetMode = context?.agentMode
-    ? (String(context.agentMode).toLowerCase() === 'personal' ? 'personal' : 'support')
-    : (isPersonalMode ? 'personal' : 'support');
+  // Customer Support is removed: composition is personal-only, so legacy
+  // support-scoped tools are always filtered out, whatever mode a stale
+  // caller claims.
+  const targetMode = 'personal';
 
   const activeTools = Array.isArray(allTools)
     ? allTools.filter(t => {

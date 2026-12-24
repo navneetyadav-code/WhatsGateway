@@ -31,12 +31,14 @@ export async function loadInboundAiContext({
   isPersonalMode,
   isAdminCaller,
   loadUserTools,
-  retrieveRelevantKnowledge,
   loadUserFacts,
   getRelevantTrainingExamples,
   resolveCallerRole = null
 }) {
-  const activeAgentMode = isPersonalMode ? 'personal' : 'support';
+  // Customer Support is removed: tool scoping is always personal. The
+  // inbound handler only reaches this loader for an active personal agent;
+  // a non-personal agent never auto-replies.
+  const activeAgentMode = 'personal';
 
   const pendingActionPromise = (async () => {
     try {
@@ -76,20 +78,14 @@ export async function loadInboundAiContext({
   const [
     pendingAction,
     allUserTools,
-    relevantChunks,
     userFacts,
     relevantTrainingExamples,
     callerRole
   ] = await Promise.all([
     pendingActionPromise,
     loadUserTools(userId, db, activeAgentMode),
-    isPersonalMode
-      ? Promise.resolve([])
-      : retrieveRelevantKnowledge(db, userId, consolidatedText, 3, 0.15),
-    isPersonalMode
-      ? loadUserFacts(db, userId, senderPhone, consolidatedText, { contactOnly: !isAdminCaller })
-      : Promise.resolve({ factsText: '' }),
-    (!isPersonalMode || isAdminCaller)
+    loadUserFacts(db, userId, senderPhone, consolidatedText, { contactOnly: !isAdminCaller }),
+    isAdminCaller
       ? getRelevantTrainingExamples(db, userId, consolidatedText, 2)
       : Promise.resolve([]),
     typeof resolveCallerRole === 'function'
@@ -103,7 +99,6 @@ export async function loadInboundAiContext({
     activeAgentMode,
     pendingAction,
     allUserTools,
-    relevantChunks,
     userFacts,
     relevantTrainingExamples,
     callerRole

@@ -698,9 +698,13 @@ function formatActionPreview(tool, args) {
 }
 
 export function normalizeToolAgentMode(mode) {
+  // Customer Support is removed: normalization never returns 'support'.
+  // Only an explicit personal context resolves to 'personal'; a legacy
+  // 'support' or unknown context resolves to null (default-deny), so it can
+  // never inherit personal/system tools. Legacy support-scoped tool rows
+  // stay in the DB but are unreachable in every context.
   const m = String(mode || '').trim().toLowerCase();
   if (m === 'personal') return 'personal';
-  if (m === 'support') return 'support';
   return null;
 }
 
@@ -718,27 +722,23 @@ export function isToolAllowedForMode(tool, agentMode) {
 
 export class UniversalToolsRegistry {
   /**
-   * Loads all active tools for a given user from ai_custom_tools table,
-   * strictly isolated by agentMode ('personal' | 'support') when provided.
+   * Loads all active personal tools for a given user from ai_custom_tools.
+   * Any non-personal context (legacy 'support', unknown, or omitted) loads
+   * nothing: default-deny, and legacy support-scoped rows are unreachable.
    */
   static async loadUserTools(userId, db, agentMode = null) {
     if (!userId || !db) return [];
 
-    const mode = agentMode ? normalizeToolAgentMode(agentMode) : null;
+    const mode = normalizeToolAgentMode(agentMode);
+    if (!mode) return [];
 
     try {
-      const sql = mode
-        ? `SELECT tool_slug, agent_mode, display_name, category, description, parameters_schema, execution_config, rbac_roles, is_active,
+      const sql = `SELECT tool_slug, agent_mode, display_name, category, description, parameters_schema, execution_config, rbac_roles, is_active,
                   requires_confirmation, confirmation_prompt, semantic_keywords, timeout_ms, max_retries
            FROM ai_custom_tools
            WHERE user_id = ? AND agent_mode = ? AND is_active = 1
-           ORDER BY id ASC`
-        : `SELECT tool_slug, agent_mode, display_name, category, description, parameters_schema, execution_config, rbac_roles, is_active,
-                  requires_confirmation, confirmation_prompt, semantic_keywords, timeout_ms, max_retries
-           FROM ai_custom_tools
-           WHERE user_id = ? AND is_active = 1
            ORDER BY id ASC`;
-      const params = mode ? [userId, mode] : [userId];
+      const params = [userId, mode];
       const [[rows], systemTools] = await Promise.all([
         db.execute(sql, params),
         loadAvailableSystemTools({ userId, db, agentMode: mode })
@@ -753,7 +753,7 @@ export class UniversalToolsRegistry {
         }
         return [{
           tool_slug: r.tool_slug,
-          agent_mode: r.agent_mode || 'support',
+          agent_mode: r.agent_mode || 'personal',
           display_name: r.display_name,
           category: r.category,
           description: r.description,
@@ -780,16 +780,13 @@ export class UniversalToolsRegistry {
         : loaded;
 
       // Merge custom DB tools with registered system tools before mode filtering.
-      // When agentMode is null, never expose personal-mode tools.
       const dbSlugs = new Set(filteredCustom.map(t => t.tool_slug));
       const mergedTools = [
         ...filteredCustom,
         ...systemTools.filter(t => !dbSlugs.has(t.tool_slug))
       ];
 
-      return mode
-        ? mergedTools.filter(t => isToolAllowedForMode(t, mode))
-        : mergedTools.filter(t => normalizeToolAgentMode(t.agent_mode) !== 'personal');
+      return mergedTools.filter(t => isToolAllowedForMode(t, mode));
     } catch (err) {
       console.error('[UniversalToolsRegistry] Failed to load tools from database:', err.message);
       return [];
@@ -938,7 +935,7 @@ export class UniversalToolsRegistry {
       return { error: `Tool "${toolName}" is not registered or is disabled.` };
     }
 
-    // 1b. Enforce strict Personal vs Support Mode isolation (default-deny when mode omitted)
+    // 1b. Enforce personal-only mode isolation (default-deny when mode omitted or legacy support)
     if (!isToolAllowedForMode(tool, context.agentMode)) {
       const modeDenied = {
         denied: true,

@@ -5,7 +5,7 @@ import { dispatchLlmCascade, formatAfterToolFallbackReply } from '../worker/llm-
 import { processDueReminders, resolveOwnerPhone, startReminderScheduler, toMysqlUtcDatetime } from '../worker/reminders.mjs';
 import { BOT_SUPERIOR_PRIORITY } from '../worker/queue-priority.mjs';
 
-test('1. Double-draft fix: loadUserTools suppresses legacy schedule_followup in personal mode when reminders is active, preserves support mode', async () => {
+test('1. Double-draft fix: loadUserTools suppresses legacy schedule_followup in personal mode; legacy support tools unreachable', async () => {
   const makeDb = (customRows) => ({
     execute: async (sql) => {
       if (sql.includes('FROM ai_custom_tools')) return [customRows];
@@ -39,7 +39,7 @@ test('1. Double-draft fix: loadUserTools suppresses legacy schedule_followup in 
 
   const supportCustomRow = { ...personalCustomRow, agent_mode: 'support', rbac_roles: '["guest","customer","admin"]' };
   const supportTools = await UniversalToolsRegistry.loadUserTools(1, makeDb([supportCustomRow]), 'support');
-  assert.ok(supportTools.map(t => t.tool_slug).includes('schedule_followup'));
+  assert.deepEqual(supportTools, []);
 });
 
 test('2. Scheduler due reminder -> priority 100 queue row -> sent marking, LID fallback, and server.mjs wiring', async () => {

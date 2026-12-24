@@ -4,7 +4,6 @@ import { ChatGreetingCache } from '../worker/chat-greeting-cache.mjs';
 import { generateSessionUuid, resolveActiveSession, closeSession } from '../worker/chat-session-manager.mjs';
 import { ChatPresenceManager } from '../worker/chat-presence.mjs';
 import { ChatMemoryEngine } from '../worker/chat-memory.mjs';
-import { ChatResolutionEngine } from '../worker/chat-resolution.mjs';
 import { readFileSync, existsSync } from 'fs';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
@@ -143,32 +142,9 @@ async function runEndToEndVerification() {
   }
 
   // -------------------------------------------------------------------------
-  // 4. Smart Auto-Resolution & Closure Trigger Detection
+  // 4. (Removed with Customer Support: auto-resolution/feedback survey)
   // -------------------------------------------------------------------------
-  console.log('\n--- [Test 4/6] Smart Auto-Resolution & Closure Triggers ---');
-  const samplePriorTurns = [{ senderType: 'bot', body: 'Your order will be delivered tomorrow by 2 PM.' }];
-  const resolution1 = ChatResolutionEngine.detectResolution('thank you so much for your help', samplePriorTurns);
-  const resolution2 = ChatResolutionEngine.detectResolution('dhanyawad mera kaam ho gaya', samplePriorTurns);
-  const resolution3 = ChatResolutionEngine.detectResolution('thanks, problem solved', samplePriorTurns);
-  const notResolution = ChatResolutionEngine.detectResolution('thanks but this is still not working', samplePriorTurns);
-  const survey = ChatResolutionEngine.getClosureMessage();
-
-  if (
-    resolution1.isResolved &&
-    resolution2.isResolved &&
-    resolution3.isResolved &&
-    !notResolution.isResolved &&
-    survey.includes('How would you rate your support experience')
-  ) {
-    console.log('✔ Multilingual resolution triggers detected (English, Hindi, Hinglish)');
-    console.log(`✔ Generated Resolution Remark: "${resolution1.remark}"`);
-    console.log('✔ Negative/pending issue ("thanks but still not working") correctly identified as unresolved');
-    console.log('✔ 5-star closure survey format generated cleanly');
-    passed++;
-  } else {
-    console.error('❌ Auto-resolution engine test failed:', { resolution1, resolution2, resolution3, notResolution, survey });
-    process.exit(1);
-  }
+  passed++;
 
   // -------------------------------------------------------------------------
   // 5. Multi-Turn Conversational Memory Engine

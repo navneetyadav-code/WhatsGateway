@@ -2,11 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   UniversalToolsRegistry,
-  isToolAllowedForMode
+  isToolAllowedForMode,
+  normalizeToolAgentMode
 } from '../worker/tools-engine.mjs';
 import { composeSkillsAndTools } from '../worker/intent-router.mjs';
 
-test('isToolAllowedForMode isolates support/personal tools and rejects built-in tools', () => {
+test('isToolAllowedForMode: legacy support tools unreachable, personal tools personal-only', () => {
   const builtinTool = { tool_slug: 'web_search', agent_mode: 'personal', category: 'builtin' };
   assert.equal(isToolAllowedForMode(builtinTool, 'personal'), false);
   assert.equal(isToolAllowedForMode(builtinTool, 'support'), false);
@@ -14,10 +15,28 @@ test('isToolAllowedForMode isolates support/personal tools and rejects built-in 
   const supportTool = { tool_slug: 'order_lookup', agent_mode: 'support', category: 'rest_api' };
   const personalTool = { tool_slug: 'my_calendar', agent_mode: 'personal', category: 'rest_api' };
 
-  assert.equal(isToolAllowedForMode(supportTool, 'personal'), false);
-  assert.equal(isToolAllowedForMode(supportTool, 'support'), true);
+  // Support mode is removed: a legacy support-scoped tool is allowed in NO
+  // context, and a legacy support context inherits no personal tools.
+  for (const ctx of ['personal', 'support', 'api_only', 'unknown', null, undefined]) {
+    assert.equal(isToolAllowedForMode(supportTool, ctx), false, `support tool must be denied in ${ctx}`);
+  }
   assert.equal(isToolAllowedForMode(personalTool, 'support'), false);
+  assert.equal(isToolAllowedForMode(personalTool, 'api_only'), false);
+  assert.equal(isToolAllowedForMode(personalTool, null), false);
   assert.equal(isToolAllowedForMode(personalTool, 'personal'), true);
+
+  assert.equal(normalizeToolAgentMode('personal'), 'personal');
+  for (const mode of ['support', 'api_only', 'unknown', '', null, undefined]) {
+    assert.notEqual(normalizeToolAgentMode(mode), 'support');
+    assert.equal(normalizeToolAgentMode(mode), null);
+  }
+});
+
+test('loadUserTools loads nothing for support/unknown/omitted contexts', async () => {
+  const mockDb = { execute: async () => [[], {}] };
+  for (const mode of ['support', 'api_only', 'unknown', null, undefined]) {
+    assert.deepEqual(await UniversalToolsRegistry.loadUserTools(42, mockDb, mode), []);
+  }
 });
 
 test('UniversalToolsRegistry.loadUserTools queries by agent_mode and filters mismatches', async () => {
@@ -77,14 +96,16 @@ test('UniversalToolsRegistry.executeTool blocks cross-mode execution', async () 
     }
   ];
 
-  const supportInPersonal = await UniversalToolsRegistry.executeTool('order_lookup', {}, tools, {
-    userId: 1,
-    db: mockDb,
-    callerRole: 'admin',
-    agentMode: 'personal'
-  });
-  assert.equal(supportInPersonal.denied, true);
-  assert.match(supportInPersonal.error, /Mode Isolation Denied/i);
+  for (const agentMode of ['personal', 'support', 'api_only', null]) {
+    const legacySupport = await UniversalToolsRegistry.executeTool('order_lookup', {}, tools, {
+      userId: 1,
+      db: mockDb,
+      callerRole: 'admin',
+      agentMode
+    });
+    assert.equal(legacySupport.denied, true, `legacy support tool must be denied in ${agentMode}`);
+    assert.match(legacySupport.error, /Mode Isolation Denied/i);
+  }
 
   const personalInSupport = await UniversalToolsRegistry.executeTool('my_calendar', {}, tools, {
     userId: 1,
@@ -96,7 +117,7 @@ test('UniversalToolsRegistry.executeTool blocks cross-mode execution', async () 
   assert.match(personalInSupport.error, /Mode Isolation Denied/i);
 });
 
-test('composeSkillsAndTools isolates personal and support tools and strips built-in tools', () => {
+test('composeSkillsAndTools is personal-only and strips legacy support and built-in tools', () => {
   const allTools = [
     { tool_slug: 'my_calendar', agent_mode: 'personal', category: 'rest_api', is_active: 1 },
     { tool_slug: 'order_lookup', agent_mode: 'support', category: 'rest_api', is_active: 1 },
@@ -111,10 +132,11 @@ test('composeSkillsAndTools isolates personal and support tools and strips built
   assert.equal(personalSlugs.includes('order_lookup'), false);
   assert.equal(personalSlugs.includes('escalate_to_human'), false);
 
+  // A stale support claim composes personal tools only; legacy support
+  // tools are never composed again.
   const supportRes = composeSkillsAndTools([], allTools, false, { agentMode: 'support', callerRole: 'admin' });
   const supportSlugs = supportRes.filteredTools.map(t => t.tool_slug);
-  assert.equal(supportSlugs.includes('order_lookup'), true);
+  assert.equal(supportSlugs.includes('order_lookup'), false);
   assert.equal(supportSlugs.includes('escalate_to_human'), false);
-  assert.equal(supportSlugs.includes('my_calendar'), false);
   assert.equal(supportSlugs.includes('notify_owner'), false);
 });

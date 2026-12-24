@@ -20,7 +20,7 @@ test('System-tool registry completeness: every tool defines scope, rbac_roles, c
     assert.ok(!slugs.has(tool.tool_slug), `Duplicate tool_slug: ${tool.tool_slug}`);
     slugs.add(tool.tool_slug);
 
-    assert.ok(['personal', 'support'].includes(tool.agent_mode), `${tool.tool_slug} must have valid agent_mode`);
+    assert.equal(tool.agent_mode, 'personal', `${tool.tool_slug} must be personal-scoped (support removed)`);
     assert.ok(Array.isArray(tool.rbac_roles) && tool.rbac_roles.length > 0, `${tool.tool_slug} must have non-empty rbac_roles`);
     assert.ok(
       typeof tool.requires_confirmation === 'boolean' || typeof tool.requires_confirmation === 'function',
@@ -273,7 +273,7 @@ test('send_whatsapp resolves contact, rejects ambiguous/missing contacts, binds 
   assert.equal(queueInsert.params[3], 'Meeting at 5 PM');
 });
 
-test('loadUserTools with null agentMode does not expose personal tools', async () => {
+test('loadUserTools with null agentMode exposes no tools at all (default-deny)', async () => {
   const mockDb = {
     execute: async (sql) => {
       if (sql.includes('COUNT(*) AS cnt')) return [[{ cnt: 1 }]];
@@ -306,7 +306,7 @@ test('loadUserTools with null agentMode does not expose personal tools', async (
 
   const toolsNullMode = await UniversalToolsRegistry.loadUserTools(1, mockDb, null);
   const slugs = toolsNullMode.map(t => t.tool_slug);
-  assert.deepEqual(slugs, ['public_faq']);
+  assert.deepEqual(slugs, []);
   assert.equal(slugs.includes('send_mail'), false);
   assert.equal(slugs.includes('memory'), false);
   assert.equal(slugs.includes('send_whatsapp'), false);
