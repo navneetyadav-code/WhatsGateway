@@ -7,7 +7,8 @@ import {
   detectJailbreakOrInjection
 } from './ai-agent.mjs';
 import { globalDebouncer, resolveDebounceOptions } from './chat-debouncer.mjs';
-import { loadInboundAiContext, unwrapEphemeralContent } from './inbound-context.mjs';
+import { loadInboundAiContext, lookupCallerRole, unwrapEphemeralContent } from './inbound-context.mjs';
+import { inboundConfigCache, inboundCallerRoleCache } from './inbound-config-cache.mjs';
 import { globalGreetingCache } from './chat-greeting-cache.mjs';
 import { generateSessionUuid, resolveActiveSession, isWakeupTrigger, isTopicResetTrigger } from './chat-session-manager.mjs';
 import { ChatMemoryEngine } from './chat-memory.mjs';
@@ -196,6 +197,10 @@ export function createInboundHandlers(deps) {
     triggerUserQueue,
     providerFallbackTracker,
   } = deps;
+  // Short-TTL caches (see inbound-config-cache.mjs for the freshness
+  // contract); injectable for tests, module singletons in production.
+  const configCache = deps.inboundConfigCache || inboundConfigCache;
+  const callerRoleCache = deps.inboundCallerRoleCache || inboundCallerRoleCache;
 
   async function queueBotReply(userId, remoteJid, senderPhone, body, convId, sessionUuid, senderName = 'AI Assistant', options = {}) {
     const textBody = String(body || '').trim();
@@ -395,20 +400,27 @@ export function createInboundHandlers(deps) {
                 const normOut = normalizeInboundMessage(userId, msg, session, recipientPhone);
                 const bodyOut = normOut.body || (normOut.messageType !== 'text' ? `[${normOut.messageType}]` : '');
 
-                await db.execute(
+                const [convUpsert] = await db.execute(
                   `INSERT INTO chat_conversations (user_id, phone, last_message, last_message_at)
                    VALUES (?, ?, ?, NOW())
                    ON DUPLICATE KEY UPDATE
+                     id = LAST_INSERT_ID(id),
                      last_message = VALUES(last_message),
                      last_message_at = NOW()`,
                   [userId, recipientPhone, bodyOut]
                 );
-                const [cRows] = await db.execute(
-                  'SELECT id FROM chat_conversations WHERE user_id = ? AND phone = ? LIMIT 1',
-                  [userId, recipientPhone]
-                );
-                if (cRows && cRows.length > 0) {
-                  const convId = cRows[0].id;
+                // LAST_INSERT_ID(id) makes insertId the existing row id on
+                // the duplicate-key path too; fall back to the SELECT only
+                // if a driver ever reports no insertId.
+                let convId = Number(convUpsert?.insertId) || null;
+                if (!convId) {
+                  const [cRows] = await db.execute(
+                    'SELECT id FROM chat_conversations WHERE user_id = ? AND phone = ? LIMIT 1',
+                    [userId, recipientPhone]
+                  );
+                  if (cRows && cRows.length > 0) convId = cRows[0].id;
+                }
+                if (convId) {
                   const [exists] = await db.execute(
                     'SELECT id FROM chat_messages WHERE conversation_id = ? AND wa_message_id = ? LIMIT 1',
                     [convId, msg.key.id]
@@ -437,10 +449,11 @@ export function createInboundHandlers(deps) {
           let conversationId = null;
           let currentSessionUuid = null;
           let wokeUp = false;
+          let sessionInfo = null;
 
           if (senderPhone) {
             try {
-              const sessionInfo = await resolveActiveSession(db, userId, senderPhone, senderName, messagePreview);
+              sessionInfo = await resolveActiveSession(db, userId, senderPhone, senderName, messagePreview);
               conversationId = sessionInfo.conversationId;
               currentSessionUuid = sessionInfo.sessionUuid;
               isBotPaused = sessionInfo.botPaused ? 1 : 0;
@@ -603,28 +616,69 @@ export function createInboundHandlers(deps) {
             continue;
           }
 
+          // Settings + provider keys + owner phone are re-read on every
+          // inbound message; serve the bundle from the short-TTL cache
+          // (freshness bound in inbound-config-cache.mjs) so a burst of
+          // fragments costs one load, not one per fragment. Only a fully
+          // successful load is cached: any query failure or missing
+          // settings row retries on the next message, as before.
           let aiSettings = null;
-          try {
-            const [aiSettingsRows] = await db.execute(
-              'SELECT * FROM ai_agent_settings WHERE user_id = ? LIMIT 1',
-              [userId]
-            );
-            if (aiSettingsRows && aiSettingsRows.length > 0) {
-              aiSettings = aiSettingsRows[0];
-            } else {
-              await db.execute(
-                `INSERT INTO ai_agent_settings (user_id, enabled, auto_reply_enabled, provider_priority, agent_mode, owner_name)
-                 SELECT id, 0, 0, 'gemini', 'personal', COALESCE(NULLIF(TRIM(name), ''), 'Boss') FROM users WHERE id = ?
-                 ON DUPLICATE KEY UPDATE enabled = enabled`,
+          let providerKeyRows = [];
+          let userPhone = null;
+          const cachedConfig = configCache.get(String(userId));
+          if (cachedConfig) {
+            aiSettings = cachedConfig.settings;
+            providerKeyRows = cachedConfig.providerKeyRows;
+            userPhone = cachedConfig.userPhone;
+          } else {
+            let configLoadOk = true;
+            try {
+              const [aiSettingsRows] = await db.execute(
+                'SELECT * FROM ai_agent_settings WHERE user_id = ? LIMIT 1',
                 [userId]
               );
-              const [newRows] = await db.execute('SELECT * FROM ai_agent_settings WHERE user_id = ? LIMIT 1', [userId]);
-              if (newRows && newRows.length > 0) {
-                aiSettings = newRows[0];
+              if (aiSettingsRows && aiSettingsRows.length > 0) {
+                aiSettings = aiSettingsRows[0];
+              } else {
+                await db.execute(
+                  `INSERT INTO ai_agent_settings (user_id, enabled, auto_reply_enabled, provider_priority, agent_mode, owner_name)
+                   SELECT id, 0, 0, 'gemini', 'personal', COALESCE(NULLIF(TRIM(name), ''), 'Boss') FROM users WHERE id = ?
+                   ON DUPLICATE KEY UPDATE enabled = enabled`,
+                  [userId]
+                );
+                const [newRows] = await db.execute('SELECT * FROM ai_agent_settings WHERE user_id = ? LIMIT 1', [userId]);
+                if (newRows && newRows.length > 0) {
+                  aiSettings = newRows[0];
+                }
+              }
+            } catch (settErr) {
+              configLoadOk = false;
+              logger.warn({ err: settErr.message, userId }, '[Worker] Error loading ai_agent_settings');
+            }
+
+            if (aiSettings) {
+              try {
+                const [pKeys] = await db.execute(
+                  'SELECT id, provider, label, api_key, model, endpoint, priority, status, fail_count, last_used_at FROM ai_provider_keys WHERE user_id = ? AND is_active = 1 ORDER BY priority ASC, id ASC',
+                  [userId]
+                );
+                if (Array.isArray(pKeys)) providerKeyRows = pKeys;
+              } catch (kErr) {
+                configLoadOk = false;
+                logger.warn({ err: kErr.message }, '[Worker] Failed to query ai_provider_keys fallback');
+              }
+
+              try {
+                const [uRows] = await db.execute('SELECT phone FROM users WHERE id = ?', [userId]);
+                if (uRows && uRows[0]?.phone) userPhone = uRows[0].phone;
+              } catch (_) {
+                configLoadOk = false;
+              }
+
+              if (configLoadOk) {
+                configCache.set(String(userId), { settings: aiSettings, providerKeyRows, userPhone });
               }
             }
-          } catch (settErr) {
-            logger.warn({ err: settErr.message, userId }, '[Worker] Error loading ai_agent_settings');
           }
 
           if (!aiSettings) {
@@ -645,17 +699,6 @@ export function createInboundHandlers(deps) {
           const isAiActive = isPersonalMode && Number(aiSettings.enabled ?? 0) === 1;
 
           const canUseGlobalAiFallback = process.env.ALLOW_GLOBAL_AI_FALLBACK === 'true' || Number(userId) === 1;
-          let providerKeyRows = [];
-          try {
-            const [pKeys] = await db.execute(
-              'SELECT id, provider, label, api_key, model, endpoint, priority, status, fail_count, last_used_at FROM ai_provider_keys WHERE user_id = ? AND is_active = 1 ORDER BY priority ASC, id ASC',
-              [userId]
-            );
-            if (Array.isArray(pKeys)) providerKeyRows = pKeys;
-          } catch (kErr) {
-            logger.warn({ err: kErr.message }, '[Worker] Failed to query ai_provider_keys fallback');
-          }
-
           aiSettings.provider_keys = buildOrderedProviderKeys({
             rows: providerKeyRows,
             aiSettings,
@@ -693,15 +736,12 @@ export function createInboundHandlers(deps) {
             ? toolsConfig.admin_phones.map(s => String(s).replace(/[^\d]/g, '')).filter(Boolean)
             : envAdminPhones;
 
-          try {
-            const [uRows] = await db.execute('SELECT phone FROM users WHERE id = ?', [userId]);
-            if (uRows && uRows[0]?.phone) {
-              const uPhone = String(uRows[0].phone).replace(/[^\d]/g, '');
-              if (uPhone && !adminPhones.includes(uPhone)) {
-                adminPhones.push(uPhone);
-              }
+          if (userPhone) {
+            const uPhone = String(userPhone).replace(/[^\d]/g, '');
+            if (uPhone && !adminPhones.includes(uPhone)) {
+              adminPhones.push(uPhone);
             }
-          } catch (_) {}
+          }
 
           const cleanPhone = (senderPhone || '').replace(/[^\d]/g, '');
           const isAdminCaller = adminPhones.length > 0 && adminPhones.some(p => {
@@ -814,12 +854,29 @@ export function createInboundHandlers(deps) {
             if (rawInboundText) {
               try {
                 if (aiSettings && (aiSettings.gemini_api_key || aiSettings.groq_api_key || aiSettings.custom_api_key || aiSettings.openrouter_api_key)) {
-                  const [convCheck] = await db.execute(
-                    'SELECT id, session_uuid, consecutive_bot_replies, status, bot_paused FROM chat_conversations WHERE user_id = ? AND phone = ? LIMIT 1',
-                    [userId, senderPhone]
-                  );
-                  if (convCheck && convCheck.length > 0) {
-                    const conv = convCheck[0];
+                  // Reuse the conversation resolveActiveSession already
+                  // loaded and updated for this message instead of
+                  // re-SELECTing it; the debounced callback still does
+                  // its own fresh bot_paused check before replying.
+                  // Only when session resolution did not run/succeed do
+                  // we fall back to the original lookup.
+                  let conv = null;
+                  if (sessionInfo && conversationId) {
+                    conv = {
+                      id: conversationId,
+                      session_uuid: currentSessionUuid,
+                      consecutive_bot_replies: sessionInfo.consecutiveBotReplies ?? 0,
+                      status: convStatus,
+                      bot_paused: isBotPaused
+                    };
+                  } else {
+                    const [convCheck] = await db.execute(
+                      'SELECT id, session_uuid, consecutive_bot_replies, status, bot_paused FROM chat_conversations WHERE user_id = ? AND phone = ? LIMIT 1',
+                      [userId, senderPhone]
+                    );
+                    if (convCheck && convCheck.length > 0) conv = convCheck[0];
+                  }
+                  if (conv) {
                     if (conv.status === 'open' && conv.bot_paused !== 1 && Number(conv.consecutive_bot_replies || 0) < 8) {
                       globalDebouncer.enqueue(userId, msg.key.remoteJid, {
                         participant: msg.key.participant || '',
@@ -888,17 +945,18 @@ export function createInboundHandlers(deps) {
                               if (isAdminCaller) {
                                 callerRole = 'admin';
                               } else {
-                                const last10 = cleanPhone.length >= 10 ? cleanPhone.slice(-10) : null;
-                                const suffixClause = last10 !== null
-                                  ? ' OR (CHAR_LENGTH(normalized_phone) >= 10 AND RIGHT(normalized_phone, 10) = ?)'
-                                  : '';
-                                const suffixParams = last10 !== null ? [last10] : [];
-                                const [custRows] = await db.execute(
-                                  `SELECT id FROM contacts WHERE user_id = ? AND (phone = ? OR normalized_phone = ?${suffixClause}) LIMIT 1`,
-                                  [userId, senderPhone, senderPhone, ...suffixParams]
-                                );
-                                if (custRows && custRows.length > 0) {
-                                  callerRole = 'customer';
+                                // Contact existence only decides the
+                                // customer/guest role; cache it per
+                                // user+sender for the same short TTL as
+                                // the config bundle. Opt-out state is
+                                // never read from this cache.
+                                const roleCacheKey = cleanPhone ? `${userId}:${cleanPhone}` : null;
+                                const cachedRole = roleCacheKey ? callerRoleCache.get(roleCacheKey) : undefined;
+                                if (cachedRole) {
+                                  callerRole = cachedRole;
+                                } else {
+                                  callerRole = await lookupCallerRole(db, userId, senderPhone);
+                                  if (roleCacheKey) callerRoleCache.set(roleCacheKey, callerRole);
                                 }
                               }
                               return callerRole;
@@ -922,7 +980,8 @@ export function createInboundHandlers(deps) {
                               loadUserTools: UniversalToolsRegistry.loadUserTools,
                               loadUserFacts: ChatFactMemory.loadUserFacts,
                               getRelevantTrainingExamples,
-                              resolveCallerRole: () => callerRolePromise
+                              resolveCallerRole: () => callerRolePromise,
+                              toolsConfigRaw: aiSettings.tools_config
                             });
 
                             const earlyToolsContext = {

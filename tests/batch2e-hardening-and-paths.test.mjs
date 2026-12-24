@@ -55,7 +55,7 @@ test('Fix #27: generate_media_signature refuses placeholder WORKER_TOKEN and ver
 
 test('Fix #28 & #29: customer role uses exact match and media ownership escapes LIKE wildcards', () => {
   const serverSrc = [
-    'worker/server.mjs', 'worker/inbound-handler.mjs'
+    'worker/server.mjs', 'worker/inbound-handler.mjs', 'worker/inbound-context.mjs'
   ].map((f) => readFileSync(resolve(ROOT, f), 'utf8')).join('\n');
   const mediaSrc = readFileSync(resolve(ROOT, 'public/media.php'), 'utf8');
 

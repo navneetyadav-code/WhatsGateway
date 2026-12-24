@@ -33,7 +33,8 @@ export async function loadInboundAiContext({
   loadUserTools,
   loadUserFacts,
   getRelevantTrainingExamples,
-  resolveCallerRole = null
+  resolveCallerRole = null,
+  toolsConfigRaw = undefined
 }) {
   // Customer Support is removed: tool scoping is always personal. The
   // inbound handler only reaches this loader for an active personal agent;
@@ -83,7 +84,9 @@ export async function loadInboundAiContext({
     callerRole
   ] = await Promise.all([
     pendingActionPromise,
-    loadUserTools(userId, db, activeAgentMode),
+    // Pass the already-loaded tools_config through so loadUserTools does
+    // not re-SELECT ai_agent_settings for the same row this turn.
+    loadUserTools(userId, db, activeAgentMode, toolsConfigRaw),
     loadUserFacts(db, userId, senderPhone, consolidatedText, { contactOnly: !isAdminCaller }),
     isAdminCaller
       ? getRelevantTrainingExamples(db, userId, consolidatedText, 2)

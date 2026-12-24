@@ -51,7 +51,7 @@ export function isTopicResetTrigger(text) {
  * @param {string} senderPhone
  * @param {string} [senderName]
  * @param {string} [messagePreview]
- * @returns {Promise<{ conversationId: number, sessionUuid: string, isNewSession: boolean, status: string, botPaused: boolean, wokeUp: boolean }>}
+ * @returns {Promise<{ conversationId: number, sessionUuid: string, isNewSession: boolean, status: string, botPaused: boolean, consecutiveBotReplies: number, wokeUp: boolean }>} 
  */
 export async function resolveActiveSession(db, userId, senderPhone, senderName = null, messagePreview = '') {
   const [rows] = await db.execute(
@@ -81,6 +81,7 @@ export async function resolveActiveSession(db, userId, senderPhone, senderName =
       isNewSession: true,
       status: 'open',
       botPaused: false,
+      consecutiveBotReplies: 0,
       wokeUp: isWakeupTrigger(messagePreview)
     };
   }
@@ -118,6 +119,7 @@ export async function resolveActiveSession(db, userId, senderPhone, senderName =
       isNewSession: true,
       status: 'open',
       botPaused: Boolean(conv.bot_paused) && !isWakeup, // preserve human pause; only /start clears
+      consecutiveBotReplies: 0, // UPDATE above resets the counter
       wokeUp: isWakeup
     };
   }
@@ -148,6 +150,7 @@ export async function resolveActiveSession(db, userId, senderPhone, senderName =
     isNewSession: false,
     status: conv.status,
     botPaused: isWakeup ? false : Boolean(Number(conv.bot_paused)),
+    consecutiveBotReplies: 0, // UPDATE above resets the counter on every inbound message
     wokeUp: isWakeup
   };
 }

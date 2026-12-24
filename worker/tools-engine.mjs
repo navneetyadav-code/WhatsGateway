@@ -726,7 +726,7 @@ export class UniversalToolsRegistry {
    * Any non-personal context (legacy 'support', unknown, or omitted) loads
    * nothing: default-deny, and legacy support-scoped rows are unreachable.
    */
-  static async loadUserTools(userId, db, agentMode = null) {
+  static async loadUserTools(userId, db, agentMode = null, toolsConfigRaw = undefined) {
     if (!userId || !db) return [];
 
     const mode = normalizeToolAgentMode(agentMode);
@@ -741,7 +741,7 @@ export class UniversalToolsRegistry {
       const params = [userId, mode];
       const [[rows], systemTools] = await Promise.all([
         db.execute(sql, params),
-        loadAvailableSystemTools({ userId, db, agentMode: mode })
+        loadAvailableSystemTools({ userId, db, agentMode: mode, toolsConfigRaw })
       ]);
 
       const loaded = rows.flatMap(r => { try {
