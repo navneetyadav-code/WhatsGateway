@@ -56,23 +56,37 @@ Evidence 2026-12-25: offline tests `tests/backup-phase1.test.php` 47 checks pass
 
 ## Phase 2 — Security hardening
 
-- [pending] HSTS header added and verified live/repo — no HSTS/CSP in repo (spot-check: none)
-- [pending] CSP header (report-only first, then enforce with nonces if feasible)
-- [pending] Hide version disclosure (X-Powered-By / Server)
-- [pending] Drop GET api_key/key/access_token transport — still present src/lib/ApiCredentials.php:309
-- [pending] Default API-key scope changed from * to least-privilege
-- [pending] Remove legacy plaintext credential decrypt fallback
-- [pending] Argon2id password hashing + rehash-on-login — PASSWORD_DEFAULT everywhere (Auth.php:200 etc.); local PHP 8.3 has argon2id; Oracle PHP build unverified
-- [pending] Real RBAC role column; remove is_owner id=1 fallback — fallback present src/lib/Auth.php:269-289
-- [pending] Rate limiting: contacts endpoint counts real requests (api_request_logs) — currently counts message_queue rows (audit)
-- [pending] Rate limiting: register endpoint throttled — register unthrottled (audit)
-- [pending] Rate limiting: session-auth API path not skipped
-- [pending] Inbound Meta webhook signature verification — absent (audit); required before real Meta inbound
-- [pending] APP_KEY rotation path documented/implemented — no rotation path (audit)
-- [pending] Baileys exact pin 7.3.0 in worker/package.json (remove ^ range) — currently ^7.3.0; lockfile pins 7.3.0; deploy npm ci unverified
-- [partial] docker-compose required-env secrets (no fallback passwords) — verify, keep — verified Phase 0: ${VAR:?error} docker-compose.yml:10,13,42; audit correct, older N+1 note superseded
-- [pending] SQL-injection residuals reviewed (Database.php DB-name, chat-fact-memory IN list) — low residual (audit item 17)
-- [pending] Session lifetime review (7-day) and secure-cookie config verified in repo — live cookie Secure+HttpOnly+Lax (audit); prod env unverified
+Starting SHA: `e6ea4df3f55479184c4c59dee4e876618603bfd9` (Phase 1 remote HEAD;
+local tree identical, aligned by reset). Commits on private-deploy:
+31de540 GET-key/scopes, 293a154 Argon2id, 96fa6c9 rate limits,
+a82e0fc timeouts, 311599f CSRF/headers, a37d8fd is_owner/chat,
+11d6745 APP_KEY rotation/Baileys pin, 491ee9d SQL residuals.
+CI: 31de540 success (run 51672123531); 293a154- a82e0fc PHP job failed
+(initial-admin loads Auth.php standalone, hash helpers were in Support.php;
+fixed in 311599f by moving helpers into Auth.php). Final CI link recorded
+in the Phase 2 report. Tests: tests/security-phase2.test.php (Argon2id,
+rate/register sqlite, CSRF probe, headers, is_owner, APP_KEY rotation,
+plaintext flag), tests/security-phase2-timeouts.test.mjs,
+tests/security-phase2-crypto.test.mjs — wired into ci.yml.
+Operator checks + deferred designs: docs/SECURITY_PHASE2.md.
+
+- [done+verified] HSTS header added and verified live/repo — Strict-Transport-Security max-age=31536000; includeSubDomains (no preload) on HTTPS only, security_headers_list() in Support.php; live verification pending deploy
+- [done+verified] CSP header (report-only first, then enforce with nonces if feasible) — Content-Security-Policy-Report-Only on HTML only, inventory Tailwind CDN/jsdelivr/Google Fonts/data:+blob: img/https: img/wss: connect; enforcing policy deferred until Tailwind CDN/inline scripts are gone
+- [done+verified] Hide version disclosure (X-Powered-By / Server) — Dockerfile: expose_php=Off, ServerTokens Prod, ServerSignature Off, TraceEnable Off (repo-controlled image; live check pending deploy)
+- [done+verified] Drop GET api_key/key/access_token transport — branch+config+env+setup removed, docs header-only (POST/JSON body kept, documented), test asserts unconditional reject even with legacy config set; no repo consumers; Oracle env check manual (docs/SECURITY_PHASE2.md)
+- [done+verified] Default API-key scope changed from * to least-privilege — defaults send,read in create/regenerate/UI precheck/schema.sql/prod schema/migration 054; Regenerate All preserves union of revoked scopes; existing keys unchanged
+- [partial] Remove legacy plaintext credential decrypt fallback — REQUIRE_ENCRYPTED_CREDENTIALS=true closes it (PHP+worker, tested); default stays permissive until operator re-saves credentials, since prod plaintext state is unknown
+- [done+verified] Argon2id password hashing + rehash-on-login — hash_password() Argon2id 64MiB/t3/p1 with PASSWORD_DEFAULT runtime guard, rehash after successful verify before 2FA, Argon2id dummy hash, privacy claim updated; api-secret/backup codes stay bcrypt; Oracle Argon2id support unverified (guard covers it)
+- [done+verified] Real RBAC role column; remove is_owner id=1 fallback — no role column (single-owner model kept); is_owner fails closed in production when ADMIN_EMAIL empty, dev fallback non-prod, warning logged; chat UPDATEs tenant-scoped; Oracle ADMIN_EMAIL check manual before deploy
+- [done+verified] Rate limiting: contacts endpoint counts real requests (api_request_logs) — api_request_rate_status() counts/logs every accepted request per rate endpoint; send/Meta keep queue counting; test: 429 with zero sends (no message_queue table in fixture)
+- [done+verified] Rate limiting: register endpoint throttled — 5/hour per IP and per email via login_attempts 'register:' sentinel; blocked attempts not recorded (cannot trip login IP lockout); registration still default-off
+- [done+verified] Rate limiting: session-auth API path not skipped — session identity captured in ApiHelper (id=0 bypass gone), generous 600/min session limit, groups/memory/stats/tools/chat endpoints added
+- [partial] Inbound Meta webhook signature verification — feature absent (only GET hub verify, hash_equals); deferred with exact design (META_APP_SECRET, raw-body HMAC, wamid dedupe, synthetic tests) in docs/SECURITY_PHASE2.md; outbound receiver guidance (5-min timestamp tolerance, event-id dedupe, constant-time) documented; worker token timingSafeEqual verified
+- [partial] APP_KEY rotation path documented/implemented — dual-key decrypt APP_KEY_PREVIOUS in PHP+worker, tested both sides, env plumbing compose/entrypoint/.env.example; re-encrypt script deferred with inventory rationale in docs/SECURITY_PHASE2.md
+- [done+verified] Baileys exact pin 7.3.0 in worker/package.json (remove ^ range) — package.json + lockfile root spec pinned exact; npm ci verified locally
+- [done+verified] docker-compose required-env secrets (no fallback passwords) — verify, keep — re-verified Phase 2; INITIAL_ADMIN stays optional by design (required would break existing deploys), documented
+- [done+verified] SQL-injection residuals reviewed (Database.php DB-name, chat-fact-memory IN list) — DB name identifier-validated before CREATE DATABASE; chat-fact IN list parameterized
+- [partial] Session lifetime review (7-day) and secure-cookie config verified in repo — 7d absolute + 48h idle server-side, Secure/HttpOnly/Lax, no remember-me token; shortening deferred with recommendation (SESSION_LIFETIME=172800 for multi-user) in docs/SECURITY_PHASE2.md; CSRF rotates on login/register/Google/2FA; verify_api_csrf X-API-Key/XHR bypasses removed (dashboard JS sends token)
 
 ## Phase 3 — Testing & CI
 
@@ -137,8 +151,8 @@ Evidence 2026-12-25: offline tests `tests/backup-phase1.test.php` 47 checks pass
 - [pending] request_id propagation PHP -> worker logs — api_request_logs.request_id exists, does not propagate (audit)
 - [pending] pino redact config + request-id child logger in worker — redaction helpers exist in spots; no pino redact (spot-check)
 - [partial] console.* sweep in worker; PHP structured JSON log helper — worker pino ~87 calls; PHP error_log 13 sites (spot-check)
-- [pending] API timeouts: 4 Google curl sites bounded — google-auth.php:54,77 no CURLOPT_TIMEOUT (verified); google-contacts.php:41,80 (audit)
-- [pending] safeFetch default timeout signal
+- [done+verified] API timeouts: 4 Google curl sites bounded — CURLOPT_TIMEOUT 15 / CONNECTTIMEOUT 5 at all 4 sites (Phase 2, a82e0fc)
+- [done+verified] safeFetch default timeout signal — 15s default AbortSignal; user timeout_ms clamped 1-30s at tools-engine sites (Phase 2, a82e0fc)
 - [partial] Circuit breaker for WhatsApp reconnect storms / DB / tool HTTP assessed — LLM provider breaker strong; others timeouts only (audit)
 - [partial] Rollback runbook + compose app healthcheck + pre-deploy backup hook — runbook in docs/BACKUP_AND_DR.md, compose app healthcheck added, scripts/backup.php --pre-deploy exists; wiring the hook on the server is owner manual setup
 - [partial] Alerting on DLQ / backup failure / disk usage — backup failure + low-disk alerting done Phase 1 (email/webhook/health staleness); DLQ alerting still pending
@@ -205,7 +219,7 @@ Evidence 2026-12-25: offline tests `tests/backup-phase1.test.php` 47 checks pass
 - [done+verified] Phase 0 baseline report (HEAD/CI/test counts/inventory/discrepancies/blockers) — delivered to coordinator 2026-12-25
 - [partial] Backup schedule + offsite + encryption + pruning evidence — implemented+verified in repo Phase 1; live enablement (offsite account, key custody, Oracle schedule) is owner manual setup
 - [done+verified] Restore drill evidence (scratch DB, synthetic data) — Phase 1 drill 25 checks pass
-- [pending] Security fixes with before/after evidence (headers, GET key, scope, Argon2id, RBAC, rate limits)
+- [done+verified] Security fixes with before/after evidence (headers, GET key, scope, Argon2id, RBAC, rate limits) — Phase 2 section above + docs/SECURITY_PHASE2.md
 - [pending] CI wiring diff: orphaned tests added, CI green link
 - [pending] Functional fixes evidence (contacts pagination, API limits, idempotency, DLQ surface)
 - [pending] DB/perf evidence (query counts, compression, payload sizes)

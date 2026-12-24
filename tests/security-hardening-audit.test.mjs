@@ -156,11 +156,17 @@ test('IP Spoofing 2.2: PHP runtime validates public 172.x.x.x IPs cannot spoof X
 // PART 3: CSRF Protection on Standalone Credentials & Chat APIs
 // ============================================================================
 
-test('CSRF 3.1: Support.php defines verify_api_csrf() with dual token and header verification', () => {
+test('CSRF 3.1: verify_api_csrf() requires the token; no X-API-Key or XHR bypass', () => {
   assert.match(supportSource, /function verify_api_csrf\(\): void/, 'verify_api_csrf must be defined');
-  assert.match(supportSource, /HTTP_X_CSRF_TOKEN/, 'Must check HTTP_X_CSRF_TOKEN');
-  assert.match(supportSource, /HTTP_X_REQUESTED_WITH/, 'Must check HTTP_X_REQUESTED_WITH');
-  assert.match(supportSource, /HTTP_X_API_KEY/, 'API key authenticated clients exempt from CSRF');
+  const supportText = String(supportSource);
+  const start = supportText.indexOf('function verify_api_csrf');
+  const body = supportText.slice(start, supportText.indexOf('\nfunction ', start + 1));
+  assert.match(body, /HTTP_X_CSRF_TOKEN/, 'Must check HTTP_X_CSRF_TOKEN');
+  // Session-authenticated requests must present the token even if a bogus
+  // X-API-Key header or X-Requested-With is also sent. Genuine API-key
+  // requests never reach verify_api_csrf (ApiHelper session branch only).
+  assert.doesNotMatch(body, /HTTP_X_API_KEY/, 'X-API-Key presence must not bypass CSRF');
+  assert.doesNotMatch(body, /HTTP_X_REQUESTED_WITH/, 'XHR header must not bypass CSRF');
 });
 
 test('CSRF 3.2: public/api/chat/_auth.php enforces verify_api_csrf() for state-changing HTTP methods', () => {

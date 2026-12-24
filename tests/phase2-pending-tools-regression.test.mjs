@@ -149,8 +149,8 @@ test('Flaw 17, 18, 19, 20: no "Done" lie, GMAIL_TOOL_SLUGS complete, timeout enf
     category: 'custom',
     rbac_roles: ['admin'],
     requires_confirmation: false,
-    timeout_ms: 40,
-    execute: () => new Promise((resolve) => setTimeout(() => resolve({ ok: true }), 500)),
+    timeout_ms: 1000,
+    execute: () => new Promise((resolve) => setTimeout(() => resolve({ ok: true }), 2000)),
   };
   const timeoutRes = await UniversalToolsRegistry.executeTool(
     'slow_tool',
@@ -158,7 +158,7 @@ test('Flaw 17, 18, 19, 20: no "Done" lie, GMAIL_TOOL_SLUGS complete, timeout enf
     [slowTool],
     { userId: 1, db: null, callerRole: 'admin', agentMode: 'personal', conversationId: 1 }
   );
-  assert.match(timeoutRes.error, /timed out after 40ms/i);
+  assert.match(timeoutRes.error, /timed out after 1000ms/i);
 
   // Flaw 20: default-deny on missing agentMode or missing tool.agent_mode
   assert.equal(isToolAllowedForMode({ tool_slug: 'x', agent_mode: 'personal' }, null), false);

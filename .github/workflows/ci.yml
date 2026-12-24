@@ -56,6 +56,7 @@ jobs:
           php tests/db-sessions-and-batch8b-behavioral.test.php
           php tests/batch8a-secret-encryption-behavioral.test.php
           php tests/connectors-phase1.test.php
+          php tests/security-phase2.test.php
 
   node-ci:
     name: Node.js Worker Lint, Audit & Tests
@@ -104,6 +105,8 @@ jobs:
             tests/batch2d-jid-and-regression.test.mjs \
             tests/batch2e-hardening-and-paths.test.mjs \
             tests/security-hardening-audit.test.mjs \
+            tests/security-phase2-timeouts.test.mjs \
+            tests/security-phase2-crypto.test.mjs \
             tests/worker-ssrf.test.mjs \
             tests/test_debouncer.mjs \
             tests/docker-volume-persistence-audit.test.mjs \
