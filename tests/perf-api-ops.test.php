@@ -95,15 +95,15 @@ run_test("PERF-02: worker/server.mjs imports fs/promises readFile and readdir", 
     );
 });
 
-run_test("PERF-02: resolveJidToPhone in worker/server.mjs uses asynchronous disk I/O", function() {
-    $workerPath = __DIR__ . '/../worker/server.mjs';
+run_test("PERF-02: resolveJidToPhone in worker/baileys-helpers.mjs uses asynchronous disk I/O", function() {
+    $workerPath = __DIR__ . '/../worker/baileys-helpers.mjs';
     $content = file_get_contents($workerPath);
 
     // Extract resolveJidToPhone function body
     $startPos = strpos($content, 'async function resolveJidToPhone');
-    assert_true($startPos !== false, "resolveJidToPhone function must exist in worker/server.mjs");
-    $endPos = strpos($content, 'function isPrivateIp', $startPos);
-    assert_true($endPos !== false, "isPrivateIp marker found");
+    assert_true($startPos !== false, "resolveJidToPhone function must exist in worker/baileys-helpers.mjs");
+    $endPos = strpos($content, 'return {', $startPos);
+    assert_true($endPos !== false, "module return marker found");
     $fnBody = substr($content, $startPos, $endPos - $startPos);
 
     assert_true(

@@ -33,30 +33,11 @@ jobs:
         run: |
           find src config public scripts tests -type f -name "*.php" -print0 | xargs -0 -n 1 php -l
 
-      - name: Run PHP offline unit & security tests
-        run: |
-          php tests/secret-hygiene.test.php
-          php tests/ssrf-test-console.test.php
-          php tests/csv-import-security.test.php
-          php tests/api-auth-security.test.php
-          php tests/test-tool-ssrf.test.php
-          php tests/ssrf-rebind-redirect.test.php
-          php tests/upload-security.test.php
-          php tests/media-protection.test.php
-          php tests/client-ip-spoofing.test.php
-          php tests/test_curl_importer.php
-          php tests/test_ai_generate_tool.php
-          php tests/initial-admin.test.php
-          php tests/setup-protection.test.php
-          php tests/worker-health.test.php
-          php tests/api-key-scopes-and-reauth.test.php
-          php tests/tenant-isolation-and-secrets.test.php
-          php tests/batch7-reauth-behavioral.test.php
-          php tests/tool-mode-isolation-behavioral.test.php
-          php tests/db-sessions-and-batch8b-behavioral.test.php
-          php tests/batch8a-secret-encryption-behavioral.test.php
-          php tests/connectors-phase1.test.php
-          php tests/security-phase2.test.php
+      # Tier discovery (tests/tiers.json): every tests/*.test.php except
+      # the db/gated exceptions. New offline tests join CI automatically;
+      # tests/test-tiers-hygiene.test.mjs enforces classification.
+      - name: Run PHP offline unit & security tests (discovered)
+        run: php scripts/run-php-tests.php
 
   node-ci:
     name: Node.js Worker Lint, Audit & Tests
@@ -94,58 +75,73 @@ jobs:
         run: |
           find worker public/assets -maxdepth 3 \( -name "*.mjs" -o -name "*.js" \) ! -path "*/node_modules/*" ! -name "chart.min.js" -print0 | xargs -0 -n 1 node --check
 
-      - name: Run Node.js unit, security & UI tests
+      # Tier discovery (tests/tiers.json): every tests/*.test.mjs is
+      # offline-safe. node --test isolates each file in its own process,
+      # so process.env mutation and php subprocess spawns stay contained.
+      # Manual/destructive tests live in tests/manual/ and never match.
+      - name: Run Node.js unit, security & UI tests (discovered)
+        run: node --test tests/*.test.mjs
+
+  db-integration:
+    name: MySQL Integration Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root-password
+          MYSQL_DATABASE: whatsgateway_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pci-root-password"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=20
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: '3306'
+      DB_NAME: whatsgateway_test
+      DB_USER: root
+      DB_PASSWORD: ci-root-password
+      APP_KEY: ci-dummy-app-key-32-characters-minimum
+      WORKER_TOKEN: ci-dummy-worker-token-32-characters-min
+      APP_ENV: testing
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up PHP 8.4
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo, pdo_mysql, pdo_sqlite, curl, mbstring, json, zip
+
+      - name: Run migrations against disposable MySQL
+        run: php scripts/migrate.php
+
+      - name: Verify schema.sql matches migrated table set
+        run: php scripts/check-schema-sync.php
+
+      - name: Seed synthetic user
         run: |
-          node --test \
-            tests/batch1-worker-security.test.mjs \
-            tests/batch2-worker-security.test.mjs \
-            tests/batch2a-auth-rbac-csrf.test.mjs \
-            tests/batch2b-ssrf-tls-headers.test.mjs \
-            tests/batch2c-crypto-headers-xss.test.mjs \
-            tests/batch2d-jid-and-regression.test.mjs \
-            tests/batch2e-hardening-and-paths.test.mjs \
-            tests/security-hardening-audit.test.mjs \
-            tests/security-phase2-timeouts.test.mjs \
-            tests/security-phase2-crypto.test.mjs \
-            tests/worker-ssrf.test.mjs \
-            tests/test_debouncer.mjs \
-            tests/docker-volume-persistence-audit.test.mjs \
-            tests/env-example-audit.test.mjs \
-            tests/security-maintenance-isolation.test.mjs \
-            tests/shared-hosting-antibot-bypass-audit.test.mjs \
-            tests/worker-token-timing.test.mjs \
-            tests/tools-dashboard-ui-audit.test.mjs \
-            tests/wa-studio-editor.test.mjs \
-            tests/database-init.test.mjs \
-            tests/messaging-integrity.test.mjs \
-            tests/prompt-injection-bounds.test.mjs \
-            tests/batch7-node-ssrf-behavioral.test.mjs \
-            tests/tool-acl-and-intent-hardening.test.mjs \
-            tests/tool-mode-isolation-worker.test.mjs \
-            tests/batch8a-node-secret-decryption.test.mjs \
-            tests/system-tools-registry.test.mjs \
-            tests/latency-optimizations.test.mjs \
-            tests/intent-router-scoring.test.mjs \
-            tests/confirm-pending-release.test.mjs \
-            tests/whatsapp-formatter.test.mjs \
-            tests/auth-state-resilience.test.mjs \
-            tests/message-status-tracking.test.mjs \
-            tests/rag-retrieval-pagination.test.mjs \
-            tests/opt-out-commands.test.mjs \
-            tests/live-test-bugs.test.mjs \
-            tests/provider-failure-fallback.test.mjs \
-            tests/provider-key-rotation.test.mjs \
-            tests/reminders-phase1.test.mjs \
-            tests/superior-priority-confirm.test.mjs \
-            tests/reminder-live-failures.test.mjs \
-            tests/reminder-origin-recipient.test.mjs \
-            tests/reminders-phase2.test.mjs \
-            tests/reminders-phase3.test.mjs \
-            tests/reminders-phase4.test.mjs \
-            tests/server-utils.test.mjs \
-            tests/human-test-morning.test.mjs \
-            tests/connectors-phase1.test.mjs \
-            tests/connectors-phase2-rules.test.mjs
+          php -r '
+            require "src/bootstrap.php";
+            $pdo = Database::pdo();
+            $stmt = $pdo->prepare(
+              "INSERT INTO users (id, name, email, phone, password_hash)
+               VALUES (1, ?, ?, ?, ?)
+               ON DUPLICATE KEY UPDATE name = VALUES(name)"
+            );
+            $stmt->execute(["CI Seed", "ci-seed@example.invalid", "15550001111", password_hash("ci-seed-password", PASSWORD_BCRYPT)]);
+            echo "seeded user 1\n";
+          '
+
+      # Serial by design: db-tier suites share one database.
+      - name: Run MySQL integration tests (db tier, serial)
+        run: php scripts/run-php-tests.php --db
+
 
   docker-ci:
     name: Docker & Compose Build Check

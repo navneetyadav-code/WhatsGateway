@@ -764,3 +764,20 @@ CREATE TABLE IF NOT EXISTS `meta_templates` (
   UNIQUE KEY `uq_meta_templates_user_name_lang` (`user_id`, `name`(191), `language`),
   KEY `idx_meta_templates_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `bot_activity_logs` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `user_id` bigint(20) unsigned DEFAULT NULL,
+  `conversation_id` bigint(20) unsigned DEFAULT NULL,
+  `event_type` varchar(64) NOT NULL,
+  `actor` varchar(32) NOT NULL DEFAULT 'bot',
+  `summary` varchar(500) DEFAULT NULL,
+  `detail` text DEFAULT NULL,
+  `duration_ms` int(11) DEFAULT NULL,
+  `status` varchar(32) NOT NULL DEFAULT 'ok',
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_bot_activity_user_time` (`user_id`, `created_at`),
+  KEY `idx_bot_activity_type_time` (`event_type`, `created_at`),
+  KEY `idx_bot_activity_conv` (`conversation_id`, `created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

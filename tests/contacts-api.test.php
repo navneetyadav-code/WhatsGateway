@@ -42,8 +42,8 @@ $pdo = Database::pdo();
 // 1. Setup a dedicated test user and clean test contacts
 $testEmail = 'contacts_api_test_' . time() . '_' . bin2hex(random_bytes(4)) . '@example.com';
 $pwdHash = password_hash('Secret123!', PASSWORD_BCRYPT);
-$userStmt = $pdo->prepare('INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)');
-$userStmt->execute(['API Test User', $testEmail, $pwdHash]);
+$userStmt = $pdo->prepare('INSERT INTO users (name, email, phone, password_hash) VALUES (?, ?, ?, ?)');
+$userStmt->execute(['API Test User', $testEmail, '15550001111', $pwdHash]);
 $testUserId = (int) $pdo->lastInsertId();
 
 // Generate API key using project helper
@@ -216,7 +216,7 @@ test_assert($resDedicatedDel['code'] === 200, 'Dedicated POST /api/contacts-dele
 
 // Test 4.6: Tenant isolation: another user cannot delete this user\'s contact
 $otherEmail = 'contacts_other_' . time() . '_' . bin2hex(random_bytes(4)) . '@example.com';
-$userStmt->execute(['Other User', $otherEmail, $pwdHash]);
+$userStmt->execute(['Other User', $otherEmail, '15550001112', $pwdHash]);
 $otherUserId = (int) $pdo->lastInsertId();
 $otherCreds = create_api_key($otherUserId, 'Other Key', ['contacts', 'send', 'read']);
 $otherApiKey = $otherCreds['api_key'];

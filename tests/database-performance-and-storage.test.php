@@ -132,7 +132,7 @@ run_test('DB-03: public/media.php queries media_assets first before falling back
     $mediaSource = file_get_contents(__DIR__ . '/../public/media.php');
     
     // Check that media_assets is queried first
-    $assetPos = strpos($mediaSource, 'FROM media_assets WHERE user_id = ? AND (storage_key = ? OR file_path LIKE ?)');
+    $assetPos = strpos($mediaSource, "FROM media_assets WHERE user_id = ? AND (storage_key = ? OR file_path LIKE ? ESCAPE '!')");
     $queuePos = strpos($mediaSource, 'FROM message_queue');
 
     assert_true($assetPos !== false, 'public/media.php must contain direct media_assets check');
