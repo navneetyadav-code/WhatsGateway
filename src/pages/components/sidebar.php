@@ -131,7 +131,7 @@ if ($isPersonalMode) {
                     'label' => 'AI & Email',
                     'page' => 'ai-credentials',
                     'pages' => ['ai-credentials', 'ai-keys'],
-                    'icon' => 'plug',
+                    'icon' => 'mail',
                 ],
                 [
                     'label' => 'Connectors',
@@ -265,6 +265,36 @@ $iconPaths = [
 
     'chevron' =>
         '<path d="m9 18 6-6-6-6"/>',
+
+
+    'bot' =>
+        '<rect x="4" y="8" width="16" height="12" rx="2"/>
+         <path d="M12 8V5"/>
+         <circle cx="12" cy="4" r="1"/>
+         <circle cx="9" cy="14" r="0.5" fill="currentColor"/>
+         <circle cx="15" cy="14" r="0.5" fill="currentColor"/>
+         <path d="M9.5 17.5h5"/>',
+
+    'mail' =>
+        '<rect x="2" y="4" width="20" height="16" rx="2"/>
+         <path d="m22 7-10 6L2 7"/>',
+
+    'plug' =>
+        '<path d="M9 2v6M15 2v6"/>
+         <path d="M6 8h12v3a6 6 0 0 1-12 0z"/>
+         <path d="M12 17v5"/>',
+
+    'tools' =>
+        '<path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3 3.7-3.7z"/>',
+
+    'memory' =>
+        '<path d="M2 4h6a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z"/>
+         <path d="M22 4h-6a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h7z"/>',
+
+    'queue' =>
+        '<path d="m12 2 9 5-9 5-9-5 9-5z"/>
+         <path d="m3 12 9 5 9-5"/>
+         <path d="m3 17 9 5 9-5"/>',
 
     'logout' =>
         '<path d="M10 17l5-5-5-5"/>
