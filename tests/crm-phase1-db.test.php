@@ -96,7 +96,11 @@ try {
         ->execute([$userA, 'Alice Dup', '+15551110001', '15551110001']);
     $withContacts = $repo->conversations($userA, 'Carol', 1);
     crmdb_assert($withContacts['total'] === 1 && !empty($withContacts['rows'][0]['is_contact_only']), 'contact without conversation listed for start chat');
-    crmdb_assert($repo->conversations($userA, 'Alice Dup', 1)['total'] === 0, 'country-code duplicate contact deduped against conversation');
+    $dupSearch = $repo->conversations($userA, 'Alice Dup', 1);
+    crmdb_assert($dupSearch['total'] === 1
+        && (int) $dupSearch['rows'][0]['id'] === $convA
+        && empty($dupSearch['rows'][0]['is_contact_only']),
+        'country-code duplicate contact deduped against conversation');
     $started = $repo->findOrCreateConversation($userA, '+919876543210');
     crmdb_assert($started !== null && (int) $started['id'] > 0, 'start chat creates conversation');
     $again = $repo->findOrCreateConversation($userA, '9876543210');
