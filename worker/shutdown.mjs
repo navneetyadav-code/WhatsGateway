@@ -13,7 +13,9 @@ function withTimeout(promise, ms, label, logger) {
       logger?.warn?.({ step: label, timeout_ms: ms }, 'Shutdown step timed out; continuing');
       resolve(false);
     }, ms);
-    timer.unref?.();
+    // No unref: this timer bounds a hung step. If it were unref'd and
+    // the hung step holds no handles, the event loop would drain and
+    // the process would exit before sync/release/db ever run.
   });
   return Promise.race([
     Promise.resolve(promise).then(() => true, (err) => {
