@@ -5,13 +5,23 @@
 (function (window, document) {
     'use strict';
 
-    const cfg = window.AiCredentialsConfig || {};
-    const urls = cfg.urls || {};
-    const defaultBackendModels = cfg.defaultModels || {
+    let cfg = window.AiCredentialsConfig || {};
+    let urls = cfg.urls || {};
+    let defaultBackendModels = cfg.defaultModels || {
         gemini: 'gemini-3.5-flash',
         groq: 'openai/gpt-oss-120b',
         custom: 'gpt-4o'
     };
+
+    function syncAiCredentialsConfig() {
+        cfg = window.AiCredentialsConfig || {};
+        urls = cfg.urls || {};
+        defaultBackendModels = cfg.defaultModels || {
+            gemini: 'gemini-3.5-flash',
+            groq: 'openai/gpt-oss-120b',
+            custom: 'gpt-4o'
+        };
+    }
 
     async function postJson(url, payload) {
         if (window.WGCore && typeof window.WGCore.apiFetch === 'function') {
@@ -356,11 +366,11 @@
         document.querySelectorAll('.dropdown-caret').forEach((c) => c.classList.remove('rotate-180'));
     };
 
-    document.addEventListener('click', function (e) {
+    const onCredsDocClick = function (e) {
         if (!e.target.closest('[data-dropdown-scope]')) {
             window.closeAllActionMenus();
         }
-    });
+    };
 
     // 3. Password / Secret Mask Visibility Toggle
     window.togglePasswordVisibility = function (fieldId) {
@@ -396,10 +406,13 @@
         if (endpointInput && prov !== 'custom') endpointInput.value = '';
     }
 
-    document.addEventListener('DOMContentLoaded', function () {
+    function bindProviderSelect() {
         const providerSelect = document.getElementById('keyProvider');
-        if (providerSelect) providerSelect.addEventListener('change', () => onKeyProviderChange({ preserveModel: false }));
-    });
+        if (providerSelect && !providerSelect.dataset.wgBound) {
+            providerSelect.dataset.wgBound = '1';
+            providerSelect.addEventListener('change', () => onKeyProviderChange({ preserveModel: false }));
+        }
+    }
 
     // 5. AI Key Modal & Actions
     window.openAddAiKeyModal = function (provider = 'gemini') {
@@ -855,15 +868,11 @@
         }
     };
 
-    const initialVoiceProvider = document.getElementById('voiceSttProvider')?.value;
-    if (initialVoiceProvider) {
-        window.syncVoiceProviderUi(initialVoiceProvider);
-    }
-
     // 8. Reusable Drag-and-Drop Priority Reordering
     function initDragReorder({ tbodyId, rowSelector, idAttr, priorityCellSelector, reorderUrl, successMessage }) {
         const tbody = document.getElementById(tbodyId);
-        if (!tbody) return;
+        if (!tbody || tbody.dataset.wgDragBound) return;
+        tbody.dataset.wgDragBound = '1';
 
         let draggedRow = null;
 
@@ -929,16 +938,54 @@
         });
     }
 
-    bindAllDragReorders();
-
     // 9. Escape key closes modals and dropdowns
-    window.addEventListener('keydown', function (e) {
+    const onCredsKeydown = function (e) {
         if (e.key === 'Escape') {
             window.closeAllActionMenus();
             closeAiKeyModal();
             closeSmtpModal();
             closeSendTestEmailModal();
         }
-    });
+    };
+
+    function teardownAiCredentialsPage() {
+        document.removeEventListener('click', onCredsDocClick);
+        window.removeEventListener('keydown', onCredsKeydown);
+        try { window.closeAllActionMenus(); } catch (_) {}
+        if (document.body) {
+            document.body.style.overflow = '';
+        }
+    }
+
+    function initAiCredentialsPage() {
+        teardownAiCredentialsPage();
+        syncAiCredentialsConfig();
+        currentMainTab = 'ai';
+        const initialVoiceProvider = document.getElementById('voiceSttProvider')?.value;
+        if (!document.getElementById('keyProvider') && !document.getElementById('aiKeysTableBody') && !document.getElementById('smtpTableBody') && !initialVoiceProvider) {
+            return;
+        }
+        bindProviderSelect();
+        if (initialVoiceProvider) {
+            window.syncVoiceProviderUi(initialVoiceProvider);
+        }
+        bindAllDragReorders();
+        document.addEventListener('click', onCredsDocClick);
+        window.addEventListener('keydown', onCredsKeydown);
+        if (window.WGNavShell && typeof window.WGNavShell.registerCleanup === 'function') {
+            window.WGNavShell.registerCleanup(teardownAiCredentialsPage);
+        }
+    }
+
+    window.AiCredentialsPage = {
+        init: initAiCredentialsPage,
+        teardown: teardownAiCredentialsPage,
+    };
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initAiCredentialsPage);
+    } else {
+        initAiCredentialsPage();
+    }
 })(window, document);
 

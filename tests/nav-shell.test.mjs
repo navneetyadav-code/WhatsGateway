@@ -152,13 +152,16 @@ test('nav-shell excludes logout, downloads, OAuth, docs, workspace-mode, and cro
     makeAnchor('https://app.example.com/docs'),
     makeAnchor('https://app.example.com/google-auth?action=link'),
     makeAnchor('https://app.example.com/api/connectors/google-connect.php'),
+    makeAnchor('https://app.example.com/index.php?page=google-callback'),
+    makeAnchor('https://app.example.com/index.php?page=google-disconnect'),
+    makeAnchor('https://app.example.com/index.php?page=google-contacts'),
     makeAnchor('https://app.example.com/index.php?page=contacts-export-vcf'),
     makeAnchor('https://app.example.com/index.php?page=custom-tools-export'),
     makeAnchor('https://app.example.com/index.php?page=audit', { download: '' }),
     makeAnchor('https://app.example.com/index.php?page=settings-workspace-mode'),
     makeAnchor('https://app.example.com/index.php?page=onboarding'),
-    makeAnchor('https://app.example.com/index.php?page=settings'),
-    makeAnchor('https://app.example.com/index.php?page=crm'),
+    makeAnchor('https://app.example.com/index.php?page=login'),
+    makeAnchor('https://app.example.com/index.php?page=register'),
     makeAnchor('https://evil.example.com/audit'),
     makeAnchor('https://app.example.com/index.php?page=webhooks', { target: '_blank' }),
     makeAnchor('https://app.example.com/index.php?page=webhooks', { 'data-no-spa': '1' }),
@@ -166,6 +169,25 @@ test('nav-shell excludes logout, downloads, OAuth, docs, workspace-mode, and cro
 
   for (const a of excluded) {
     assert.equal(shell.shouldInterceptLink(a, { button: 0 }), false, `must exclude ${a.href}`);
+  }
+
+  const newlyEnabled = [
+    'settings',
+    'crm',
+    'contacts',
+    'message',
+    'connectors',
+    'tools',
+    'ai-credentials',
+    'app-store',
+    'memory',
+  ];
+  for (const page of newlyEnabled) {
+    assert.equal(
+      shell.shouldInterceptLink(makeAnchor(`https://app.example.com/index.php?page=${page}`), { button: 0 }),
+      true,
+      `${page} link should be intercepted`
+    );
   }
 
   assert.equal(
@@ -248,4 +270,136 @@ test('layout, navbar, dashboard, and dashboard.js wire persistent shell hooks sa
   assert.match(dashJs, /window\.WGDashboard\s*=/);
   assert.match(dashJs, /teardownDashboardPage/);
   assert.match(dashJs, /registerCleanup\(teardownDashboardPage\)/);
+  assert.match(dashJs, /input\._iti \|\| input\.dataset\.wgItiBound/);
+});
+
+test('nav-shell falls back to full nav when WGDashboard.init throws', async () => {
+  const ctx = createMockShell();
+  ctx.window.WGDashboard.init = () => {
+    throw new Error('init boom');
+  };
+  const ok = await ctx.shell.navigate('https://app.example.com/webhooks');
+  assert.equal(ok, false);
+  assert.deepEqual(ctx.calls.assign, ['https://app.example.com/webhooks']);
+});
+
+test('nav-shell loads intl-tel-input on demand for contacts/message and falls back on asset error', async () => {
+  const appended = [];
+  const makeAssetCtx = ({ failScript = false } = {}) => {
+    const ctx = createMockShell({
+      fetchImpl: async () => ({
+        ok: true,
+        url: 'https://app.example.com/contacts',
+        headers: { get: () => 'application/json' },
+        json: async () => ({
+          ok: true,
+          page: 'contacts',
+          title: 'Contacts | WhatsGateway',
+          nav_title: 'Contacts',
+          workspace_class: 'flex-1 bg-[#FBFBFC]',
+          inner_class: 'max-w-6xl mx-auto space-y-6',
+          flashes: [],
+          html: '<div id="contactsFrag">Contacts</div>',
+        }),
+      }),
+    });
+    ctx.window.AppConfig.intlTelCssUrl = 'https://cdn.example.com/intlTelInput.css';
+    ctx.window.AppConfig.intlTelJsUrl = 'https://cdn.example.com/intlTelInput.min.js';
+    ctx.document.head = {
+      appendChild(el) {
+        appended.push({ tag: el.tagName, href: el.href || '', src: el.src || '' });
+        if (el.tagName === 'SCRIPT' && failScript) {
+          el.onerror?.(new Error('load fail'));
+        } else {
+          el.onload?.();
+        }
+      },
+    };
+    ctx.document.createElement = (tag) => ({
+      tagName: tag.toUpperCase(),
+      setAttribute() {},
+      attributes: [],
+      parentNode: { replaceChild() {} },
+    });
+    return ctx;
+  };
+
+  const okCtx = makeAssetCtx({ failScript: false });
+  const ok = await okCtx.shell.navigate('https://app.example.com/index.php?page=contacts');
+  assert.equal(ok, true);
+  assert.equal(appended.some((a) => a.tag === 'LINK' && a.href.includes('intlTelInput.css')), true);
+  assert.equal(appended.some((a) => a.tag === 'SCRIPT' && a.src.includes('intlTelInput.min.js')), true);
+
+  appended.length = 0;
+  const failCtx = makeAssetCtx({ failScript: true });
+  const failed = await failCtx.shell.navigate('https://app.example.com/index.php?page=contacts');
+  assert.equal(failed, false);
+  assert.deepEqual(failCtx.calls.assign, ['https://app.example.com/contacts']);
+});
+
+test('nav-shell registerCleanup deduplicates identical callbacks', () => {
+  const { shell } = createMockShell();
+  let runs = 0;
+  const cb = () => { runs += 1; };
+  shell.registerCleanup(cb);
+  shell.registerCleanup(cb);
+  shell.teardown();
+  assert.equal(runs, 1);
+});
+
+test('all 9 newly enabled pages wire teardown/init hooks and CRM keeps fragment gate', () => {
+  const indexPhp = read('public/index.php');
+  assert.match(indexPhp, /\$page === 'crm' && !CrmSettings::gateAllows/);
+
+  const layout = read('src/pages/layout.php');
+  assert.match(layout, /intlTelCssUrl:/);
+  assert.match(layout, /intlTelJsUrl:/);
+
+  assert.match(read('src/pages/dashboard/settings.php'), /registerCleanup/);
+  assert.match(read('src/pages/dashboard/settings.php'), /removeEventListener\('popstate', onSettingsPopstate\)/);
+  assert.match(read('src/pages/components/security-panel.php'), /window\.copyBackupCodes\s*=/);
+  assert.match(read('src/pages/components/security-panel.php'), /initTotpQr/);
+
+  const crm = read('src/pages/dashboard/crm.php');
+  assert.match(crm, /teardownCrm/);
+  assert.match(crm, /removeEventListener\('submit',onCrmSubmit\)/);
+  assert.match(crm, /removeEventListener\('popstate',onCrmPopstate\)/);
+  assert.match(crm, /registerCleanup\(teardownCrm\)/);
+
+  const contacts = read('src/pages/dashboard/contacts.php');
+  assert.match(contacts, /function initContactsPage\(\)/);
+  assert.match(contacts, /removeEventListener\('popstate', onContactsPopstate\)/);
+  assert.match(contacts, /activeListCtrl\.abort\(\)/);
+
+  const message = read('src/pages/dashboard/message.php');
+  assert.match(message, /registerCleanup/);
+  assert.match(message, /clearTimeout\(resetTimer\)/);
+
+  const connectors = read('src/pages/dashboard/connectors.php');
+  assert.match(connectors, /removeEventListener\('message', onConnectorOAuthMessage\)/);
+  assert.match(connectors, /removeEventListener\('keydown', onConnectorKeydown\)/);
+
+  const appStore = read('src/pages/dashboard/app-store.php');
+  assert.match(appStore, /<script>\s*\(function \(\)/);
+  assert.match(appStore, /removeEventListener\('keydown', onAppStoreKeydown\)/);
+  assert.match(appStore, /window\.openAppModal\s*=/);
+
+  const memory = read('src/pages/dashboard/memory.php');
+  assert.match(memory, /<script>\s*\(function \(\)/);
+  assert.match(memory, /function initMemoryPage\(\)/);
+  assert.match(memory, /removeEventListener\('keydown', onMemoryKeydown\)/);
+  assert.match(memory, /window\.switchPageTab\s*=/);
+
+  const toolsJs = read('public/assets/pages/tools.js');
+  assert.match(toolsJs, /function teardownToolsPage\(\)/);
+  assert.match(toolsJs, /function initToolsPage\(\)/);
+  assert.match(toolsJs, /window\.ToolsPage\.init\s*=\s*initToolsPage/);
+  assert.match(toolsJs, /window\.ToolsPage\.teardown\s*=\s*teardownToolsPage/);
+  assert.match(read('src/pages/dashboard/tools.php'), /window\.ToolsPage\.init\(\)/);
+
+  const credsJs = read('public/assets/pages/ai-credentials.js');
+  assert.match(credsJs, /function teardownAiCredentialsPage\(\)/);
+  assert.match(credsJs, /function initAiCredentialsPage\(\)/);
+  assert.match(credsJs, /window\.AiCredentialsPage\s*=/);
+  assert.match(read('src/pages/dashboard/ai-credentials.php'), /window\.AiCredentialsPage\.init\(\)/);
 });

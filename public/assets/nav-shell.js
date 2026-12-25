@@ -23,6 +23,15 @@
     'api-keys',
     'queue',
     'groups',
+    'settings',
+    'crm',
+    'contacts',
+    'message',
+    'connectors',
+    'tools',
+    'ai-credentials',
+    'app-store',
+    'memory',
   ]);
 
   // Explicit hard exclusions: never intercepted even if somehow allowlisted.
@@ -86,11 +95,12 @@
   let trackedTimeouts = new Set();
   let trackedControllers = new Set();
   let loadedExternalScripts = new Set();
+  let loadedExternalStyles = new Set();
   let activeNavController = null;
   let navSeq = 0;
 
   function registerCleanup(fn) {
-    if (typeof fn === 'function') {
+    if (typeof fn === 'function' && !cleanupCallbacks.includes(fn)) {
       cleanupCallbacks.push(fn);
     }
     return fn;
@@ -359,11 +369,44 @@
     });
   }
 
+  function loadStylesheetOnce(href) {
+    if (!href || !document.head) return Promise.resolve();
+    const absHref = new URL(href, window.location.href).href;
+    if (loadedExternalStyles.has(absHref)) return Promise.resolve();
+    const existing = Array.from(document.querySelectorAll('link[rel="stylesheet"][href]')).some((l) => l.href === absHref);
+    if (existing) {
+      loadedExternalStyles.add(absHref);
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      const el = document.createElement('link');
+      el.rel = 'stylesheet';
+      el.href = absHref;
+      el.onload = () => {
+        loadedExternalStyles.add(absHref);
+        resolve();
+      };
+      // Stylesheet load failure should not block navigation; content remains usable.
+      el.onerror = () => resolve();
+      document.head.appendChild(el);
+    });
+  }
+
   async function ensurePageAssets(page) {
     if (page === 'dashboard' && typeof window.Chart === 'undefined') {
       const chartUrl = window.AppConfig?.chartJsUrl;
       if (chartUrl) {
         await loadScriptOnce(chartUrl);
+      }
+    }
+    if (page === 'contacts' || page === 'message') {
+      const cssUrl = window.AppConfig?.intlTelCssUrl;
+      const jsUrl = window.AppConfig?.intlTelJsUrl;
+      if (cssUrl) {
+        await loadStylesheetOnce(cssUrl);
+      }
+      if (jsUrl && typeof window.intlTelInput !== 'function') {
+        await loadScriptOnce(jsUrl);
       }
     }
   }

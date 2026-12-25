@@ -56,29 +56,41 @@ $googleLinkedEmail = $sec['google_email'] ?: $securityEmail;
         </div>
     </div>
     <script>
-        const backupCodesList = <?= json_encode($newlyGeneratedBackupCodes) ?>;
-        function copyBackupCodes() {
-            const text = backupCodesList.join('\n');
-            navigator.clipboard.writeText(text).then(() => {
-                const fb = document.getElementById('copyFeedback');
-                if (fb) {
-                    fb.classList.remove('hidden');
-                    setTimeout(() => fb.classList.add('hidden'), 3000);
-                }
-            });
-        }
-        function downloadBackupCodes() {
-            const text = "WhatsGateway Security Recovery Backup Codes\nAccount: <?= e($securityEmail) ?>\nDate: " + new Date().toISOString() + "\n\n" + backupCodesList.join('\n') + "\n\nEach code can only be used once.";
-            const blob = new Blob([text], { type: 'text/plain' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = 'whatsgateway-backup-codes.txt';
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            URL.revokeObjectURL(url);
-        }
+        (function () {
+            const backupCodesList = <?= json_encode($newlyGeneratedBackupCodes) ?>;
+            let copyFbTimer = null;
+            window.copyBackupCodes = function copyBackupCodes() {
+                const text = backupCodesList.join('\n');
+                navigator.clipboard.writeText(text).then(() => {
+                    const fb = document.getElementById('copyFeedback');
+                    if (fb) {
+                        fb.classList.remove('hidden');
+                        if (copyFbTimer !== null) clearTimeout(copyFbTimer);
+                        copyFbTimer = setTimeout(() => { copyFbTimer = null; fb.classList.add('hidden'); }, 3000);
+                    }
+                });
+            };
+            window.downloadBackupCodes = function downloadBackupCodes() {
+                const text = "WhatsGateway Security Recovery Backup Codes\nAccount: <?= e($securityEmail) ?>\nDate: " + new Date().toISOString() + "\n\n" + backupCodesList.join('\n') + "\n\nEach code can only be used once.";
+                const blob = new Blob([text], { type: 'text/plain' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'whatsgateway-backup-codes.txt';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+            };
+            if (window.WGNavShell && typeof window.WGNavShell.registerCleanup === 'function') {
+                window.WGNavShell.registerCleanup(() => {
+                    if (copyFbTimer !== null) {
+                        clearTimeout(copyFbTimer);
+                        copyFbTimer = null;
+                    }
+                });
+            }
+        })();
     </script>
     <?php endif; ?>
 
@@ -229,30 +241,49 @@ $googleLinkedEmail = $sec['google_email'] ?: $securityEmail;
 
             <script src="<?= e(base_url('assets/qrcode.min.js')) ?>"></script>
             <script>
-                document.addEventListener('DOMContentLoaded', function() {
-                    const container = document.getElementById("totpQrcode");
-                    if (container && typeof QRCode !== 'undefined') {
-                        new QRCode(container, {
-                            text: <?= json_encode($totpUri) ?>,
-                            width: 128,
-                            height: 128,
-                            colorDark: "#0F172A",
-                            colorLight: "#ffffff",
-                            correctLevel: QRCode.CorrectLevel.M
+                (function () {
+                    let secretFbTimer = null;
+                    function initTotpQr() {
+                        const container = document.getElementById("totpQrcode");
+                        if (container && typeof QRCode !== 'undefined' && !container.dataset.qrInit) {
+                            container.dataset.qrInit = '1';
+                            new QRCode(container, {
+                                text: <?= json_encode($totpUri) ?>,
+                                width: 128,
+                                height: 128,
+                                colorDark: "#0F172A",
+                                colorLight: "#ffffff",
+                                correctLevel: QRCode.CorrectLevel.M
+                            });
+                        }
+                    }
+                    if (document.readyState === 'loading') {
+                        document.addEventListener('DOMContentLoaded', initTotpQr);
+                    } else {
+                        initTotpQr();
+                    }
+
+                    window.copySecretKey = function copySecretKey() {
+                        const raw = <?= json_encode($pendingSecret) ?>;
+                        navigator.clipboard.writeText(raw).then(() => {
+                            const fb = document.getElementById('secretCopiedFb');
+                            if (fb) {
+                                fb.classList.remove('hidden');
+                                if (secretFbTimer !== null) clearTimeout(secretFbTimer);
+                                secretFbTimer = setTimeout(() => { secretFbTimer = null; fb.classList.add('hidden'); }, 2500);
+                            }
+                        });
+                    };
+
+                    if (window.WGNavShell && typeof window.WGNavShell.registerCleanup === 'function') {
+                        window.WGNavShell.registerCleanup(() => {
+                            if (secretFbTimer !== null) {
+                                clearTimeout(secretFbTimer);
+                                secretFbTimer = null;
+                            }
                         });
                     }
-                });
-
-                function copySecretKey() {
-                    const raw = <?= json_encode($pendingSecret) ?>;
-                    navigator.clipboard.writeText(raw).then(() => {
-                        const fb = document.getElementById('secretCopiedFb');
-                        if (fb) {
-                            fb.classList.remove('hidden');
-                            setTimeout(() => fb.classList.add('hidden'), 2500);
-                        }
-                    });
-                }
+                })();
             </script>
             <?php endif; ?>
         </div>

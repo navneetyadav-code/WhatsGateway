@@ -166,9 +166,24 @@
                 const len = input.value.length;
                 counter.textContent = `${len.toLocaleString()} ${len === 1 ? 'char' : 'chars'}`;
             };
+            let resetTimer = null;
+            const onReset = () => {
+                if (resetTimer !== null) clearTimeout(resetTimer);
+                resetTimer = setTimeout(() => { resetTimer = null; updateCount(); }, 0);
+            };
             input.addEventListener('input', updateCount);
             if (input.form) {
-                input.form.addEventListener('reset', () => setTimeout(updateCount, 0));
+                input.form.addEventListener('reset', onReset);
+            }
+            if (window.WGNavShell && typeof window.WGNavShell.registerCleanup === 'function') {
+                window.WGNavShell.registerCleanup(() => {
+                    if (resetTimer !== null) {
+                        clearTimeout(resetTimer);
+                        resetTimer = null;
+                    }
+                    input.removeEventListener('input', updateCount);
+                    if (input.form) input.form.removeEventListener('reset', onReset);
+                });
             }
             updateCount();
         })();

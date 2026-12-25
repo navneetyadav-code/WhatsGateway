@@ -130,6 +130,8 @@ $isApiOnly = $ctx['isApiOnly'];
             baseUrl: "<?= e(base_url('')) ?>",
             apiBase: "<?= e(base_url('api/chat')) ?>",
             chartJsUrl: "<?= e(base_url('assets/chart.min.js')) ?>?v=<?= @filemtime(dirname(__DIR__, 2) . '/public/assets/chart.min.js') ?: 1 ?>",
+            intlTelCssUrl: "https://cdn.jsdelivr.net/npm/intl-tel-input@23.0.10/build/css/intlTelInput.css",
+            intlTelJsUrl: "https://cdn.jsdelivr.net/npm/intl-tel-input@23.0.10/build/js/intlTelInput.min.js",
             agentMode: "<?= e($agentMode) ?>"
         };
     </script>

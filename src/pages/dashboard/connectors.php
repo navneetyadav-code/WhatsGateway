@@ -347,10 +347,13 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
         }
     }
 
+    let copyTimer = null;
     copyBtn?.addEventListener('click', async () => {
         try {
             await navigator.clipboard.writeText(redirectInput.value);
-            copyBtn.textContent = 'Copied'; setTimeout(() => copyBtn.textContent = 'Copy', 2000);
+            copyBtn.textContent = 'Copied';
+            if (copyTimer !== null) clearTimeout(copyTimer);
+            copyTimer = setTimeout(() => { copyTimer = null; copyBtn.textContent = 'Copy'; }, 2000);
         } catch {
             redirectInput.select();
             showFeedback(false, 'Could not copy automatically; please copy the highlighted URI.');
@@ -479,7 +482,7 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
         oauthPopup.focus();
         showFeedback(true, 'Complete Google sign-in in the popup window.');
     }
-    window.addEventListener('message', (event) => {
+    const onConnectorOAuthMessage = (event) => {
         if (event.origin !== window.location.origin) return;
         if (!event.data || event.data.type !== 'wg-google-oauth') return;
         try { oauthPopup?.close(); } catch {}
@@ -497,7 +500,8 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
             document.getElementById('googleErrorBanner')?.classList.add('hidden');
             document.querySelector('[data-connector-filter][aria-pressed="true"]')?.click();
         }
-    });
+    };
+    window.addEventListener('message', onConnectorOAuthMessage);
     [connectBtn, reconnectBtn].forEach((btn) => btn?.addEventListener('click', (e) => {
         e.preventDefault();
         if (btn === connectBtn && connectBtn.dataset.configured !== '1') {
@@ -535,8 +539,24 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
         disconnectModal.classList.add('hidden');
         doDisconnect();
     });
-    document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') { setupModal.classList.add('hidden'); disconnectModal.classList.add('hidden'); }
-    });
+    const onConnectorKeydown = (e) => {
+        if (e.key === 'Escape') { setupModal?.classList.add('hidden'); disconnectModal?.classList.add('hidden'); }
+    };
+    document.addEventListener('keydown', onConnectorKeydown);
+
+    if (window.WGNavShell && typeof window.WGNavShell.registerCleanup === 'function') {
+        window.WGNavShell.registerCleanup(() => {
+            window.removeEventListener('message', onConnectorOAuthMessage);
+            document.removeEventListener('keydown', onConnectorKeydown);
+            if (feedback && feedback._t) {
+                clearTimeout(feedback._t);
+                feedback._t = null;
+            }
+            if (copyTimer !== null) {
+                clearTimeout(copyTimer);
+                copyTimer = null;
+            }
+        });
+    }
 })();
 </script>

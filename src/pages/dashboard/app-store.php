@@ -335,6 +335,7 @@ $presetsJson = json_encode(array_map(function ($preset) use ($installedMap, $too
 </script>
 
 <script>
+(function () {
     const csrfToken = <?= json_encode(csrf_token()) ?>;
     const installEndpoint = <?= json_encode(base_url('index.php?page=app-store-install')) ?>;
     const uninstallEndpoint = <?= json_encode(base_url('index.php?page=app-store-uninstall')) ?>;
@@ -673,12 +674,30 @@ $presetsJson = json_encode(array_map(function ($preset) use ($installedMap, $too
             .replace(/'/g, '&#039;');
     }
 
-    document.addEventListener('keydown', function (e) {
-        if (e.key === 'Escape' && !modal.classList.contains('hidden')) {
+    const onAppStoreKeydown = function (e) {
+        if (e.key === 'Escape' && modal && !modal.classList.contains('hidden')) {
             closeAppModal();
         }
-    });
+    };
+    document.addEventListener('keydown', onAppStoreKeydown);
+
+    window.setViewTab = setViewTab;
+    window.toggleCategoryFilter = toggleCategoryFilter;
+    window.resetFilters = resetFilters;
+    window.changePage = changePage;
+    window.toggleInstallPreset = toggleInstallPreset;
+    window.openAppModal = openAppModal;
+    window.closeAppModal = closeAppModal;
+    window.hideAppStoreToast = hideAppStoreToast;
+
+    if (window.WGNavShell && typeof window.WGNavShell.registerCleanup === 'function') {
+        window.WGNavShell.registerCleanup(function () {
+            document.removeEventListener('keydown', onAppStoreKeydown);
+            document.body.style.overflow = '';
+        });
+    }
 
     applyFilters();
     if (window.refreshLucideIcons) window.refreshLucideIcons();
+})();
 </script>

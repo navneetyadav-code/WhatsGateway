@@ -1055,4 +1055,7 @@
     function renderToolCardHtml(tool) { return window.ToolsPage.renderToolCardHtml(tool); }
     function upsertToolCardInDom(tool) { return window.ToolsPage.upsertToolCardInDom(tool); }
     async function refreshToolsList() { return window.ToolsPage.refreshToolsList(); }
+    if (window.ToolsPage && typeof window.ToolsPage.init === 'function') {
+        window.ToolsPage.init();
+    }
 </script>

@@ -432,6 +432,7 @@ declare(strict_types=1);
 </div>
 
 <script>
+(function () {
     function switchPageTab(tab, updateHistory = true) {
         if (tab !== 'memory' && tab !== 'training') {
             tab = 'memory';
@@ -461,17 +462,17 @@ declare(strict_types=1);
         } catch (_) {}
     }
 
-    // Auto-restore tab on load
-    document.addEventListener('DOMContentLoaded', function () {
+    // Auto-restore tab on load (and immediately on fragment navigation)
+    function initMemoryPage() {
         try {
             const urlParams = new URLSearchParams(window.location.search);
             const hashTab = window.location.hash ? window.location.hash.replace('#', '').replace('tab=', '') : null;
-            const tabParam = urlParams.get('tab') || hashTab || localStorage.getItem('memory_active_tab');
-            if (tabParam && ['memory', 'training'].includes(tabParam)) {
+            const tabParam = urlParams.get('tab') || (window.location.search.includes('page=training') ? 'training' : '') || hashTab || localStorage.getItem('memory_active_tab');
+            if (tabParam === 'training' || tabParam === 'memory') {
                 switchPageTab(tabParam, false);
             }
         } catch (_) {}
-    });
+    }
 
     let activeMemoryFilter = 'all';
 
@@ -862,20 +863,40 @@ declare(strict_types=1);
         }
     }
 
-    // Auto switch tab if requested in query param or URL hash
-    document.addEventListener('DOMContentLoaded', () => {
-        const urlParams = new URLSearchParams(window.location.search);
-        const tab = urlParams.get('tab') || (window.location.search.includes('page=training') ? 'training' : '') || window.location.hash.replace('#', '');
-        if (tab === 'training' || tab === 'memory') {
-            switchPageTab(tab);
-        }
-    });
-
     // Keyboard shortcut ESC to dismiss modals
-    document.addEventListener('keydown', (e) => {
+    const onMemoryKeydown = (e) => {
         if (e.key === 'Escape') {
             closeMemoryModal();
             closeTrainingModal();
         }
-    });
+    };
+    document.addEventListener('keydown', onMemoryKeydown);
+
+    window.switchPageTab = switchPageTab;
+    window.filterMemories = filterMemories;
+    window.searchMemories = searchMemories;
+    window.openMemoryModal = openMemoryModal;
+    window.closeMemoryModal = closeMemoryModal;
+    window.toggleCustomerPhoneField = toggleCustomerPhoneField;
+    window.editMemoryRow = editMemoryRow;
+    window.submitMemoryForm = submitMemoryForm;
+    window.deleteMemoryRow = deleteMemoryRow;
+    window.openTrainingModal = openTrainingModal;
+    window.closeTrainingModal = closeTrainingModal;
+    window.editTrainingRow = editTrainingRow;
+    window.submitTrainingForm = submitTrainingForm;
+    window.deleteTrainingRow = deleteTrainingRow;
+
+    if (window.WGNavShell && typeof window.WGNavShell.registerCleanup === 'function') {
+        window.WGNavShell.registerCleanup(() => {
+            document.removeEventListener('keydown', onMemoryKeydown);
+        });
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initMemoryPage);
+    } else {
+        initMemoryPage();
+    }
+})();
 </script>

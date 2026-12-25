@@ -85,6 +85,15 @@ if (!function_exists('index_fragment_allowlist')) {
             'api-keys',
             'queue',
             'groups',
+            'settings',
+            'crm',
+            'contacts',
+            'message',
+            'connectors',
+            'tools',
+            'ai-credentials',
+            'app-store',
+            'memory',
         ];
     }
 }
@@ -2613,6 +2622,11 @@ if ($isFragmentRequest) {
     if (!$ctx['isPersonalMode'] && in_array($page, ['chatbot', 'ai-agent', 'personal-assistant', 'tools', 'connectors', 'memory', 'app-store', 'presets', 'ai-credentials', 'ai-keys', 'bot-activity'], true)) {
         flash('info', 'Personal Assistant is off in this workspace mode. You can switch your workspace mode in Settings.');
         json_response(['ok' => false, 'redirect' => base_url('index.php?page=api-keys')], 403);
+    }
+
+    if ($page === 'crm' && !CrmSettings::gateAllows(CrmSettings::isEnabled(Database::pdo(), (int) $user['id']))) {
+        flash('info', 'CRM is turned off. Enable it in Settings to use the inbox.');
+        json_response(['ok' => false, 'redirect' => base_url('index.php?page=settings')], 403);
     }
 
     if (!defined('WG_FRAGMENT_REQUEST')) {

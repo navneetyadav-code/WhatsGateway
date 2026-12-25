@@ -5,11 +5,19 @@
 (function (window, document) {
     'use strict';
 
-    const cfg = window.ToolsConfig || {};
-    const toolsCsrfToken = cfg.csrfToken || '';
-    const appStorePresetsCatalog = cfg.appStorePresets || [];
-    const availableAiKeysCatalog = cfg.availableAiKeys || [];
-    const defaultAiProviderPriority = cfg.defaultAiProviderPriority || 'gemini';
+    let cfg = window.ToolsConfig || {};
+    let toolsCsrfToken = cfg.csrfToken || '';
+    let appStorePresetsCatalog = cfg.appStorePresets || [];
+    let availableAiKeysCatalog = cfg.availableAiKeys || [];
+    let defaultAiProviderPriority = cfg.defaultAiProviderPriority || 'gemini';
+
+    function syncToolsConfig() {
+        cfg = window.ToolsConfig || {};
+        toolsCsrfToken = cfg.csrfToken || '';
+        appStorePresetsCatalog = cfg.appStorePresets || [];
+        availableAiKeysCatalog = cfg.availableAiKeys || [];
+        defaultAiProviderPriority = cfg.defaultAiProviderPriority || 'gemini';
+    }
 
     let selectedAiKeyId = 'auto';
     let selectedAiKeyLabel = 'Auto Cascade';
@@ -57,7 +65,7 @@
     }
 
     // Auto-restore tab on load (checks URL parameter, hash, or localStorage)
-    document.addEventListener('DOMContentLoaded', function () {
+    function restoreToolsTab() {
         try {
             const urlParams = new URLSearchParams(window.location.search);
             const hashTab = window.location.hash ? window.location.hash.replace('#', '').replace('tab=', '') : null;
@@ -68,7 +76,7 @@
                 switchMainTab('tools', false);
             }
         } catch (_) {}
-    });
+    }
 
     // Category Filter
     function filterTools(category, buttonEl) {
@@ -145,9 +153,15 @@
         }
     }
 
-    document.getElementById('modalToolSlug')?.addEventListener('input', function() {
-        this.dataset.manualEdited = 'true';
-    });
+    function bindToolsSlugInput() {
+        const slugInput = document.getElementById('modalToolSlug');
+        if (slugInput && !slugInput.dataset.wgSlugBound) {
+            slugInput.dataset.wgSlugBound = '1';
+            slugInput.addEventListener('input', function() {
+                this.dataset.manualEdited = 'true';
+            });
+        }
+    }
 
     function handleCategorySelection(cat) {
         document.getElementById('fieldsRestApi').classList.add('hidden');
@@ -1717,7 +1731,7 @@
     }
 
     // Close modals on ESC
-    document.addEventListener('keydown', function(e) {
+    const onToolsKeydown = function(e) {
         if (e.key === 'Escape') {
             if (isExportMode) exitExportMode();
             closeToolsImportModal();
@@ -1727,12 +1741,17 @@
             closeAiImporterModal();
             closePresetsModal();
         }
-    });
+    };
 
     // Toast Notification System (Bottom-Right, non-blocking)
     function showToast(message, type = 'success', duration = 3500) {
         const container = document.getElementById('toastContainer');
-        if (!container) return;
+        if (!container) {
+            if (window.WGCore && typeof window.WGCore.showToast === 'function') {
+                window.WGCore.showToast(message, type);
+            }
+            return;
+        }
 
         const toast = document.createElement('div');
         toast.className = 'pointer-events-auto bg-slate-900/95 text-white backdrop-blur-md rounded-xl p-3.5 shadow-2xl border border-slate-700/80 flex items-start gap-3 transform transition-all duration-200 translate-y-3 opacity-0';
@@ -1783,12 +1802,12 @@
         if (menu) menu.classList.add('hidden');
     }
 
-    document.addEventListener('click', function(e) {
+    const onToolsDocClick = function(e) {
         const container = document.getElementById('zipDropdownContainer');
         if (container && !container.contains(e.target)) {
             closeZipDropdown();
         }
-    });
+    };
 
     // Unified Card Click Handler (Export mode or Delete mode)
     function handleCardClick(cardEl, event) {
@@ -2502,5 +2521,46 @@
         refreshToolsList,
         updateToolsCount
     };
+    function teardownToolsPage() {
+        document.removeEventListener('keydown', onToolsKeydown);
+        document.removeEventListener('click', onToolsDocClick);
+        if (isExportMode) {
+            try { exitExportMode(); } catch (_) { isExportMode = false; }
+        }
+        if (isDeleteMode) {
+            try { exitDeleteMode(); } catch (_) { isDeleteMode = false; }
+        }
+        if (document.body) {
+            document.body.style.overflow = '';
+        }
+    }
+
+    function initToolsPage() {
+        teardownToolsPage();
+        syncToolsConfig();
+        currentFilterCategory = 'all';
+        currentSearchQuery = '';
+        selectedAiKeyId = 'auto';
+        selectedAiKeyLabel = 'Auto Cascade';
+        tempSelectedAiKeyId = 'auto';
+        currentGeneratedTool = null;
+        if (!document.getElementById('viewToolsSection')) return;
+        bindToolsSlugInput();
+        restoreToolsTab();
+        document.addEventListener('keydown', onToolsKeydown);
+        document.addEventListener('click', onToolsDocClick);
+        if (window.WGNavShell && typeof window.WGNavShell.registerCleanup === 'function') {
+            window.WGNavShell.registerCleanup(teardownToolsPage);
+        }
+    }
+
     Object.assign(window, window.ToolsPage);
+    window.ToolsPage.init = initToolsPage;
+    window.ToolsPage.teardown = teardownToolsPage;
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initToolsPage);
+    } else {
+        initToolsPage();
+    }
 })(window, document);

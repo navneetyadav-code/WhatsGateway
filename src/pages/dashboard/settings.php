@@ -662,7 +662,12 @@ function toggleElement(id) {
       });
       g.hidden=!any;
     });
-  },110); search.addEventListener('input',onTzSearch);}
+  },110); search.addEventListener('input',onTzSearch);
+  if (window.WGNavShell && typeof window.WGNavShell.registerCleanup === 'function') {
+    window.WGNavShell.registerCleanup(function() {
+      search.removeEventListener('input', onTzSearch);
+    });
+  }}
 })();
 
 // Client-side Settings tabs (keep real hrefs for non-JS fallback)
@@ -707,11 +712,17 @@ function toggleElement(id) {
         });
     });
 
-    window.addEventListener('popstate', function() {
+    const onSettingsPopstate = function() {
         const params = new URLSearchParams(window.location.search);
         const tab = params.get('tab') === 'security' || params.has('setup_2fa') ? 'security' : 'session';
         activateTab(tab, false);
-    });
+    };
+    window.addEventListener('popstate', onSettingsPopstate);
+    if (window.WGNavShell && typeof window.WGNavShell.registerCleanup === 'function') {
+        window.WGNavShell.registerCleanup(function() {
+            window.removeEventListener('popstate', onSettingsPopstate);
+        });
+    }
 })();
 
 // AJAX JSON saves for Timezone, Storage Driver, and Session Auto-Sleep

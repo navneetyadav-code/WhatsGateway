@@ -268,8 +268,9 @@
         if (icon) icon.classList.toggle('rotate-180', !isHidden);
     }
 
-    document.addEventListener('DOMContentLoaded', function() {
+    function initContactsPage() {
         const section = document.getElementById('contactsSection');
+        if (!section) return;
         const tbody = document.getElementById('contactsTbody');
         const countBadge = document.getElementById('contactCountBadge');
         const optedInEl = document.getElementById('contactsOptedInCount');
@@ -299,6 +300,8 @@
         };
 
         let reqSeq = 0;
+        let isContactsActive = true;
+        let activeListCtrl = null;
         const state = {
             q: section?.dataset.q || '',
             opt_in: section?.dataset.optIn ?? '',
@@ -450,8 +453,12 @@
         };
 
         const loadContacts = async (nextState, historyMode = 'push') => {
-            if (!section?.dataset.listUrl) return;
+            if (!section?.dataset.listUrl || !isContactsActive) return;
             const seq = ++reqSeq;
+            if (activeListCtrl) {
+                try { activeListCtrl.abort(); } catch (_) {}
+            }
+            activeListCtrl = new AbortController();
             const merged = {
                 q: String(nextState.q ?? state.q ?? '').trim(),
                 opt_in: nextState.opt_in !== undefined ? String(nextState.opt_in) : state.opt_in,
@@ -463,10 +470,11 @@
             try {
                 const res = await fetch(listUrl.toString(), {
                     headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-                    credentials: 'same-origin'
+                    credentials: 'same-origin',
+                    signal: activeListCtrl.signal
                 });
                 const data = await res.json().catch(() => ({}));
-                if (seq !== reqSeq) return;
+                if (!isContactsActive || seq !== reqSeq) return;
                 if (!res.ok || data.ok === false) throw new Error(data.error || 'Could not load contacts.');
                 renderContacts(data);
                 if (historyMode !== 'none' && window.history && section.dataset.contactsUrl) {
@@ -475,9 +483,13 @@
                     else window.history.pushState({}, '', pageUrl);
                 }
             } catch (err) {
+                if (!isContactsActive || (err && err.name === 'AbortError')) return;
                 if (seq === reqSeq) toast(err.message || 'Could not load contacts.', 'error');
             } finally {
-                if (seq === reqSeq && tbody) tbody.classList.remove('opacity-60');
+                if (seq === reqSeq) {
+                    activeListCtrl = null;
+                    if (tbody) tbody.classList.remove('opacity-60');
+                }
             }
         };
 
@@ -584,7 +596,8 @@
             });
         }
 
-        window.addEventListener('popstate', () => {
+        const onContactsPopstate = () => {
+            if (!isContactsActive) return;
             const params = new URLSearchParams(window.location.search);
             const q = params.get('q') || '';
             if (contactSearch) contactSearch.value = q;
@@ -594,7 +607,19 @@
                 p: Number(params.get('p') || 1),
                 tab: params.get('tab') || ''
             }, 'none');
-        });
+        };
+        window.addEventListener('popstate', onContactsPopstate);
+
+        if (window.WGNavShell && typeof window.WGNavShell.registerCleanup === 'function') {
+            window.WGNavShell.registerCleanup(() => {
+                isContactsActive = false;
+                if (activeListCtrl) {
+                    try { activeListCtrl.abort(); } catch (_) {}
+                    activeListCtrl = null;
+                }
+                window.removeEventListener('popstate', onContactsPopstate);
+            });
+        }
 
         // Restore Add Contact / CSV tab state.
         try {
@@ -607,5 +632,11 @@
                 switchContactTab(cachedTab, false);
             }
         } catch (e) {}
-    });
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initContactsPage);
+    } else {
+        initContactsPage();
+    }
     </script>

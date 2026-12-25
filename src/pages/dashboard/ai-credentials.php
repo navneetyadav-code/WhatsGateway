@@ -1053,3 +1053,8 @@ $preparedAiKeys = array_map(static function (array $k): array {
     };
 </script>
 <script src="<?= e(base_url('assets/pages/ai-credentials.js')) ?>?v=<?= @filemtime(dirname(__DIR__, 3) . '/public/assets/pages/ai-credentials.js') ?: 1 ?>"></script>
+<script>
+    if (window.AiCredentialsPage && typeof window.AiCredentialsPage.init === 'function') {
+        window.AiCredentialsPage.init();
+    }
+</script>

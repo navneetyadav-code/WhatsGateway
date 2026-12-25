@@ -311,38 +311,40 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
     sList.scrollTop=scrollTop;
   };
 
+  let isCrmActive=true, searchTimer=null, searchCtrl=null, liveCtrl=null, openChatCtrl=null;
   // Realtime search: debounced, latest request wins, filter preserved.
   // No-JS fallback is the plain GET form above.
   if(sForm&&sInput&&sList){
-    let timer=null, seq=0, ctrl=null;
+    let seq=0;
     const run=async()=>{
+      if(!isCrmActive)return;
       const q=sInput.value.trim(), mySeq=++seq;
-      if(ctrl)ctrl.abort(); ctrl=new AbortController();
+      if(searchCtrl)searchCtrl.abort(); searchCtrl=new AbortController();
       if(sClear)sClear.hidden=q==='';
       if(sStatus){sStatus.hidden=false;sStatus.textContent='Searching…';}
       if(sPager)sPager.hidden=q!=='';
       try{
         const url=sForm.dataset.searchUrl+'&q='+encodeURIComponent(q)+'&f='+encodeURIComponent(sForm.dataset.filter||'all');
-        const res=await fetch(url,{headers:{'Accept':'application/json'},signal:ctrl.signal});
-        if(mySeq!==seq)return;
+        const res=await fetch(url,{headers:{'Accept':'application/json'},signal:searchCtrl.signal});
+        if(!isCrmActive||mySeq!==seq)return;
         if(!res.ok)throw new Error('search failed');
         const d=await res.json();
-        if(mySeq!==seq||!d||!d.ok)return;
+        if(!isCrmActive||mySeq!==seq||!d||!d.ok)return;
         renderRows(d.rows||[]);
         if(sStatus)sStatus.textContent=d.total+' result'+(d.total===1?'':'s');
         const u=new URL(location.href);
         if(q)u.searchParams.set('q',q);else u.searchParams.delete('q');
         history.replaceState(null,'',u);
       }catch(err){
-        if(mySeq!==seq||err.name==='AbortError')return;
+        if(!isCrmActive||mySeq!==seq||err.name==='AbortError')return;
         if(sStatus)sStatus.textContent='Search failed. Press Enter to retry.';
       }
     };
-    sInput.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(run,250);});
+    sInput.addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(run,250);});
     sInput.addEventListener('keydown',e=>{
-      if(e.key==='Escape'){e.preventDefault();sInput.value='';clearTimeout(timer);run();}
+      if(e.key==='Escape'){e.preventDefault();sInput.value='';clearTimeout(searchTimer);run();}
     });
-    if(sClear)sClear.addEventListener('click',()=>{sInput.value='';sInput.focus();clearTimeout(timer);run();});
+    if(sClear)sClear.addEventListener('click',()=>{sInput.value='';sInput.focus();clearTimeout(searchTimer);run();});
   }
 
   // Chat pane bindings (rebound after AJAX open swaps the pane).
@@ -466,7 +468,7 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
     set('crmActLastInbound',act.last_inbound_at);
     set('crmActLastOutbound',act.last_outbound_at);
   };
-  const triggerLivePoll=()=>{clearTimeout(liveTimer);liveTimer=setTimeout(livePoll,50);};
+  const triggerLivePoll=()=>{if(!isCrmActive)return;clearTimeout(liveTimer);liveTimer=setTimeout(livePoll,50);};
   const syncComposerSend=()=>{
     const ta=document.getElementById('crmReply'), send=document.getElementById('crmSend'), att=document.getElementById('crmAttach');
     if(send)send.disabled=composerSending||(!(ta&&ta.value.trim())&&!(att&&att.files&&att.files[0]));
@@ -502,16 +504,21 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
   // worker per inbox), backoff on error, paused when tab hidden.
   // Composer draft/attachment and list scroll/search are preserved.
   const livePoll=async()=>{
+    if(!isCrmActive)return;
     const box=document.getElementById('crmMessages');
     const liveUrl=box?box.dataset.liveUrl:'<?= e(base_url('index.php?page=crm-live')) ?>';
+    if(liveCtrl){try{liveCtrl.abort();}catch(_){}}
+    liveCtrl=new AbortController();
     try{
       const q=sInput?sInput.value.trim():'';
       const f=sForm?(sForm.dataset.filter||'all'):'all';
       const url=liveUrl+'&q='+encodeURIComponent(q)+'&f='+encodeURIComponent(f)
         +'&c='+currentConvId+'&after='+lastMsgId;
-      const res=await fetch(url,{headers:{'Accept':'application/json'}});
+      const res=await fetch(url,{headers:{'Accept':'application/json'},signal:liveCtrl.signal});
+      if(!isCrmActive)return;
       if(!res.ok)throw new Error('live failed');
       const d=await res.json();
+      if(!isCrmActive)return;
       if(!d||!d.ok)throw new Error('live failed');
       liveDelay=5000;
       if(badge)badge.textContent=d.unread_total+' unread message'+(d.unread_total===1?'':'s');
@@ -523,13 +530,16 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
         const row=box.querySelector('[data-msg-id="'+st.id+'"] .crm-ticks');
         if(row&&st.ticks){row.textContent=st.ticks;row.title=st.status;}
       }
-    }catch(e){ liveDelay=Math.min(liveDelay*2,30000); }
-    liveTimer=setTimeout(livePoll,document.hidden?15000:liveDelay);
+    }catch(e){
+      if(!isCrmActive||(e&&e.name==='AbortError'))return;
+      liveDelay=Math.min(liveDelay*2,30000);
+    }
+    if(isCrmActive)liveTimer=setTimeout(livePoll,document.hidden?15000:liveDelay);
   };
 
   // AJAX submit for crm-send, crm-tag, crm-tag-remove, crm-note,
   // crm-note-delete, crm-assign. Non-JS POST+redirect stays intact.
-  document.addEventListener('submit',async e=>{
+  const onCrmSubmit=async e=>{
     const form=e.target;
     if(!(form instanceof HTMLFormElement))return;
     if(form.id==='crmComposer'){
@@ -610,16 +620,23 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
       delete form.dataset.busy;
       if(btn){btn.disabled=false;if(origLabel)btn.textContent=origLabel;}
     }
-  });
+  };
+  document.addEventListener('submit',onCrmSubmit);
 
   // AJAX chat opening: swap chat+details only; list/scroll/search stay.
   const openChat=async(url,push=true)=>{
+    if(!isCrmActive)return;
     const chat=document.querySelector('.crm-chat');
-    if(chat){chat.style.opacity='.55';chat.setAttribute('aria-busy','true');}
+    if(!chat)return;
+    if(openChatCtrl){try{openChatCtrl.abort();}catch(_){}}
+    openChatCtrl=new AbortController();
+    chat.style.opacity='.55';chat.setAttribute('aria-busy','true');
     try{
-      const res=await fetch(url,{headers:{'Accept':'text/html'}});
+      const res=await fetch(url,{headers:{'Accept':'text/html'},signal:openChatCtrl.signal});
+      if(!isCrmActive)return;
       if(!res.ok)throw new Error('open failed');
       const doc=new DOMParser().parseFromString(await res.text(),'text/html');
+      if(!isCrmActive)return;
       const newChat=doc.querySelector('.crm-chat'), newDetails=doc.querySelector('.crm-details');
       if(!newChat)throw new Error('open failed');
       chat.replaceWith(newChat);
@@ -628,23 +645,45 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
       if(push)history.pushState(null,'',url);
       bindChat();
       document.querySelectorAll('.crm-row').forEach(r=>r.classList.toggle('active',r.href===url));
-    }catch(e){ location.href=url; }
+    }catch(e){
+      if(!isCrmActive||(e&&e.name==='AbortError'))return;
+      location.href=url;
+    }
   };
-  document.addEventListener('click',e=>{
+  const onCrmRowClick=e=>{
     const row=e.target.closest('.crm-row');
     if(row&&row.href&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey){
       e.preventDefault();openChat(row.href);
     }
-  });
-  window.addEventListener('popstate',()=>openChat(location.href,false));
+  };
+  document.addEventListener('click',onCrmRowClick);
+  const onCrmPopstate=()=>{ if(isCrmActive)openChat(location.href,false); };
+  window.addEventListener('popstate',onCrmPopstate);
 
   bindChat();
   liveTimer=setTimeout(livePoll,5000);
-  document.addEventListener('click',async e=>{
+  const onCrmCodeClick=async e=>{
     const copy=e.target.closest('.crm-code-copy');
     if(copy){const code=copy.parentElement.querySelector('code');const w=copy.offsetWidth;copy.style.minWidth=w+'px';try{await navigator.clipboard.writeText(code?code.textContent:'');copy.textContent='Copied ✓';copy.setAttribute('aria-label','Copied');setTimeout(()=>{copy.textContent='Copy';copy.setAttribute('aria-label','Copy code');},1500);}catch(err){copy.textContent='Copy failed';setTimeout(()=>copy.textContent='Copy',1500);}return;}
     const tog=e.target.closest('.crm-code-toggle');
     if(tog){const wrap=tog.parentElement,pre=wrap.querySelector('.crm-code');const scroller=document.getElementById('crmMessages');const before=wrap.getBoundingClientRect().top;const collapsed=pre.classList.toggle('crm-code-collapsed');tog.textContent=collapsed?'Show more':'Show less';tog.setAttribute('aria-expanded',String(!collapsed));if(scroller){const after=wrap.getBoundingClientRect().top;scroller.scrollTop+=after-before;}}
-  });
+  };
+  document.addEventListener('click',onCrmCodeClick);
+
+  const teardownCrm=()=>{
+    isCrmActive=false;
+    clearTimeout(liveTimer); liveTimer=null;
+    clearTimeout(searchTimer); searchTimer=null;
+    if(liveCtrl){try{liveCtrl.abort();}catch(_){} liveCtrl=null;}
+    if(searchCtrl){try{searchCtrl.abort();}catch(_){} searchCtrl=null;}
+    if(openChatCtrl){try{openChatCtrl.abort();}catch(_){} openChatCtrl=null;}
+    document.removeEventListener('submit',onCrmSubmit);
+    document.removeEventListener('click',onCrmRowClick);
+    document.removeEventListener('click',onCrmCodeClick);
+    window.removeEventListener('popstate',onCrmPopstate);
+  };
+  if(window.WGNavShell&&typeof window.WGNavShell.registerCleanup==='function'){
+    window.WGNavShell.registerCleanup(teardownCrm);
+  }
 })();
 </script>

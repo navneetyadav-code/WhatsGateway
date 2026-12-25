@@ -834,6 +834,8 @@ const initPhoneInputs = () => {
     }
 
     phoneInputs.forEach(input => {
+        if (input._iti || input.dataset.wgItiBound) return;
+        input.dataset.wgItiBound = '1';
         const iti = window.intlTelInput(input, {
             initialCountry: defaultCountry, 
             utilsScript: "https://cdn.jsdelivr.net/npm/intl-tel-input@23.0.10/build/js/utils.js",
