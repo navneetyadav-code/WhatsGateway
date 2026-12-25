@@ -17,13 +17,15 @@ $crmSearch = trim((string) ($_GET['q'] ?? ''));
 $crmPage = max(1, (int) ($_GET['p'] ?? 1));
 $crmFilterRaw = (string) ($_GET['f'] ?? 'all');
 $crmFilter = in_array($crmFilterRaw, ['all', 'unread', 'assigned'], true) ? $crmFilterRaw : 'all';
-$crmList = $crmRepo->conversations($userId, $crmSearch, $crmPage, $crmFilter);
+$crmStatusFilter = CrmRepository::normalizeStatusFilter((string) ($_GET['s'] ?? 'all'));
+$crmAssignFilter = CrmRepository::normalizeAssignmentFilter((string) ($_GET['a'] ?? 'all'));
+$crmList = $crmRepo->conversations($userId, $crmSearch, $crmPage, $crmFilter, $crmStatusFilter, $crmAssignFilter);
 $crmConversations = $crmList['rows'];
 $crmTotal = $crmList['total'];
 $crmTotalPages = max(1, (int) ceil($crmTotal / CrmRepository::PAGE_SIZE));
 if ($crmPage > $crmTotalPages) {
     $crmPage = $crmTotalPages;
-    $crmList = $crmRepo->conversations($userId, $crmSearch, $crmPage, $crmFilter);
+    $crmList = $crmRepo->conversations($userId, $crmSearch, $crmPage, $crmFilter, $crmStatusFilter, $crmAssignFilter);
     $crmConversations = $crmList['rows'];
 }
 
@@ -40,7 +42,7 @@ if ($crmSelected === null && !empty($_GET['phone'])) {
         $crmSelectedId = (int) $crmSelected['id'];
     }
 }
-if ($crmSelected !== null && $crmFilter !== 'all') {
+if ($crmSelected !== null && ($crmFilter !== 'all' || $crmStatusFilter !== 'all' || $crmAssignFilter !== 'all')) {
     // A filtered view must not retain an open chat that is not in its
     // list (e.g. a stale Unread link to an already-read conversation).
     $inList = false;
@@ -57,6 +59,7 @@ $crmFirstUnreadId = 0;
 $crmTags = [];
 $crmNotes = [];
 $crmActivity = [];
+$crmHistory = [];
 if ($crmSelected !== null) {
     $crmSelectedId = (int) $crmSelected['id'];
     $crmFirstUnreadId = $crmRepo->firstUnreadId($userId, $crmSelectedId);
@@ -69,6 +72,7 @@ if ($crmSelected !== null) {
     $crmTags = $crmRepo->tagsForPhone($userId, (string) $crmSelected['phone']);
     $crmNotes = $crmRepo->notesForPhone($userId, (string) $crmSelected['phone']);
     $crmActivity = $crmRepo->activity($userId, $crmSelectedId);
+    $crmHistory = $crmRepo->historyForConversation($userId, $crmSelectedId);
     if ((int) ($crmSelected['unread_count'] ?? 0) > 0) {
         // Explicitly opening a conversation marks it read. Keep its row
         // in the current list (badge cleared in place) instead of

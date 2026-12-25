@@ -411,6 +411,8 @@ CREATE TABLE IF NOT EXISTS `chat_conversations` (
   `last_message_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `last_inbound_at` datetime DEFAULT NULL,
   `crm_assignee_user_id` bigint(20) unsigned DEFAULT NULL,
+  `crm_status` enum('open','pending','resolved') NOT NULL DEFAULT 'open',
+  `crm_status_changed_at` datetime DEFAULT NULL,
   `unread_count` int(10) unsigned NOT NULL DEFAULT 0,
   `bot_paused` tinyint(1) NOT NULL DEFAULT 0,
   `is_pinned` tinyint(1) NOT NULL DEFAULT 0,
@@ -429,6 +431,7 @@ CREATE TABLE IF NOT EXISTS `chat_conversations` (
   KEY `idx_conv_session_uuid` (`session_uuid`),
   KEY `idx_chat_conv_list` (`user_id`,`status`,`is_pinned`,`last_message_at`,`id`),
   KEY `idx_chat_conv_crm_assignee` (`user_id`,`crm_assignee_user_id`,`last_message_at`),
+  KEY `idx_chat_conv_crm_status` (`user_id`,`crm_status`,`last_message_at`),
   CONSTRAINT `fk_chat_conv_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS `chat_messages` (
@@ -502,6 +505,22 @@ CREATE TABLE IF NOT EXISTS `crm_notes` (
   PRIMARY KEY (`id`),
   KEY `idx_crm_notes_user_phone` (`user_id`,`phone`,`created_at`),
   CONSTRAINT `fk_crm_notes_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `crm_conversation_history` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `user_id` bigint(20) unsigned NOT NULL,
+  `conversation_id` bigint(20) unsigned NOT NULL,
+  `event_type` enum('status','assignment') NOT NULL,
+  `from_value` varchar(64) DEFAULT NULL,
+  `to_value` varchar(64) DEFAULT NULL,
+  `actor_user_id` bigint(20) unsigned DEFAULT NULL,
+  `actor_type` enum('user','system','inbound') NOT NULL DEFAULT 'user',
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_crm_hist_user_conv` (`user_id`,`conversation_id`,`id`),
+  KEY `idx_crm_hist_conv_created` (`conversation_id`,`created_at`),
+  CONSTRAINT `fk_crm_hist_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_crm_hist_conv` FOREIGN KEY (`conversation_id`) REFERENCES `chat_conversations` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS `inbound_messages` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,

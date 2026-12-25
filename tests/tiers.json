@@ -4,6 +4,7 @@
     "tests/batch2-security.test.php",
     "tests/contacts-api.test.php",
     "tests/crm-phase1-db.test.php",
+    "tests/crm-phase2-step1-db.test.php",
     "tests/database-performance-and-storage.test.php",
     "tests/perf-api-ops.test.php",
     "tests/phase4-idempotency-db.test.php",

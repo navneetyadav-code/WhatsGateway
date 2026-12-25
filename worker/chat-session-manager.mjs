@@ -51,11 +51,11 @@ export function isTopicResetTrigger(text) {
  * @param {string} senderPhone
  * @param {string} [senderName]
  * @param {string} [messagePreview]
- * @returns {Promise<{ conversationId: number, sessionUuid: string, isNewSession: boolean, status: string, botPaused: boolean, consecutiveBotReplies: number, wokeUp: boolean }>} 
+ * @returns {Promise<{ conversationId: number, sessionUuid: string, isNewSession: boolean, status: string, crmStatus: string, crmReopened: boolean, crmReopenedFrom: string|null, botPaused: boolean, consecutiveBotReplies: number, wokeUp: boolean }>} 
  */
 export async function resolveActiveSession(db, userId, senderPhone, senderName = null, messagePreview = '') {
   const [rows] = await db.execute(
-    'SELECT id, session_uuid, status, bot_paused, consecutive_bot_replies FROM chat_conversations WHERE user_id = ? AND phone = ? LIMIT 1',
+    'SELECT id, session_uuid, status, bot_paused, consecutive_bot_replies, crm_status FROM chat_conversations WHERE user_id = ? AND phone = ? LIMIT 1',
     [userId, senderPhone]
   );
 
@@ -80,11 +80,31 @@ export async function resolveActiveSession(db, userId, senderPhone, senderName =
       sessionUuid,
       isNewSession: true,
       status: 'open',
+      crmStatus: 'open',
+      crmReopened: false,
+      crmReopenedFrom: null,
       botPaused: false,
       consecutiveBotReplies: 0,
       wokeUp: isWakeupTrigger(messagePreview)
     };
   }
+
+  const prevCrmStatus = String(conv.crm_status || 'open').toLowerCase();
+  const crmReopenedFrom = (prevCrmStatus === 'pending' || prevCrmStatus === 'resolved') ? prevCrmStatus : null;
+  const logCrmAutoReopen = async () => {
+    if (!crmReopenedFrom) return;
+    try {
+      await db.execute(
+        `INSERT INTO crm_conversation_history
+         (user_id, conversation_id, event_type, from_value, to_value, actor_user_id, actor_type)
+         VALUES (?, ?, 'status', ?, 'open', NULL, 'inbound')`,
+        [userId, conv.id, crmReopenedFrom]
+      );
+    } catch (histErr) {
+      // Non-fatal: conversation is already reopened; never drop inbound message
+      console.warn('[chat-session-manager] Failed to log CRM auto-reopen history:', histErr?.message || histErr);
+    }
+  };
 
   // 2. Existing conversation exists: check if closed or active
   if (conv.status === 'closed') {
@@ -103,22 +123,28 @@ export async function resolveActiveSession(db, userId, senderPhone, senderName =
            last_inbound_at = NOW(),
            unread_count = unread_count + 1,
            status = 'open',
+           crm_status = 'open',
+           crm_status_changed_at = IF(crm_status <> 'open', NOW(), crm_status_changed_at),
            closed_at = NULL,
            consecutive_bot_replies = 0,
            is_auto_closed = 0,
            resolution_remark = NULL
-       WHERE id = ?`,
-      [sessionUuid, senderName, messagePreview.slice(0, 200), conv.id]
+       WHERE id = ? AND user_id = ?`,
+      [sessionUuid, senderName, messagePreview.slice(0, 200), conv.id, userId]
     );
     if (isWakeup && conv.bot_paused) {
-      await db.execute('UPDATE chat_conversations SET bot_paused = 0 WHERE id = ?', [conv.id]);
+      await db.execute('UPDATE chat_conversations SET bot_paused = 0 WHERE id = ? AND user_id = ?', [conv.id, userId]);
     }
+    await logCrmAutoReopen();
 
     return {
       conversationId: conv.id,
       sessionUuid,
       isNewSession: true,
       status: 'open',
+      crmStatus: 'open',
+      crmReopened: crmReopenedFrom !== null,
+      crmReopenedFrom,
       botPaused: Boolean(conv.bot_paused) && !isWakeup, // preserve human pause; only /start clears
       consecutiveBotReplies: 0, // UPDATE above resets the counter
       wokeUp: isWakeup
@@ -140,17 +166,23 @@ export async function resolveActiveSession(db, userId, senderPhone, senderName =
          last_message_at = NOW(),
          last_inbound_at = NOW(),
          unread_count = unread_count + 1,
+         crm_status = 'open',
+         crm_status_changed_at = IF(crm_status <> 'open', NOW(), crm_status_changed_at),
          bot_paused = IF(? = 1, 0, bot_paused),
          consecutive_bot_replies = 0
-     WHERE id = ?`,
-    [sessionUuid, senderName, messagePreview.slice(0, 200), isWakeup ? 1 : 0, conv.id]
+     WHERE id = ? AND user_id = ?`,
+    [sessionUuid, senderName, messagePreview.slice(0, 200), isWakeup ? 1 : 0, conv.id, userId]
   );
+  await logCrmAutoReopen();
 
   return {
     conversationId: conv.id,
     sessionUuid,
     isNewSession: false,
     status: conv.status,
+    crmStatus: 'open',
+    crmReopened: crmReopenedFrom !== null,
+    crmReopenedFrom,
     botPaused: isWakeup ? false : Boolean(Number(conv.bot_paused)),
     consecutiveBotReplies: 0, // UPDATE above resets the counter on every inbound message
     wokeUp: isWakeup

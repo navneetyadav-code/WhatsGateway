@@ -418,4 +418,81 @@ final class CrmFormat
         }
         return '+' . $p;
     }
+
+    public static function normalizeStatus(?string $status): string
+    {
+        $s = strtolower(trim((string) $status));
+        return in_array($s, ['open', 'pending', 'resolved'], true) ? $s : 'open';
+    }
+
+    public static function statusLabel(?string $status): string
+    {
+        return match (self::normalizeStatus($status)) {
+            'pending' => 'Pending',
+            'resolved' => 'Resolved',
+            default => 'Open',
+        };
+    }
+
+    public static function statusClass(?string $status): string
+    {
+        return 'crm-status-' . self::normalizeStatus($status);
+    }
+
+    public static function historyAssigneeLabel(?string $value, int $currentUserId = 0): string
+    {
+        $raw = trim((string) ($value ?? ''));
+        if ($raw === '' || $raw === '0') {
+            return 'Unassigned';
+        }
+        $id = (int) $raw;
+        if ($id <= 0) {
+            return 'Unassigned';
+        }
+        if ($currentUserId > 0 && $id === $currentUserId) {
+            return 'You';
+        }
+        return 'User #' . $id;
+    }
+
+    public static function historySummary(array $entry, int $currentUserId = 0): string
+    {
+        $type = strtolower(trim((string) ($entry['event_type'] ?? '')));
+        $actorType = strtolower(trim((string) ($entry['actor_type'] ?? 'user')));
+        $from = $entry['from_value'] ?? null;
+        $to = $entry['to_value'] ?? null;
+        if ($type === 'status') {
+            $toLabel = self::statusLabel($to !== null ? (string) $to : 'open');
+            $fromLabel = $from !== null && trim((string) $from) !== '' ? self::statusLabel((string) $from) : null;
+            if ($actorType === 'inbound' && $fromLabel !== null) {
+                return 'Auto-reopened: ' . $fromLabel . ' → ' . $toLabel . ' (inbound)';
+            }
+            if ($fromLabel !== null) {
+                return 'Status: ' . $fromLabel . ' → ' . $toLabel;
+            }
+            return 'Status set to ' . $toLabel;
+        }
+        if ($type === 'assignment') {
+            $fromLabel = self::historyAssigneeLabel($from !== null ? (string) $from : null, $currentUserId);
+            $toLabel = self::historyAssigneeLabel($to !== null ? (string) $to : null, $currentUserId);
+            return 'Assigned: ' . $fromLabel . ' → ' . $toLabel;
+        }
+        return 'Updated';
+    }
+
+    public static function historyActorLabel(array $entry, int $currentUserId = 0): string
+    {
+        $actorType = strtolower(trim((string) ($entry['actor_type'] ?? 'user')));
+        if ($actorType === 'inbound') {
+            return 'Customer inbound';
+        }
+        if ($actorType === 'system') {
+            return 'System';
+        }
+        $actorId = (int) ($entry['actor_user_id'] ?? 0);
+        if ($currentUserId > 0 && $actorId === $currentUserId) {
+            return 'You';
+        }
+        return $actorId > 0 ? 'User #' . $actorId : 'Agent';
+    }
 }

@@ -11,9 +11,30 @@ declare(strict_types=1);
 final class CrmRepository
 {
     public const PAGE_SIZE = 20;
+    public const STATUSES = ['open', 'pending', 'resolved'];
+    public const STATUS_FILTERS = ['all', 'open', 'pending', 'resolved'];
+    public const ASSIGNMENT_FILTERS = ['all', 'unassigned', 'assigned'];
 
     public function __construct(private PDO $pdo)
     {
+    }
+
+    public static function normalizeStatus(?string $status): ?string
+    {
+        $s = strtolower(trim((string) $status));
+        return in_array($s, self::STATUSES, true) ? $s : null;
+    }
+
+    public static function normalizeStatusFilter(?string $status): string
+    {
+        $s = strtolower(trim((string) $status));
+        return in_array($s, self::STATUS_FILTERS, true) ? $s : 'all';
+    }
+
+    public static function normalizeAssignmentFilter(?string $assign): string
+    {
+        $a = strtolower(trim((string) $assign));
+        return in_array($a, self::ASSIGNMENT_FILTERS, true) ? $a : 'all';
     }
 
     /**
@@ -77,14 +98,33 @@ final class CrmRepository
     }
 
     /** @return array{rows: array<int,array>, total: int} */
-    public function conversations(int $userId, string $search, int $page, string $filter = 'all'): array
+    public function conversations(
+        int $userId,
+        string $search,
+        int $page,
+        string $filter = 'all',
+        string $statusFilter = 'all',
+        string $assignFilter = 'all'
+    ): array
     {
         $page = max(1, $page);
+        $statusFilter = self::normalizeStatusFilter($statusFilter);
+        $assignFilter = self::normalizeAssignmentFilter($assignFilter);
         $where = 'c.user_id = ? AND ' . self::customerWhere('c');
         $params = [$userId];
         if ($filter === 'unread') {
             $where .= ' AND c.unread_count > 0';
-        } elseif ($filter === 'assigned') {
+        } elseif ($filter === 'assigned' && $assignFilter === 'all') {
+            $where .= ' AND c.crm_assignee_user_id = ?';
+            $params[] = $userId;
+        }
+        if ($statusFilter !== 'all') {
+            $where .= ' AND c.crm_status = ?';
+            $params[] = $statusFilter;
+        }
+        if ($assignFilter === 'unassigned') {
+            $where .= ' AND c.crm_assignee_user_id IS NULL';
+        } elseif ($assignFilter === 'assigned') {
             $where .= ' AND c.crm_assignee_user_id = ?';
             $params[] = $userId;
         }
@@ -112,7 +152,7 @@ final class CrmRepository
                   AND (REPLACE(REPLACE(dc.phone, '+', ''), '@s.whatsapp.net', '') = REPLACE(ct2.phone, '+', '')
                        OR RIGHT(REPLACE(REPLACE(dc.phone, '+', ''), '@s.whatsapp.net', ''), 10) = RIGHT(REPLACE(ct2.phone, '+', ''), 10)))";
         $contactParams = [$userId];
-        if ($filter !== 'all') {
+        if ($filter !== 'all' || $statusFilter !== 'all' || $assignFilter !== 'all') {
             $contactWhere .= ' AND 1 = 0';
         }
         if ($like !== null) {
@@ -134,7 +174,7 @@ final class CrmRepository
             "SELECT * FROM (
                 SELECT c.id, c.phone, c.contact_name, c.last_message, c.last_message_at,
                         c.last_inbound_at, c.unread_count, c.status, c.bot_paused,
-                        c.crm_assignee_user_id, c.is_pinned, 0 AS is_contact_only,
+                        c.crm_assignee_user_id, c.crm_status, c.crm_status_changed_at, c.is_pinned, 0 AS is_contact_only,
                         (SELECT ct.name FROM contacts ct WHERE ct.user_id = c.user_id AND (ct.phone = c.phone OR ct.normalized_phone = REGEXP_REPLACE(c.phone, '[^0-9]', '') OR RIGHT(REGEXP_REPLACE(COALESCE(ct.normalized_phone, ct.phone), '[^0-9]', ''), 10) = RIGHT(REGEXP_REPLACE(c.phone, '[^0-9]', ''), 10)) ORDER BY (ct.phone = c.phone) DESC, ct.id ASC LIMIT 1) AS saved_name, (SELECT ct.opt_in FROM contacts ct WHERE ct.user_id = c.user_id AND (ct.phone = c.phone OR ct.normalized_phone = REGEXP_REPLACE(c.phone, '[^0-9]', '') OR RIGHT(REGEXP_REPLACE(COALESCE(ct.normalized_phone, ct.phone), '[^0-9]', ''), 10) = RIGHT(REGEXP_REPLACE(c.phone, '[^0-9]', ''), 10)) ORDER BY (ct.phone = c.phone) DESC, ct.id ASC LIMIT 1) AS opt_in,
                         (SELECT ct.profile_picture_url FROM contacts ct WHERE ct.user_id = c.user_id AND (ct.phone = c.phone OR ct.normalized_phone = REGEXP_REPLACE(c.phone, '[^0-9]', '') OR RIGHT(REGEXP_REPLACE(COALESCE(ct.normalized_phone, ct.phone), '[^0-9]', ''), 10) = RIGHT(REGEXP_REPLACE(c.phone, '[^0-9]', ''), 10)) ORDER BY (ct.phone = c.phone) DESC, ct.id ASC LIMIT 1) AS profile_picture_url,
                         (SELECT m.body FROM chat_messages m WHERE m.user_id = c.user_id AND m.conversation_id = c.id AND (TRIM(COALESCE(m.body,'')) <> '' OR COALESCE(m.media_url,'') <> '' OR COALESCE(m.message_type,'text') NOT IN ('text','')) ORDER BY m.id DESC LIMIT 1) AS latest_body,
@@ -149,7 +189,7 @@ final class CrmRepository
                 UNION ALL
                 SELECT 0 AS id, ct2.phone, ct2.name AS contact_name, '' AS last_message, NULL AS last_message_at,
                         NULL AS last_inbound_at, 0 AS unread_count, 'open' AS status, 0 AS bot_paused,
-                        NULL AS crm_assignee_user_id, 0 AS is_pinned, 1 AS is_contact_only,
+                        NULL AS crm_assignee_user_id, 'open' AS crm_status, NULL AS crm_status_changed_at, 0 AS is_pinned, 1 AS is_contact_only,
                         ct2.name AS saved_name, ct2.opt_in, ct2.profile_picture_url,
                         NULL AS latest_body, NULL AS latest_type, NULL AS latest_media_url,
                         0 AS message_count,
@@ -261,18 +301,105 @@ final class CrmRepository
         )->execute([$userId, $conversationId]);
     }
 
+    private function recordHistory(
+        int $userId,
+        int $conversationId,
+        string $eventType,
+        ?string $fromValue,
+        ?string $toValue,
+        ?int $actorUserId,
+        string $actorType = 'user'
+    ): void {
+        if (!in_array($eventType, ['status', 'assignment'], true)) {
+            return;
+        }
+        if (!in_array($actorType, ['user', 'system', 'inbound'], true)) {
+            $actorType = 'user';
+        }
+        $this->pdo->prepare(
+            'INSERT INTO crm_conversation_history
+             (user_id, conversation_id, event_type, from_value, to_value, actor_user_id, actor_type)
+             VALUES (?, ?, ?, ?, ?, ?, ?)'
+        )->execute([$userId, $conversationId, $eventType, $fromValue, $toValue, $actorUserId, $actorType]);
+    }
+
+    public function setStatus(int $userId, int $conversationId, string $status, string $actorType = 'user'): ?string
+    {
+        $normalized = self::normalizeStatus($status);
+        if ($normalized === null) {
+            return null;
+        }
+        $conv = $this->conversation($userId, $conversationId);
+        if ($conv === null) {
+            return null;
+        }
+        $oldStatus = self::normalizeStatus((string) ($conv['crm_status'] ?? 'open')) ?? 'open';
+        if ($oldStatus === $normalized) {
+            return $normalized;
+        }
+        $safeActorType = in_array($actorType, ['user', 'system', 'inbound'], true) ? $actorType : 'user';
+        $stmt = $this->pdo->prepare(
+            'UPDATE chat_conversations c SET c.crm_status = ?, c.crm_status_changed_at = NOW()
+             WHERE c.user_id = ? AND c.id = ? AND ' . self::customerWhere('c')
+        );
+        $stmt->execute([$normalized, $userId, $conversationId]);
+        $this->recordHistory(
+            $userId,
+            $conversationId,
+            'status',
+            $oldStatus,
+            $normalized,
+            $safeActorType === 'user' ? $userId : null,
+            $safeActorType
+        );
+        return $normalized;
+    }
+
     public function assign(int $userId, int $conversationId, ?int $assigneeUserId): bool
     {
-        // Phase 1: assignment is to the tenant owner only; team members
-        // arrive in Phase 2. Anything else is rejected, never stored.
+        // Phase 1/2 step 1: assignment is to the tenant owner only;
+        // team members arrive later. Anything else is rejected, never stored.
         if ($assigneeUserId !== null && $assigneeUserId !== $userId) {
             return false;
+        }
+        $conv = $this->conversation($userId, $conversationId);
+        if ($conv === null) {
+            return false;
+        }
+        $oldAssignee = $conv['crm_assignee_user_id'] !== null && (int) $conv['crm_assignee_user_id'] > 0
+            ? (int) $conv['crm_assignee_user_id']
+            : null;
+        if ($oldAssignee === $assigneeUserId) {
+            return true;
         }
         $stmt = $this->pdo->prepare(
             'UPDATE chat_conversations c SET c.crm_assignee_user_id = ? WHERE c.user_id = ? AND c.id = ? AND ' . self::customerWhere('c')
         );
         $stmt->execute([$assigneeUserId, $userId, $conversationId]);
-        return $stmt->rowCount() > 0 || $this->conversation($userId, $conversationId) !== null;
+        $this->recordHistory(
+            $userId,
+            $conversationId,
+            'assignment',
+            $oldAssignee !== null ? (string) $oldAssignee : null,
+            $assigneeUserId !== null ? (string) $assigneeUserId : null,
+            $userId,
+            'user'
+        );
+        return true;
+    }
+
+    /** @return array<int,array> */
+    public function historyForConversation(int $userId, int $conversationId, int $limit = 30): array
+    {
+        $limit = max(1, min(100, $limit));
+        $stmt = $this->pdo->prepare(
+            "SELECT id, user_id, conversation_id, event_type, from_value, to_value, actor_user_id, actor_type, created_at
+             FROM crm_conversation_history
+             WHERE user_id = ? AND conversation_id = ?
+             ORDER BY id DESC LIMIT {$limit}"
+        );
+        $stmt->execute([$userId, $conversationId]);
+        return $stmt->fetchAll() ?: [];
     }
 
     public function tagsForPhone(int $userId, string $phone): array

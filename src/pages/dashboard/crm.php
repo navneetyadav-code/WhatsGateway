@@ -3,15 +3,21 @@ declare(strict_types=1);
 /** CRM Inbox: Epifive 3-pane layout in WhatsGateway style. */
 $crmName = static fn(array $row): string => CrmFormat::displayName($row);
 $crmInitials = static fn(string $name): string => CrmFormat::initials($name);
-$crmQs = static function (array $extra) use ($crmSearch, $crmFilter): string {
+$crmQs = static function (array $extra) use ($crmSearch, $crmFilter, $crmStatusFilter, $crmAssignFilter): string {
     $q = ['page' => 'crm'];
     if ($crmSearch !== '') $q['q'] = $crmSearch;
     if ($crmFilter !== 'all') $q['f'] = $crmFilter;
+    if ($crmStatusFilter !== 'all') $q['s'] = $crmStatusFilter;
+    if ($crmAssignFilter !== 'all') $q['a'] = $crmAssignFilter;
     $q = array_merge($q, $extra); // explicit extra (e.g. filter pill) always wins
     if (($q['f'] ?? 'all') === 'all') unset($q['f']);
+    if (($q['s'] ?? 'all') === 'all') unset($q['s']);
+    if (($q['a'] ?? 'all') === 'all') unset($q['a']);
     return 'index.php?' . http_build_query($q);
 };
+$hasAnyFilter = ($crmFilter !== 'all' || $crmStatusFilter !== 'all' || $crmAssignFilter !== 'all');
 $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
+$selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['crm_status'] ?? 'open') : 'open';
 ?>
 <style>
 .crm-app{display:flex;height:100%;min-height:0;overflow:hidden;background:#fff;color:#0f172a}
@@ -34,8 +40,13 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
 .crm-row:hover{background:#f8fafc}.crm-row.active{background:#ecfdf5;box-shadow:inset 3px 0 0 #059669}
 .crm-av{width:40px;height:40px;border-radius:50%;flex:0 0 40px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;font-weight:700;object-fit:cover}
 .crm-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:#eef2ff;color:#4338ca;border:1px solid #e0e7ff}
-.crm-filter{padding:5px 12px;border-radius:999px;font-size:12px;font-weight:600;color:#334155;text-decoration:none;border:1px solid #e2e8f0}
+.crm-filter-row{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.crm-filter{padding:4px 10px;border-radius:999px;font-size:11.5px;font-weight:600;color:#334155;text-decoration:none;border:1px solid #e2e8f0;white-space:nowrap}
 .crm-filter.on{background:#0f172a;color:#fff;border-color:#0f172a}
+.crm-status{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;border:1px solid transparent;white-space:nowrap}
+.crm-status-open{background:#ecfdf5;color:#047857;border-color:#a7f3d0}
+.crm-status-pending{background:#fffbeb;color:#b45309;border-color:#fde68a}
+.crm-status-resolved{background:#f1f5f9;color:#334155;border-color:#cbd5e1}
 .crm-bubble{max-width:min(72%,560px);padding:7px 10px 5px;border-radius:14px;font-size:13.5px;line-height:1.45;word-break:break-word}
 .crm-mine{background:#d9fdd3;color:#111b21;border-bottom-right-radius:4px}
 .crm-theirs{background:#fff;color:#111b21;border:1px solid #e2e8f0;border-bottom-left-radius:4px}
@@ -64,8 +75,11 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
         <h1 class="text-[15px] font-bold">Conversations</h1>
         <span id="crmUnreadBadge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white"><?= (int)$crmUnreadTotal ?> unread message<?= (int)$crmUnreadTotal === 1 ? '' : 's' ?></span>
       </div>
-      <form method="get" action="<?= e(base_url('index.php')) ?>" id="crmSearchForm" data-filter="<?= e($crmFilter) ?>" data-search-url="<?= e(base_url('index.php?page=crm-search')) ?>">
-        <input type="hidden" name="page" value="crm"><?php if ($crmFilter !== 'all'): ?><input type="hidden" name="f" value="<?= e($crmFilter) ?>"><?php endif; ?>
+      <form method="get" action="<?= e(base_url('index.php')) ?>" id="crmSearchForm" data-filter="<?= e($crmFilter) ?>" data-status="<?= e($crmStatusFilter) ?>" data-assign="<?= e($crmAssignFilter) ?>" data-search-url="<?= e(base_url('index.php?page=crm-search')) ?>">
+        <input type="hidden" name="page" value="crm">
+        <input type="hidden" name="f" value="<?= e($crmFilter) ?>" <?= $crmFilter === 'all' ? 'disabled' : '' ?> data-crm-hidden="f">
+        <input type="hidden" name="s" value="<?= e($crmStatusFilter) ?>" <?= $crmStatusFilter === 'all' ? 'disabled' : '' ?> data-crm-hidden="s">
+        <input type="hidden" name="a" value="<?= e($crmAssignFilter) ?>" <?= $crmAssignFilter === 'all' ? 'disabled' : '' ?> data-crm-hidden="a">
         <label class="sr-only" for="crmSearch">Search conversations</label>
         <div class="relative">
           <input id="crmSearch" name="q" type="search" value="<?= e($crmSearch) ?>" placeholder="Search name, number, message or tag..." autocomplete="off"
@@ -74,21 +88,34 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
         </div>
         <p id="crmSearchStatus" class="text-[11px] text-slate-800 mt-1" aria-live="polite" hidden>Searching…</p>
       </form>
-      <nav class="flex gap-1.5" aria-label="Filter conversations">
-        <?php foreach (['all'=>'All','unread'=>'Unread','assigned'=>'Assigned to me'] as $k=>$label): ?>
-          <a class="crm-filter <?= $crmFilter===$k?'on':'' ?>" href="<?= e(base_url($crmQs(['f'=>$k]))) ?>"><?= $label ?></a>
-        <?php endforeach; ?>
-      </nav>
+      <div class="space-y-1.5">
+        <nav class="crm-filter-row" aria-label="Filter conversations">
+          <?php foreach (['all'=>'All','unread'=>'Unread'] as $k=>$label): ?>
+            <a class="crm-filter <?= $crmFilter===$k?'on':'' ?>" data-crm-filter="f" data-crm-filter-value="<?= e($k) ?>" href="<?= e(base_url($crmQs(['f'=>$k]))) ?>"><?= $label ?></a>
+          <?php endforeach; ?>
+        </nav>
+        <nav class="crm-filter-row" aria-label="Filter by status">
+          <?php foreach (['all'=>'All','open'=>'Open','pending'=>'Pending','resolved'=>'Resolved'] as $k=>$label): ?>
+            <a class="crm-filter <?= $crmStatusFilter===$k?'on':'' ?>" data-crm-filter="s" data-crm-filter-value="<?= e($k) ?>" href="<?= e(base_url($crmQs(['s'=>$k]))) ?>"><?= $label ?></a>
+          <?php endforeach; ?>
+        </nav>
+        <nav class="crm-filter-row" aria-label="Filter by assignment">
+          <?php foreach (['all'=>'All','unassigned'=>'Unassigned','assigned'=>'Assigned to me'] as $k=>$label): ?>
+            <a class="crm-filter <?= ($crmAssignFilter===$k || ($k==='assigned' && $crmAssignFilter==='all' && $crmFilter==='assigned'))?'on':'' ?>" data-crm-filter="a" data-crm-filter-value="<?= e($k) ?>" href="<?= e(base_url($crmQs(['a'=>$k, 'f'=>($crmFilter==='assigned'?'all':$crmFilter)]))) ?>"><?= $label ?></a>
+          <?php endforeach; ?>
+        </nav>
+      </div>
     </div>
     <div id="crmSkeleton" class="p-3 space-y-2" aria-busy="true"><div class="wg-skeleton h-12 rounded-lg"></div><div class="wg-skeleton h-12 rounded-lg"></div><div class="wg-skeleton h-12 rounded-lg"></div></div>
     <div class="crm-scroll" id="crmConversationList">
       <?php if ($crmConversations === []): ?>
-        <div class="p-8 text-center"><p class="text-sm font-semibold text-slate-800"><?= $crmSearch!=='' ? 'No conversations match your search' : ($crmFilter==='assigned' ? 'Nothing is assigned to you yet' : ($crmFilter==='unread' ? 'No unread conversations' : 'No conversations yet')) ?></p>
-        <p class="text-xs text-slate-800 mt-1"><?= $crmSearch!=='' ? 'Try a different name or number.' : ($crmFilter==='assigned' ? 'Assign a conversation to yourself from its details panel and it will appear here.' : ($crmFilter==='unread' ? 'You are all caught up. New customer messages will appear here.' : 'When a customer messages your WhatsApp number, the chat will appear here.')) ?></p>
-        <?php if ($crmFilter==='assigned' && $crmSearch===''): ?><a href="<?= e(base_url($crmQs(['f'=>'all']))) ?>" class="inline-block mt-3 px-3 py-1.5 text-xs font-bold text-white bg-emerald-700 rounded-full">View all conversations to assign</a><?php endif; ?></div>
+        <div class="p-8 text-center"><p class="text-sm font-semibold text-slate-800"><?= $crmSearch!=='' ? 'No conversations match your search' : (($crmFilter==='assigned' || $crmAssignFilter==='assigned') ? 'Nothing is assigned to you yet' : ($crmAssignFilter==='unassigned' ? 'No unassigned conversations' : ($crmStatusFilter!=='all' ? 'No ' . e(CrmFormat::statusLabel($crmStatusFilter)) . ' conversations' : ($crmFilter==='unread' ? 'No unread conversations' : 'No conversations yet')))) ?></p>
+        <p class="text-xs text-slate-800 mt-1"><?= $crmSearch!=='' ? 'Try a different name or number.' : (($crmFilter==='assigned' || $crmAssignFilter==='assigned') ? 'Assign a conversation to yourself from its details panel and it will appear here.' : ($crmAssignFilter==='unassigned' ? 'Every conversation currently has an assignee.' : ($crmStatusFilter!=='all' ? 'Change a conversation status to see it here.' : ($crmFilter==='unread' ? 'You are all caught up. New customer messages will appear here.' : 'When a customer messages your WhatsApp number, the chat will appear here.')))) ?></p>
+        <?php if (($crmFilter==='assigned' || $crmAssignFilter==='assigned') && $crmSearch===''): ?><a href="<?= e(base_url($crmQs(['f'=>'all','s'=>'all','a'=>'all']))) ?>" class="inline-block mt-3 px-3 py-1.5 text-xs font-bold text-white bg-emerald-700 rounded-full">View all conversations to assign</a>
+        <?php elseif ($hasAnyFilter && $crmSearch===''): ?><a href="<?= e(base_url($crmQs(['f'=>'all','s'=>'all','a'=>'all']))) ?>" class="inline-block mt-3 px-3 py-1.5 text-xs font-bold text-white bg-emerald-700 rounded-full">Clear filters</a><?php endif; ?></div>
       <?php endif; ?>
-      <?php foreach ($crmConversations as $row): $name=$crmName($row); $active=(int)$row['id']===$crmSelectedId; ?>
-        <a href="<?= e(base_url($crmQs(!empty($row['is_contact_only']) ? ['phone'=>(string)$row['phone']] : (['c'=>(int)$row['id']] + ($crmPage>1 ? ['p'=>$crmPage] : []))))) ?>" class="crm-row <?= $active?'active':'' ?>" <?= $active?'aria-current="true"':'' ?>>
+      <?php foreach ($crmConversations as $row): $name=$crmName($row); $active=(int)$row['id']===$crmSelectedId; $rowIsContact=!empty($row['is_contact_only']); $rowStatus=CrmFormat::normalizeStatus($row['crm_status'] ?? 'open'); ?>
+        <a href="<?= e(base_url($crmQs($rowIsContact ? ['phone'=>(string)$row['phone']] : (['c'=>(int)$row['id']] + ($crmPage>1 ? ['p'=>$crmPage] : []))))) ?>" class="crm-row <?= $active?'active':'' ?>" <?= $active?'aria-current="true"':'' ?>>
           <?php if (!empty($row['profile_picture_url'])): ?>
             <img src="<?= e((string)$row['profile_picture_url']) ?>" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML='<span class=crm-av style=background:<?= e(CrmFormat::avatarColor((string)$row['phone'])) ?>><?= e($crmInitials($name)) ?></span>'" class="crm-av">
           <?php else: ?><span class="crm-av" style="background:<?= e(CrmFormat::avatarColor((string)$row['phone'])) ?>" aria-hidden="true"><?= e($crmInitials($name)) ?></span><?php endif; ?>
@@ -98,11 +125,12 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
               <span class="text-[11px] <?= (int)$row['unread_count']>0?'text-emerald-700 font-bold':'text-slate-800' ?> shrink-0"><?= e(CrmFormat::relativeTime($row['last_message_at'] ?? null)) ?></span>
             </span>
             <span class="flex items-center justify-between gap-2 mt-0.5">
-              <span class="text-xs text-slate-800 truncate"><?= e(!empty($row['is_contact_only']) ? 'Start chat' : CrmFormat::conversationPreview($row)) ?></span>
+              <span class="text-xs text-slate-800 truncate"><?= e($rowIsContact ? 'Start chat' : CrmFormat::conversationPreview($row)) ?></span>
               <?php if ((int)$row['unread_count']>0): ?><span class="px-1.5 py-px text-[10px] font-bold rounded-full bg-emerald-600 text-white shrink-0"><?= (int)$row['unread_count'] ?></span><?php endif; ?>
             </span>
-            <?php if (!empty($row['tag_names']) || !empty($row['crm_assignee_user_id'])): ?>
+            <?php if (!$rowIsContact || !empty($row['tag_names']) || !empty($row['crm_assignee_user_id'])): ?>
               <span class="flex flex-wrap gap-1 mt-1.5">
+                <?php if (!$rowIsContact): ?><span class="crm-status <?= e(CrmFormat::statusClass($rowStatus)) ?>" data-crm-row-status><?= e(CrmFormat::statusLabel($rowStatus)) ?></span><?php endif; ?>
                 <?php foreach (array_slice(explode(', ', (string)$row['tag_names']),0,3) as $t): if($t!==''): ?><span class="crm-chip"><?= e($t) ?></span><?php endif; endforeach; ?>
                 <?php if (!empty($row['crm_assignee_user_id'])): ?><span class="crm-chip" style="background:#f1f5f9;color:#334155;border-color:#e2e8f0">Assigned</span><?php endif; ?>
               </span>
@@ -141,6 +169,18 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
           <h2 class="text-sm font-bold truncate"><?= e($selName) ?></h2>
           <p id="crmChatSubtitle" class="text-[11.5px] text-slate-800 truncate" data-phone-display="<?= e(CrmFormat::phoneDisplay((string)$crmSelected['phone'])) ?>" data-last-inbound="<?= !empty($crmSelected['last_inbound_at']) ? e(CrmFormat::relativeTime($crmSelected['last_inbound_at'])) : '' ?>"><?= e(CrmFormat::phoneDisplay((string)$crmSelected['phone'])) ?><?= !empty($crmSelected['bot_paused']) ? ' · Bot paused' : '' ?><?= !empty($crmSelected['last_inbound_at']) ? ' · Last inbound ' . e(CrmFormat::relativeTime($crmSelected['last_inbound_at'])) : '' ?></p>
         </div>
+        <span id="crmHeaderStatusBadge" class="crm-status <?= e(CrmFormat::statusClass($selStatus)) ?> shrink-0" data-status="<?= e($selStatus) ?>"><?= e(CrmFormat::statusLabel($selStatus)) ?></span>
+        <form method="post" action="<?= e(base_url('index.php?page=crm-status')) ?>" class="flex items-center gap-1.5 shrink-0" data-crm-action="status" id="crmStatusForm">
+          <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+          <input type="hidden" name="conversation_id" value="<?= (int)$crmSelected['id'] ?>">
+          <label class="sr-only" for="crmStatusSelect">Conversation status</label>
+          <select id="crmStatusSelect" name="status" class="px-2 py-1 text-xs font-semibold border border-slate-300 rounded-lg bg-white text-slate-800" aria-label="Conversation status">
+            <?php foreach (CrmRepository::STATUSES as $stKey): ?>
+              <option value="<?= e($stKey) ?>" <?= $selStatus === $stKey ? 'selected' : '' ?>><?= e(CrmFormat::statusLabel($stKey)) ?></option>
+            <?php endforeach; ?>
+          </select>
+          <button type="submit" class="px-2.5 py-1 text-xs font-semibold border border-slate-300 rounded-lg hover:bg-slate-50 text-slate-800 cursor-pointer">Update</button>
+        </form>
         <a href="<?= e(base_url('index.php?page=contacts')) ?>" class="text-xs font-semibold text-slate-800 hover:text-slate-900 shrink-0">Contact</a>
       </div>
       <div id="crmMessages" class="crm-scroll px-4 pt-5 pb-4" aria-live="polite" data-conversation-id="<?= (int)$crmSelectedId ?>" data-last-id="<?= $crmMessages ? (int)end($crmMessages)['id'] : 0 ?>" data-live-url="<?= e(base_url('index.php?page=crm-live')) ?>" data-first-unread="<?= (int)($crmFirstUnreadId ?? 0) ?>" style="visibility:hidden"><noscript><style>#crmMessages{visibility:visible!important}</style></noscript>
@@ -267,6 +307,18 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
             <div class="flex justify-between"><dt class="text-slate-800">Opt-in</dt><dd class="font-bold text-slate-900"><?= ($crmSelected['opt_in'] ?? null) === null ? 'Not in contacts' : ((int)$crmSelected['opt_in'] === 1 ? 'Opted in' : 'Not opted in') ?></dd></div>
           </dl>
         </section>
+        <details id="crmHistoryDetails" open>
+          <summary aria-label="Status and assignment history"><span>History</span><span class="crm-chev" aria-hidden="true">▾</span></summary>
+          <ul id="crmHistoryList" class="space-y-1.5 mt-2">
+            <?php foreach ($crmHistory as $hist): ?>
+              <li class="text-[11px] bg-slate-50 border border-slate-100 rounded-lg px-2.5 py-1.5" data-history-id="<?= (int)$hist['id'] ?>">
+                <span class="block font-semibold text-slate-800"><?= e(CrmFormat::historySummary($hist, $userId)) ?></span>
+                <span class="block text-[10.5px] text-slate-800"><?= e(CrmFormat::historyActorLabel($hist, $userId)) ?><?= !empty($hist['created_at']) ? ' · ' . e(CrmFormat::activityTime($hist['created_at'] ?? null) ?: CrmFormat::relativeTime($hist['created_at'] ?? null)) : '' ?></span>
+              </li>
+            <?php endforeach; ?>
+            <?php if ($crmHistory === []): ?><li class="text-xs text-slate-800">No status or assignment changes yet.</li><?php endif; ?>
+          </ul>
+        </details>
       </div>
     <?php endif; ?>
   </aside>
@@ -280,14 +332,20 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
         sList=document.getElementById('crmConversationList'), sPager=document.getElementById('crmPagination');
   const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
   let currentConvId=0;
+  const statusLabels={open:'Open',pending:'Pending',resolved:'Resolved'};
   const renderRows=rows=>{
     if(!sList)return;
     const scrollTop=sList.scrollTop;
     sList.replaceChildren();
     if(!rows.length){
+      const q=sInput?sInput.value.trim():'';
+      const f=sForm?(sForm.dataset.filter||'all'):'all';
+      const s=sForm?(sForm.dataset.status||'all'):'all';
+      const a=sForm?(sForm.dataset.assign||'all'):'all';
       const wrap=el('div','p-8 text-center');
-      wrap.append(el('p','text-sm font-semibold text-slate-800','No conversations match your search'),
-                  el('p','text-xs text-slate-800 mt-1','Try a different name, number, message or tag.'));
+      const title=q?'No conversations match your search':((f==='assigned'||a==='assigned')?'Nothing is assigned to you yet':(a==='unassigned'?'No unassigned conversations':(s!=='all'?'No '+(statusLabels[s]||s)+' conversations':(f==='unread'?'No unread conversations':'No conversations yet'))));
+      const sub=q?'Try a different name, number, message or tag.':((f==='assigned'||a==='assigned')?'Assign a conversation to yourself from its details panel and it will appear here.':(a==='unassigned'?'Every conversation currently has an assignee.':(s!=='all'?'Change a conversation status to see it here.':(f==='unread'?'You are all caught up. New customer messages will appear here.':'When a customer messages your WhatsApp number, the chat will appear here.'))));
+      wrap.append(el('p','text-sm font-semibold text-slate-800',title),el('p','text-xs text-slate-800 mt-1',sub));
       sList.append(wrap);
     }
     for(const r of rows){
@@ -303,49 +361,124 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
       mid.append(el('span','text-xs text-slate-800 truncate',r.preview));
       if(r.unread>0)mid.append(el('span','px-1.5 py-px text-[10px] font-bold rounded-full bg-emerald-600 text-white shrink-0',String(r.unread)));
       main.append(top,mid);
-      const chips=[...(r.tags||[]).slice(0,3)]; if(r.assigned)chips.push('Assigned');
-      if(chips.length){const cw=el('span','flex flex-wrap gap-1 mt-1.5');
-        for(const t of chips)cw.append(el('span','crm-chip',t)); main.append(cw);}
+      const cw=el('span','flex flex-wrap gap-1 mt-1.5');
+      if(!r.is_contact_only){
+        const rs=statusLabels[r.crm_status]?r.crm_status:'open';
+        const stBadge=el('span','crm-status crm-status-'+rs,r.crm_status_label||statusLabels[rs]||'Open');
+        stBadge.dataset.crmRowStatus='';
+        cw.append(stBadge);
+      }
+      for(const t of (r.tags||[]).slice(0,3))cw.append(el('span','crm-chip',t));
+      if(r.assigned)cw.append(el('span','crm-chip','Assigned'));
+      if(cw.childNodes.length)main.append(cw);
       a.append(main); sList.append(a);
     }
     sList.scrollTop=scrollTop;
   };
+  const renderHistory=rows=>{
+    const list=document.getElementById('crmHistoryList');
+    if(!list||!Array.isArray(rows))return;
+    list.replaceChildren();
+    if(!rows.length){
+      list.append(el('li','text-xs text-slate-800','No status or assignment changes yet.'));
+      return;
+    }
+    for(const h of rows){
+      const li=el('li','text-[11px] bg-slate-50 border border-slate-100 rounded-lg px-2.5 py-1.5');
+      li.dataset.historyId=String(h.id||'');
+      li.append(el('span','block font-semibold text-slate-800',h.summary||'Updated'),
+                el('span','block text-[10.5px] text-slate-800',(h.actor||'')+(h.time?' · '+h.time:'')));
+      list.append(li);
+    }
+  };
+  const applyStatusUi=(status,label)=>{
+    const norm=statusLabels[status]?status:'open';
+    const badgeEl=document.getElementById('crmHeaderStatusBadge');
+    if(badgeEl){
+      badgeEl.className='crm-status crm-status-'+norm+' shrink-0';
+      badgeEl.dataset.status=norm;
+      badgeEl.textContent=label||statusLabels[norm]||'Open';
+    }
+    const sel=document.getElementById('crmStatusSelect');
+    if(sel&&sel.value!==norm)sel.value=norm;
+  };
+  const syncFilterHidden=(key,val)=>{
+    if(!sForm)return;
+    const input=sForm.querySelector('[data-crm-hidden="'+key+'"]');
+    if(!input)return;
+    if(val&&val!=='all'){input.value=val;input.disabled=false;}
+    else{input.value='all';input.disabled=true;}
+  };
+  const syncFilterPills=()=>{
+    if(!sForm)return;
+    const f=sForm.dataset.filter||'all', s=sForm.dataset.status||'all', a=sForm.dataset.assign||'all';
+    document.querySelectorAll('[data-crm-filter]').forEach(elPill=>{
+      const k=elPill.dataset.crmFilter, v=elPill.dataset.crmFilterValue;
+      const on=(k==='f'&&f===v)||(k==='s'&&s===v)||(k==='a'&&(a===v||(v==='assigned'&&a==='all'&&f==='assigned')));
+      elPill.classList.toggle('on',on);
+    });
+  };
 
   let isCrmActive=true, searchTimer=null, searchCtrl=null, liveCtrl=null, openChatCtrl=null;
-  // Realtime search: debounced, latest request wins, filter preserved.
-  // No-JS fallback is the plain GET form above.
+  let seq=0;
+  // Realtime search & filter refresh: debounced, latest request wins,
+  // all filters preserved. No-JS fallback is the GET form + <a> pills.
+  const run=async(pushUrl=false)=>{
+    if(!isCrmActive||!sForm||!sList)return;
+    const q=sInput?sInput.value.trim():'', mySeq=++seq;
+    const f=sForm.dataset.filter||'all', s=sForm.dataset.status||'all', a=sForm.dataset.assign||'all';
+    if(searchCtrl)searchCtrl.abort(); searchCtrl=new AbortController();
+    if(sClear)sClear.hidden=q==='';
+    if(sStatus){sStatus.hidden=false;sStatus.textContent=pushUrl?'Filtering…':'Searching…';}
+    if(sPager)sPager.hidden=(q!==''||pushUrl);
+    try{
+      const url=sForm.dataset.searchUrl
+        +'&q='+encodeURIComponent(q)
+        +'&f='+encodeURIComponent(f)
+        +'&s='+encodeURIComponent(s)
+        +'&a='+encodeURIComponent(a);
+      const res=await fetch(url,{headers:{'Accept':'application/json'},signal:searchCtrl.signal});
+      if(!isCrmActive||mySeq!==seq)return;
+      if(!res.ok)throw new Error('search failed');
+      const d=await res.json();
+      if(!isCrmActive||mySeq!==seq||!d||!d.ok)return;
+      renderRows(d.rows||[]);
+      if(sStatus)sStatus.textContent=d.total+' result'+(d.total===1?'':'s');
+      const u=new URL(location.href);
+      if(q)u.searchParams.set('q',q);else u.searchParams.delete('q');
+      if(f!=='all')u.searchParams.set('f',f);else u.searchParams.delete('f');
+      if(s!=='all')u.searchParams.set('s',s);else u.searchParams.delete('s');
+      if(a!=='all')u.searchParams.set('a',a);else u.searchParams.delete('a');
+      u.searchParams.delete('p');
+      if(pushUrl)history.pushState(null,'',u);else history.replaceState(null,'',u);
+    }catch(err){
+      if(!isCrmActive||mySeq!==seq||err.name==='AbortError')return;
+      if(sStatus)sStatus.textContent='Search failed. Press Enter to retry.';
+    }
+  };
   if(sForm&&sInput&&sList){
-    let seq=0;
-    const run=async()=>{
-      if(!isCrmActive)return;
-      const q=sInput.value.trim(), mySeq=++seq;
-      if(searchCtrl)searchCtrl.abort(); searchCtrl=new AbortController();
-      if(sClear)sClear.hidden=q==='';
-      if(sStatus){sStatus.hidden=false;sStatus.textContent='Searching…';}
-      if(sPager)sPager.hidden=q!=='';
-      try{
-        const url=sForm.dataset.searchUrl+'&q='+encodeURIComponent(q)+'&f='+encodeURIComponent(sForm.dataset.filter||'all');
-        const res=await fetch(url,{headers:{'Accept':'application/json'},signal:searchCtrl.signal});
-        if(!isCrmActive||mySeq!==seq)return;
-        if(!res.ok)throw new Error('search failed');
-        const d=await res.json();
-        if(!isCrmActive||mySeq!==seq||!d||!d.ok)return;
-        renderRows(d.rows||[]);
-        if(sStatus)sStatus.textContent=d.total+' result'+(d.total===1?'':'s');
-        const u=new URL(location.href);
-        if(q)u.searchParams.set('q',q);else u.searchParams.delete('q');
-        history.replaceState(null,'',u);
-      }catch(err){
-        if(!isCrmActive||mySeq!==seq||err.name==='AbortError')return;
-        if(sStatus)sStatus.textContent='Search failed. Press Enter to retry.';
-      }
-    };
     sInput.addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(run,250);});
     sInput.addEventListener('keydown',e=>{
-      if(e.key==='Escape'){e.preventDefault();sInput.value='';clearTimeout(searchTimer);run();}
+      if(e.key==='Escape'){e.preventDefault();sInput.value='';clearTimeout(searchTimer);run(false);}
     });
-    if(sClear)sClear.addEventListener('click',()=>{sInput.value='';sInput.focus();clearTimeout(searchTimer);run();});
+    if(sClear)sClear.addEventListener('click',()=>{sInput.value='';sInput.focus();clearTimeout(searchTimer);run(false);});
   }
+  const onCrmFilterClick=e=>{
+    const pill=e.target.closest('[data-crm-filter]');
+    if(!pill||!sForm||e.metaKey||e.ctrlKey||e.shiftKey)return;
+    e.preventDefault();
+    const k=pill.dataset.crmFilter, v=pill.dataset.crmFilterValue||'all';
+    if(k==='f'){sForm.dataset.filter=v;syncFilterHidden('f',v);}
+    else if(k==='s'){sForm.dataset.status=v;syncFilterHidden('s',v);}
+    else if(k==='a'){
+      sForm.dataset.assign=v;syncFilterHidden('a',v);
+      if(sForm.dataset.filter==='assigned'){sForm.dataset.filter='all';syncFilterHidden('f','all');}
+    }
+    syncFilterPills();
+    clearTimeout(searchTimer);
+    run(true);
+  };
+  document.addEventListener('click',onCrmFilterClick);
 
   // Chat pane bindings (rebound after AJAX open swaps the pane).
   let liveTimer=null, liveDelay=5000, lastMsgId=0, lastDay='', composerSending=false;
@@ -512,7 +645,10 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
     try{
       const q=sInput?sInput.value.trim():'';
       const f=sForm?(sForm.dataset.filter||'all'):'all';
+      const s=sForm?(sForm.dataset.status||'all'):'all';
+      const a=sForm?(sForm.dataset.assign||'all'):'all';
       const url=liveUrl+'&q='+encodeURIComponent(q)+'&f='+encodeURIComponent(f)
+        +'&s='+encodeURIComponent(s)+'&a='+encodeURIComponent(a)
         +'&c='+currentConvId+'&after='+lastMsgId;
       const res=await fetch(url,{headers:{'Accept':'application/json'},signal:liveCtrl.signal});
       if(!isCrmActive)return;
@@ -530,6 +666,8 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
         const row=box.querySelector('[data-msg-id="'+st.id+'"] .crm-ticks');
         if(row&&st.ticks){row.textContent=st.ticks;row.title=st.status;}
       }
+      if(box&&d.crm_status)applyStatusUi(d.crm_status,d.crm_status_label);
+      if(box&&Array.isArray(d.history))renderHistory(d.history);
     }catch(e){
       if(!isCrmActive||(e&&e.name==='AbortError'))return;
       liveDelay=Math.min(liveDelay*2,30000);
@@ -610,11 +748,20 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
         }else if(kind==='assign'){
           const sel=form.querySelector('select[name="assignee"]');
           if(sel)sel.value=String(d.assignee||0);
+          if(Array.isArray(d.history))renderHistory(d.history);
+        }else if(kind==='status'){
+          applyStatusUi(d.crm_status,d.crm_status_label);
+          if(Array.isArray(d.history))renderHistory(d.history);
         }
         showStatus(st,d.message||'Saved.',false);
       }
-      if(kind==='tag'||kind==='tag-remove'||kind==='assign')triggerLivePoll();
+      if(kind==='tag'||kind==='tag-remove'||kind==='assign'||kind==='status')triggerLivePoll();
     }catch(err){
+      if(kind==='status'){
+        const badgeEl=document.getElementById('crmHeaderStatusBadge');
+        const sel=document.getElementById('crmStatusSelect');
+        if(badgeEl&&sel&&badgeEl.dataset.status)sel.value=badgeEl.dataset.status;
+      }
       showStatus(st,err.message||'Could not save change.',true);
     }finally{
       delete form.dataset.busy;
@@ -622,6 +769,13 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
     }
   };
   document.addEventListener('submit',onCrmSubmit);
+  const onCrmStatusChange=e=>{
+    const sel=e.target;
+    if(!(sel instanceof HTMLSelectElement)||sel.id!=='crmStatusSelect')return;
+    const form=sel.form;
+    if(form&&typeof form.requestSubmit==='function')form.requestSubmit();
+  };
+  document.addEventListener('change',onCrmStatusChange);
 
   // AJAX chat opening: swap chat+details only; list/scroll/search stay.
   const openChat=async(url,push=true)=>{
@@ -678,6 +832,8 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
     if(searchCtrl){try{searchCtrl.abort();}catch(_){} searchCtrl=null;}
     if(openChatCtrl){try{openChatCtrl.abort();}catch(_){} openChatCtrl=null;}
     document.removeEventListener('submit',onCrmSubmit);
+    document.removeEventListener('change',onCrmStatusChange);
+    document.removeEventListener('click',onCrmFilterClick);
     document.removeEventListener('click',onCrmRowClick);
     document.removeEventListener('click',onCrmCodeClick);
     window.removeEventListener('popstate',onCrmPopstate);

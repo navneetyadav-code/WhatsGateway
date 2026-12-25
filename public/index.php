@@ -1898,7 +1898,7 @@ if ($page === 'settings-crm' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect_to('index.php?page=settings');
 }
 
-if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-tag-remove', 'crm-assign', 'crm-poll', 'crm-search', 'crm-live'], true)) {
+if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-tag-remove', 'crm-assign', 'crm-status', 'crm-poll', 'crm-search', 'crm-live'], true)) {
     $user = require_auth();
     $pdo = Database::pdo();
     if (!CrmSettings::gateAllows(CrmSettings::isEnabled($pdo, (int) $user['id']))) {
@@ -1915,11 +1915,21 @@ if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-
         json_response(['ok' => true, 'unread_total' => $crmRepo->unreadTotal($userId)]);
     }
 
+    $formatCrmHistory = static fn(array $rows): array => array_map(static fn(array $h): array => [
+        'id' => (int) $h['id'],
+        'event_type' => (string) $h['event_type'],
+        'summary' => CrmFormat::historySummary($h, $userId),
+        'actor' => CrmFormat::historyActorLabel($h, $userId),
+        'time' => CrmFormat::activityTime($h['created_at'] ?? null) ?: CrmFormat::relativeTime($h['created_at'] ?? null),
+    ], $rows);
+
     if ($page === 'crm-search') {
         $q = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 100);
         $fRaw = (string) ($_GET['f'] ?? 'all');
         $f = in_array($fRaw, ['all', 'unread', 'assigned'], true) ? $fRaw : 'all';
-        $result = $crmRepo->conversations($userId, $q, 1, $f);
+        $s = CrmRepository::normalizeStatusFilter((string) ($_GET['s'] ?? 'all'));
+        $a = CrmRepository::normalizeAssignmentFilter((string) ($_GET['a'] ?? 'all'));
+        $result = $crmRepo->conversations($userId, $q, 1, $f, $s, $a);
         $rows = [];
         foreach ($result['rows'] as $row) {
             $name = CrmFormat::displayName($row);
@@ -1928,21 +1938,27 @@ if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-
                 : ['page' => 'crm', 'c' => (int) $row['id']];
             if ($q !== '') $hrefParams['q'] = $q;
             if ($f !== 'all') $hrefParams['f'] = $f;
+            if ($s !== 'all') $hrefParams['s'] = $s;
+            if ($a !== 'all') $hrefParams['a'] = $a;
+            $crmStatus = CrmFormat::normalizeStatus($row['crm_status'] ?? 'open');
             $rows[] = [
                 'id' => (int) $row['id'],
                 'name' => $name,
                 'initials' => CrmFormat::initials($name),
                 'color' => CrmFormat::avatarColor((string) $row['phone']),
                 'dp' => !empty($row['profile_picture_url']) ? (string) $row['profile_picture_url'] : null,
-                'preview' => CrmFormat::conversationPreview($row),
+                'preview' => !empty($row['is_contact_only']) ? 'Start chat' : CrmFormat::conversationPreview($row),
                 'time' => CrmFormat::relativeTime($row['last_message_at'] ?? null),
                 'unread' => (int) $row['unread_count'],
                 'tags' => array_values(array_filter(array_map('trim', explode(', ', (string) ($row['tag_names'] ?? ''))))),
                 'assigned' => !empty($row['crm_assignee_user_id']),
+                'crm_status' => $crmStatus,
+                'crm_status_label' => CrmFormat::statusLabel($crmStatus),
+                'is_contact_only' => !empty($row['is_contact_only']),
                 'href' => base_url('index.php?' . http_build_query($hrefParams)),
             ];
         }
-        json_response(['ok' => true, 'q' => $q, 'filter' => $f, 'total' => $result['total'], 'rows' => $rows]);
+        json_response(['ok' => true, 'q' => $q, 'filter' => $f, 'status' => $s, 'assign' => $a, 'total' => $result['total'], 'rows' => $rows]);
     }
 
     $formatCrmMessage = static function (array $msg) use ($userId): ?array {
@@ -1968,7 +1984,9 @@ if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-
         $q = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 100);
         $fRaw = (string) ($_GET['f'] ?? 'all');
         $f = in_array($fRaw, ['all', 'unread', 'assigned'], true) ? $fRaw : 'all';
-        $result = $crmRepo->conversations($userId, $q, 1, $f);
+        $s = CrmRepository::normalizeStatusFilter((string) ($_GET['s'] ?? 'all'));
+        $a = CrmRepository::normalizeAssignmentFilter((string) ($_GET['a'] ?? 'all'));
+        $result = $crmRepo->conversations($userId, $q, 1, $f, $s, $a);
         $rows = [];
         foreach ($result['rows'] as $row) {
             $name = CrmFormat::displayName($row);
@@ -1977,6 +1995,9 @@ if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-
                 : ['page' => 'crm', 'c' => (int) $row['id']];
             if ($q !== '') $hrefParams['q'] = $q;
             if ($f !== 'all') $hrefParams['f'] = $f;
+            if ($s !== 'all') $hrefParams['s'] = $s;
+            if ($a !== 'all') $hrefParams['a'] = $a;
+            $crmStatus = CrmFormat::normalizeStatus($row['crm_status'] ?? 'open');
             $rows[] = [
                 'id' => (int) $row['id'], 'name' => $name,
                 'initials' => CrmFormat::initials($name),
@@ -1987,6 +2008,9 @@ if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-
                 'unread' => (int) $row['unread_count'],
                 'tags' => array_values(array_filter(array_map('trim', explode(', ', (string) ($row['tag_names'] ?? ''))))),
                 'assigned' => !empty($row['crm_assignee_user_id']),
+                'crm_status' => $crmStatus,
+                'crm_status_label' => CrmFormat::statusLabel($crmStatus),
+                'is_contact_only' => !empty($row['is_contact_only']),
                 'href' => base_url('index.php?' . http_build_query($hrefParams)),
             ];
         }
@@ -1994,7 +2018,11 @@ if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-
         $afterId = max(0, (int) ($_GET['after'] ?? 0));
         $newMessages = [];
         $statuses = [];
-        if ($convId > 0 && $crmRepo->conversation($userId, $convId) !== null) {
+        $activeStatus = null;
+        $activeStatusLabel = null;
+        $activeHistory = null;
+        $activeConv = $convId > 0 ? $crmRepo->conversation($userId, $convId) : null;
+        if ($activeConv !== null) {
             foreach ($crmRepo->messages($userId, $convId, 100, $afterId) as $msg) {
                 $formatted = $formatCrmMessage($msg);
                 if ($formatted !== null) {
@@ -2004,11 +2032,16 @@ if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-
             foreach ($crmRepo->messageStatuses($userId, $convId) as $st) {
                 $statuses[] = ['id' => (int) $st['id'], 'status' => (string) $st['status'], 'ticks' => CrmFormat::ticks($st['status'] ?? null)];
             }
+            $activeStatus = CrmFormat::normalizeStatus($activeConv['crm_status'] ?? 'open');
+            $activeStatusLabel = CrmFormat::statusLabel($activeStatus);
+            $activeHistory = $formatCrmHistory($crmRepo->historyForConversation($userId, $convId));
         }
         json_response([
             'ok' => true, 'unread_total' => $crmRepo->unreadTotal($userId),
             'total' => $result['total'], 'rows' => $rows,
             'messages' => $newMessages, 'statuses' => $statuses,
+            'crm_status' => $activeStatus, 'crm_status_label' => $activeStatusLabel,
+            'history' => $activeHistory,
         ]);
     }
 
@@ -2152,15 +2185,41 @@ if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-
                 throw new InvalidArgumentException('That assignee is not available.');
             }
             if ($isCrmAjax) {
+                $history = $formatCrmHistory($crmRepo->historyForConversation($userId, $conversationId));
                 json_response([
                     'ok' => true,
                     'action' => 'crm-assign',
                     'message' => 'Assignment saved.',
                     'conversation_id' => $conversationId,
                     'assignee' => $assignee > 0 ? $assignee : null,
+                    'history' => $history,
+                    'history_count' => count($history),
                 ]);
             }
             flash('success', 'Assignment saved.');
+        } elseif ($page === 'crm-status') {
+            $newStatus = CrmRepository::normalizeStatus((string) ($_POST['status'] ?? ''));
+            if ($newStatus === null) {
+                throw new InvalidArgumentException('Choose a valid status: Open, Pending or Resolved.');
+            }
+            $savedStatus = $crmRepo->setStatus($userId, $conversationId, $newStatus, 'user');
+            if ($savedStatus === null) {
+                throw new InvalidArgumentException('Could not update conversation status.');
+            }
+            if ($isCrmAjax) {
+                $history = $formatCrmHistory($crmRepo->historyForConversation($userId, $conversationId));
+                json_response([
+                    'ok' => true,
+                    'action' => 'crm-status',
+                    'message' => 'Status updated to ' . CrmFormat::statusLabel($savedStatus) . '.',
+                    'conversation_id' => $conversationId,
+                    'crm_status' => $savedStatus,
+                    'crm_status_label' => CrmFormat::statusLabel($savedStatus),
+                    'history' => $history,
+                    'history_count' => count($history),
+                ]);
+            }
+            flash('success', 'Status updated to ' . CrmFormat::statusLabel($savedStatus) . '.');
         }
     } catch (Throwable $e) {
         if ($isCrmAjax) {
