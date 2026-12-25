@@ -6,9 +6,13 @@ final class CrmFormat
     private static function typeLabel(?string $type): ?string
     {
         $t = strtolower(trim((string)$type));
-        $labels = ['image'=>'🖼 Photo','video'=>'🎬 Video','audio'=>'🎤 Voice message','ptt'=>'🎤 Voice message','document'=>'📄 Document','sticker'=>'Sticker','location'=>'📍 Location','live_location'=>'📍 Live location','contact'=>'Contact card','contacts'=>'Contact card','media'=>'📎 Attachment','file'=>'📎 Attachment','reaction'=>'Reaction','button_reply'=>'Button reply','list_reply'=>'List reply','interactive'=>'Interactive reply','template'=>'Template message','poll'=>'📊 Poll','order'=>'🛒 Order','product'=>'Product','catalog'=>'Catalog','call'=>'📞 Call','system'=>'System update','protocol'=>'System update','revoke'=>'Message deleted','edited'=>'Edited message'];
+        // Raw Baileys content keys stored by older worker versions.
+        $raw = ['imagemessage'=>'image','videomessage'=>'video','audiomessage'=>'audio','documentmessage'=>'document','stickermessage'=>'sticker','contactmessage'=>'contact','contactsarraymessage'=>'contact','locationmessage'=>'location','livelocationmessage'=>'live_location','reactionmessage'=>'reaction','buttonsresponsemessage'=>'button_reply','templatebuttonreplymessage'=>'button_reply','listresponsemessage'=>'list_reply','interactiveresponsemessage'=>'interactive','pollcreationmessage'=>'poll','pollupdatemessage'=>'poll','protocolmessage'=>'protocol','editedmessage'=>'edited','viewoncemessage'=>'media','viewoncemessagev2'=>'media','ephemeralmessage'=>'text','extendedtextmessage'=>'text','ptv'=>'video','gif'=>'video','groupinvite'=>'group_invite','requestphone'=>'phone_request','newsletter'=>'channel'];
+        $squashed = str_replace(['_','-',' '], '', $t);
+        if (isset($raw[$squashed])) $t = $raw[$squashed];
+        $labels = ['image'=>'🖼 Photo','video'=>'🎬 Video','audio'=>'🎤 Voice message','ptt'=>'🎤 Voice message','document'=>'📄 Document','sticker'=>'Sticker','location'=>'📍 Location','live_location'=>'📍 Live location','contact'=>'Contact card','contacts'=>'Contact card','media'=>'📎 Attachment','file'=>'📎 Attachment','reaction'=>'Reaction','button_reply'=>'Button reply','list_reply'=>'List reply','interactive'=>'Interactive reply','template'=>'Template message','poll'=>'📊 Poll','order'=>'🛒 Order','product'=>'Product','catalog'=>'Catalog','call'=>'📞 Call','group_invite'=>'Group invite','phone_request'=>'Phone number request','channel'=>'Channel update','unknown'=>'Unsupported message','system'=>'System update','protocol'=>'System update','revoke'=>'Message deleted','edited'=>'Edited message'];
         if (isset($labels[$t])) return $labels[$t];
-        if ($t === '' || $t === 'text' || $t === 'conversation' || $t === 'extended_text') return null;
+        if ($t === '' || $t === 'text' || $t === 'conversation' || $t === 'extended_text' || $t === 'message') return null;
         return ucfirst(str_replace('_', ' ', $t));
     }
     public static function preview(?string $body, ?string $type = null, ?string $url = null): string
@@ -22,15 +26,17 @@ final class CrmFormat
                 foreach (['text','body','caption','title','display_text','name','description'] as $k) {
                     if (!empty($j[$k]) && is_string($j[$k])) { $b = trim($j[$k]); break; }
                 }
-                if ($b !== '' && ($b[0] === '{' || $b[0] === '[')) $b = '';
+                if ($b !== '' && ($b[0] === '{' || $b[0] === '[')) return $label ?? 'Interactive message';
             }
         }
         if (preg_match('/^\[([a-z_]+)\]\s*(.*)$/is', $b, $m)) {
-            $inner = self::typeLabel($m[1]) ?? $label ?? 'Attachment';
+            $inner = self::typeLabel($m[1]) ?? $label;
             $caption = trim((string)($m[2] ?? ''));
+            if ($inner === null) return $caption === '' ? 'No message preview' : self::preview($caption);
             return $caption === '' ? $inner : $inner . ' · ' . self::preview($caption);
         }
-        if ($b === '') return $label ?? ($url ? '📎 Attachment' : 'Message');
+        if (preg_match('/^\[?message\]?$/i', $b)) $b = '';
+        if ($b === '') return $label ?? ($url ? '📎 Attachment' : 'No message preview');
         $hadUrl = (bool)preg_match('#https?://\S+#', $b);
         $hadCode = str_contains($b, '```') || str_contains($b, '~~~');
         // Fences (closed, unclosed, language-tagged, content on same line).
@@ -48,11 +54,31 @@ final class CrmFormat
             if ($label !== null) return $label;
             if ($hadCode) return 'Code snippet';
             if ($hadUrl) return '🔗 Link';
-            return $url ? '📎 Attachment' : 'Message';
+            if (preg_match('/@(?:s\.whatsapp\.net|g\.us|lid)\b|\b\d{10,}\b/', (string)$body)) return '📇 Phone number';
+            return $url ? '📎 Attachment' : 'No message preview';
         }
         $excerpt = mb_strlen($b) > 90 ? mb_substr($b, 0, 90) . '…' : $b;
         if ($label !== null) return $label . ' · ' . (mb_strlen($b) > 70 ? mb_substr($b, 0, 70) . '…' : $b);
         return $excerpt;
+    }
+    /** List-row preview: latest meaningful message wins; honest fallback. */
+    public static function conversationPreview(array $row): string
+    {
+        if (($row['latest_type'] ?? null) !== null || trim((string)($row['latest_body'] ?? '')) !== '' || !empty($row['latest_media_url'])) {
+            return self::preview($row['latest_body'] ?? null, $row['latest_type'] ?? null, $row['latest_media_url'] ?? null);
+        }
+        $last = trim((string)($row['last_message'] ?? ''));
+        if ($last !== '' && !preg_match('/^\[?message\]?$/i', $last)) return self::preview($last);
+        return (int)($row['message_count'] ?? 0) > 0 ? 'Unsupported message' : 'No messages yet';
+    }
+    /** Full date+time unless today/yesterday (Activity panel). */
+    public static function activityTime(?string $ts, ?int $now = null): string
+    {
+        if (!$ts || ($t = strtotime($ts)) === false) return '';
+        $now ??= time();
+        if (date('Y-m-d', $t) === date('Y-m-d', $now)) return date('g:i A', $t);
+        if (date('Y-m-d', $t) === date('Y-m-d', $now - 86400)) return 'Yesterday ' . date('g:i A', $t);
+        return date('j M Y, g:i A', $t);
     }
     public static function mediaLabel(?string $type, ?string $url): ?string
     {
@@ -113,7 +139,7 @@ final class CrmFormat
         foreach ($lines as $line) {
             if ($code !== null) {
                 if (preg_match('/^\s*(' . preg_quote($fenceChar, '/') . '{' . $fenceLen . ',})\s*$/', $line)) {
-                    $out .= '<pre class="crm-code"><code>' . htmlspecialchars(rtrim(implode("\n", $code), "\n"), ENT_QUOTES, 'UTF-8') . '</code></pre>';
+                    $out .= self::renderCodeBlock(implode("\n", $code));
                     $code = null;
                 } else {
                     $code[] = $line;
@@ -130,10 +156,20 @@ final class CrmFormat
             $buf[] = str_replace('\\```', '```', $line);
         }
         if ($code !== null) { // unclosed fence: still code, never literal fence
-            $out .= '<pre class="crm-code"><code>' . htmlspecialchars(rtrim(implode("\n", $code), "\n"), ENT_QUOTES, 'UTF-8') . '</code></pre>';
+            $out .= self::renderCodeBlock(implode("\n", $code));
         }
         $flush();
         return $out;
+    }
+    private static function renderCodeBlock(string $code): string
+    {
+        $code = rtrim($code, "\n");
+        $huge = substr_count($code, "\n") >= 12 || mb_strlen($code) > 800;
+        $cls = $huge ? 'crm-code crm-code-collapsed' : 'crm-code';
+        $html = '<span class="crm-code-wrap"><button type="button" class="crm-code-copy" aria-label="Copy code">Copy</button>'
+            . '<pre class="' . $cls . '"><code>' . htmlspecialchars($code, ENT_QUOTES, 'UTF-8') . '</code></pre>';
+        if ($huge) $html .= '<button type="button" class="crm-code-toggle" aria-expanded="false">Show more</button>';
+        return $html . '</span>';
     }
     private static function renderInlineTables(string $body): string
     {

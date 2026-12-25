@@ -17,8 +17,13 @@ $crmQs = static function (array $extra) use ($crmSearch, $crmFilter): string {
 $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
 ?>
 <style>
-.crm-app{display:flex;height:100%;min-height:0;background:#fff;color:#0f172a}
-.crm-list{width:340px;flex:0 0 340px;border-right:1px solid #e2e8f0;display:flex;flex-direction:column;min-height:0}
+.crm-app{display:flex;height:100%;min-height:0;overflow:hidden;background:#fff;color:#0f172a}
+.crm-list{width:340px;flex:0 0 340px;border-right:1px solid #e2e8f0;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.crm-pagination{flex:0 0 auto;background:#fff}
+.crm-code-wrap{display:block;position:relative;margin:4px 0}
+.crm-code-copy{position:absolute;top:6px;right:6px;z-index:1;padding:2px 8px;border-radius:6px;background:#1e293b;color:#e2e8f0;font-size:11px;font-weight:700;cursor:pointer;border:1px solid #334155}
+.crm-code-collapsed{max-height:220px;overflow:hidden}
+.crm-code-toggle{display:block;margin-top:4px;font-size:11.5px;font-weight:700;color:#0f766e;cursor:pointer}
 .crm-chat{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;background:#f8fafc}
 .crm-details{width:300px;flex:0 0 300px;border-left:1px solid #e2e8f0;overflow-y:auto;min-height:0;background:#fff}
 .crm-scroll{overflow-y:auto;min-height:0;flex:1}
@@ -26,7 +31,7 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
 .crm-row:hover{background:#f8fafc}.crm-row.active{background:#ecfdf5;box-shadow:inset 3px 0 0 #059669}
 .crm-av{width:40px;height:40px;border-radius:50%;flex:0 0 40px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;font-weight:700;object-fit:cover}
 .crm-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:#eef2ff;color:#4338ca;border:1px solid #e0e7ff}
-.crm-filter{padding:5px 12px;border-radius:999px;font-size:12px;font-weight:600;color:#475569;text-decoration:none;border:1px solid #e2e8f0}
+.crm-filter{padding:5px 12px;border-radius:999px;font-size:12px;font-weight:600;color:#334155;text-decoration:none;border:1px solid #e2e8f0}
 .crm-filter.on{background:#0f172a;color:#fff;border-color:#0f172a}
 .crm-bubble{max-width:min(72%,560px);padding:7px 10px 5px;border-radius:14px;font-size:13.5px;line-height:1.45;word-break:break-word}
 .crm-mine{background:#d9fdd3;color:#111b21;border-bottom-right-radius:4px}
@@ -42,7 +47,7 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
 .crm-table{border-collapse:collapse;font-size:12px;background:#fff;min-width:100%}
 .crm-table th,.crm-table td{border:1px solid #cbd5e1;padding:4px 8px;text-align:left;word-break:break-word}
 .crm-table th{background:#f1f5f9;font-weight:700}
-.crm-chev{color:#475569;transition:transform .15s;font-size:11px}
+.crm-chev{color:#334155;transition:transform .15s;font-size:11px}
 .crm-details details:not([open]) .crm-chev{transform:rotate(-90deg)}
 .crm-jump{position:absolute;right:16px;bottom:84px;z-index:5;padding:6px 12px;border-radius:999px;background:#0f172a;color:#fff;font-size:12px;font-weight:700;box-shadow:0 4px 14px rgba(15,23,42,.25);cursor:pointer}
 @media(max-width:1100px){.crm-details{display:none}}
@@ -51,10 +56,10 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
 <div class="crm-app" aria-label="CRM Inbox">
   <!-- List -->
   <section class="crm-list <?= $crmSelected !== null ? 'crm-hide-m' : '' ?>" aria-label="Conversations">
-    <div class="p-3 border-b border-slate-200 space-y-2.5">
+    <div class="p-3 border-b border-slate-200 space-y-2.5 shrink-0">
       <div class="flex items-center justify-between">
         <h1 class="text-[15px] font-bold">Conversations</h1>
-        <span id="crmUnreadBadge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white"><?= (int)$crmUnreadTotal ?> unread</span>
+        <span id="crmUnreadBadge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white"><?= (int)$crmUnreadTotal ?> unread messages</span>
       </div>
       <form method="get" action="<?= e(base_url('index.php')) ?>">
         <input type="hidden" name="page" value="crm"><?php if ($crmFilter !== 'all'): ?><input type="hidden" name="f" value="<?= e($crmFilter) ?>"><?php endif; ?>
@@ -71,8 +76,8 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
     <div id="crmSkeleton" class="p-3 space-y-2" aria-busy="true"><div class="wg-skeleton h-12 rounded-lg"></div><div class="wg-skeleton h-12 rounded-lg"></div><div class="wg-skeleton h-12 rounded-lg"></div></div>
     <div class="crm-scroll" id="crmConversationList">
       <?php if ($crmConversations === []): ?>
-        <div class="p-8 text-center"><p class="text-sm font-semibold text-slate-800">No conversations<?= $crmFilter!=='all'?' in this filter':'' ?></p>
-        <p class="text-xs text-slate-800 mt-1">When a customer messages your WhatsApp number, the chat will appear here.</p></div>
+        <div class="p-8 text-center"><p class="text-sm font-semibold text-slate-800"><?= $crmSearch!=='' ? 'No conversations match your search' : ($crmFilter==='assigned' ? 'Nothing is assigned to you yet' : ($crmFilter==='unread' ? 'No unread conversations' : 'No conversations yet')) ?></p>
+        <p class="text-xs text-slate-800 mt-1"><?= $crmSearch!=='' ? 'Try a different name or number.' : ($crmFilter==='assigned' ? 'Assign a conversation to yourself from its details panel and it will appear here.' : ($crmFilter==='unread' ? 'You are all caught up. New customer messages will appear here.' : 'When a customer messages your WhatsApp number, the chat will appear here.')) ?></p></div>
       <?php endif; ?>
       <?php foreach ($crmConversations as $row): $name=$crmName($row); $active=(int)$row['id']===$crmSelectedId; ?>
         <a href="<?= e(base_url($crmQs(['c'=>(int)$row['id']]))) ?>" class="crm-row <?= $active?'active':'' ?>" <?= $active?'aria-current="true"':'' ?>>
@@ -85,13 +90,13 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
               <span class="text-[11px] <?= (int)$row['unread_count']>0?'text-emerald-700 font-bold':'text-slate-800' ?> shrink-0"><?= e(CrmFormat::relativeTime($row['last_message_at'] ?? null)) ?></span>
             </span>
             <span class="flex items-center justify-between gap-2 mt-0.5">
-              <span class="text-xs text-slate-800 truncate"><?= e(CrmFormat::preview(($row['latest_body'] ?? null) !== null && trim((string)$row['latest_body']) !== '' ? $row['latest_body'] : ($row['last_message'] ?? null), $row['latest_type'] ?? null, $row['latest_media_url'] ?? null)) ?></span>
+              <span class="text-xs text-slate-800 truncate"><?= e(CrmFormat::conversationPreview($row)) ?></span>
               <?php if ((int)$row['unread_count']>0): ?><span class="px-1.5 py-px text-[10px] font-bold rounded-full bg-emerald-600 text-white shrink-0"><?= (int)$row['unread_count'] ?></span><?php endif; ?>
             </span>
             <?php if (!empty($row['tag_names']) || !empty($row['crm_assignee_user_id'])): ?>
               <span class="flex flex-wrap gap-1 mt-1.5">
                 <?php foreach (array_slice(explode(', ', (string)$row['tag_names']),0,3) as $t): if($t!==''): ?><span class="crm-chip"><?= e($t) ?></span><?php endif; endforeach; ?>
-                <?php if (!empty($row['crm_assignee_user_id'])): ?><span class="crm-chip" style="background:#f1f5f9;color:#475569;border-color:#e2e8f0">Assigned</span><?php endif; ?>
+                <?php if (!empty($row['crm_assignee_user_id'])): ?><span class="crm-chip" style="background:#f1f5f9;color:#334155;border-color:#e2e8f0">Assigned</span><?php endif; ?>
               </span>
             <?php endif; ?>
           </span>
@@ -99,7 +104,7 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
       <?php endforeach; ?>
     </div>
     <?php if (true): ?>
-      <nav class="flex items-center justify-between px-3 py-2 border-t border-slate-200 text-xs font-semibold text-slate-800" aria-label="Conversation pages">
+      <nav class="crm-pagination flex items-center justify-between px-3 py-2 border-t border-slate-200 text-xs font-semibold text-slate-800" aria-label="Conversation pages">
         <?php if ($crmPage>1): ?><a href="<?= e(base_url($crmQs(['p'=>$crmPage-1]))) ?>">← Previous</a><?php else: ?><span class="text-slate-700">← Previous</span><?php endif; ?>
         <span>Page <?= (int)$crmPage ?> of <?= (int)$crmTotalPages ?></span>
         <?php if ($crmPage<$crmTotalPages): ?><a href="<?= e(base_url($crmQs(['p'=>$crmPage+1]))) ?>">Next →</a><?php else: ?><span class="text-slate-700">Next →</span><?php endif; ?>
@@ -156,10 +161,10 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
         <input type="hidden" name="conversation_id" value="<?= (int)$crmSelected['id'] ?>">
         <div class="flex items-center gap-2">
-          <label class="shrink-0 cursor-pointer p-2.5 rounded-full hover:bg-slate-100 text-slate-800" title="Attach a file (15 MB max)">
+          <label class="shrink-0 cursor-pointer p-2.5 rounded-full hover:bg-slate-100 text-slate-800" title="Attach a file (15 MB max)" aria-label="Attach a file">
             <span class="sr-only">Attach a file</span>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12.5l-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8L13 5a3.7 3.7 0 0 1 5.2 5.2l-8.2 8.2a1.85 1.85 0 0 1-2.6-2.6L14 9"/></svg>
-            <input id="crmAttach" type="file" name="attachment" class="hidden">
+            <input id="crmAttach" type="file" name="attachment" class="hidden" aria-label="Attach a file">
           </label>
           <div class="flex-1 min-w-0">
             <label class="sr-only" for="crmReply">Reply</label>
@@ -167,7 +172,7 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
               class="block w-full px-3 py-2 text-[13.5px] leading-5 border border-slate-300 rounded-2xl focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600 resize-none max-h-32 placeholder:text-slate-800"></textarea>
             <p class="text-[11px] text-slate-800 mt-1"><span id="crmAttachName">15 MB max</span> · Enter to send · Shift+Enter for new line</p>
           </div>
-          <button type="submit" class="shrink-0 px-4 py-2 text-[13px] font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-full cursor-pointer">Send</button>
+          <button type="submit" id="crmSend" disabled class="shrink-0 px-4 py-2 text-[13px] font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-full cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">Send</button>
         </div>
       </form>
     <?php endif; ?>
@@ -181,11 +186,11 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
       <div class="p-4">
         <h2 class="text-[13px] font-bold text-slate-900 pb-1">Contact details</h2>
         <dl class="grid grid-cols-2 gap-2 pb-3 text-[11.5px]">
-          <div class="bg-slate-50 border border-slate-100 rounded-lg px-2.5 py-2"><dt class="text-slate-800 font-semibold">Recent messages</dt><dd class="font-bold text-slate-900"><?= count($crmMessages) ?></dd></div>
-          <div class="bg-slate-50 border border-slate-100 rounded-lg px-2.5 py-2"><dt class="text-slate-800 font-semibold">Last reply</dt><dd class="font-bold text-slate-900"><?= e(CrmFormat::relativeTime($crmSelected['last_inbound_at'] ?? null) ?: '—') ?></dd></div>
+          <div class="bg-slate-50 border border-slate-100 rounded-lg px-2.5 py-2"><dt class="text-slate-800 font-semibold">Messages shown</dt><dd class="font-bold text-slate-900"><?= count($crmMessages) ?><?= (int)($crmActivity['total_messages'] ?? 0) > count($crmMessages) ? ' of ' . (int)$crmActivity['total_messages'] : '' ?></dd></div>
+          <div class="bg-slate-50 border border-slate-100 rounded-lg px-2.5 py-2"><dt class="text-slate-800 font-semibold">Last reply</dt><dd class="font-bold text-slate-900"><?= e(CrmFormat::activityTime($crmSelected['last_inbound_at'] ?? null) ?: '—') ?></dd></div>
         </dl>
         <div class="flex flex-wrap gap-1.5 pb-2">
-          <?php if (($crmSelected['opt_in'] ?? null) === null): ?><span class="crm-chip" style="background:#f1f5f9;color:#475569;border-color:#e2e8f0">Not in contacts</span>
+          <?php if (($crmSelected['opt_in'] ?? null) === null): ?><span class="crm-chip" style="background:#f1f5f9;color:#334155;border-color:#e2e8f0">Not in contacts</span>
           <?php elseif ((int)$crmSelected['opt_in']===1): ?><span class="crm-chip" style="background:#ecfdf5;color:#047857;border-color:#a7f3d0">Opted in</span>
           <?php else: ?><span class="crm-chip" style="background:#fff1f2;color:#be123c;border-color:#fecdd3">Not opted in</span><?php endif; ?>
           <?php if (!empty($crmSelected['bot_paused'])): ?><span class="crm-chip" style="background:#fffbeb;color:#b45309;border-color:#fde68a">Bot paused</span><?php endif; ?>
@@ -242,8 +247,8 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
             <div class="flex justify-between"><dt class="text-slate-800">Total messages</dt><dd class="font-bold text-slate-900"><?= (int)($crmActivity['total_messages'] ?? count($crmMessages)) ?></dd></div>
             <div class="flex justify-between"><dt class="text-slate-800">Received</dt><dd class="font-bold text-slate-900"><?= (int)($crmActivity['inbound_count'] ?? 0) ?></dd></div>
             <div class="flex justify-between"><dt class="text-slate-800">Sent</dt><dd class="font-bold text-slate-900"><?= (int)($crmActivity['outbound_count'] ?? 0) ?></dd></div>
-            <div class="flex justify-between"><dt class="text-slate-800">First message</dt><dd class="font-bold text-slate-900"><?= e(CrmFormat::relativeTime($crmActivity['first_at'] ?? null) ?: '—') ?></dd></div>
-            <div class="flex justify-between"><dt class="text-slate-800">Last inbound</dt><dd class="font-bold text-slate-900"><?= e(CrmFormat::relativeTime($crmActivity['last_inbound_at'] ?? ($crmSelected['last_inbound_at'] ?? null)) ?: '—') ?></dd></div>
+            <div class="flex justify-between"><dt class="text-slate-800">First message</dt><dd class="font-bold text-slate-900"><?= e(CrmFormat::activityTime($crmActivity['first_at'] ?? null) ?: '—') ?></dd></div>
+            <div class="flex justify-between"><dt class="text-slate-800">Last inbound</dt><dd class="font-bold text-slate-900"><?= e(CrmFormat::activityTime($crmActivity['last_inbound_at'] ?? ($crmSelected['last_inbound_at'] ?? null)) ?: '—') ?></dd></div>
             <div class="flex justify-between"><dt class="text-slate-800">Tags / Notes</dt><dd class="font-bold text-slate-900"><?= count($crmTags) ?> / <?= count($crmNotes) ?></dd></div>
             <div class="flex justify-between"><dt class="text-slate-800">Opt-in</dt><dd class="font-bold text-slate-900"><?= ($crmSelected['opt_in'] ?? null) === null ? 'Not in contacts' : ((int)$crmSelected['opt_in'] === 1 ? 'Opted in' : 'Not opted in') ?></dd></div>
           </dl>
@@ -256,12 +261,20 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
 (() => {
   document.getElementById('crmSkeleton')?.remove();
   const badge=document.getElementById('crmUnreadBadge');
-  if(badge){const poll=async()=>{try{const r=await fetch('<?= e(base_url('index.php?page=crm-poll')) ?>',{headers:{'Accept':'application/json'}});if(!r.ok)return;const d=await r.json();if(d&&d.ok)badge.textContent=d.unread_total+' unread';}catch(e){}};setInterval(poll,15000);}
+  if(badge){const poll=async()=>{try{const r=await fetch('<?= e(base_url('index.php?page=crm-poll')) ?>',{headers:{'Accept':'application/json'}});if(!r.ok)return;const d=await r.json();if(d&&d.ok)badge.textContent=d.unread_total+' unread messages';}catch(e){}};setInterval(poll,15000);}
   const box=document.getElementById('crmMessages'), jump=document.getElementById('crmJumpLatest'); if(box){box.scrollTop=box.scrollHeight; const near=()=>box.scrollHeight-box.scrollTop-box.clientHeight<160; box.addEventListener('scroll',()=>{if(jump)jump.hidden=near();}); if(jump)jump.addEventListener('click',()=>box.scrollTo({top:box.scrollHeight,behavior:'smooth'}));}
-  const ta=document.getElementById('crmReply'), form=document.getElementById('crmComposer');
-  if(ta&&form){ta.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();form.requestSubmit();}});
-    ta.addEventListener('input',()=>{ta.style.height='auto';ta.style.height=Math.min(ta.scrollHeight,128)+'px';});}
+  const ta=document.getElementById('crmReply'), form=document.getElementById('crmComposer'), send=document.getElementById('crmSend');
   const att=document.getElementById('crmAttach'), name=document.getElementById('crmAttachName');
-  if(att&&name)att.addEventListener('change',()=>{name.textContent=att.files&&att.files[0]?att.files[0].name+' · 15 MB max':'15 MB max';});
+  const syncSend=()=>{if(send)send.disabled=!(ta&&ta.value.trim())&&!(att&&att.files&&att.files[0]);};
+  if(ta&&form){ta.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();syncSend();if(send&&!send.disabled)form.requestSubmit();}});
+    ta.addEventListener('input',()=>{ta.style.height='auto';ta.style.height=Math.min(ta.scrollHeight,128)+'px';syncSend();});}
+  if(att&&name)att.addEventListener('change',()=>{name.textContent=att.files&&att.files[0]?att.files[0].name+' · 15 MB max':'15 MB max';syncSend();});
+  syncSend();
+  document.addEventListener('click',async e=>{
+    const copy=e.target.closest('.crm-code-copy');
+    if(copy){const code=copy.parentElement.querySelector('code');try{await navigator.clipboard.writeText(code?code.textContent:'');copy.textContent='Copied';setTimeout(()=>copy.textContent='Copy',1500);}catch(err){copy.textContent='Copy failed';}return;}
+    const tog=e.target.closest('.crm-code-toggle');
+    if(tog){const pre=tog.parentElement.querySelector('.crm-code');const open=pre.classList.toggle('crm-code-collapsed');tog.textContent=open?'Show more':'Show less';tog.setAttribute('aria-expanded',String(!open));}
+  });
 })();
 </script>

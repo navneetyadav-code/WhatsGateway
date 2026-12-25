@@ -56,6 +56,7 @@ final class CrmRepository
                     (SELECT m.body FROM chat_messages m WHERE m.user_id = c.user_id AND m.conversation_id = c.id AND (TRIM(COALESCE(m.body,'')) <> '' OR COALESCE(m.media_url,'') <> '' OR COALESCE(m.message_type,'text') NOT IN ('text','')) ORDER BY m.id DESC LIMIT 1) AS latest_body,
                     (SELECT m.message_type FROM chat_messages m WHERE m.user_id = c.user_id AND m.conversation_id = c.id AND (TRIM(COALESCE(m.body,'')) <> '' OR COALESCE(m.media_url,'') <> '' OR COALESCE(m.message_type,'text') NOT IN ('text','')) ORDER BY m.id DESC LIMIT 1) AS latest_type,
                     (SELECT m.media_url FROM chat_messages m WHERE m.user_id = c.user_id AND m.conversation_id = c.id AND (TRIM(COALESCE(m.body,'')) <> '' OR COALESCE(m.media_url,'') <> '' OR COALESCE(m.message_type,'text') NOT IN ('text','')) ORDER BY m.id DESC LIMIT 1) AS latest_media_url,
+                    (SELECT COUNT(*) FROM chat_messages m WHERE m.user_id = c.user_id AND m.conversation_id = c.id) AS message_count,
                     (SELECT GROUP_CONCAT(t.name ORDER BY t.name SEPARATOR ', ')
                      FROM crm_contact_tags x JOIN crm_tags t ON t.id = x.tag_id AND t.user_id = x.user_id
                      WHERE x.user_id = c.user_id AND x.phone = c.phone) AS tag_names

@@ -43,8 +43,14 @@ if ($crmSelected !== null) {
     $crmNotes = $crmRepo->notesForPhone($userId, (string) $crmSelected['phone']);
     $crmActivity = $crmRepo->activity($userId, $crmSelectedId);
     if ((int) ($crmSelected['unread_count'] ?? 0) > 0) {
+        // Opening a conversation marks it read; refetch the list so row
+        // badges, the unread filter and the header total all agree.
         $crmRepo->markRead($userId, $crmSelectedId);
         $crmSelected['unread_count'] = 0;
+        $crmList = $crmRepo->conversations($userId, $crmSearch, $crmPage, $crmFilter);
+        $crmConversations = $crmList['rows'];
+        $crmTotal = $crmList['total'];
+        $crmTotalPages = max(1, (int) ceil($crmTotal / CrmRepository::PAGE_SIZE));
     }
 }
 $crmUnreadTotal = $crmRepo->unreadTotal($userId);

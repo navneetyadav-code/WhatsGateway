@@ -52,7 +52,7 @@ ui_assert(!str_contains(CrmFormat::renderBody("```js\nlet a=1;\n```"), '```'), '
 $table = CrmFormat::renderBody("| A | B |\n|---|---|\n| 1 | *2* |");
 ui_assert(str_contains($table, '<table class="crm-table">') && str_contains($table, '<th>A</th>') && str_contains($table, '<strong>2</strong>'), 'table rendered readable');
 ui_assert(str_contains(CrmFormat::renderBody('run `verylongcommand` now'), 'crm-inline-code'), 'inline code wrap class');
-ui_assert(str_contains($view, 'latest_body') && str_contains($repo, 'latest_type'), 'preview uses latest message');
+ui_assert(str_contains($view, 'conversationPreview($row)') && str_contains($repo, 'latest_body') && str_contains($repo, 'latest_type'), 'preview uses latest message');
 ui_assert(str_contains($repo, 'function activity') && str_contains($view, 'aria-label="Activity"'), 'details activity summary');
 ui_assert(!str_contains($view, 'text-slate-300') && !str_contains($view, 'text-slate-500') && str_contains($view, 'placeholder:text-slate-800') && str_contains($view, 'text-slate-800'), 'contrast raised further');
 ui_assert(str_contains($view, 'aria-label="Tags"') && str_contains($view, 'crm-chev" aria-hidden="true"'), 'tags chevron a11y');
@@ -73,7 +73,34 @@ ui_assert(str_contains(CrmFormat::renderBody("````\n```inner\n````"), '```inner'
 ui_assert(str_contains(CrmFormat::renderBody("```c++\nint x;\n```"), 'crm-code'), 'c++ fence language');
 $wide = CrmFormat::renderBody("| A | B |\n|---|---|\n| 1 | 2 |\n| 3 |");
 ui_assert(str_contains($wide,'crm-table-wrap') && str_contains($wide,'<thead>') && str_contains($wide,'<th>A</th>') && substr_count($wide,'<td>')===4, 'wide table wrapped, header, padded cells');
-ui_assert(str_contains($view,'overflow-x:auto') && str_contains($view,'latest_media_url'), 'table scroll + latest media url wired');
+ui_assert(str_contains($view,'overflow-x:auto') && str_contains($repo,'latest_media_url') && str_contains($read('src/crm/CrmFormat.php'),'latest_media_url'), 'table scroll + latest media url wired');
 ui_assert(str_contains($repo,"sender_type = 'contact'") && !str_contains($repo,"'customer'") && str_contains($repo,'last_outbound_at'), 'activity uses real sender_type contact');
 ui_assert(str_contains($repo,"TRIM(COALESCE(m.body,''))"), 'latest meaningful message skips empty protocol rows');
+
+// Remaining-flaw regressions (2026-12-25 re-verification).
+foreach ([
+    ['', 'pollCreationMessage', '📊 Poll'], ['', 'protocolMessage', 'System update'],
+    ['', 'imageMessage', '🖼 Photo'], ['', 'reactionMessage', 'Reaction'],
+    ['Message', 'text', 'No message preview'], ['[message]', null, 'No message preview'],
+    ['', 'text', 'No message preview'], ['919999999999@s.whatsapp.net', 'text', '📇 Phone number'],
+    ['{"id":"abc","flow":"x"}', 'text', 'Interactive message'],
+] as [$b,$t,$want]) ui_assert(CrmFormat::preview($b,$t) === $want, "preview never generic: {$want}");
+ui_assert(CrmFormat::conversationPreview(['latest_type'=>null,'latest_body'=>null,'latest_media_url'=>null,'last_message'=>'','message_count'=>3]) === 'Unsupported message', 'unsupported-only conversation preview specific');
+ui_assert(CrmFormat::conversationPreview(['latest_type'=>null,'latest_body'=>null,'latest_media_url'=>null,'last_message'=>'','message_count'=>0]) === 'No messages yet', 'empty conversation preview specific');
+ui_assert(CrmFormat::conversationPreview(['latest_type'=>'reaction','latest_body'=>'','latest_media_url'=>null,'last_message'=>'stale text','message_count'=>5]) === 'Reaction', 'latest type label not stale last_message');
+ui_assert(CrmFormat::conversationPreview(['latest_type'=>null,'latest_body'=>null,'latest_media_url'=>null,'last_message'=>'hello there','message_count'=>0]) === 'hello there', 'last_message fallback preview');
+ui_assert(str_contains($repo, 'AS message_count'), 'repo message_count for preview fallback');
+ui_assert(CrmFormat::activityTime('2026-12-20 16:40:00', $now) === '20 Dec 2026, 4:40 PM', 'activity old date full');
+ui_assert(CrmFormat::activityTime('2026-12-24 16:40:00', $now) === 'Yesterday 4:40 PM', 'activity yesterday');
+ui_assert(CrmFormat::activityTime('2026-12-25 16:40:00', $now) === '4:40 PM', 'activity today clock');
+ui_assert(str_contains($view, 'unread messages') && str_contains($data, 'markRead') && substr_count($data, 'conversations($userId, $crmSearch, $crmPage, $crmFilter)') >= 2, 'unread header labeled + list refetched after mark-read');
+ui_assert(str_contains($repo, 'SUM(unread_count)'), 'unread total sums message badges tenant-scoped');
+ui_assert(str_contains($view, 'crm-pagination') && str_contains($view, 'flex:0 0 auto'), 'pagination pinned footer');
+ui_assert(str_contains($view, 'id="crmSend" disabled') && str_contains($view, 'syncSend') && str_contains($view, 'aria-label="Attach a file"'), 'send disabled empty + attach label');
+ui_assert(str_contains($view, 'Nothing is assigned to you yet') && str_contains($view, 'No unread conversations'), 'specific empty states');
+ui_assert(str_contains($view, 'Messages shown') && !str_contains($view, 'Recent messages'), 'shown-of-total relabel');
+$huge = CrmFormat::renderBody("```\n" . implode("\n", array_fill(0, 20, 'line')) . "\n```");
+ui_assert(str_contains($huge, 'crm-code-copy') && str_contains($huge, 'crm-code-collapsed') && str_contains($huge, 'Show more'), 'huge code copy+collapse');
+ui_assert(str_contains(CrmFormat::renderBody("```\nx\n```"), 'crm-code-copy'), 'small code copy button');
+ui_assert(!str_contains($view, '#475569'), 'contrast: no slate-600 hex left in CRM view');
 echo "CRM inbox UI contract OK\n";
