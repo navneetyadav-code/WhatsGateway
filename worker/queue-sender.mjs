@@ -33,24 +33,37 @@ export async function safelyCleanupAttachment({ db, logger }, message, payload) 
       return;
     }
 
-    // 2. Decrement or check media_assets record reference count
+    // 2. Atomically decrement or delete the media_assets record
+    // (Phase 5). The old SELECT-then-branch raced: two cleanups could
+    // both read reference_count=2 and both decrement (or one delete
+    // while the other decremented a gone row). Now the branch is in
+    // the WHERE clause: exactly one caller wins each transition, and
+    // only the caller that deletes the row (or finds none) removes
+    // the file. Tenant-scoped by the message owner.
     try {
       const [assetRows] = await db.execute(
-        `SELECT id, reference_count FROM media_assets
-         WHERE file_path = ? OR storage_key = ? OR file_path LIKE ?
+        `SELECT id FROM media_assets
+         WHERE user_id = ? AND (file_path = ? OR storage_key = ? OR file_path LIKE ?)
          LIMIT 1`,
-        [attachment.path, filename, `%${filename}`]
+        [message.user_id, attachment.path, filename, `%${filename}`]
       );
       if (assetRows.length > 0) {
-        const asset = assetRows[0];
-        if (asset.reference_count > 1) {
-          await db.execute(
-            `UPDATE media_assets SET reference_count = reference_count - 1 WHERE id = ?`,
-            [asset.id]
-          );
-          return;
+        const assetId = assetRows[0].id;
+        const [decResult] = await db.execute(
+          `UPDATE media_assets SET reference_count = reference_count - 1
+           WHERE id = ? AND reference_count > 1`,
+          [assetId]
+        );
+        if (decResult?.affectedRows) {
+          return; // other references remain; keep the file
         }
-        await db.execute(`DELETE FROM media_assets WHERE id = ?`, [asset.id]);
+        const [delResult] = await db.execute(
+          `DELETE FROM media_assets WHERE id = ? AND reference_count <= 1`,
+          [assetId]
+        );
+        if (!delResult?.affectedRows) {
+          return; // a concurrent cleanup owns the final transition
+        }
       }
     } catch (_) {}
 

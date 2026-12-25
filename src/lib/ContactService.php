@@ -362,6 +362,26 @@ class ContactService
 
         $pdo = Database::pdo();
 
+        // Serialize same-contact upserts across processes (Phase 5).
+        // The only unique key is (user_id, phone) on the RAW phone, so
+        // two concurrent upserts with different raw formats of the same
+        // normalized number could both miss the existence check and
+        // insert duplicates. A per-(tenant,normalized) advisory lock
+        // closes that race without a schema change; adding
+        // UNIQUE(user_id,normalized_phone) is deferred until
+        // scripts/report-contact-duplicates.php shows zero duplicate
+        // groups on the target database (adding it over existing
+        // duplicates would fail the migration).
+        $lockName = 'wg_contact_' . substr(hash('sha256', $userId . ':' . $normalized), 0, 40);
+        $lockAcquired = false;
+        try {
+            $lockStmt = $pdo->prepare('SELECT GET_LOCK(?, 5)');
+            $lockStmt->execute([$lockName]);
+            $lockAcquired = (int) $lockStmt->fetchColumn() === 1;
+        } catch (Throwable) {
+            $lockAcquired = false; // non-MySQL test doubles: proceed unlocked
+        }
+        try {
         // Check if contact already exists (by raw phone OR normalized phone) to prevent duplicates and data loss
         $existing = self::getByPhone($userId, $rawPhone);
         if ($existing) {
@@ -386,6 +406,14 @@ class ContactService
         $stmt->execute([$userId, $rawName, $rawPhone, $normalized, $optIn, $notes]);
         $newId = (int) $pdo->lastInsertId();
         return self::getById($userId, $newId) ?? [];
+        } finally {
+            if ($lockAcquired) {
+                try {
+                    $pdo->prepare('SELECT RELEASE_LOCK(?)')->execute([$lockName]);
+                } catch (Throwable) {
+                }
+            }
+        }
     }
 
     /**

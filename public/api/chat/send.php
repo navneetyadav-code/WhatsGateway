@@ -81,7 +81,12 @@ if ($idempotencyKey !== null) {
     }
 }
 
-// 2. Upsert conversation
+// 2. Conversation + message + queue row + idempotency completion are
+// one transaction (Phase 5): a failure mid-way must not leave a
+// conversation/message that will never be sent, or a queued send with
+// no chat record. enqueue_message() uses the same PDO connection.
+$pdo->beginTransaction();
+try {
 $botPausedVal = $autoPauseBot ? 1 : 0;
 $upsertConvStmt = $pdo->prepare(
     'INSERT INTO chat_conversations (user_id, phone, last_message, last_message_at, unread_count, bot_paused, status, closed_at)
@@ -152,5 +157,15 @@ $responseBody = [
 ];
 if ($idempotencyKey !== null) {
     idempotency_complete($pdo, $userId, 'chat_send', $idempotencyKey, 200, $responseBody, (string) $messageId);
+}
+$pdo->commit();
+} catch (Throwable $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    if ($idempotencyKey !== null) {
+        idempotency_fail($pdo, $userId, 'chat_send', $idempotencyKey);
+    }
+    json_response(['ok' => false, 'error' => 'Failed to send message. Please retry.', 'request_id' => request_id_current()], 500);
 }
 json_response($responseBody);

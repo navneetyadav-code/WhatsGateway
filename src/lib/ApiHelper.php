@@ -309,6 +309,14 @@ final class ApiHelper
             throw new \InvalidArgumentException('Invalid resource table.');
         }
 
+        // Atomic renumbering (Phase 5): chunked CASE updates must not
+        // interleave with a concurrent reorder/normalize. Join the
+        // caller's transaction when there is one; otherwise own it.
+        $ownTx = !$pdo->inTransaction();
+        if ($ownTx) {
+            $pdo->beginTransaction();
+        }
+        try {
         $priorityById = [];
         foreach (array_values($orderedIds) as $recordId) {
             $recordId = (int) $recordId;
@@ -317,6 +325,9 @@ final class ApiHelper
             }
         }
         if ($priorityById === []) {
+            if ($ownTx) {
+                $pdo->commit();
+            }
             return;
         }
 
@@ -340,6 +351,15 @@ final class ApiHelper
             );
             $stmt->execute($params);
         }
+            if ($ownTx) {
+            $pdo->commit();
+        }
+        } catch (\Throwable $e) {
+            if ($ownTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
     }
 
     /**
@@ -353,7 +373,15 @@ final class ApiHelper
             throw new \InvalidArgumentException('Invalid resource table.');
         }
 
-        $stmt = $pdo->prepare("SELECT id FROM `{$table}` WHERE user_id = ? ORDER BY priority ASC, id ASC");
+        // FOR UPDATE serializes concurrent normalizes/reorders for
+        // this tenant; own the transaction when the caller has none
+        // (a bare FOR UPDATE outside a tx would lock nothing).
+        $ownTx = !$pdo->inTransaction();
+        if ($ownTx) {
+            $pdo->beginTransaction();
+        }
+        try {
+        $stmt = $pdo->prepare("SELECT id FROM `{$table}` WHERE user_id = ? ORDER BY priority ASC, id ASC FOR UPDATE");
         $stmt->execute([$userId]);
         $allIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
 
@@ -365,7 +393,16 @@ final class ApiHelper
 
         self::updateOwnedPrioritiesBatched($pdo, $table, $userId, $otherIds);
 
+        if ($ownTx) {
+            $pdo->commit();
+        }
         return $targetPos;
+        } catch (\Throwable $e) {
+            if ($ownTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
     }
 
     /**
@@ -387,7 +424,7 @@ final class ApiHelper
         try {
             $pdo->beginTransaction();
 
-            $existingStmt = $pdo->prepare("SELECT id FROM `{$table}` WHERE user_id = ? ORDER BY priority ASC, id ASC");
+            $existingStmt = $pdo->prepare("SELECT id FROM `{$table}` WHERE user_id = ? ORDER BY priority ASC, id ASC FOR UPDATE");
             $existingStmt->execute([$userId]);
             $existingIds = array_map('intval', $existingStmt->fetchAll(PDO::FETCH_COLUMN));
 

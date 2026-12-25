@@ -701,18 +701,27 @@ export function buildGroupedDigestMessages(opts = {}) {
   return buildFormattedDigest(opts).messages;
 }
 
-async function saveDigestNumberedItems(db, userId, numberedItems = []) {
+async function saveDigestNumberedItems(db, userId, numberedItems = [], { rethrow = false } = {}) {
   if (!db || !userId) return;
   try {
     await db.execute(`DELETE FROM ai_email_digest_items WHERE user_id = ?`, [userId]);
-    for (const it of numberedItems) {
+    // Chunked multi-row INSERT (Phase 5): one statement per 100 items
+    // instead of one per item. 6 params/row => 600 params per chunk.
+    for (let i = 0; i < numberedItems.length; i += 100) {
+      const chunk = numberedItems.slice(i, i + 100);
+      const placeholders = chunk.map(() => '(?, ?, ?, ?, ?, ?)').join(', ');
+      const params = [];
+      for (const it of chunk) {
+        params.push(userId, it.number, String(it.id), String(it.sender || '').slice(0, 255), String(it.subject || '').slice(0, 255), String(it.category || 'updates').slice(0, 32));
+      }
       await db.execute(
         `INSERT INTO ai_email_digest_items (user_id, item_number, gmail_message_id, sender, subject, category)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-        [userId, it.number, String(it.id), String(it.sender || '').slice(0, 255), String(it.subject || '').slice(0, 255), String(it.category || 'updates').slice(0, 32)]
+         VALUES ${placeholders}`,
+        params
       );
     }
-  } catch {
+  } catch (err) {
+    if (rethrow) throw err;
     // non-fatal if table not migrated yet
   }
 }
@@ -721,16 +730,35 @@ async function saveDigestNumberedItems(db, userId, numberedItems = []) {
  * Flaw 32: Atomically persist both ai_email_digest_items and ai_email_digest_cache
  * in a transaction when supported so the two stores never drift out of sync.
  */
-async function persistDigestSnapshot(db, userId, dateKey, query, cacheData, numberedItems = []) {
+export async function persistDigestSnapshot(db, userId, dateKey, query, cacheData, numberedItems = []) {
   if (!db || !userId) return;
-  const hasTx = typeof db.beginTransaction === 'function' && typeof db.commit === 'function' && typeof db.rollback === 'function';
-  if (hasTx) await db.beginTransaction();
+  // Phase 5: a mysql2 Pool has no beginTransaction, so the old
+  // hasTx check silently ran WITHOUT a transaction in production.
+  // Borrow a dedicated connection; inner saves rethrow so a failed
+  // cache write rolls the items delete/insert back too.
+  if (typeof db.getConnection === 'function') {
+    const conn = await db.getConnection();
+    try {
+      await conn.beginTransaction();
+      await saveDigestNumberedItems(conn, userId, numberedItems, { rethrow: true });
+      await saveDigestCache(conn, userId, dateKey, query, cacheData, { rethrow: true });
+      await conn.commit();
+    } catch (err) {
+      try { await conn.rollback(); } catch (_) {}
+      // Missing-table (pre-migration) stays non-fatal, as before;
+      // any other failure rolled back and propagates.
+      if (err?.errno === 1146 || err?.code === 'ER_NO_SUCH_TABLE') return;
+      throw err;
+    } finally {
+      conn.release();
+    }
+    return;
+  }
   try {
-    await saveDigestNumberedItems(db, userId, numberedItems);
-    await saveDigestCache(db, userId, dateKey, query, cacheData);
-    if (hasTx) await db.commit();
+    await saveDigestNumberedItems(db, userId, numberedItems, { rethrow: true });
+    await saveDigestCache(db, userId, dateKey, query, cacheData, { rethrow: true });
   } catch (err) {
-    if (hasTx) await db.rollback().catch(() => {});
+    if (err?.errno === 1146 || err?.code === 'ER_NO_SUCH_TABLE') return;
     throw err;
   }
 }
@@ -804,7 +832,7 @@ async function saveDigestCache(db, userId, dateKey, query, {
   replyPendingCount = 0,
   items = [],
   messageIds = [],
-} = {}) {
+} = {}, { rethrow = false } = {}) {
   if (!db || !userId) return;
   try {
     await db.execute(
@@ -831,7 +859,8 @@ async function saveDigestCache(db, userId, dateKey, query, {
         JSON.stringify(messageIds),
       ]
     );
-  } catch {
+  } catch (err) {
+    if (rethrow) throw err;
     // non-fatal if table not migrated yet
   }
 }

@@ -91,47 +91,87 @@ export function createOutboundQueue(deps) {
     return message?.locked_by || workerId;
   }
 
+  // Phase 5: completion DB writes (queue row + message log + chat
+  // status) commit or roll back together; the webhook is emitted
+  // only AFTER commit so consumers never see message.sent/failed for
+  // a completion that rolled back. Falls back to plain db.execute
+  // for test doubles without getConnection.
+  async function runCompletionTx(fn) {
+    if (typeof db.getConnection !== 'function') {
+      return fn(db);
+    }
+    const conn = await db.getConnection();
+    try {
+      await conn.beginTransaction();
+      const result = await fn(conn);
+      await conn.commit();
+      return result;
+    } catch (err) {
+      try { await conn.rollback(); } catch (_) {}
+      throw err;
+    } finally {
+      conn.release();
+    }
+  }
+
   async function markMessageSent(message, result, normalizedTo) {
     const owner = claimOwner(message);
     const response = JSON.stringify({ ok: true, messageId: result?.key?.id || null, normalizedTo });
-    const [updateResult] = await db.execute(
-      `UPDATE message_queue
-       SET status = 'sent', normalized_recipient = ?, sent_at = NOW(),
-           provider_message_id = COALESCE(?, provider_message_id),
-           provider_response = ?, error_message = NULL, locked_at = NULL, locked_by = NULL
-       WHERE id = ? AND status = 'processing' AND locked_by = ?`,
-      [normalizedTo, result?.key?.id || null, response, message.id, owner]
-    );
-    let fenced = Boolean(updateResult?.affectedRows);
-    let receiptAdvanced = false;
-    if (!fenced) {
-      // Receipt race: a delivery/read receipt may have advanced the row
-      // past 'processing' while we still own the lock. Fill provider
-      // fields and clear the lock without downgrading the status.
-      const [receiptResult] = await db.execute(
+    const outcome = await runCompletionTx(async (tx) => {
+      const [updateResult] = await tx.execute(
         `UPDATE message_queue
-         SET provider_message_id = COALESCE(provider_message_id, ?),
-             sent_at = COALESCE(sent_at, NOW()),
-             normalized_recipient = COALESCE(normalized_recipient, ?),
-             locked_at = NULL, locked_by = NULL
-         WHERE id = ? AND status IN ('delivered', 'read') AND locked_by = ?`,
-        [result?.key?.id || null, normalizedTo, message.id, owner]
-      ).catch(() => [{ affectedRows: 0 }]);
-      receiptAdvanced = Boolean(receiptResult?.affectedRows);
-      fenced = receiptAdvanced;
-    }
-    if (!fenced) {
+         SET status = 'sent', normalized_recipient = ?, sent_at = NOW(),
+             provider_message_id = COALESCE(?, provider_message_id),
+             provider_response = ?, error_message = NULL, locked_at = NULL, locked_by = NULL
+         WHERE id = ? AND status = 'processing' AND locked_by = ?`,
+        [normalizedTo, result?.key?.id || null, response, message.id, owner]
+      );
+      let fenced = Boolean(updateResult?.affectedRows);
+      let receiptAdvanced = false;
+      if (!fenced) {
+        // Receipt race: a delivery/read receipt may have advanced the row
+        // past 'processing' while we still own the lock. Fill provider
+        // fields and clear the lock without downgrading the status.
+        const [receiptResult] = await tx.execute(
+          `UPDATE message_queue
+           SET provider_message_id = COALESCE(provider_message_id, ?),
+               sent_at = COALESCE(sent_at, NOW()),
+               normalized_recipient = COALESCE(normalized_recipient, ?),
+               locked_at = NULL, locked_by = NULL
+           WHERE id = ? AND status IN ('delivered', 'read') AND locked_by = ?`,
+          [result?.key?.id || null, normalizedTo, message.id, owner]
+        ).catch(() => [{ affectedRows: 0 }]);
+        receiptAdvanced = Boolean(receiptResult?.affectedRows);
+        fenced = receiptAdvanced;
+      }
+      if (!fenced) {
+        return { fenced: false, receiptAdvanced };
+      }
+      if (!receiptAdvanced) {
+        // A receipt-advanced row already emitted message.delivered/read;
+        // re-emitting message.sent (or a second log row) would duplicate.
+        await tx.execute(
+          `INSERT INTO message_logs (user_id, recipient, message_preview, status, provider_response)
+           VALUES (?, ?, ?, 'sent', ?)`,
+          [message.user_id, normalizedTo, String(message.body).slice(0, 255), response]
+        );
+      }
+      try {
+        const payload = message.payload ? (typeof message.payload === 'string' ? JSON.parse(message.payload) : message.payload) : null;
+        if (payload?.chat_message_id && result?.key?.id) {
+          await tx.execute(
+            'UPDATE chat_messages SET wa_message_id = ?, status = CASE WHEN status IN ("delivered", "read") THEN status ELSE "sent" END WHERE id = ? AND user_id = ?',
+            [result.key.id, payload.chat_message_id, message.user_id]
+          );
+        }
+      } catch (_) {}
+      return { fenced: true, receiptAdvanced };
+    });
+    if (!outcome.fenced) {
       logger.warn({ messageId: message.id, owner }, 'Stale queue owner: sent completion fenced out, skipping side effects');
       return false;
     }
-    if (!receiptAdvanced) {
-      // A receipt-advanced row already emitted message.delivered/read;
-      // re-emitting message.sent (or a second log row) would duplicate.
-      await db.execute(
-        `INSERT INTO message_logs (user_id, recipient, message_preview, status, provider_response)
-         VALUES (?, ?, ?, 'sent', ?)`,
-        [message.user_id, normalizedTo, String(message.body).slice(0, 255), response]
-      );
+    if (!outcome.receiptAdvanced) {
       await sendWebhook(message.user_id, {
         event_id: `evt_sent_${message.id}`,
         event: 'message.sent',
@@ -140,17 +180,6 @@ export function createOutboundQueue(deps) {
         provider_message_id: result?.key?.id || null
       });
     }
-
-    try {
-      const payload = message.payload ? (typeof message.payload === 'string' ? JSON.parse(message.payload) : message.payload) : null;
-      if (payload?.chat_message_id && result?.key?.id) {
-        await db.execute(
-          'UPDATE chat_messages SET wa_message_id = ?, status = CASE WHEN status IN ("delivered", "read") THEN status ELSE "sent" END WHERE id = ? AND user_id = ?',
-          [result.key.id, payload.chat_message_id, message.user_id]
-        );
-      }
-    } catch (_) {}
-
     try {
       const payload = message.payload ? (typeof message.payload === 'string' ? JSON.parse(message.payload) : message.payload) : null;
       await safelyCleanupAttachment(message, payload);
@@ -177,24 +206,40 @@ export function createOutboundQueue(deps) {
       : error;
 
     const owner = claimOwner(message);
-    const [failResult] = await db.execute(
-      `UPDATE message_queue
-       SET status = ?, normalized_recipient = COALESCE(?, normalized_recipient), error_message = ?,
-           available_at = DATE_ADD(NOW(), INTERVAL ? SECOND), locked_at = NULL, locked_by = NULL
-       WHERE id = ? AND status = 'processing' AND locked_by = ?`,
-      [nextStatus, normalizedTo, statusNote, delay, message.id, owner]
-    );
-    if (!failResult?.affectedRows) {
+    const outcome = await runCompletionTx(async (tx) => {
+      const [failResult] = await tx.execute(
+        `UPDATE message_queue
+         SET status = ?, normalized_recipient = COALESCE(?, normalized_recipient), error_message = ?,
+             available_at = DATE_ADD(NOW(), INTERVAL ? SECOND), locked_at = NULL, locked_by = NULL
+         WHERE id = ? AND status = 'processing' AND locked_by = ?`,
+        [nextStatus, normalizedTo, statusNote, delay, message.id, owner]
+      );
+      if (!failResult?.affectedRows) {
+        return { fenced: false };
+      }
+      if (finalFail) {
+        await tx.execute(
+          `INSERT INTO message_logs (user_id, recipient, message_preview, status, error_message)
+           VALUES (?, ?, ?, 'failed', ?)`,
+          [message.user_id, normalizedTo || message.recipient, String(message.body).slice(0, 255), error]
+        );
+        try {
+          const payload = message.payload ? (typeof message.payload === 'string' ? JSON.parse(message.payload) : message.payload) : null;
+          if (payload?.chat_message_id) {
+            await tx.execute(
+              'UPDATE chat_messages SET status = "failed" WHERE id = ? AND user_id = ?',
+              [payload.chat_message_id, message.user_id]
+            );
+          }
+        } catch (_) {}
+      }
+      return { fenced: true };
+    });
+    if (!outcome.fenced) {
       logger.warn({ messageId: message.id, owner }, 'Stale queue owner: failure completion fenced out, skipping side effects');
       return false;
     }
-
     if (finalFail) {
-      await db.execute(
-        `INSERT INTO message_logs (user_id, recipient, message_preview, status, error_message)
-         VALUES (?, ?, ?, 'failed', ?)`,
-        [message.user_id, normalizedTo || message.recipient, String(message.body).slice(0, 255), error]
-      );
       await sendWebhook(message.user_id, {
         event_id: `evt_failed_${message.id}`,
         event: 'message.failed',
@@ -202,15 +247,8 @@ export function createOutboundQueue(deps) {
         to: normalizedTo || message.recipient,
         error
       });
-
       try {
         const payload = message.payload ? (typeof message.payload === 'string' ? JSON.parse(message.payload) : message.payload) : null;
-        if (payload?.chat_message_id) {
-          await db.execute(
-            'UPDATE chat_messages SET status = "failed" WHERE id = ? AND user_id = ?',
-            [payload.chat_message_id, message.user_id]
-          );
-        }
         await safelyCleanupAttachment(message, payload);
       } catch (_) {}
     }
