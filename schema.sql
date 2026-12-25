@@ -124,6 +124,7 @@ CREATE TABLE IF NOT EXISTS `whatsapp_sessions` (
   `storage_driver` enum('database_encrypted','persistent_disk') NOT NULL DEFAULT 'database_encrypted',
   `locked_by` varchar(120) DEFAULT NULL,
   `lease_expires_at` timestamp NULL DEFAULT NULL,
+  `lease_epoch` bigint(20) unsigned NOT NULL DEFAULT 0,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
@@ -184,6 +185,8 @@ CREATE TABLE IF NOT EXISTS `message_queue` (
   `user_id` bigint(20) unsigned NOT NULL,
   `api_key_id` bigint(20) unsigned DEFAULT NULL,
   `idempotency_key` varchar(128) DEFAULT NULL,
+  `request_hash` char(64) DEFAULT NULL,
+  `request_id` varchar(64) DEFAULT NULL,
   `recipient` varchar(80) NOT NULL,
   `normalized_recipient` varchar(80) DEFAULT NULL,
   `message_type` varchar(40) NOT NULL DEFAULT 'text',
@@ -211,6 +214,7 @@ CREATE TABLE IF NOT EXISTS `message_queue` (
   KEY `idx_message_queue_api_key_created` (`api_key_id`,`created_at`),
   KEY `idx_message_queue_provider_msg` (`provider_message_id`),
   UNIQUE KEY `uq_message_queue_idempotency` (`user_id`,`idempotency_key`),
+  KEY `idx_message_queue_request_id` (`request_id`),
   CONSTRAINT `fk_message_queue_api_key` FOREIGN KEY (`api_key_id`) REFERENCES `api_keys` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_message_queue_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -272,6 +276,7 @@ CREATE TABLE IF NOT EXISTS `webhook_queue` (
   `user_id` bigint(20) unsigned NOT NULL,
   `webhook_id` bigint(20) unsigned DEFAULT NULL,
   `event` varchar(80) NOT NULL,
+  `request_id` varchar(64) DEFAULT NULL,
   `payload` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL CHECK (json_valid(`payload`)),
   `status` enum('queued','processing','delivered','failed','dead_letter') NOT NULL DEFAULT 'queued',
   `attempts` int(10) unsigned NOT NULL DEFAULT 0,
@@ -664,12 +669,16 @@ CREATE TABLE IF NOT EXISTS `ai_email_rule_audit_log` (
   `sender` varchar(255) NULL DEFAULT NULL,
   `subject` varchar(255) NULL DEFAULT NULL,
   `action_type` varchar(32) NOT NULL,
-  `status` enum('applied','drafted','notified','skipped','failed') NOT NULL DEFAULT 'applied',
+  `status` enum('applied','drafted','notified','skipped','failed','processing') NOT NULL DEFAULT 'applied',
   `detail` varchar(500) NULL DEFAULT NULL,
+  `claim_token` varchar(64) DEFAULT NULL,
+  `claimed_at` datetime DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_email_rule_msg` (`rule_id`, `gmail_message_id`),
-  KEY `idx_email_rule_audit_user` (`user_id`, `created_at`)
+  KEY `idx_email_rule_audit_user` (`user_id`, `created_at`),
+  KEY `idx_email_rule_audit_claim` (`status`, `claimed_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `ai_email_rule_eval_state` (
@@ -681,6 +690,8 @@ CREATE TABLE IF NOT EXISTS `ai_email_rule_eval_state` (
   `last_processed` int(10) unsigned NOT NULL DEFAULT 0,
   `last_matched` int(10) unsigned NOT NULL DEFAULT 0,
   `last_error` varchar(500) NULL DEFAULT NULL,
+  `claim_token` varchar(64) DEFAULT NULL,
+  `claim_expires_at` datetime DEFAULT NULL,
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -780,4 +791,22 @@ CREATE TABLE IF NOT EXISTS `bot_activity_logs` (
   KEY `idx_bot_activity_user_time` (`user_id`, `created_at`),
   KEY `idx_bot_activity_type_time` (`event_type`, `created_at`),
   KEY `idx_bot_activity_conv` (`conversation_id`, `created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `api_idempotency_keys` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `user_id` bigint(20) unsigned NOT NULL,
+  `endpoint` varchar(80) NOT NULL,
+  `idempotency_key` varchar(128) NOT NULL,
+  `request_hash` char(64) NOT NULL,
+  `status` enum('processing','completed','failed') NOT NULL DEFAULT 'processing',
+  `response_status` int(10) unsigned DEFAULT NULL,
+  `response_body` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL CHECK (json_valid(`response_body`)),
+  `resource_id` varchar(64) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_api_idempotency_user_endpoint_key` (`user_id`, `endpoint`, `idempotency_key`),
+  KEY `idx_api_idempotency_updated` (`updated_at`),
+  CONSTRAINT `fk_api_idempotency_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

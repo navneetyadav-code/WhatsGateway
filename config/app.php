@@ -115,6 +115,8 @@ return [
         'author_name' => config_env('APP_AUTHOR_NAME', 'Navneet Kumar Yadav'),
         'support_email' => config_env('APP_SUPPORT_EMAIL', 'info.assistgroupofficial@gmail.com'),
         'repo_url' => config_env('APP_REPO_URL', 'https://github.com/navneetyadav-code/WhatsGateway'),
+        'version' => config_env('APP_VERSION', 'dev'),
+        'build_sha' => config_env('BUILD_SHA', ''),
     ],
     'security' => [
         'worker_token' => $workerToken,
