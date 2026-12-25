@@ -1404,11 +1404,11 @@ if ($page === 'settings-crm' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect_to('index.php?page=settings');
 }
 
-if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-tag-remove', 'crm-assign', 'crm-poll'], true)) {
+if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-tag-remove', 'crm-assign', 'crm-poll', 'crm-search'], true)) {
     $user = require_auth();
     $pdo = Database::pdo();
     if (!CrmSettings::gateAllows(CrmSettings::isEnabled($pdo, (int) $user['id']))) {
-        if ($page === 'crm-poll' || index_is_ajax()) {
+        if ($page === 'crm-poll' || $page === 'crm-search' || index_is_ajax()) {
             json_response(['ok' => false, 'error' => 'CRM is turned off.'], 403);
         }
         flash('info', 'CRM is turned off. Enable it in Settings to use the inbox.');
@@ -1419,6 +1419,34 @@ if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-
 
     if ($page === 'crm-poll') {
         json_response(['ok' => true, 'unread_total' => $crmRepo->unreadTotal($userId)]);
+    }
+
+    if ($page === 'crm-search') {
+        $q = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 100);
+        $fRaw = (string) ($_GET['f'] ?? 'all');
+        $f = in_array($fRaw, ['all', 'unread', 'assigned'], true) ? $fRaw : 'all';
+        $result = $crmRepo->conversations($userId, $q, 1, $f);
+        $rows = [];
+        foreach ($result['rows'] as $row) {
+            $name = CrmFormat::displayName($row);
+            $hrefParams = ['page' => 'crm', 'c' => (int) $row['id']];
+            if ($q !== '') $hrefParams['q'] = $q;
+            if ($f !== 'all') $hrefParams['f'] = $f;
+            $rows[] = [
+                'id' => (int) $row['id'],
+                'name' => $name,
+                'initials' => CrmFormat::initials($name),
+                'color' => CrmFormat::avatarColor((string) $row['phone']),
+                'dp' => !empty($row['profile_picture_url']) ? (string) $row['profile_picture_url'] : null,
+                'preview' => CrmFormat::conversationPreview($row),
+                'time' => CrmFormat::relativeTime($row['last_message_at'] ?? null),
+                'unread' => (int) $row['unread_count'],
+                'tags' => array_values(array_filter(array_map('trim', explode(', ', (string) ($row['tag_names'] ?? ''))))),
+                'assigned' => !empty($row['crm_assignee_user_id']),
+                'href' => base_url('index.php?' . http_build_query($hrefParams)),
+            ];
+        }
+        json_response(['ok' => true, 'q' => $q, 'filter' => $f, 'total' => $result['total'], 'rows' => $rows]);
     }
 
     verify_csrf();

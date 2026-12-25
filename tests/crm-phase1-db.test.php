@@ -78,6 +78,8 @@ try {
     crmdb_assert($repo->conversations($userA, 'Family', 1)['total'] === 0, 'group excluded from search');
     crmdb_assert($repo->conversations($userA, '', 1, 'assigned')['total'] === 0, 'group excluded from assigned');
     crmdb_assert($repo->conversations($userA, '', 1, 'unread')['total'] === 1, 'unread filter customers only');
+    crmdb_assert($repo->conversations($userA, 'Price please', 1)['total'] === 1, 'search matches message text');
+    crmdb_assert($repo->conversations($userA, '15551110001', 1)['total'] === 1, 'search matches phone');
     crmdb_assert(count($repo->messages($userA, $convA)) === 1, 'messages loaded tenant-scoped');
     crmdb_assert($repo->unreadTotal($userA) === 2, 'unread total own only');
     $repo->markRead($userA, $convA);
@@ -85,6 +87,7 @@ try {
 
     $tag = $repo->addTag($userA, '15551110001', 'Hot lead');
     crmdb_assert($tag !== null && count($repo->tagsForPhone($userA, '15551110001')) === 1, 'tag added');
+    crmdb_assert($repo->conversations($userA, 'Hot lead', 1)['total'] === 1, 'search matches tag');
     crmdb_assert($repo->tagsForPhone($userB, '15551110001') === [], 'tags tenant isolated');
     $repo->removeTag($userA, '15551110001', (int) $tag['id']);
     crmdb_assert($repo->tagsForPhone($userA, '15551110001') === [], 'tag removed');

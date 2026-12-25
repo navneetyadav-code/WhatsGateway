@@ -48,9 +48,16 @@ final class CrmRepository
             $params[] = $userId;
         }
         if ($search !== '') {
-            $where .= ' AND (c.contact_name LIKE ? OR c.phone LIKE ? OR ct.name LIKE ?)';
-            $like = '%' . $search . '%';
-            array_push($params, $like, $like, $like);
+            // Realtime search: name, phone, message text/preview, tags.
+            // LIKE wildcards in user input are escaped, tenant + 1:1
+            // customer predicates above always apply.
+            $where .= " AND (c.contact_name LIKE ? ESCAPE '!' OR c.phone LIKE ? ESCAPE '!' OR ct.name LIKE ? ESCAPE '!'
+                OR c.last_message LIKE ? ESCAPE '!'
+                OR EXISTS (SELECT 1 FROM chat_messages sm WHERE sm.user_id = c.user_id AND sm.conversation_id = c.id AND sm.body LIKE ? ESCAPE '!')
+                OR EXISTS (SELECT 1 FROM crm_contact_tags sx JOIN crm_tags st ON st.id = sx.tag_id AND st.user_id = sx.user_id
+                           WHERE sx.user_id = c.user_id AND sx.phone = c.phone AND st.name LIKE ? ESCAPE '!'))";
+            $like = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search) . '%';
+            array_push($params, $like, $like, $like, $like, $like, $like);
         }
         $count = $this->pdo->prepare(
             "SELECT COUNT(*) FROM chat_conversations c

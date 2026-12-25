@@ -64,11 +64,15 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
         <h1 class="text-[15px] font-bold">Conversations</h1>
         <span id="crmUnreadBadge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white"><?= (int)$crmUnreadTotal ?> unread messages</span>
       </div>
-      <form method="get" action="<?= e(base_url('index.php')) ?>">
+      <form method="get" action="<?= e(base_url('index.php')) ?>" id="crmSearchForm" data-filter="<?= e($crmFilter) ?>" data-search-url="<?= e(base_url('index.php?page=crm-search')) ?>">
         <input type="hidden" name="page" value="crm"><?php if ($crmFilter !== 'all'): ?><input type="hidden" name="f" value="<?= e($crmFilter) ?>"><?php endif; ?>
         <label class="sr-only" for="crmSearch">Search conversations</label>
-        <input id="crmSearch" name="q" type="search" value="<?= e($crmSearch) ?>" placeholder="Search name or number..."
-          class="w-full px-3 py-2 text-[13px] border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600 placeholder:text-slate-800">
+        <div class="relative">
+          <input id="crmSearch" name="q" type="search" value="<?= e($crmSearch) ?>" placeholder="Search name, number, message or tag..." autocomplete="off"
+            class="w-full px-3 py-2 pr-9 text-[13px] border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600 placeholder:text-slate-800">
+          <button type="button" id="crmSearchClear" aria-label="Clear search" class="absolute right-1.5 top-1/2 -translate-y-1/2 px-2 py-1 text-sm font-bold text-slate-800 cursor-pointer" <?= $crmSearch===''?'hidden':'' ?>>×</button>
+        </div>
+        <p id="crmSearchStatus" class="text-[11px] text-slate-800 mt-1" aria-live="polite" hidden>Searching…</p>
       </form>
       <nav class="flex gap-1.5" aria-label="Filter conversations">
         <?php foreach (['all'=>'All','unread'=>'Unread','assigned'=>'Assigned to me'] as $k=>$label): ?>
@@ -108,7 +112,7 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
       <?php endforeach; ?>
     </div>
     <?php if ($crmTotalPages > 1): ?>
-      <nav class="crm-pagination flex items-center justify-between px-3 py-2 border-t border-slate-200 text-xs font-semibold text-slate-800" aria-label="Conversation pages">
+      <nav id="crmPagination" class="crm-pagination flex items-center justify-between px-3 py-2 border-t border-slate-200 text-xs font-semibold text-slate-800" aria-label="Conversation pages">
         <?php if ($crmPage>1): ?><a href="<?= e(base_url($crmQs(['p'=>$crmPage-1]))) ?>">← Previous</a><?php else: ?><span class="crm-page-disabled" aria-disabled="true">← Previous</span><?php endif; ?>
         <span>Page <?= (int)$crmPage ?> of <?= (int)$crmTotalPages ?></span>
         <?php if ($crmPage<$crmTotalPages): ?><a href="<?= e(base_url($crmQs(['p'=>$crmPage+1]))) ?>">Next →</a><?php else: ?><span class="crm-page-disabled" aria-disabled="true">Next →</span><?php endif; ?>
@@ -285,6 +289,71 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
   document.getElementById('crmSkeleton')?.remove();
   const badge=document.getElementById('crmUnreadBadge');
   if(badge){const poll=async()=>{try{const r=await fetch('<?= e(base_url('index.php?page=crm-poll')) ?>',{headers:{'Accept':'application/json'}});if(!r.ok)return;const d=await r.json();if(d&&d.ok)badge.textContent=d.unread_total+' unread messages';}catch(e){}};setInterval(poll,15000);}
+
+  // Realtime search: debounced, latest request wins, filter preserved.
+  // No-JS fallback is the plain GET form above.
+  const sForm=document.getElementById('crmSearchForm'), sInput=document.getElementById('crmSearch'),
+        sClear=document.getElementById('crmSearchClear'), sStatus=document.getElementById('crmSearchStatus'),
+        sList=document.getElementById('crmConversationList'), sPager=document.getElementById('crmPagination');
+  if(sForm&&sInput&&sList){
+    let timer=null, seq=0, ctrl=null;
+    const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
+    const render=rows=>{
+      sList.replaceChildren();
+      if(!rows.length){
+        const wrap=el('div','p-8 text-center');
+        wrap.append(el('p','text-sm font-semibold text-slate-800','No conversations match your search'),
+                    el('p','text-xs text-slate-800 mt-1','Try a different name, number, message or tag.'));
+        sList.append(wrap); return;
+      }
+      for(const r of rows){
+        const a=el('a','crm-row'); a.href=r.href;
+        if(r.dp){const img=el('img','crm-av');img.src=r.dp;img.alt='';img.loading='lazy';img.referrerPolicy='no-referrer';
+          img.onerror=()=>{const sp=el('span','crm-av',r.initials);sp.style.background=r.color;img.replaceWith(sp);};a.append(img);}
+        else{const sp=el('span','crm-av',r.initials);sp.style.background=r.color;sp.setAttribute('aria-hidden','true');a.append(sp);}
+        const main=el('span','flex-1 min-w-0');
+        const top=el('span','flex items-baseline justify-between gap-2');
+        top.append(el('span','text-[13.5px] font-semibold truncate',r.name),
+                   el('span','text-[11px] shrink-0 '+(r.unread>0?'text-emerald-700 font-bold':'text-slate-800'),r.time));
+        const mid=el('span','flex items-center justify-between gap-2 mt-0.5');
+        mid.append(el('span','text-xs text-slate-800 truncate',r.preview));
+        if(r.unread>0)mid.append(el('span','px-1.5 py-px text-[10px] font-bold rounded-full bg-emerald-600 text-white shrink-0',String(r.unread)));
+        main.append(top,mid);
+        const chips=[...(r.tags||[]).slice(0,3)]; if(r.assigned)chips.push('Assigned');
+        if(chips.length){const cw=el('span','flex flex-wrap gap-1 mt-1.5');
+          for(const t of chips)cw.append(el('span','crm-chip',t)); main.append(cw);}
+        a.append(main); sList.append(a);
+      }
+    };
+    const run=async()=>{
+      const q=sInput.value.trim(), mySeq=++seq;
+      if(ctrl)ctrl.abort(); ctrl=new AbortController();
+      if(sClear)sClear.hidden=q==='';
+      if(sStatus){sStatus.hidden=false;sStatus.textContent='Searching…';}
+      if(sPager)sPager.hidden=q!=='';
+      try{
+        const url=sForm.dataset.searchUrl+'&q='+encodeURIComponent(q)+'&f='+encodeURIComponent(sForm.dataset.filter||'all');
+        const res=await fetch(url,{headers:{'Accept':'application/json'},signal:ctrl.signal});
+        if(mySeq!==seq)return; // stale response: latest request wins
+        if(!res.ok)throw new Error('search failed');
+        const d=await res.json();
+        if(mySeq!==seq||!d||!d.ok)return;
+        render(d.rows||[]);
+        if(sStatus){sStatus.textContent=d.total+' result'+(d.total===1?'':'s');}
+        const u=new URL(location.href);
+        if(q)u.searchParams.set('q',q);else u.searchParams.delete('q');
+        history.replaceState(null,'',u);
+      }catch(err){
+        if(mySeq!==seq||err.name==='AbortError')return;
+        if(sStatus)sStatus.textContent='Search failed. Press Enter to retry.';
+      }
+    };
+    sInput.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(run,250);});
+    sInput.addEventListener('keydown',e=>{
+      if(e.key==='Escape'){e.preventDefault();sInput.value='';clearTimeout(timer);run();}
+    });
+    if(sClear)sClear.addEventListener('click',()=>{sInput.value='';sInput.focus();clearTimeout(timer);run();});
+  }
   const box=document.getElementById('crmMessages'), jump=document.getElementById('crmJumpLatest'); if(box){box.scrollTop=box.scrollHeight; const near=()=>box.scrollHeight-box.scrollTop-box.clientHeight<160; box.addEventListener('scroll',()=>{if(jump)jump.hidden=near();}); if(jump)jump.addEventListener('click',()=>box.scrollTo({top:box.scrollHeight,behavior:'smooth'}));}
   const ta=document.getElementById('crmReply'), form=document.getElementById('crmComposer'), send=document.getElementById('crmSend');
   const att=document.getElementById('crmAttach'), name=document.getElementById('crmAttachName');

@@ -165,4 +165,14 @@ ui_assert(CrmFormat::safeExternalMediaUrl('javascript:alert(1)') === null && Crm
 ui_assert(str_contains($view, 'media_secure_url') && str_contains($view, 'renderMedia($msg') && !str_contains($view, "e((string)(\$msg['media_file_path']"), 'signed tenant media, raw path never printed');
 ui_assert(str_contains($repo, 'meta_media mm') && str_contains($repo, 'mm.user_id = m.user_id'), 'media join tenant-scoped');
 ui_assert(str_contains($read('worker/inbound-handler.mjs'), 'meta-media:'), 'worker links inbound media to chat row');
+
+// Realtime search (2026-12-26).
+ui_assert(str_contains($view, 'crmSearchClear') && str_contains($view, 'crmSearchStatus') && str_contains($view, 'Searching…'), 'search clear + loading status');
+ui_assert(str_contains($view, 'setTimeout(run,250)') && str_contains($view, 'AbortController') && str_contains($view, 'mySeq!==seq'), 'search debounced, race guard latest wins');
+ui_assert(str_contains($view, "e.key==='Escape'") && str_contains($view, 'data-filter') && str_contains($view, 'history.replaceState'), 'search escape clear, filter preserved, url synced');
+ui_assert(str_contains($view, 'textContent') && str_contains($view, 'replaceChildren'), 'search rows rendered via textContent xss-safe');
+ui_assert(str_contains($view, 'method="get"') && str_contains($view, 'id="crmSearchForm"'), 'search no-js form fallback');
+ui_assert(str_contains($repo, 'sm.body LIKE') && str_contains($repo, 'st.name LIKE') && str_contains($repo, "ESCAPE '!'"), 'search name/phone/message/tags, wildcards escaped');
+$index = $read('public/index.php');
+ui_assert(str_contains($index, "'crm-search'") && str_contains($index, 'conversationPreview($row)'), 'crm-search endpoint gated with previews');
 echo "CRM inbox UI contract OK\n";
