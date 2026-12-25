@@ -71,6 +71,34 @@ function normalize_ai_key_priorities(PDO $pdo, int $userId, int $pinnedKeyId, ?i
     return $targetPos;
 }
 
+$idempotencyKey = null;
+try {
+    $idempotencyKey = idempotency_key_from_request($input);
+} catch (InvalidArgumentException $e) {
+    json_response(['ok' => false, 'error' => $e->getMessage()], 422);
+}
+if ($idempotencyKey !== null) {
+    // Hash covers the secret; only the SHA-256 is stored, never the key.
+    $claimHash = idempotency_canonical_hash([
+        'id' => $id, 'provider' => $provider, 'label' => $label,
+        'api_key' => $apiKey, 'model' => $model, 'endpoint' => $endpoint,
+        'priority' => $priority,
+    ]);
+    try {
+        $claim = idempotency_claim($pdo, $userId, 'credentials_save_ai_key', $idempotencyKey, $claimHash);
+    } catch (IdempotencyConflictException $e) {
+        json_response(['ok' => false, 'error' => $e->getMessage(), 'request_id' => request_id_current()], 409);
+    }
+    if ($claim['state'] === 'replay' && is_array($claim['response_body'])) {
+        $replayBody = $claim['response_body'];
+        $replayBody['idempotent_replay'] = true;
+        json_response($replayBody, $claim['response_status'] ?? 200);
+    }
+    if ($claim['state'] === 'processing') {
+        json_response(['ok' => false, 'error' => 'A request with this Idempotency-Key is still processing.'], 409);
+    }
+}
+
 try {
     $pdo->beginTransaction();
 
@@ -142,7 +170,7 @@ try {
         $pdo->prepare('UPDATE ai_agent_settings SET custom_api_key = ?, custom_model = COALESCE(?, custom_model), custom_endpoint = COALESCE(?, custom_endpoint) WHERE user_id = ? AND (custom_api_key IS NULL OR custom_api_key = "")')->execute([$activeKey, $activeModel, $activeEndpoint, $userId]);
     }
 
-    json_response([
+    $responseBody = [
         'ok' => true,
         'message' => 'AI API key saved successfully.',
         'key' => [
@@ -152,8 +180,19 @@ try {
             'model' => $model,
             'priority' => $priority,
             'status' => 'active'
-        ]
-    ]);
+        ],
+        'idempotent_replay' => false,
+    ];
+    if ($idempotencyKey !== null) {
+        idempotency_complete($pdo, $userId, 'credentials_save_ai_key', $idempotencyKey, 200, $responseBody, (string) $keyId);
+    }
+    json_response($responseBody);
 } catch (\Throwable $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    if ($idempotencyKey !== null) {
+        idempotency_fail($pdo, $userId, 'credentials_save_ai_key', $idempotencyKey);
+    }
     json_response(['ok' => false, 'error' => 'Database error: ' . $e->getMessage()], 500);
 }

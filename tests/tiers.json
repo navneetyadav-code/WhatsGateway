@@ -1,1 +1,35 @@
-{"contract": "Filename tier contract: tests/*.test.mjs and tests/*.test.php are offline-safe and auto-discovered by CI (node --test tests/*.test.mjs; php scripts/run-php-tests.php). They must not open a real MySQL connection, auto-load .env, or call live providers. Every exception is listed here; tests/test-tiers-hygiene.test.mjs fails on unclassified files, stale manifest entries, or offline-tier files containing createPool/.env autoload/unguarded Database::pdo().", "db": ["tests/batch2-security.test.php", "tests/contacts-api.test.php", "tests/database-performance-and-storage.test.php", "tests/perf-api-ops.test.php", "tests/phase4-pagination-db.test.php"], "db_notes": "Integration tier: real MySQL required. Each file refuses to run unless DB_NAME is set, ends with _test, and DB_HOST is localhost/CI (WG_DB_TEST_OVERRIDE=1 escapes host only). CI db-integration job runs them serially against mysql:8.0 after scripts/migrate.php. Excluded from the offline PHP runner.", "deleted": ["tests/test_live_api_health.mjs"], "gated": ["tests/backup-restore-drill.test.php"], "gated_notes": "Self-gating: exits 0 with a skip message unless WG_BACKUP_DRILL=1, then boots a disposable MariaDB in /tmp. Excluded from the offline PHP runner so the skip is never counted as a pass.", "manual": ["tests/manual/test_dual_tier_memory.mjs", "tests/manual/test_e2e_conversational_core.mjs", "tests/manual/test_hybrid_router_and_hitl_email.mjs", "tests/manual/test_live_email_e2e_simulation.mjs", "tests/manual/test_live_multiturn.mjs", "tests/manual/test_memory_engine.mjs", "tests/manual/test_recipient_resolution.mjs", "tests/manual/test_session_manager.mjs", "scripts/test_agent_function_calling_e2e.mjs", "scripts/test_agent_universal_tools_e2e.mjs", "scripts/test_personal_assistant_mode.mjs", "scripts/test_universal_tools_unit.mjs", "scripts/wipe_test_messages.mjs"], "manual_notes": "Destructive/live tier, never run by CI: these insert/delete rows, assume user_id=1, and some call live LLM/weather providers. Guarded by scripts/manual-db-guard.mjs: WG_MANUAL_DB_TEST=1 plus .env.test (never .env), DB_NAME ending _test, localhost host unless WG_MANUAL_DB_OVERRIDE=1. Deleted 2026-12-25: tests/test_live_api_health.mjs (broken imports ./tools-engine.mjs and bare mysql2/promise unresolvable from tests/, hardcoded root/whatsapp_api/user_id=1 live probe; documented deletion of a broken manual test, not CI greening). Known stale: test_dual_tier_memory, test_hybrid_router_and_hitl_email, test_recipient_resolution, scripts/test_personal_assistant_mode import handleUpdateMemory/handleDraftEmail/handleConfirmAction/getCurrentCustomTime, removed in the system-tools refactor; they fail at import before touching any DB and need rewriting against system-tools before use."}
+{
+  "contract": "Filename tier contract: tests/*.test.mjs and tests/*.test.php are offline-safe and auto-discovered by CI (node --test tests/*.test.mjs; php scripts/run-php-tests.php). They must not open a real MySQL connection, auto-load .env, or call live providers. Every exception is listed here; tests/test-tiers-hygiene.test.mjs fails on unclassified files, stale manifest entries, or offline-tier files containing createPool/.env autoload/unguarded Database::pdo().",
+  "db": [
+    "tests/batch2-security.test.php",
+    "tests/contacts-api.test.php",
+    "tests/database-performance-and-storage.test.php",
+    "tests/perf-api-ops.test.php",
+    "tests/phase4-pagination-db.test.php",
+    "tests/phase4-idempotency-db.test.php"
+  ],
+  "db_notes": "Integration tier: real MySQL required. Each file refuses to run unless DB_NAME is set, ends with _test, and DB_HOST is localhost/CI (WG_DB_TEST_OVERRIDE=1 escapes host only). CI db-integration job runs them serially against mysql:8.0 after scripts/migrate.php. Excluded from the offline PHP runner.",
+  "deleted": [
+    "tests/test_live_api_health.mjs"
+  ],
+  "gated": [
+    "tests/backup-restore-drill.test.php"
+  ],
+  "gated_notes": "Self-gating: exits 0 with a skip message unless WG_BACKUP_DRILL=1, then boots a disposable MariaDB in /tmp. Excluded from the offline PHP runner so the skip is never counted as a pass.",
+  "manual": [
+    "tests/manual/test_dual_tier_memory.mjs",
+    "tests/manual/test_e2e_conversational_core.mjs",
+    "tests/manual/test_hybrid_router_and_hitl_email.mjs",
+    "tests/manual/test_live_email_e2e_simulation.mjs",
+    "tests/manual/test_live_multiturn.mjs",
+    "tests/manual/test_memory_engine.mjs",
+    "tests/manual/test_recipient_resolution.mjs",
+    "tests/manual/test_session_manager.mjs",
+    "scripts/test_agent_function_calling_e2e.mjs",
+    "scripts/test_agent_universal_tools_e2e.mjs",
+    "scripts/test_personal_assistant_mode.mjs",
+    "scripts/test_universal_tools_unit.mjs",
+    "scripts/wipe_test_messages.mjs"
+  ],
+  "manual_notes": "Destructive/live tier, never run by CI: these insert/delete rows, assume user_id=1, and some call live LLM/weather providers. Guarded by scripts/manual-db-guard.mjs: WG_MANUAL_DB_TEST=1 plus .env.test (never .env), DB_NAME ending _test, localhost host unless WG_MANUAL_DB_OVERRIDE=1. Deleted 2026-12-25: tests/test_live_api_health.mjs (broken imports ./tools-engine.mjs and bare mysql2/promise unresolvable from tests/, hardcoded root/whatsapp_api/user_id=1 live probe; documented deletion of a broken manual test, not CI greening). Known stale: test_dual_tier_memory, test_hybrid_router_and_hitl_email, test_recipient_resolution, scripts/test_personal_assistant_mode import handleUpdateMemory/handleDraftEmail/handleConfirmAction/getCurrentCustomTime, removed in the system-tools refactor; they fail at import before touching any DB and need rewriting against system-tools before use."
+}

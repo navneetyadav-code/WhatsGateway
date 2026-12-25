@@ -167,6 +167,32 @@ try {
             exit;
         }
 
+        $idempotencyKey = null;
+        try {
+            $idempotencyKey = idempotency_key_from_request($input);
+        } catch (InvalidArgumentException $e) {
+            json_response(['success' => false, 'error' => $e->getMessage()], 422);
+        }
+        if ($idempotencyKey !== null) {
+            $claimHash = idempotency_canonical_hash([
+                'id' => $id, 'user_query' => $query, 'ideal_response' => $response,
+                'negative_constraint' => $constraint, 'category' => $category,
+            ]);
+            try {
+                $claim = idempotency_claim($pdo, $userId, 'memory_save_training', $idempotencyKey, $claimHash);
+            } catch (IdempotencyConflictException $e) {
+                json_response(['success' => false, 'error' => $e->getMessage(), 'request_id' => request_id_current()], 409);
+            }
+            if ($claim['state'] === 'replay' && is_array($claim['response_body'])) {
+                $replayBody = $claim['response_body'];
+                $replayBody['idempotent_replay'] = true;
+                json_response($replayBody, $claim['response_status'] ?? 200);
+            }
+            if ($claim['state'] === 'processing') {
+                json_response(['success' => false, 'error' => 'A request with this Idempotency-Key is still processing.'], 409);
+            }
+        }
+
         if ($id) {
             $stmt = $pdo->prepare(
                 'UPDATE ai_training_examples
@@ -183,8 +209,12 @@ try {
             $stmt->execute([$userId, $category, $query, $response, $constraint !== '' ? $constraint : null]);
         }
 
-        echo json_encode(['success' => true, 'message' => 'Training example saved successfully.']);
-        exit;
+        $trainingId = $id ?: (int) $pdo->lastInsertId();
+        $responseBody = ['success' => true, 'message' => 'Training example saved successfully.', 'training_id' => $trainingId, 'idempotent_replay' => false];
+        if ($idempotencyKey !== null) {
+            idempotency_complete($pdo, $userId, 'memory_save_training', $idempotencyKey, 200, $responseBody, (string) $trainingId);
+        }
+        json_response($responseBody);
     }
 
     if ($action === 'delete_training') {

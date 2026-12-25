@@ -160,18 +160,28 @@ try {
     ], 422);
 }
 $wasReplay = false;
-$messageId = enqueue_message((int) $user['user_id'], (int) $user['id'], $to, $message, $payload, $priority, $idempotencyKey, $wasReplay);
+$replayInfo = null;
+try {
+    $messageId = enqueue_message((int) $user['user_id'], (int) $user['id'], $to, $message, $payload, $priority, $idempotencyKey, $wasReplay, $replayInfo);
+} catch (IdempotencyConflictException $e) {
+    $requestId = log_api_request((int) $user['user_id'], (int) $user['id'], 'send', 409, $e->getMessage());
+    json_response([
+        'ok' => false,
+        'error' => $e->getMessage(),
+        'request_id' => $requestId,
+    ], 409);
+}
 $requestId = log_api_request((int) $user['user_id'], (int) $user['id'], 'send', 200);
 
 $cleanTo = preg_replace('/\D/', '', $to);
 
-json_response([
+$responsePayload = [
     // Standard Gateway API fields
     'ok' => true,
-    'status' => 'queued',
+    'status' => $wasReplay ? ($replayInfo['status'] ?? 'queued') : 'queued',
     'message_id' => $messageId,
     'idempotent_replay' => $wasReplay,
-    'provider_message_id' => null,
+    'provider_message_id' => $wasReplay ? ($replayInfo['provider_message_id'] ?? null) : null,
     'request_id' => $requestId,
     'recipient' => $cleanTo,
     'type' => $payloadType,
@@ -191,5 +201,10 @@ json_response([
             'message_status' => 'accepted',
         ],
     ],
-], 200);
+];
+if ($idempotencyKey === null) {
+    // Phased requirement: warn now, enforce for CRM/new keys later.
+    $responsePayload['warnings'] = ['Idempotency-Key header recommended: retries without it may send duplicates.'];
+}
+json_response($responsePayload, 200);
 

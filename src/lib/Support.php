@@ -307,6 +307,7 @@ function json_response(array $payload, int $status = 200): never
     if (!headers_sent()) {
         header('Content-Type: application/json');
     }
+    request_id_send_header();
     send_http_security_headers(true);
     echo json_encode($payload, JSON_UNESCAPED_SLASHES);
     exit;

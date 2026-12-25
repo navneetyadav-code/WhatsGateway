@@ -17,12 +17,66 @@ function normalize_idempotency_key(?string $raw): ?string
 function find_idempotent_message(int $userId, string $idempotencyKey, ?PDO $pdo = null): ?array
 {
     $db = $pdo ?? Database::pdo();
-    $stmt = $db->prepare(
-        'SELECT id, status, provider_message_id FROM message_queue WHERE user_id = ? AND idempotency_key = ? LIMIT 1'
-    );
-    $stmt->execute([$userId, $idempotencyKey]);
+    try {
+        $stmt = $db->prepare(
+            'SELECT id, status, provider_message_id, request_hash FROM message_queue WHERE user_id = ? AND idempotency_key = ? LIMIT 1'
+        );
+        $stmt->execute([$userId, $idempotencyKey]);
+    } catch (PDOException $e) {
+        if ((int) ($e->errorInfo[1] ?? 0) !== 1054) {
+            throw $e;
+        }
+        $stmt = $db->prepare(
+            'SELECT id, status, provider_message_id, NULL AS request_hash FROM message_queue WHERE user_id = ? AND idempotency_key = ? LIMIT 1'
+        );
+        $stmt->execute([$userId, $idempotencyKey]);
+    }
     $row = $stmt->fetch(PDO::FETCH_ASSOC);
     return $row ?: null;
+}
+
+/**
+ * Canonical hash of the message request for idempotency conflict
+ * detection. Attachment temp paths are excluded (a retry re-uploads to
+ * a new path); stable attachment identity fields are kept.
+ */
+function message_request_hash(string $to, string $message, array $payload): string
+{
+    $stablePayload = $payload;
+    unset($stablePayload['request_id']);
+    if (isset($stablePayload['attachment']) && is_array($stablePayload['attachment'])) {
+        $attachment = $stablePayload['attachment'];
+        $stablePayload['attachment'] = array_filter([
+            'type' => $attachment['type'] ?? null,
+            'mime' => $attachment['mime'] ?? ($attachment['mime_type'] ?? null),
+            'name' => $attachment['name'] ?? ($attachment['original_name'] ?? null),
+            'url' => $attachment['url'] ?? null,
+            'size' => $attachment['size'] ?? ($attachment['file_size'] ?? null),
+        ], static fn($v) => $v !== null);
+    }
+    return idempotency_canonical_hash([
+        'to' => trim($to),
+        'body' => $message,
+        'payload' => $stablePayload,
+    ]);
+}
+
+/** Verify a replayed row matches this request; backfill legacy hashes. */
+function assert_idempotent_replay_matches(PDO $pdo, array $existing, string $requestHash): void
+{
+    $existingHash = $existing['request_hash'] ?? null;
+    if ($existingHash === null || $existingHash === '') {
+        try {
+            $pdo->prepare('UPDATE message_queue SET request_hash = ? WHERE id = ? AND request_hash IS NULL')
+                ->execute([$requestHash, (int) $existing['id']]);
+        } catch (PDOException) {
+            // Pre-055 schema: nothing to backfill.
+        }
+        return;
+    }
+    if (!hash_equals((string) $existingHash, $requestHash)) {
+        throw new IdempotencyConflictException('Idempotency-Key was already used with a different request.');
+    }
 }
 
 function enqueue_message(
@@ -33,16 +87,25 @@ function enqueue_message(
     array $payload = [],
     int $priority = 5,
     ?string $idempotencyKey = null,
-    ?bool &$wasReplay = null
+    ?bool &$wasReplay = null,
+    ?array &$replayInfo = null
 ): int {
     $wasReplay = false;
+    $replayInfo = null;
     $normalizedKey = normalize_idempotency_key($idempotencyKey);
     $pdo = Database::pdo();
+    $requestHash = message_request_hash($to, $message, $payload);
+    $payload['request_id'] = request_id_current();
 
     if ($normalizedKey !== null) {
         $existing = find_idempotent_message($userId, $normalizedKey, $pdo);
         if ($existing !== null) {
+            assert_idempotent_replay_matches($pdo, $existing, $requestHash);
             $wasReplay = true;
+            $replayInfo = [
+                'status' => (string) $existing['status'],
+                'provider_message_id' => $existing['provider_message_id'] ?? null,
+            ];
             return (int) $existing['id'];
         }
     }
@@ -51,26 +114,54 @@ function enqueue_message(
     $effectivePriority = max(1, min(100, $effectivePriority));
 
     try {
-        $stmt = $pdo->prepare(
-            'INSERT INTO message_queue (user_id, api_key_id, idempotency_key, recipient, message_type, body, payload, priority)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-        );
-        $stmt->execute([
-            $userId,
-            $apiKeyId,
-            $normalizedKey,
-            trim($to),
-            $payload['type'] ?? 'text',
-            $message,
-            json_encode($payload, JSON_UNESCAPED_SLASHES),
-            $effectivePriority,
-        ]);
+        try {
+            $stmt = $pdo->prepare(
+                'INSERT INTO message_queue (user_id, api_key_id, idempotency_key, request_hash, request_id, recipient, message_type, body, payload, priority)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            );
+            $stmt->execute([
+                $userId,
+                $apiKeyId,
+                $normalizedKey,
+                $requestHash,
+                request_id_current(),
+                trim($to),
+                $payload['type'] ?? 'text',
+                $message,
+                json_encode($payload, JSON_UNESCAPED_SLASHES),
+                $effectivePriority,
+            ]);
+        } catch (PDOException $legacy) {
+            if ((int) ($legacy->errorInfo[1] ?? 0) !== 1054) {
+                throw $legacy;
+            }
+            // Pre-055 schema fallback.
+            $stmt = $pdo->prepare(
+                'INSERT INTO message_queue (user_id, api_key_id, idempotency_key, recipient, message_type, body, payload, priority)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            );
+            $stmt->execute([
+                $userId,
+                $apiKeyId,
+                $normalizedKey,
+                trim($to),
+                $payload['type'] ?? 'text',
+                $message,
+                json_encode($payload, JSON_UNESCAPED_SLASHES),
+                $effectivePriority,
+            ]);
+        }
         $insertId = (int) $pdo->lastInsertId();
     } catch (PDOException $e) {
         if ($normalizedKey !== null && (int) ($e->errorInfo[1] ?? 0) === 1062) {
             $existing = find_idempotent_message($userId, $normalizedKey, $pdo);
             if ($existing !== null) {
+                assert_idempotent_replay_matches($pdo, $existing, $requestHash);
                 $wasReplay = true;
+                $replayInfo = [
+                    'status' => (string) $existing['status'],
+                    'provider_message_id' => $existing['provider_message_id'] ?? null,
+                ];
                 return (int) $existing['id'];
             }
         }
@@ -184,7 +275,7 @@ function api_request_rate_status(int $userId, ?int $apiKeyId, string $endpoint, 
 
 function log_api_request(int $userId, ?int $apiKeyId, string $endpoint, int $statusCode, ?string $error = null, ?PDO $pdo = null): string
 {
-    $requestId = bin2hex(random_bytes(12));
+    $requestId = request_id_current();
     $stmt = ($pdo ?? Database::pdo())->prepare(
         'INSERT INTO api_request_logs (user_id, api_key_id, endpoint, ip_address, status_code, request_id, error_message)
          VALUES (?, ?, ?, ?, ?, ?, ?)'

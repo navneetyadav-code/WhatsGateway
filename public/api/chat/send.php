@@ -48,6 +48,39 @@ if ($attachment !== null && !empty($attachment['path'])) {
 }
 $messagePreview = $message !== '' ? $message : "[{$messageType}]";
 
+// Idempotency claim before any conversation/message/queue writes.
+$idempotencyKey = null;
+try {
+    $idempotencyKey = idempotency_key_from_request($data);
+} catch (InvalidArgumentException $e) {
+    json_response(['ok' => false, 'error' => $e->getMessage()], 422);
+}
+if ($idempotencyKey !== null) {
+    $claimHash = idempotency_canonical_hash([
+        'phone' => $phone, 'message' => $message, 'type' => $messageType,
+        'auto_pause_bot' => $autoPauseBot,
+        'attachment' => $attachment === null ? null : array_filter([
+            'type' => $attachment['type'] ?? null,
+            'mime' => $attachment['mime'] ?? ($attachment['mime_type'] ?? null),
+            'name' => $attachment['name'] ?? ($attachment['original_name'] ?? null),
+            'url' => $attachment['url'] ?? null,
+        ], static fn($v) => $v !== null),
+    ]);
+    try {
+        $claim = idempotency_claim($pdo, $userId, 'chat_send', $idempotencyKey, $claimHash);
+    } catch (IdempotencyConflictException $e) {
+        json_response(['ok' => false, 'error' => $e->getMessage(), 'request_id' => request_id_current()], 409);
+    }
+    if ($claim['state'] === 'replay' && is_array($claim['response_body'])) {
+        $replayBody = $claim['response_body'];
+        $replayBody['idempotent_replay'] = true;
+        json_response($replayBody, $claim['response_status'] ?? 200);
+    }
+    if ($claim['state'] === 'processing') {
+        json_response(['ok' => false, 'error' => 'A request with this Idempotency-Key is still processing.', 'request_id' => request_id_current()], 409);
+    }
+}
+
 // 2. Upsert conversation
 $botPausedVal = $autoPauseBot ? 1 : 0;
 $upsertConvStmt = $pdo->prepare(
@@ -92,7 +125,7 @@ if ($attachment !== null) {
 enqueue_message($userId, null, $phone, $message, $payload, 10);
 
 $now = date('Y-m-d H:i:s');
-json_response([
+$responseBody = [
     'ok' => true,
     'message' => [
         'id' => $messageId,
@@ -114,4 +147,10 @@ json_response([
         'bot_paused' => (int) $conv['bot_paused'],
         'status' => (string) ($conv['status'] ?? 'open'),
     ],
-]);
+    'idempotent_replay' => false,
+    'request_id' => request_id_current(),
+];
+if ($idempotencyKey !== null) {
+    idempotency_complete($pdo, $userId, 'chat_send', $idempotencyKey, 200, $responseBody, (string) $messageId);
+}
+json_response($responseBody);

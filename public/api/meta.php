@@ -518,16 +518,22 @@ switch ($action) {
             ? $payload['type'] : 'text';
         $payload['queue_type'] = $queueType;
         $wasReplay = false;
-        $messageId = enqueue_message(
-            $userId,
-            (int) $user['id'],
-            $to,
-            $body !== '' ? $body : '[' . $type . ']',
-            $payload,
-            5,
-            $idempotencyKey,
-            $wasReplay
-        );
+        $replayInfo = null;
+        try {
+            $messageId = enqueue_message(
+                $userId,
+                (int) $user['id'],
+                $to,
+                $body !== '' ? $body : '[' . $type . ']',
+                $payload,
+                5,
+                $idempotencyKey,
+                $wasReplay,
+                $replayInfo
+            );
+        } catch (IdempotencyConflictException $e) {
+            meta_error_response($e->getMessage(), 409, 100);
+        }
         log_api_request($userId, (int) $user['id'], 'meta_messages', 200);
 
         $cleanTo = preg_replace('/\D/', '', $to);
@@ -537,7 +543,10 @@ switch ($action) {
             'messages' => [[
                 'id' => meta_wamid_for_queue($messageId),
                 'message_status' => 'accepted',
+                'status' => $wasReplay ? ($replayInfo['status'] ?? 'queued') : 'queued',
+                'provider_message_id' => $wasReplay ? ($replayInfo['provider_message_id'] ?? null) : null,
             ]],
+            'idempotent_replay' => $wasReplay,
         ], 200);
     }
 
