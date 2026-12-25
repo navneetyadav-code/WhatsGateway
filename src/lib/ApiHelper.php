@@ -289,6 +289,20 @@ final class ApiHelper
         json_response(['ok' => true, 'message' => "{$entityLabel} deleted."]);
     }
 
+        /**
+     * Transaction state, or null when the PDO handle cannot report it
+     * (test doubles subclassing PDO without a constructor fatal on
+     * inTransaction()). Callers then skip tx wrapping entirely.
+     */
+    private static function pdoTransactionState(PDO $pdo): ?bool
+    {
+        try {
+            return $pdo->inTransaction();
+        } catch (\Error) {
+            return null;
+        }
+    }
+
     /**
      * Writes sequential 1..N priorities for an ordered list of owned record
      * ids as chunked single-statement CASE updates instead of one UPDATE
@@ -312,7 +326,7 @@ final class ApiHelper
         // Atomic renumbering (Phase 5): chunked CASE updates must not
         // interleave with a concurrent reorder/normalize. Join the
         // caller's transaction when there is one; otherwise own it.
-        $ownTx = !$pdo->inTransaction();
+        $ownTx = self::pdoTransactionState($pdo) === false;
         if ($ownTx) {
             $pdo->beginTransaction();
         }
@@ -355,7 +369,7 @@ final class ApiHelper
             $pdo->commit();
         }
         } catch (\Throwable $e) {
-            if ($ownTx && $pdo->inTransaction()) {
+            if ($ownTx && self::pdoTransactionState($pdo)) {
                 $pdo->rollBack();
             }
             throw $e;
@@ -376,7 +390,7 @@ final class ApiHelper
         // FOR UPDATE serializes concurrent normalizes/reorders for
         // this tenant; own the transaction when the caller has none
         // (a bare FOR UPDATE outside a tx would lock nothing).
-        $ownTx = !$pdo->inTransaction();
+        $ownTx = self::pdoTransactionState($pdo) === false;
         if ($ownTx) {
             $pdo->beginTransaction();
         }
@@ -398,7 +412,7 @@ final class ApiHelper
         }
         return $targetPos;
         } catch (\Throwable $e) {
-            if ($ownTx && $pdo->inTransaction()) {
+            if ($ownTx && self::pdoTransactionState($pdo)) {
                 $pdo->rollBack();
             }
             throw $e;

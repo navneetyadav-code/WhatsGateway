@@ -179,7 +179,7 @@ function makeSleepHarness({ sessionCount = 20, dbSettings = null, activeUserIds 
         if (failPerSessionActiveFor === String(params[0])) throw new Error('Simulated per-session active failure');
         return [activeUserIds.has(String(params[0])) ? [{ id: 1 }] : []];
       }
-      if (q.includes('SELECT DISTINCT user_id FROM message_queue')) return [[]];
+      if (q.includes('SELECT user_id FROM message_queue')) return [[]];
       if (q.includes('FROM whatsapp_sessions')) {
         if (q.includes('user_id IN (')) {
           if (failBatchedSettings) throw new Error('Simulated batched settings failure');

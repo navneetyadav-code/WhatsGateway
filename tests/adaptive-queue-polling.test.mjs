@@ -12,7 +12,7 @@ function makeQueueHarness({ pendingUserIds = [], queuePollActiveMs = 1000, queue
   const db = {
     async execute(sql, params = []) {
       executed.push({ sql: sql.trim(), params });
-      if (sql.includes('SELECT DISTINCT user_id FROM message_queue')) {
+      if (sql.includes('SELECT user_id FROM message_queue')) {
         return [currentPending.map((id) => ({ user_id: id }))];
       }
       if (sql.includes('FROM message_queue') && sql.includes('LIMIT 1')) {

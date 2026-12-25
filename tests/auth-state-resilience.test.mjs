@@ -224,7 +224,7 @@ test('Issue #42: schema.sql and prod/schema_production.sql include whatsapp_auth
   for (const [name, sql] of [['schema.sql', schemaSql], ['prod/schema_production.sql', prodSchemaSql]]) {
     assert.match(sql, /CREATE TABLE IF NOT EXISTS `whatsapp_auth_keys`/, `${name} must define whatsapp_auth_keys`);
     assert.match(sql, /`storage_driver` enum\('database_encrypted','persistent_disk'\)/, `${name} must define storage_driver`);
-    assert.match(sql, /`lease_expires_at` timestamp/, `${name} must define lease_expires_at`);
+    assert.match(sql, /`lease_expires_at` (timestamp|datetime)/, `${name} must define lease_expires_at (datetime in migrated schema, timestamp in legacy prod)`);
   }
 });
 

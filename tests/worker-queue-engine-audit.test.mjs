@@ -10,7 +10,7 @@ test('Audit 1.1: processQueueOnce dispatches multiple tenants concurrently witho
   const activeUserRunners = new Map();
   const db = {
     async execute(sql) {
-      if (sql.includes('SELECT DISTINCT user_id FROM message_queue')) {
+      if (sql.includes('SELECT user_id FROM message_queue')) {
         return [[{ user_id: 10 }, { user_id: 20 }]];
       }
       return [[]];

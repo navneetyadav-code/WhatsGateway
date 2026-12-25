@@ -140,18 +140,39 @@ hand-listed; after: discovery covers 95 node + 36 php offline + 4 db.
 
 ## Phase 5 — Database & performance
 
-- [partial] N+1: 28/29 fixed stay fixed; regression suites in CI (link Phase 3) — verified intact Phase 0; CI wiring pending
+Evidence 2026-12-25 (local, private-deploy stacked on unpushed
+c5074f1; push still needs owner real `git push`, snapshot cannot
+delete/rename). Commits: 0874cf9 schema drift, a68706e indexes 056,
+15769d7 transactions/locking, 67de2ec pooling/bounded caches,
+98f05bf throughput/freshness, 37181da receipt/groups/payload, plus
+docs/regression commit. Full detail + EXPLAIN/bench tables:
+docs/PHASE5_PERFORMANCE.md. Synthetic disposable MariaDB only
+(100 users, queue/api-logs 100k, contacts/login/bot/baileys 50k).
+Tests: node 573/573 (baseline 553), PHP offline 39/39 (baseline 38),
+DB tier 4/6 locally with the same 2 failures on baseline HEAD in
+this PHP 8.3/MariaDB env (contacts-api, perf-api-ops; CI PHP 8.4/
+MySQL 8 unproven until push), syntax clean PHP+JS. N+1 suites pass.
+
+- [done+verified] Schema drift reconciled (44 tables) — schema.sql regenerated from migrated DB (was missing 33 cols/10 idx/2 FKs), check-schema-sync compares tables+columns+indexes, migrate.php parses unquoted 045 (43->44), setup.php applies all 52 migrations, CloudPanel runs migrate.php and aborts on failure, prod legacy schema deprecated
+- [done+verified] Indexes migration 056 + redundant-drop batch — contacts normalized/opt-in, queue claim DESC/dashboard/distinct, chat list/cursor, login IP, api-logs status, bot-activity filtered, groups subject; baileys tenant-scoped unique lookup (49.4ms full scan -> 0.35ms); 9 redundant indexes dropped with rollback in migration header; login email index and distinct column order decided by measurement (docs)
+- [done+verified] Transactions/locking — chat/send tx, markSent/Failed tx with webhook after commit (fault-injected), digest getConnection tx (pool had no beginTransaction: silently untransacted) + chunked items, contact GET_LOCK + dedupe report script (UNIQUE normalized deferred until report clean), media reference_count atomic, priority FOR UPDATE + own-tx renumber
+- [done+verified] Pooling — last_used_at >5min conditional, worker pool 10/queueLimit 100/connectTimeout/pool-wait warn, PHP PDO timeout, no persistent PDO; connect p50 0.40ms, auth lookup p50 0.14ms synthetic
+- [done+verified] Memory bounds — shared bounded TTL/LRU for greeting/training/cookie/budget/baileys/recipient caches, greetedSessions cap, idle disconnected session eviction; soak tests 50k senders/20k users/10k store entries capped
+- [done+verified] Queue throughput — FIFO runner semaphore cap 50 (env), pacing ceiling documented (~24/min/user, ~1200/min aggregate at cap), 100-user fake-socket bench in docs, batch claim deliberately not done (claim 0.62ms vs 2.5s pacing), reminders batch 100, email poll concurrency 4 fair + Phase 4 claims
+- [done+verified] Cache invalidation/freshness — groups max-age 3600 + stale flag/age + stale re-sync, training 5m TTL + invalidate, recipient bounds documented, caller-role TTL hard cap 10s, API-key auth never cached (revoked = next request)
+- [done+verified] N+1: 28/29 fixed stay fixed; regression suites pass — node 573/573 incl. N+1 batching suites; CI wiring still pending push
 - [deferred] N+1 deferred inherent site (inbound debounced fresh check) re-reviewed only with invalidation signal — inherent; removing it replies into paused/rotated conversations
-- [pending] Receipt/status batch loop watch item (server.mjs) assessed — batch UPDATE by wa_message_id IN (...) if batches grow
-- [pending] Applied email audit inserts batching assessed — per-match today (N+1 report)
-- [pending] VALUES() deprecation in ON DUPLICATE KEY clauses migrated safely — pre-existing, semantics kept
-- [pending] Group stale-delete NOT IN parameter bound reviewed (~1001 params @1000 groups) — far under limits; document bound
-- [pending] Compression config committed to repo (deflate+brotli) + mod_brotli on server — no compression config in repo (spot-check: none); live gzip is server-only
-- [pending] Logo/favicon payload swap (logo_white.png 651KB, favicon.png 114KB at small display sizes) — sizes verified Phase 0; 743B SVG exists (audit)
-- [pending] Homepage base64 images externalized (home.php ~1.24MB)
+- [done+verified] Receipt/status batch loop — dedupe to highest status + concurrency 5 (processStatusUpdateBatch), monotonic guards unchanged
+- [partial] Applied email audit inserts batching assessed — applied insert is the Phase 4 claim itself, stays per-match; skipped rows already batched; digest items now chunked
+- [deferred] VALUES() deprecation — alias replacement is a parse error on MariaDB 10.11 (verified); VALUES() works on MySQL 8 + MariaDB; revisit if MySQL-only
+- [done+verified] Group stale-delete NOT IN bound — replaced with fetch-diff + chunked IN delete (<=401 params at any group count)
+- [partial] Compression config committed (deflate+brotli, IfModule-guarded) + asset expiry in public/.htaccess — live effect depends on server modules, unverified live
+- [done+verified] Logo/favicon payload swap — small <img> slots use locked Bubble Click SVG 743B vs 651KB/114KB PNGs; raster favicon/og unchanged
+- [deferred] Homepage base64 images externalized (home.php ~1.24MB) — visual-change risk, frontend phase
 - [partial] WebP conversion for uploads/avatars with fallback — uploads accept WebP; avatars re-encode JPEG (audit)
 - [partial] Lazy-load chat/media images verified — groups/homepage lazy present; chat/media unverified
 - [pending] Search debounce/throttle for DOM filters over large lists — no debounce in app code (spot-check); client-side filters only
+- [blocked] Phase 5 push/CI — local private-deploy ahead of remote 491ee9d; snapshot push cannot delete/rename, owner real `git push origin private-deploy` required; CI on remote stale
 
 ## Phase 6 — Frontend / UX
 
