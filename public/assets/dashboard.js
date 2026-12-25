@@ -1148,6 +1148,18 @@ const initSearchSelects = () => {
         const list = wrap.querySelector('[role="listbox"]');
         if (!input || !select || !list) return;
         const apiUrl = wrap.getAttribute('data-api-url') || '';
+        // Progressive enhancement: the search input replaces the select
+        // visually; the select stays the submitted field (value synced on
+        // choose) but is hidden so only one recipient field shows. Without
+        // JS the input stays hidden and the select is the fallback.
+        input.classList.remove('hidden');
+        input.classList.add('block');
+        const selectWrap = select.parentElement;
+        if (selectWrap && selectWrap !== wrap) selectWrap.classList.add('hidden');
+        select.classList.add('hidden');
+        select.setAttribute('aria-hidden', 'true');
+        select.tabIndex = -1;
+        wrap.setAttribute('data-search-select-enhanced', 'true');
         let activeIndex = -1;
         let timer = null;
         let seq = 0;
@@ -1155,10 +1167,24 @@ const initSearchSelects = () => {
         const initials = (name) => (name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase() || '?';
         const options = () => Array.from(select.options).filter((o) => o.value !== '');
         const close = () => { list.classList.add('hidden'); input.setAttribute('aria-expanded', 'false'); activeIndex = -1; };
+        const selectedOption = () => options().find((o) => o.value === select.value) || null;
+        const selectedLabel = () => {
+            const option = selectedOption();
+            if (!option) return '';
+            const name = option.dataset.name || option.textContent.trim();
+            const sub = option.dataset.sub || '';
+            return sub ? name + ' \u00b7 ' + sub : name;
+        };
+        // Show the chosen recipient in the search field itself.
+        const syncInput = () => { input.value = selectedLabel(); };
+        const query = () => {
+            const value = input.value.trim();
+            return value === selectedLabel() ? '' : value;
+        };
         const choose = (option) => {
             select.value = option.value;
+            syncInput();
             select.dispatchEvent(new Event('change', { bubbles: true }));
-            input.value = '';
             close();
         };
         const render = (items) => {
@@ -1206,13 +1232,13 @@ const initSearchSelects = () => {
             input.setAttribute('aria-expanded', 'true');
         };
         const localFilter = () => {
-            const q = input.value.trim().toLowerCase();
+            const q = query().toLowerCase();
             render(options().filter((o) => !q || (o.dataset.name || '').toLowerCase().includes(q) || (o.dataset.sub || '').toLowerCase().includes(q)));
         };
         const serverSearch = async () => {
             const mySeq = ++seq;
             try {
-                const res = await fetch(apiUrl + '?limit=20&q=' + encodeURIComponent(input.value.trim()), { headers: { 'Accept': 'application/json' } });
+                const res = await fetch(apiUrl + '?limit=20&q=' + encodeURIComponent(query()), { headers: { 'Accept': 'application/json' } });
                 const data = await res.json();
                 if (mySeq !== seq || !data || !Array.isArray(data.contacts)) return;
                 const keepValue = select.value;
@@ -1233,11 +1259,17 @@ const initSearchSelects = () => {
             } catch (e) { localFilter(); }
         };
         input.addEventListener('input', () => {
+            if (input.value.trim() === '' && select.value !== '') {
+                select.value = '';
+                select.dispatchEvent(new Event('change', { bubbles: true }));
+            }
             clearTimeout(timer);
             timer = setTimeout(apiUrl ? serverSearch : localFilter, 250);
         });
-        input.addEventListener('focus', localFilter);
-        input.addEventListener('blur', () => setTimeout(close, 150));
+        input.addEventListener('focus', () => { input.select(); localFilter(); });
+        input.addEventListener('blur', () => setTimeout(() => { close(); syncInput(); }, 150));
+        select.addEventListener('change', syncInput);
+        syncInput();
         input.addEventListener('keydown', (e) => {
             const items = Array.from(list.querySelectorAll('[role="option"]'));
             if (e.key === 'Escape') { close(); return; }

@@ -48,7 +48,7 @@
                                         </div>
                                     <?php endif; ?>
                                     <div class="relative" data-search-select data-api-url="<?= e(base_url('api/contacts.php')) ?>">
-                                    <input type="search" id="contactTypeahead" role="combobox" aria-expanded="false" aria-controls="contactResults" aria-autocomplete="list" autocomplete="off" data-lpignore="true" placeholder="Search contacts..." aria-label="Search contacts" class="block w-full px-3 py-2 mb-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white transition-colors shadow-subtle text-slate-700">
+                                    <input type="search" id="contactTypeahead" role="combobox" aria-expanded="false" aria-controls="contactResults" aria-autocomplete="list" autocomplete="off" data-lpignore="true" placeholder="Search contacts..." aria-label="Search contacts" class="hidden w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white transition-colors shadow-subtle text-slate-700">
                                     <div class="relative">
                                         <select name="contact_id" id="contactSelect" class="block w-full pl-3 pr-8 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white appearance-none transition-colors shadow-subtle text-slate-700 font-medium cursor-pointer">
                                             <option value="">Choose a recipient</option>
@@ -67,7 +67,7 @@
                                 <!-- WhatsApp Group -->
                                 <div data-message-panel="group" <?= (!isset($_GET['group']) ? 'hidden' : '') ?>>
                                     <div class="relative" data-search-select>
-                                    <input type="search" id="groupTypeahead" role="combobox" aria-expanded="false" aria-controls="groupResults" aria-autocomplete="list" autocomplete="off" data-lpignore="true" placeholder="Search groups..." aria-label="Search groups" class="block w-full px-3 py-2 mb-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white transition-colors shadow-subtle text-slate-700">
+                                    <input type="search" id="groupTypeahead" role="combobox" aria-expanded="false" aria-controls="groupResults" aria-autocomplete="list" autocomplete="off" data-lpignore="true" placeholder="Search groups..." aria-label="Search groups" class="hidden w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white transition-colors shadow-subtle text-slate-700">
                                     <div class="relative">
                                         <select name="group_id" id="composerGroupSelect" class="block w-full pl-3 pr-8 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white appearance-none transition-colors shadow-subtle text-slate-700 font-medium cursor-pointer">
                                             <option value="">Choose a WhatsApp group</option>
