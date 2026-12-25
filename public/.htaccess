@@ -30,12 +30,13 @@ RewriteRule ^(.*)$ index.php [L,QSA]
 
 # Phase 5: compression + static asset caching (server modules are
 # optional; IfModule guards keep this safe where they are absent).
+# Quality/level directives are server-context only and 500 in
+# .htaccess ("not allowed here"); they live in
+# docker/apache-performance.conf. Only filters belong here.
 <IfModule mod_brotli.c>
-    BrotliCompressionQuality 5
     AddOutputFilterByType BROTLI_COMPRESS text/html text/plain text/css application/javascript text/javascript application/json application/xml text/xml image/svg+xml
 </IfModule>
 <IfModule mod_deflate.c>
-    DeflateCompressionLevel 6
     AddOutputFilterByType DEFLATE text/html text/plain text/css application/javascript text/javascript application/json application/xml text/xml image/svg+xml
 </IfModule>
 <IfModule mod_headers.c>

@@ -88,7 +88,11 @@ test('Phase 6: persistent compression config (docker + htaccess), guarded', () =
   assert.match(docker, /a2enmod brotli \|\| true/);
   assert.match(docker, /apache-performance\.conf/);
   const ht = read('public/.htaccess');
-  assert.match(ht, /BrotliCompressionQuality 5/);
+  // Quality/level directives are server-context only; in .htaccess
+  // Apache 500s every request. They must stay in the server conf.
+  assert.doesNotMatch(ht, /BrotliCompressionQuality/);
+  assert.doesNotMatch(ht, /DeflateCompressionLevel/);
+  assert.match(ht, /AddOutputFilterByType BROTLI_COMPRESS/);
   assert.match(ht, /Vary Accept-Encoding/);
 });
 
