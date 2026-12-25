@@ -99,7 +99,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET'
 }
 
 $publicPages = ['login', 'register', 'docs', 'forgot-password', 'google-auth', 'google-contacts', 'privacy', 'privacy-policy', 'terms', 'terms-of-service', 'tos', 'home', 'api', 'send', 'messages', 'api-contacts', 'contacts-api', 'api-contacts-batch', 'contacts-batch', 'api-contacts-delete', 'contacts-delete', 'api-groups', 'groups-api'];
-$dashboardPages = ['dashboard', 'message', 'groups', 'device', 'api-keys', 'queue', 'contacts', 'webhooks', 'audit', 'bot-activity', 'chatbot', 'ai-agent', 'personal-assistant', 'tools', 'connectors', 'app-store', 'presets', 'security', 'ai-credentials', 'ai-keys', 'memory', 'training', 'settings'];
+$dashboardPages = ['dashboard', 'message', 'groups', 'device', 'api-keys', 'queue', 'contacts', 'webhooks', 'audit', 'bot-activity', 'chatbot', 'ai-agent', 'personal-assistant', 'tools', 'connectors', 'app-store', 'presets', 'security', 'ai-credentials', 'ai-keys', 'memory', 'training', 'settings', 'crm'];
 
 if ($page === 'logout' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
@@ -1387,6 +1387,85 @@ if ($page === 'settings-timezone-auto' && $_SERVER['REQUEST_METHOD'] === 'POST')
         Timezone::save((int) $user['id'], $tz, onlyIfUnset: true);
     }
     json_response(['ok' => true, 'timezone' => user_timezone($user)]);
+}
+
+
+// CRM (Phase 1): opt-in per tenant. Every CRM route checks the toggle
+// first; disabled tenants get no CRM data and no sidebar section.
+if ($page === 'settings-crm' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $user = require_auth();
+    verify_csrf();
+    try {
+        CrmSettings::setEnabled(Database::pdo(), (int) $user['id'], !empty($_POST['crm_enabled']));
+        flash('success', !empty($_POST['crm_enabled']) ? 'CRM enabled. The Inbox is now in your sidebar.' : 'CRM turned off and hidden from your sidebar.');
+    } catch (Throwable $e) {
+        flash('error', $e->getMessage());
+    }
+    redirect_to('index.php?page=settings');
+}
+
+if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-tag-remove', 'crm-assign', 'crm-poll'], true)) {
+    $user = require_auth();
+    $pdo = Database::pdo();
+    if (!CrmSettings::gateAllows(CrmSettings::isEnabled($pdo, (int) $user['id']))) {
+        if ($page === 'crm-poll' || index_is_ajax()) {
+            json_response(['ok' => false, 'error' => 'CRM is turned off.'], 403);
+        }
+        flash('info', 'CRM is turned off. Enable it in Settings to use the inbox.');
+        redirect_to('index.php?page=settings');
+    }
+    $crmRepo = new CrmRepository($pdo);
+    $userId = (int) $user['id'];
+
+    if ($page === 'crm-poll') {
+        json_response(['ok' => true, 'unread_total' => $crmRepo->unreadTotal($userId)]);
+    }
+
+    verify_csrf();
+    $conversationId = (int) ($_POST['conversation_id'] ?? 0);
+    $conv = $crmRepo->conversation($userId, $conversationId);
+    if ($conv === null) {
+        flash('error', 'Conversation not found.');
+        redirect_to('index.php?page=crm');
+    }
+    $phone = (string) $conv['phone'];
+    $back = 'index.php?page=crm&c=' . $conversationId;
+
+    try {
+        if ($page === 'crm-send') {
+            $attachment = null;
+            if (!empty($_FILES['attachment']) && ($_FILES['attachment']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+                $attachment = save_uploaded_media($_FILES['attachment']);
+            }
+            CrmService::make($pdo)->sendReply($userId, $conversationId, trim((string) ($_POST['message'] ?? '')), $attachment);
+            flash('success', 'Reply queued.');
+        } elseif ($page === 'crm-note') {
+            if ($crmRepo->addNote($userId, $phone, (string) ($_POST['body'] ?? '')) === null) {
+                throw new InvalidArgumentException('Write a note first.');
+            }
+            flash('success', 'Note saved.');
+        } elseif ($page === 'crm-note-delete') {
+            $crmRepo->deleteNote($userId, (int) ($_POST['note_id'] ?? 0));
+            flash('success', 'Note deleted.');
+        } elseif ($page === 'crm-tag') {
+            if ($crmRepo->addTag($userId, $phone, (string) ($_POST['tag'] ?? '')) === null) {
+                throw new InvalidArgumentException('Enter a tag name.');
+            }
+            flash('success', 'Tag added.');
+        } elseif ($page === 'crm-tag-remove') {
+            $crmRepo->removeTag($userId, $phone, (int) ($_POST['tag_id'] ?? 0));
+            flash('success', 'Tag removed.');
+        } elseif ($page === 'crm-assign') {
+            $assignee = (int) ($_POST['assignee'] ?? 0);
+            if (!$crmRepo->assign($userId, $conversationId, $assignee > 0 ? $assignee : null)) {
+                throw new InvalidArgumentException('That assignee is not available.');
+            }
+            flash('success', 'Assignment saved.');
+        }
+    } catch (Throwable $e) {
+        flash('error', $e->getMessage());
+    }
+    redirect_to($back);
 }
 
 if ($page === 'settings-workspace-mode' && $_SERVER['REQUEST_METHOD'] === 'POST') {

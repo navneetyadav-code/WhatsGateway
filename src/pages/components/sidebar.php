@@ -81,6 +81,26 @@ $whatsappCategory = [
     ],
 ];
 
+$crmEnabled = false;
+try {
+    $crmEnabled = CrmSettings::isEnabled(Database::pdo(), (int) $userId);
+} catch (Throwable) {
+    $crmEnabled = false;
+}
+$crmCategory = [
+    'title' => 'CRM',
+    'type' => 'group',
+    'icon' => 'users',
+    'items' => [
+        [
+            'label' => 'Inbox',
+            'page' => 'crm',
+            'pages' => ['crm'],
+            'icon' => 'mail',
+        ],
+    ],
+];
+
 $adminCategory = [
     'title' => 'Administration',
     'type' => 'direct',
@@ -161,6 +181,9 @@ if ($isPersonalMode) {
         ],
         'administration' => $adminCategory,
     ];
+    if ($crmEnabled) {
+        $navigation = array_slice($navigation, 0, 3, true) + ['crm' => $crmCategory] + array_slice($navigation, 3, null, true);
+    }
 } else {
     // API & Webhooks Only
     $navigation = [
@@ -172,6 +195,9 @@ if ($isPersonalMode) {
         'whatsapp' => $whatsappCategory,
         'administration' => $adminCategory,
     ];
+    if ($crmEnabled) {
+        $navigation = array_slice($navigation, 0, 2, true) + ['crm' => $crmCategory] + array_slice($navigation, 2, null, true);
+    }
 }
 
 foreach ($navigation as $key => &$category) {

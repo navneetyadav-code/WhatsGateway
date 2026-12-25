@@ -409,6 +409,8 @@ CREATE TABLE IF NOT EXISTS `chat_conversations` (
   `contact_name` varchar(120) DEFAULT NULL,
   `last_message` text DEFAULT NULL,
   `last_message_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `last_inbound_at` datetime DEFAULT NULL,
+  `crm_assignee_user_id` bigint(20) unsigned DEFAULT NULL,
   `unread_count` int(10) unsigned NOT NULL DEFAULT 0,
   `bot_paused` tinyint(1) NOT NULL DEFAULT 0,
   `is_pinned` tinyint(1) NOT NULL DEFAULT 0,
@@ -426,6 +428,7 @@ CREATE TABLE IF NOT EXISTS `chat_conversations` (
   KEY `idx_chat_conv_user_last_msg` (`user_id`,`last_message_at`),
   KEY `idx_conv_session_uuid` (`session_uuid`),
   KEY `idx_chat_conv_list` (`user_id`,`status`,`is_pinned`,`last_message_at`,`id`),
+  KEY `idx_chat_conv_crm_assignee` (`user_id`,`crm_assignee_user_id`,`last_message_at`),
   CONSTRAINT `fk_chat_conv_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS `chat_messages` (
@@ -468,6 +471,37 @@ CREATE TABLE IF NOT EXISTS `contacts` (
   KEY `idx_contacts_user_normalized` (`user_id`,`normalized_phone`),
   KEY `idx_contacts_user_optin_id` (`user_id`,`opt_in`,`id`),
   CONSTRAINT `fk_contacts_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `crm_tags` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `user_id` bigint(20) unsigned NOT NULL,
+  `name` varchar(60) NOT NULL,
+  `color` varchar(20) NOT NULL DEFAULT 'slate',
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_crm_tags_user_name` (`user_id`,`name`),
+  CONSTRAINT `fk_crm_tags_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `crm_contact_tags` (
+  `user_id` bigint(20) unsigned NOT NULL,
+  `phone` varchar(80) NOT NULL,
+  `tag_id` bigint(20) unsigned NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`user_id`,`phone`,`tag_id`),
+  KEY `idx_crm_contact_tags_tag` (`tag_id`),
+  CONSTRAINT `fk_crm_contact_tags_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_crm_contact_tags_tag` FOREIGN KEY (`tag_id`) REFERENCES `crm_tags` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `crm_notes` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `user_id` bigint(20) unsigned NOT NULL,
+  `phone` varchar(80) NOT NULL,
+  `body` text NOT NULL,
+  `created_by` bigint(20) unsigned DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_crm_notes_user_phone` (`user_id`,`phone`,`created_at`),
+  CONSTRAINT `fk_crm_notes_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS `inbound_messages` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -687,6 +721,7 @@ CREATE TABLE IF NOT EXISTS `users` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   `onboarding_completed` tinyint(1) NOT NULL DEFAULT 0,
   `workspace_mode` enum('personal','support','api_only') NOT NULL DEFAULT 'api_only',
+  `crm_enabled` tinyint(1) NOT NULL DEFAULT 0,
   `timezone` varchar(64) NOT NULL DEFAULT 'Asia/Kolkata',
   `timezone_set` tinyint(1) NOT NULL DEFAULT 0,
   `avatar_data` mediumtext DEFAULT NULL,

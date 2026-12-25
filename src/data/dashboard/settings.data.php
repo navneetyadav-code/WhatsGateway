@@ -77,3 +77,5 @@ unset($_SESSION['newly_generated_backup_codes']);
 if (!empty($newlyGeneratedBackupCodes)) {
     $activeTab = 'security';
 }
+
+$crmEnabled = CrmSettings::isEnabled($pdo, $userId);

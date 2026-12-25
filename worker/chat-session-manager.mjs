@@ -70,8 +70,8 @@ export async function resolveActiveSession(db, userId, senderPhone, senderName =
 
     const [res] = await db.execute(
       `INSERT INTO chat_conversations 
-       (user_id, phone, session_uuid, contact_name, last_message, last_message_at, unread_count, status, closed_at, consecutive_bot_replies, is_auto_closed)
-       VALUES (?, ?, ?, ?, ?, NOW(), 1, 'open', NULL, 0, 0)`,
+       (user_id, phone, session_uuid, contact_name, last_message, last_message_at, last_inbound_at, unread_count, status, closed_at, consecutive_bot_replies, is_auto_closed)
+       VALUES (?, ?, ?, ?, ?, NOW(), NOW(), 1, 'open', NULL, 0, 0)`,
       [userId, senderPhone, sessionUuid, senderName, messagePreview.slice(0, 200)]
     );
 
@@ -100,6 +100,7 @@ export async function resolveActiveSession(db, userId, senderPhone, senderName =
            contact_name = COALESCE(?, contact_name),
            last_message = ?,
            last_message_at = NOW(),
+           last_inbound_at = NOW(),
            unread_count = unread_count + 1,
            status = 'open',
            closed_at = NULL,
@@ -137,6 +138,7 @@ export async function resolveActiveSession(db, userId, senderPhone, senderName =
          contact_name = COALESCE(?, contact_name),
          last_message = ?,
          last_message_at = NOW(),
+         last_inbound_at = NOW(),
          unread_count = unread_count + 1,
          bot_paused = IF(? = 1, 0, bot_paused),
          consecutive_bot_replies = 0

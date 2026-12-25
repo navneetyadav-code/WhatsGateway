@@ -294,6 +294,29 @@ declare(strict_types=1);
             </form>
         </section>
 
+
+        <!-- CRM Card (opt-in) -->
+        <section class="bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden">
+            <div class="px-4 py-3.5 border-b border-slate-100 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 bg-slate-50/50">
+                <div>
+                    <h2 class="text-body-sm font-bold text-slate-900 tracking-tight">CRM</h2>
+                    <p class="text-meta text-slate-500 mt-0.5">Customer inbox with tags, notes and assignment. It stays hidden until you turn it on.</p>
+                </div>
+                <span class="self-start sm:self-auto px-2 py-0.5 text-meta font-semibold rounded-full border shadow-subtle <?= !empty($crmEnabled) ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-50 text-slate-600 border-slate-200' ?>">
+                    <?= !empty($crmEnabled) ? 'Enabled' : 'Off' ?>
+                </span>
+            </div>
+            <form method="post" action="<?= e(base_url('index.php?page=settings-crm')) ?>" class="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                <label class="inline-flex items-center gap-2.5 cursor-pointer">
+                    <input type="checkbox" name="crm_enabled" value="1" <?= !empty($crmEnabled) ? 'checked' : '' ?> class="h-4 w-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-500 cursor-pointer">
+                    <span class="text-body-sm font-semibold text-slate-900">Enable CRM</span>
+                    <span class="text-meta text-slate-500">Shows the CRM Inbox in your sidebar.</span>
+                </label>
+                <button type="submit" class="px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-subtle transition-colors cursor-pointer">Save CRM Setting</button>
+            </form>
+        </section>
+
         <!-- Storage Driver Selection Card -->
         <section class="bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden">
             <div class="px-4 py-3.5 border-b border-slate-100 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 bg-slate-50/50">

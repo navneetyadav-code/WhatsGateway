@@ -3,10 +3,11 @@
   "db": [
     "tests/batch2-security.test.php",
     "tests/contacts-api.test.php",
+    "tests/crm-phase1-db.test.php",
     "tests/database-performance-and-storage.test.php",
     "tests/perf-api-ops.test.php",
-    "tests/phase4-pagination-db.test.php",
-    "tests/phase4-idempotency-db.test.php"
+    "tests/phase4-idempotency-db.test.php",
+    "tests/phase4-pagination-db.test.php"
   ],
   "db_notes": "Integration tier: real MySQL required. Each file refuses to run unless DB_NAME is set, ends with _test, and DB_HOST is localhost/CI (WG_DB_TEST_OVERRIDE=1 escapes host only). CI db-integration job runs them serially against mysql:8.0 after scripts/migrate.php. Excluded from the offline PHP runner.",
   "deleted": [
