@@ -6,12 +6,16 @@ RUN apt-get update && apt-get install -y \
     git \
     supervisor \
     ca-certificates \
+    gnupg \
     libzip-dev \
     libpng-dev \
     libjpeg62-turbo-dev \
     libwebp-dev \
     libfreetype6-dev \
-    && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
+    && install -m 0755 -d /etc/apt/keyrings \
+    && curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg \
+    && echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_20.x nodistro main" > /etc/apt/sources.list.d/nodesource.list \
+    && apt-get update \
     && apt-get install -y nodejs \
     && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
     && docker-php-ext-install pdo pdo_mysql zip gd exif \
@@ -48,8 +52,11 @@ RUN mkdir -p /var/www/html/whatsapp-api-data/sessions /var/www/html/public/uploa
     && chown -R www-data:www-data /var/www/html/whatsapp-api-data/sessions /var/www/html/public/uploads /var/www/html/storage/backups \
     && chmod 0770 /var/www/html/whatsapp-api-data/sessions /var/www/html/public/uploads /var/www/html/storage/backups
 
-# Install worker dependencies reproducibly from package-lock.json
-RUN cd /var/www/html/worker && npm ci --omit=dev && chown -R root:www-data /var/www/html/worker/node_modules && chmod -R u=rwX,g=rX,o= /var/www/html/worker/node_modules
+# Install worker dependencies reproducibly from package-lock.json.
+# --ignore-scripts: dependency lifecycle scripts (Baileys preinstall engine
+# check, protobufjs postinstall) are not needed at runtime and must not
+# execute during image build. Verified worker loads without them.
+RUN cd /var/www/html/worker && npm ci --omit=dev --ignore-scripts && chown -R root:www-data /var/www/html/worker/node_modules && chmod -R u=rwX,g=rX,o= /var/www/html/worker/node_modules
 
 # Copy supervisor configuration and set entrypoint
 COPY docker/supervisord.conf /etc/supervisor/conf.d/supervisord.conf

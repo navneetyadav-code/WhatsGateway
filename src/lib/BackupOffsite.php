@@ -125,11 +125,28 @@ final class BackupOffsite
 
     // ---- command driver --------------------------------------------------
 
+    /**
+     * Operator-only driver: the command template comes solely from the
+     * server operator's BACKUP_OFFSITE_COMMAND env value, never from
+     * tenant/user input. {file} and {name} are the only substitutions
+     * and both are escapeshellarg()-quoted; any other placeholder is
+     * rejected so a typo cannot silently become shell syntax.
+     */
     private function putCommand(string $path, string $name): void
     {
         $template = trim((string) $this->config['offsite_command']);
         if ($template === '') {
             throw new RuntimeException('BACKUP_OFFSITE_COMMAND is not set.');
+        }
+        if (preg_match_all('/\{([^{}]+)\}/', $template, $matches)) {
+            foreach ($matches[1] as $placeholder) {
+                if (!in_array($placeholder, ['file', 'name'], true)) {
+                    throw new RuntimeException("BACKUP_OFFSITE_COMMAND has unknown placeholder {{$placeholder}}; only {file} and {name} are allowed.");
+                }
+            }
+        }
+        if (!str_contains($template, '{file}')) {
+            throw new RuntimeException('BACKUP_OFFSITE_COMMAND must contain the {file} placeholder.');
         }
         $command = str_replace(
             ['{file}', '{name}'],

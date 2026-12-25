@@ -269,12 +269,25 @@ $workerDir = __DIR__ . DIRECTORY_SEPARATOR . 'worker';
 if (is_dir($workerDir)) {
     echo "Checking npm installation in worker/...\n";
     $npmCmd = PHP_OS_FAMILY === 'Windows' ? 'npm.cmd' : 'npm';
-    $npmCommand = "cd " . escapeshellarg($workerDir) . " && {$npmCmd} install --no-audit --no-fund 2>&1";
-    $npmOutput = shell_exec($npmCommand);
-    if ($npmOutput !== null) {
+    // Operator-only CLI installer (web access to setup.php is denied).
+    // Array-form proc_open: no shell is involved. --ignore-scripts keeps
+    // dependency lifecycle scripts from executing during setup; the
+    // worker loads fine without them (Baileys/protobufjs verified).
+    $process = proc_open(
+        [$npmCmd, 'ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'],
+        [1 => ['pipe', 'w'], 2 => ['redirect', 1]],
+        $pipes,
+        $workerDir
+    );
+    if (is_resource($process)) {
+        stream_get_contents($pipes[1]); // drain so npm cannot block on a full pipe
+        fclose($pipes[1]);
+    }
+    $npmExit = is_resource($process) ? proc_close($process) : 1;
+    if ($npmExit === 0) {
         echo "  ✔ Worker NPM packages installed successfully.\n";
     } else {
-        echo "  [!] Note: npm command execution finished. Ensure Node.js & npm are in PATH.\n";
+        echo "  [!] Note: npm install did not complete. Ensure Node.js & npm are in PATH, then run: cd worker && npm ci --omit=dev --ignore-scripts\n";
     }
 } else {
     echo "  [!] Worker directory not found; skipping npm install.\n";

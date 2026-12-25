@@ -79,11 +79,23 @@ try {
 
     if (isset($options['migrate'])) {
         $targetDb = (string) ($options['target-db'] ?? $productionDb);
-        $command = 'DB_NAME=' . escapeshellarg($targetDb)
-            . ' php ' . escapeshellarg($baseDir . '/scripts/migrate.php') . ' 2>&1';
-        $output = [];
-        $exitCode = 0;
-        exec($command, $output, $exitCode);
+        // Operator-only CLI tool. Array-form proc_open: no shell involved;
+        // DB_NAME travels via the environment, never a command string.
+        $env = array_merge(getenv() ?: [], ['DB_NAME' => $targetDb]);
+        $process = proc_open(
+            [PHP_BINARY, $baseDir . '/scripts/migrate.php'],
+            [1 => ['pipe', 'w'], 2 => ['redirect', 1]],
+            $pipes,
+            null,
+            $env
+        );
+        $output = is_resource($process)
+            ? (preg_split('/\r?\n/', trim((string) stream_get_contents($pipes[1]))) ?: [])
+            : [];
+        if (is_resource($process)) {
+            fclose($pipes[1]);
+        }
+        $exitCode = is_resource($process) ? proc_close($process) : 1;
         $result['migrate_exit_code'] = $exitCode;
         $result['migrate_output'] = array_slice($output, -5);
         if ($exitCode !== 0) {

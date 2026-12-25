@@ -134,8 +134,12 @@ echo -e "  Site Directory: ${GREEN}${SITE_DIR}${NC}\n"
 echo -e "${BLUE}[1/7] Checking Node.js and PM2...${NC}"
 if ! command -v node &> /dev/null; then
   echo -e "Installing Node.js..."
-  curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
-  apt-get install -y nodejs
+  # Signed NodeSource apt repository (no pipe-to-shell install).
+  apt-get update && apt-get install -y ca-certificates curl gnupg
+  install -m 0755 -d /etc/apt/keyrings
+  curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg
+  echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_20.x nodistro main" > /etc/apt/sources.list.d/nodesource.list
+  apt-get update && apt-get install -y nodejs
 fi
 
 if ! command -v pm2 &> /dev/null; then
@@ -272,7 +276,7 @@ chown -R "${SITE_USER}:${SITE_USER}" "${SITE_DIR}"
 chmod -R 775 "${SITE_DIR}/worker/sessions" "${SITE_DIR}/public/uploads"
 
 cd "${SITE_DIR}/worker"
-sudo -u "${SITE_USER}" npm install --omit=dev
+sudo -u "${SITE_USER}" npm ci --omit=dev --ignore-scripts
 
 # Start worker under site user via PM2
 sudo -u "${SITE_USER}" pm2 delete whatsgateway-worker 2>/dev/null || true
