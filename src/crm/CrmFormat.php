@@ -363,7 +363,7 @@ final class CrmFormat
             $body = '';
         }
         $esc = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
-        $html = '<div class="flex ' . ($mine ? 'justify-end' : 'justify-start') . ' mb-1.5" data-msg-id="' . (int)($msg['id'] ?? 0) . '">'
+        $html = '<div class="flex ' . ($mine ? 'justify-end' : 'justify-start') . ' mb-1.5" data-msg-id="' . (int)($msg['id'] ?? 0) . '" data-sender="' . $esc((string)($msg['sender_type'] ?? '')) . '">'
             . '<div class="crm-bubble ' . ($mine ? 'crm-mine' : 'crm-theirs') . '">';
         if ($showLabel) $html .= '<span class="block text-[10.5px] font-bold text-teal-800">Assistant</span>';
         if ($media !== null) $html .= $mediaHtml;

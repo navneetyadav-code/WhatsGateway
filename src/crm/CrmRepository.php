@@ -213,6 +213,18 @@ final class CrmRepository
         return array_reverse($stmt->fetchAll() ?: []);
     }
 
+    /** First unread inbound message id (for the Unread divider). */
+    public function firstUnreadId(int $userId, int $conversationId): int
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT id FROM chat_messages
+             WHERE user_id = ? AND conversation_id = ? AND sender_type = 'contact' AND status = 'received'
+             ORDER BY id ASC LIMIT 1"
+        );
+        $stmt->execute([$userId, $conversationId]);
+        return (int) ($stmt->fetchColumn() ?: 0);
+    }
+
     /** WhatsApp keys of unread inbound messages (for read receipts). */
     public function unreadInboundKeys(int $userId, int $conversationId, int $limit = 50): array
     {

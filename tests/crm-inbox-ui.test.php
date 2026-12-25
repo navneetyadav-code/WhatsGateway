@@ -188,7 +188,7 @@ $index = file_get_contents($root . '/public/index.php');
 ui_assert(str_contains($index, "'crm-live'") && str_contains($index, 'messageStatuses'), 'crm-live endpoint with tick statuses');
 ui_assert(str_contains($svc, "'chat_message_id' => $chatMessageId"), 'crm send carries chat_message_id for ticks');
 $data2 = file_get_contents($root . '/src/data/dashboard/crm.data.php');
-ui_assert(str_contains($data2, 'unreadInboundKeys') && str_contains($data2, '/read'), 'explicit open sends whatsapp read receipt');
+ui_assert(!str_contains($data2, '/read') && str_contains($data2, 'does NOT'), 'explicit open marks local read only, no whatsapp blue tick');
 ui_assert(str_contains($view, "unread message<?= (int)\$crmUnreadTotal === 1 ? '' : 's' ?>"), 'singular unread grammar');
 $photo = CrmFormat::renderBubble(['id'=>7,'sender_type'=>'contact','message_type'=>'image','body'=>'media.php','media_url'=>'https://x.test/a.jpg','status'=>'received','created_at'=>'2026-12-26 03:00:00'], 'https://x.test/a.jpg');
 ui_assert(str_contains($photo, '<img') && !str_contains($photo, '>media.php<'), 'rendered photo has no unavailable caption');

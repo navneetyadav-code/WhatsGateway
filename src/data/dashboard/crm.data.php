@@ -53,12 +53,14 @@ if ($crmSelected !== null && $crmFilter !== 'all') {
     }
 }
 $crmMessages = [];
+$crmFirstUnreadId = 0;
 $crmTags = [];
 $crmNotes = [];
 $crmActivity = [];
 if ($crmSelected !== null) {
     $crmSelectedId = (int) $crmSelected['id'];
     $crmMessages = $crmRepo->messages($userId, $crmSelectedId);
+    $crmFirstUnreadId = $crmRepo->firstUnreadId($userId, $crmSelectedId);
     $crmTags = $crmRepo->tagsForPhone($userId, (string) $crmSelected['phone']);
     $crmNotes = $crmRepo->notesForPhone($userId, (string) $crmSelected['phone']);
     $crmActivity = $crmRepo->activity($userId, $crmSelectedId);
@@ -68,23 +70,9 @@ if ($crmSelected !== null) {
         // refetching, which would drop the just-opened chat out of the
         // Unread list while it is on screen. The header total below is
         // queried after this, so it already reflects the change.
-        // Explicit open also sends the WhatsApp read receipt (blue
-        // ticks on the customer's phone) via the worker, best-effort.
-        $crmUnreadKeys = $crmRepo->unreadInboundKeys($userId, $crmSelectedId);
+        // Local unread marking only: opening a CRM chat does NOT
+        // send a WhatsApp read receipt / blue tick to the customer.
         $crmRepo->markRead($userId, $crmSelectedId);
-        if ($crmUnreadKeys !== [] && function_exists('worker_request')) {
-            $crmPhoneDigits = preg_replace('/\D+/', '', (string) ($crmSelected['phone'] ?? ''));
-            if ($crmPhoneDigits !== '') {
-                try {
-                    worker_request('POST', "sessions/{$userId}/read", [
-                        'remote_jid' => $crmPhoneDigits . '@s.whatsapp.net',
-                        'message_ids' => $crmUnreadKeys,
-                    ], 5);
-                } catch (Throwable) {
-                    // Local read state saved; receipt is best-effort.
-                }
-            }
-        }
         $crmSelected['unread_count'] = 0;
         foreach ($crmConversations as $i => $row) {
             if ((int) $row['id'] === $crmSelectedId) {

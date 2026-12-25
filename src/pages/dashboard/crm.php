@@ -143,13 +143,16 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
         </div>
         <a href="<?= e(base_url('index.php?page=contacts')) ?>" class="text-xs font-semibold text-slate-800 hover:text-slate-900 shrink-0">Contact</a>
       </div>
-      <div id="crmMessages" class="crm-scroll px-4 pt-5 pb-4" aria-live="polite" data-conversation-id="<?= (int)$crmSelectedId ?>" data-last-id="<?= $crmMessages ? (int)end($crmMessages)['id'] : 0 ?>" data-live-url="<?= e(base_url('index.php?page=crm-live')) ?>">
+      <div id="crmMessages" class="crm-scroll px-4 pt-5 pb-4" aria-live="polite" data-conversation-id="<?= (int)$crmSelectedId ?>" data-last-id="<?= $crmMessages ? (int)end($crmMessages)['id'] : 0 ?>" data-live-url="<?= e(base_url('index.php?page=crm-live')) ?>" data-first-unread="<?= (int)($crmFirstUnreadId ?? 0) ?>" style="visibility:hidden">
         <?php if ($crmMessages === []): ?><p class="text-xs text-slate-800 text-center py-8">No messages in this conversation yet.</p><?php endif; ?>
         <?php $lastDay=''; $lastSender=''; $crmRendered=0; foreach ($crmMessages as $msg):
           if (CrmFormat::isEmptyMessage($msg['body'] ?? null, $msg['message_type'] ?? null, $msg['media_url'] ?? null)) continue;
           $crmRendered++;
           $day = CrmFormat::dayLabel($msg['created_at'] ?? null);
           if ($day !== $lastDay) { echo '<div class="crm-day"><span>' . e($day) . '</span></div>'; $lastDay=$day; $lastSender=''; }
+          if ((int)$msg['id'] === (int)($crmFirstUnreadId ?? 0)) {
+              echo '<div class="crm-day crm-unread-divider"><span>Unread</span></div>';
+          }
           $showLabel = (string)$msg['sender_type']==='bot' && $lastSender!=='bot';
           $lastSender = (string)$msg['sender_type'];
           $crmSecureMediaUrl = null;
@@ -349,7 +352,10 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
     const days=box?box.querySelectorAll('.crm-day span'):[];
     lastDay=days.length?days[days.length-1].textContent:'';
     if(box){
-      box.scrollTop=box.scrollHeight;
+      const firstUnread=box.querySelector('.crm-unread-divider');
+      if(firstUnread)box.scrollTop=Math.max(0,firstUnread.offsetTop-12);
+      else box.scrollTop=box.scrollHeight;
+      box.style.visibility='visible';
       const near=()=>box.scrollHeight-box.scrollTop-box.clientHeight<160;
       box.addEventListener('scroll',()=>{if(jump)jump.hidden=near();});
       if(jump)jump.onclick=()=>box.scrollTo({top:box.scrollHeight,behavior:'smooth'});
@@ -392,6 +398,10 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
             const day=el('div','crm-day');day.append(el('span','',m.day));box.append(day);lastDay=m.day;
           }
           const tpl=document.createElement('template');tpl.innerHTML=m.html.trim();
+          const prev=box.querySelector('[data-msg-id]:last-of-type');
+          if(prev&&prev.dataset.sender==='bot'&&tpl.content.firstElementChild?.dataset.sender==='bot'){
+            tpl.content.querySelector('.crm-bubble span')?.remove();
+          }
           box.append(tpl.content);lastMsgId=Math.max(lastMsgId,m.id);appended=true;
         }
         if(appended){
