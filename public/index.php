@@ -61,6 +61,57 @@ if (!function_exists('index_is_ajax')) {
     }
 }
 
+if (!function_exists('index_format_api_key_row')) {
+    function index_format_api_key_row(array $key): array
+    {
+        $isRevoked = !empty($key['revoked_at']) || ($key['status'] ?? '') !== 'active';
+        $isExpired = !empty($key['expires_at']) && strtotime((string) $key['expires_at'] . ' UTC') <= time();
+        $isActiveKey = !$isRevoked && !$isExpired;
+        $statusLabel = $isExpired ? 'Expired' : (!empty($key['revoked_at']) ? 'Revoked' : ucfirst((string) ($key['status'] ?? '')));
+        $rawScopes = trim((string) ($key['scopes'] ?? '*'));
+        $scopeList = array_values(array_filter(array_map('trim', explode(',', $rawScopes))));
+        $allScopes = ['send', 'read', 'chat', 'memory', 'tools', 'contacts', 'groups'];
+        $hasAllScopes = $rawScopes === '*' || (count($scopeList) >= count($allScopes) && array_diff($allScopes, $scopeList) === []);
+        $scopesText = $hasAllScopes ? 'all (*)' : $rawScopes;
+
+        return [
+            'id' => (int) $key['id'],
+            'name' => (string) $key['name'],
+            'key_prefix' => (string) $key['key_prefix'],
+            'status' => (string) $key['status'],
+            'status_label' => $statusLabel,
+            'is_active' => $isActiveKey,
+            'is_revoked' => !empty($key['revoked_at']),
+            'scopes' => $scopesText,
+            'expires_label' => !empty($key['expires_at']) ? date('M j, Y', strtotime((string) $key['expires_at'])) : 'Never',
+            'rate_per_minute' => (int) ($key['rate_per_minute'] ?? 20),
+            'rate_per_hour' => (int) ($key['rate_per_hour'] ?? 300),
+            'rate_per_day' => (int) ($key['rate_per_day'] ?? 1000),
+            'ip_allowlist' => (string) ($key['ip_allowlist'] ?? ''),
+            'allow_humanize' => !empty($key['allow_humanize']),
+        ];
+    }
+}
+
+if (!function_exists('index_format_dlq_jobs')) {
+    function index_format_dlq_jobs(int $userId, array $user): array
+    {
+        $counts = dead_letter_counts($userId);
+        $count = (int) ($counts['webhook_dead_letter'] ?? 0);
+        $jobs = $count > 0 ? dead_letter_webhooks($userId, 20) : [];
+        $formatted = array_map(static fn (array $job): array => [
+            'id' => (int) $job['id'],
+            'event' => (string) ($job['event'] ?? ''),
+            'attempts' => (int) ($job['attempts'] ?? 0),
+            'max_attempts' => (int) ($job['max_attempts'] ?? 0),
+            'last_error' => (string) ($job['last_error'] ?? ''),
+            'created_at_display' => format_user_time($job['created_at'] ?? '', 'M j, Y H:i:s T', $user),
+        ], $jobs);
+
+        return [$count, $formatted];
+    }
+}
+
 // Determine requested route from clean URL path or fallback to query parameter
 $requestUri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '/';
 $basePath = rtrim((string) app_config('app.base_path'), '/');
@@ -110,9 +161,10 @@ if ($page === 'logout' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 if ($page === 'credentials' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
+    $isAjax = index_is_ajax(false);
     $reauth = verify_action_reauth((int) $user['id'], (string) ($user['email'] ?? ''), $_POST, $_SESSION);
     if (!$reauth['ok']) {
-        if (index_is_ajax()) {
+        if ($isAjax) {
             json_response(['ok' => false, 'requires_reauth' => true, 'error' => $reauth['error']], 403);
         }
         flash('error', $reauth['error']);
@@ -126,9 +178,31 @@ if ($page === 'credentials' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         if (isset($_POST['rate_per_minute']) || isset($_POST['rate_per_hour']) || isset($_POST['rate_per_day']) || isset($_POST['ip_allowlist']) || isset($_POST['allow_humanize'])) {
             update_api_key_limits((int) $user['id'], (int) $creds['id'], $_POST);
         }
+        $msg = 'New API key generated successfully. Copy it now; the secret is shown once.';
+        if ($isAjax) {
+            $allKeys = list_api_keys((int) $user['id']);
+            $activeCount = count(array_filter($allKeys, static fn (array $k): bool => ($k['status'] ?? '') === 'active'));
+            $createdRow = null;
+            foreach ($allKeys as $k) {
+                if ((int) $k['id'] === (int) $creds['id']) {
+                    $createdRow = index_format_api_key_row($k);
+                    break;
+                }
+            }
+            json_response([
+                'ok' => true,
+                'message' => $msg,
+                'credentials' => $creds,
+                'key' => $createdRow,
+                'active_count' => $activeCount,
+            ]);
+        }
         $_SESSION['new_api_credentials'] = $creds;
-        flash('success', 'New API key generated successfully. Copy it now; the secret is shown once.');
+        flash('success', $msg);
     } catch (InvalidArgumentException $e) {
+        if ($isAjax) {
+            json_response(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
         flash('error', $e->getMessage());
     }
     redirect_to('index.php?page=api-keys');
@@ -137,8 +211,12 @@ if ($page === 'credentials' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 if ($page === 'api-key-regenerate' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
+    $isAjax = index_is_ajax(false);
     $reauth = verify_action_reauth((int) $user['id'], (string) ($user['email'] ?? ''), $_POST, $_SESSION);
     if (!$reauth['ok']) {
+        if ($isAjax) {
+            json_response(['ok' => false, 'requires_reauth' => true, 'error' => $reauth['error']], 403);
+        }
         flash('error', $reauth['error']);
         redirect_to('index.php?page=api-keys');
     }
@@ -146,9 +224,24 @@ if ($page === 'api-key-regenerate' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $expiresAt = isset($_POST['expires_at']) ? trim((string) $_POST['expires_at']) : null;
     try {
         $creds = regenerate_api_credentials((int) $user['id'], $scopes, $expiresAt !== '' ? $expiresAt : null);
+        $msg = 'API key regenerated. All previous API keys have been revoked.';
+        if ($isAjax) {
+            $allKeys = list_api_keys((int) $user['id']);
+            $activeCount = count(array_filter($allKeys, static fn (array $k): bool => ($k['status'] ?? '') === 'active'));
+            json_response([
+                'ok' => true,
+                'message' => $msg,
+                'credentials' => $creds,
+                'keys' => array_map('index_format_api_key_row', $allKeys),
+                'active_count' => $activeCount,
+            ]);
+        }
         $_SESSION['new_api_credentials'] = $creds;
-        flash('success', 'API key regenerated. All previous API keys have been revoked.');
+        flash('success', $msg);
     } catch (InvalidArgumentException $e) {
+        if ($isAjax) {
+            json_response(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
         flash('error', $e->getMessage());
     }
     redirect_to('index.php?page=api-keys');
@@ -157,17 +250,45 @@ if ($page === 'api-key-regenerate' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 if ($page === 'api-key-rotate' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
+    $isAjax = index_is_ajax(false);
     $reauth = verify_action_reauth((int) $user['id'], (string) ($user['email'] ?? ''), $_POST, $_SESSION);
     if (!$reauth['ok']) {
+        if ($isAjax) {
+            json_response(['ok' => false, 'requires_reauth' => true, 'error' => $reauth['error']], 403);
+        }
         flash('error', $reauth['error']);
         redirect_to('index.php?page=api-keys');
     }
-    $creds = rotate_api_key((int) $user['id'], (int) ($_POST['id'] ?? 0));
+    $keyId = (int) ($_POST['id'] ?? 0);
+    $creds = rotate_api_key((int) $user['id'], $keyId);
     if ($creds === null) {
-        flash('error', 'That API key could not be rotated. Only your own active keys can be rotated.');
+        $errMsg = 'That API key could not be rotated. Only your own active keys can be rotated.';
+        if ($isAjax) {
+            json_response(['ok' => false, 'error' => $errMsg], 404);
+        }
+        flash('error', $errMsg);
     } else {
+        $msg = 'API key rotated. The old secret no longer works; copy the new one now, it is shown once.';
+        if ($isAjax) {
+            $allKeys = list_api_keys((int) $user['id']);
+            $activeCount = count(array_filter($allKeys, static fn (array $k): bool => ($k['status'] ?? '') === 'active'));
+            $rotatedRow = null;
+            foreach ($allKeys as $k) {
+                if ((int) $k['id'] === (int) $creds['id']) {
+                    $rotatedRow = index_format_api_key_row($k);
+                    break;
+                }
+            }
+            json_response([
+                'ok' => true,
+                'message' => $msg,
+                'credentials' => $creds,
+                'key' => $rotatedRow,
+                'active_count' => $activeCount,
+            ]);
+        }
         $_SESSION['new_api_credentials'] = $creds;
-        flash('success', 'API key rotated. The old secret no longer works; copy the new one now, it is shown once.');
+        flash('success', $msg);
     }
     redirect_to('index.php?page=api-keys');
 }
@@ -214,12 +335,74 @@ if ($page === 'message-retry' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 if ($page === 'webhook-replay' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
+    $userId = (int) $user['id'];
     if (!empty($_POST['all'])) {
-        $replayed = replay_all_webhook_dead_letters((int) $user['id'], 100);
-        respond_action(true, $replayed > 0 ? "Requeued {$replayed} dead-letter webhook job(s)." : 'No dead-letter webhook jobs to replay.', 'index.php?page=queue');
+        $replayed = replay_all_webhook_dead_letters($userId, 100);
+        $extra = ['replayed' => $replayed];
+        if (is_ajax_request()) {
+            [$dlqCount, $dlqJobs] = index_format_dlq_jobs($userId, $user);
+            $extra['webhook_dead_letter_count'] = $dlqCount;
+            $extra['dead_letter_webhooks'] = $dlqJobs;
+        }
+        respond_action(true, $replayed > 0 ? "Requeued {$replayed} dead-letter webhook job(s)." : 'No dead-letter webhook jobs to replay.', 'index.php?page=queue', $extra);
     }
-    $replayed = replay_webhook_dead_letter((int) $user['id'], (int) ($_POST['id'] ?? 0));
-    respond_action($replayed, $replayed ? 'Dead-letter webhook job requeued.' : 'Dead-letter job not found.', 'index.php?page=queue');
+    $jobId = (int) ($_POST['id'] ?? 0);
+    $replayed = replay_webhook_dead_letter($userId, $jobId);
+    $extra = ['replayed' => $replayed ? 1 : 0, 'id' => $jobId];
+    if (is_ajax_request()) {
+        [$dlqCount, $dlqJobs] = index_format_dlq_jobs($userId, $user);
+        $extra['webhook_dead_letter_count'] = $dlqCount;
+        $extra['dead_letter_webhooks'] = $dlqJobs;
+    }
+    respond_action($replayed, $replayed ? 'Dead-letter webhook job requeued.' : 'Dead-letter job not found.', 'index.php?page=queue', $extra, $replayed ? 200 : 404);
+}
+
+if ($page === 'queue-list' && $_SERVER['REQUEST_METHOD'] === 'GET') {
+    $user = require_auth();
+    $userId = (int) $user['id'];
+    require dirname(__DIR__) . '/src/data/dashboard/queue.data.php';
+
+    $formattedMessages = array_map(static fn (array $m): array => [
+        'id' => (int) $m['id'],
+        'recipient' => (string) ($m['recipient'] ?? ''),
+        'normalized_recipient' => (string) ($m['normalized_recipient'] ?? ''),
+        'status' => (string) ($m['status'] ?? ''),
+        'attempts' => (int) ($m['attempts'] ?? 0),
+        'max_attempts' => (int) ($m['max_attempts'] ?? 0),
+        'message_type' => (string) ($m['message_type'] ?? 'text'),
+        'body' => (string) ($m['body'] ?? ''),
+        'error_message' => (string) ($m['error_message'] ?? ''),
+        'created_at_display' => format_user_time($m['created_at'] ?? '', 'M j, Y H:i:s T', $user),
+    ], $queueMessages);
+
+    $formattedDlq = array_map(static fn (array $job): array => [
+        'id' => (int) $job['id'],
+        'event' => (string) ($job['event'] ?? ''),
+        'attempts' => (int) ($job['attempts'] ?? 0),
+        'max_attempts' => (int) ($job['max_attempts'] ?? 0),
+        'last_error' => (string) ($job['last_error'] ?? ''),
+        'created_at_display' => format_user_time($job['created_at'] ?? '', 'M j, Y H:i:s T', $user),
+    ], $deadLetterWebhooks);
+
+    json_response([
+        'ok' => true,
+        'status' => $queueStatus,
+        'q' => $queueSearch,
+        'stats' => [
+            'queued' => $queuedCount,
+            'processing' => $processingCount,
+            'failed' => $failedCount,
+        ],
+        'pagination' => [
+            'current_page' => $queuePage,
+            'per_page' => $queuePerPage,
+            'total_messages' => $totalQueueMessages,
+            'total_pages' => $totalPages,
+        ],
+        'messages' => $formattedMessages,
+        'webhook_dead_letter_count' => $webhookDeadLetterCount,
+        'dead_letter_webhooks' => $formattedDlq,
+    ]);
 }
 
 if ($page === 'message-send' && $_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -381,18 +564,74 @@ if ($page === 'message-cancel' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     respond_action(true, 'Message cancelled.', 'index.php?page=queue', ['status' => 'cancelled']);
 }
 
+if ($page === 'contacts-list' && $_SERVER['REQUEST_METHOD'] === 'GET') {
+    $user = require_auth();
+    require dirname(__DIR__) . '/src/data/dashboard/contacts.data.php';
+
+    $formattedContacts = array_map(static function (array $contact): array {
+        $name = trim((string) ($contact['name'] ?? ''));
+        $parts = explode(' ', $name);
+        $initials = mb_substr($parts[0] ?? '', 0, 1) . (isset($parts[1]) ? mb_substr($parts[1], 0, 1) : '');
+        $initials = strtoupper($initials ?: 'C');
+        $dpUrl = trim((string) ($contact['profile_picture_url'] ?? ''));
+        $hasDp = $dpUrl !== '' && preg_match('#^https://[^/]+\.whatsapp\.net/#', $dpUrl) === 1;
+
+        return [
+            'id' => (int) $contact['id'],
+            'name' => $name,
+            'phone' => (string) ($contact['phone'] ?? ''),
+            'notes' => (string) ($contact['notes'] ?? ''),
+            'opt_in' => !empty($contact['opt_in']) ? 1 : 0,
+            'initials' => $initials,
+            'profile_picture_url' => $hasDp ? $dpUrl : '',
+            'message_url' => base_url('index.php?page=message&contact_id=' . (int) $contact['id']),
+        ];
+    }, $contacts);
+
+    json_response([
+        'ok' => true,
+        'contacts' => $formattedContacts,
+        'total' => $contactsTotal,
+        'opted_in_count' => (int) $optedInCount,
+        'page' => $contactsPage,
+        'total_pages' => $contactsTotalPages,
+        'offset' => $contactsOffset,
+        'per_page' => $contactsPerPage,
+        'q' => $contactsSearch,
+        'opt_in' => $contactsOptIn,
+        'tab' => $contactsTab,
+    ]);
+}
+
 if ($page === 'contact-create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
+    $isAjax = index_is_ajax(false);
     try {
-        ContactService::upsert((int) $user['id'], [
+        $saved = ContactService::upsert((int) $user['id'], [
             'name' => trim((string) ($_POST['name'] ?? 'Contact')),
             'phone' => trim((string) ($_POST['phone'] ?? '')),
             'opt_in' => isset($_POST['opt_in']) ? 1 : 0,
             'notes' => trim((string) ($_POST['notes'] ?? '')) ?: null,
         ]);
+        if ($isAjax) {
+            json_response([
+                'ok' => true,
+                'message' => 'Contact saved.',
+                'contact' => [
+                    'id' => (int) ($saved['id'] ?? 0),
+                    'name' => (string) ($saved['name'] ?? ''),
+                    'phone' => (string) ($saved['phone'] ?? ''),
+                    'opt_in' => !empty($saved['opt_in']) ? 1 : 0,
+                    'notes' => (string) ($saved['notes'] ?? ''),
+                ],
+            ]);
+        }
         flash('success', 'Contact saved.');
     } catch (Throwable $e) {
+        if ($isAjax) {
+            json_response(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
         flash('error', $e->getMessage());
     }
     redirect_to('index.php?page=contacts');
@@ -513,8 +752,19 @@ if ($page === 'contacts-export-vcf') {
 if ($page === 'contact-delete' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
+    $isAjax = index_is_ajax(false);
+    $contactId = (int) ($_POST['id'] ?? 0);
     $stmt = Database::pdo()->prepare('DELETE FROM contacts WHERE id = ? AND user_id = ?');
-    $stmt->execute([(int) ($_POST['id'] ?? 0), (int) $user['id']]);
+    $stmt->execute([$contactId, (int) $user['id']]);
+    if ($isAjax) {
+        $deleted = $stmt->rowCount() > 0;
+        json_response(
+            $deleted
+                ? ['ok' => true, 'message' => 'Contact deleted.', 'deleted_id' => $contactId]
+                : ['ok' => false, 'error' => 'Contact not found.'],
+            $deleted ? 200 : 404
+        );
+    }
     redirect_to('index.php?page=contacts');
 }
 

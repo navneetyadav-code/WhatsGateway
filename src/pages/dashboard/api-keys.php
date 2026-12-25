@@ -11,7 +11,7 @@
                 <span>Docs</span>
             </a>
 
-            <form method="post" action="<?= e(base_url('index.php?page=api-key-regenerate')) ?>" class="inline-block" onsubmit="return confirm('Emergency only: regenerate ALL API keys? This immediately revokes all <?= (int) $activeApiKeyCount ?> active key(s) and issues one new key preserving the current scopes. Every integration using the old keys will break. To replace just one key, use Rotate on that key instead.');">
+            <form id="regenerateKeysForm" method="post" action="<?= e(base_url('index.php?page=api-key-regenerate')) ?>" class="inline-block" data-active-count="<?= (int) $activeApiKeyCount ?>" onsubmit="return confirm('Emergency only: regenerate ALL API keys? This immediately revokes all <?= (int) $activeApiKeyCount ?> active key(s) and issues one new key preserving the current scopes. Every integration using the old keys will break. To replace just one key, use Rotate on that key instead.');">
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                 <button type="submit" class="px-3.5 py-2 text-xs font-semibold text-rose-700 bg-white border border-rose-200 rounded-lg shadow-subtle hover:bg-rose-50 transition-colors flex items-center gap-1.5 cursor-pointer">
                     <span>Regenerate All</span>
@@ -26,6 +26,7 @@
     </div>
 
     <!-- New Credentials Reveal Banner -->
+    <div id="newKeyBannerContainer" data-send-url="<?= e(public_url('api/send.php')) ?>" data-meta-url="<?= e(public_url('v21.0/1234567890/messages')) ?>" data-own-number="<?= e($ownWhatsAppNumber) ?>" data-csrf="<?= e(csrf_token()) ?>" data-active-count="<?= (int) $activeApiKeyCount ?>">
     <?php if ($newCredentials): ?>
         <div class="mb-6 p-4 sm:p-6 bg-emerald-50/80 border border-emerald-200 rounded-xl shadow-card relative overflow-hidden">
             <div class="flex items-start justify-between gap-4 mb-4">
@@ -91,25 +92,8 @@
                 </div>
             </div>
         </div>
-        <script>
-            function downloadApiKey(token) {
-                const data = JSON.stringify({
-                    access_token: token,
-                    token_type: 'Bearer',
-                    created_at: new Date().toISOString()
-                }, null, 2);
-                const blob = new Blob([data], { type: 'application/json' });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = 'whatsapp_api_credentials.json';
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-                URL.revokeObjectURL(url);
-            }
-        </script>
     <?php endif; ?>
+    </div>
 
     <!-- Credentials Table -->
     <section class="bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden">
@@ -345,7 +329,7 @@
                         <i data-lucide="x" class="w-4 h-4"></i>
                     </button>
                 </div>
-                <form method="post" action="<?= e(base_url('index.php?page=api-key-rotate')) ?>" class="p-5 space-y-3.5">
+                <form id="rotateKeyForm" method="post" action="<?= e(base_url('index.php?page=api-key-rotate')) ?>" onsubmit="return handleRotateKeySubmit(event)" class="p-5 space-y-3.5">
                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                     <input type="hidden" name="id" id="rotateKeyId" value="">
                     <p class="text-xs text-slate-600 leading-relaxed">
@@ -354,15 +338,40 @@
                         The <strong class="text-rose-700">old secret stops working immediately</strong>, so update every integration using this key.
                         Its name, scopes, limits and expiry stay the same, and your other keys are not affected.
                     </p>
-                    <?php if (!has_recent_reauth($_SESSION) && !empty($user['password_hash'])): ?>
-                    <div>
+                    <div id="rotateReauthWrap" class="<?= (!has_recent_reauth($_SESSION) && !empty($user['password_hash'])) ? '' : 'hidden' ?>">
                         <label class="block text-meta font-semibold text-slate-700 mb-1">Current Password (Required to rotate key)</label>
-                        <input name="current_password" type="password" required autocomplete="current-password" placeholder="Confirm account password" class="block w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white">
+                        <input id="rotateCurrentPassword" name="current_password" type="password" <?= (!has_recent_reauth($_SESSION) && !empty($user['password_hash'])) ? 'required' : 'disabled' ?> autocomplete="current-password" placeholder="Confirm account password" class="block w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white">
                     </div>
-                    <?php endif; ?>
                     <div class="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-1">
                         <button type="button" onclick="closeRotateKeyModal()" class="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer text-center">Cancel</button>
-                        <button type="submit" class="px-4 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-lg shadow-subtle transition-colors cursor-pointer">Rotate Key</button>
+                        <button id="submitRotateKeyBtn" type="submit" class="px-4 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-lg shadow-subtle transition-colors cursor-pointer">Rotate Key</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Regenerate All Re-auth Modal (shown only if session re-auth expired) -->
+    <div id="reauthRegenerateModal" class="fixed inset-0 z-50 hidden opacity-0 transition-opacity duration-150" role="dialog" aria-modal="true" aria-labelledby="reauthRegenerateTitle">
+        <div class="fixed inset-0 bg-slate-900/45 backdrop-blur-[1px]" onclick="closeReauthRegenerateModal()"></div>
+        <div class="fixed inset-0 z-10 flex items-center justify-center p-4">
+            <div id="reauthRegeneratePanel" class="w-full max-w-sm rounded-xl bg-white border border-slate-200 shadow-2xl overflow-hidden transform scale-95 opacity-0 transition duration-150 ease-out">
+                <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3">
+                    <h3 id="reauthRegenerateTitle" class="text-sm font-semibold text-slate-900">Confirm password</h3>
+                    <button type="button" onclick="closeReauthRegenerateModal()" class="text-slate-500 hover:text-slate-700 p-1 rounded-md hover:bg-slate-100 transition-colors cursor-pointer" aria-label="Close">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                    </button>
+                </div>
+                <form id="reauthRegenerateForm" method="post" action="<?= e(base_url('index.php?page=api-key-regenerate')) ?>" onsubmit="return handleReauthRegenerateSubmit(event)" class="p-5 space-y-3.5">
+                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                    <p class="text-xs text-slate-600">Enter your current password to revoke all active keys and issue a new one.</p>
+                    <div>
+                        <label for="regenCurrentPassword" class="block text-meta font-semibold text-slate-700 mb-1">Current Password</label>
+                        <input id="regenCurrentPassword" name="current_password" type="password" required autocomplete="current-password" placeholder="Confirm account password" class="block w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white">
+                    </div>
+                    <div class="flex items-center justify-end gap-2 pt-1">
+                        <button type="button" onclick="closeReauthRegenerateModal()" class="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer">Cancel</button>
+                        <button id="submitReauthRegenerateBtn" type="submit" class="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg shadow-subtle transition-colors cursor-pointer">Regenerate All</button>
                     </div>
                 </form>
             </div>
@@ -452,12 +461,10 @@
                         <span class="text-meta sm:text-xs font-medium text-slate-700">Humanized delivery</span>
                     </label>
 
-                    <?php if (!has_recent_reauth($_SESSION) && !empty($user['password_hash'])): ?>
-                    <div class="pt-1">
+                    <div id="createReauthWrap" class="pt-1 <?= (!has_recent_reauth($_SESSION) && !empty($user['password_hash'])) ? '' : 'hidden' ?>">
                         <label class="block text-meta font-semibold text-slate-700 mb-1">Current Password (Required to mint key)</label>
-                        <input name="current_password" type="password" required autocomplete="current-password" placeholder="Confirm account password" class="block w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white">
+                        <input id="createCurrentPassword" name="current_password" type="password" <?= (!has_recent_reauth($_SESSION) && !empty($user['password_hash'])) ? 'required' : 'disabled' ?> autocomplete="current-password" placeholder="Confirm account password" class="block w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white">
                     </div>
-                    <?php endif; ?>
 
                     <div class="pt-3 border-t border-slate-100 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2">
                         <button type="button" onclick="closeCreateModal()" class="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer text-center">
@@ -516,11 +523,365 @@
             if (sub) sub.className = 'text-meta text-emerald-700 font-mono';
         }
 
-        function handleFormSubmit() {
+        function downloadApiKey(token) {
+            const data = JSON.stringify({
+                access_token: token,
+                token_type: 'Bearer',
+                created_at: new Date().toISOString()
+            }, null, 2);
+            const blob = new Blob([data], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'whatsapp_api_credentials.json';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        function updateActiveKeyCount(count) {
+            const n = Math.max(0, Number(count || 0));
+            const bannerWrap = document.getElementById('newKeyBannerContainer');
+            const regenForm = document.getElementById('regenerateKeysForm');
+            if (bannerWrap) bannerWrap.dataset.activeCount = String(n);
+            if (regenForm) regenForm.dataset.activeCount = String(n);
+        }
+
+        function renumberKeyRows() {
+            document.querySelectorAll('#apiKeysTableBody .key-row .key-sno').forEach((cell, i) => {
+                cell.textContent = String(i + 1);
+            });
+        }
+
+        function renderNewKeyBanner(creds) {
+            const container = document.getElementById('newKeyBannerContainer');
+            if (!container || !creds || !creds.api_key) return;
+            const token = String(creds.api_key);
+            const safeToken = escapeKeyHtml(token);
+            const isRotated = !!creds.rotated;
+            const titleName = creds.name ? ' — ' + escapeKeyHtml(creds.name) : '';
+            const sendUrl = escapeKeyHtml(container.dataset.sendUrl || '');
+            const metaUrl = escapeKeyHtml(container.dataset.metaUrl || '');
+            const ownNumber = String(container.dataset.ownNumber || '');
+            const testTo = escapeKeyHtml(ownNumber !== '' ? ownNumber : 'YOUR_NUMBER_WITH_COUNTRY_CODE');
+            const testNote = ownNumber !== ''
+                ? 'This sends to your own linked number, so you can test safely.'
+                : 'Replace YOUR_NUMBER_WITH_COUNTRY_CODE with a number you can test on, e.g. your own.';
+
+            container.innerHTML = `<div class="mb-6 p-4 sm:p-6 bg-emerald-50/80 border border-emerald-200 rounded-xl shadow-card relative overflow-hidden">
+                <div class="flex items-start justify-between gap-4 mb-4">
+                    <div class="flex items-start gap-3">
+                        <div class="w-8 h-8 rounded-lg bg-emerald-700 text-white flex items-center justify-center shrink-0">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path></svg>
+                        </div>
+                        <div>
+                            <h3 class="text-sm font-bold text-slate-900 tracking-tight">${isRotated ? 'API Key Rotated' : 'API Key Created'}${titleName}</h3>
+                            <p class="text-xs text-slate-600 mt-0.5">
+                                ${isRotated ? 'The old secret no longer works. ' : ''}Copy your token now. <strong class="text-rose-700 font-semibold">It won't be shown again.</strong>
+                            </p>
+                        </div>
+                    </div>
+                    <button type="button" onclick="this.closest('.mb-6').remove()" class="text-slate-500 hover:text-slate-600 p-1.5 rounded-md" aria-label="Dismiss">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                    </button>
+                </div>
+                <div class="space-y-3">
+                    <div class="relative flex items-center">
+                        <input id="newBearerToken" readonly value="${safeToken}" onclick="copyTokenToClipboard('newBearerToken', document.getElementById('copyNewTokenBtn'))" class="block w-full pr-24 pl-3.5 py-2.5 text-xs border border-emerald-300 rounded-lg bg-white text-slate-900 font-mono shadow-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/20 select-all cursor-pointer">
+                        <button id="copyNewTokenBtn" type="button" onclick="copyTokenToClipboard('newBearerToken', this)" class="absolute right-1.5 px-3 py-1.5 text-meta font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-md transition-colors flex items-center gap-1.5">
+                            <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"></path></svg>
+                            <span>Copy</span>
+                        </button>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" id="downloadNewKeyBtn" class="px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-subtle transition-colors flex items-center gap-1.5">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                            <span>Download JSON</span>
+                        </button>
+                        <button type="button" onclick="document.getElementById('curlQuickSnippet').classList.toggle('hidden')" class="px-3.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg shadow-subtle transition-colors flex items-center gap-1.5">
+                            <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"></path></svg>
+                            <span>cURL Example</span>
+                        </button>
+                    </div>
+                    <div id="curlQuickSnippet" class="hidden mt-2 p-3.5 bg-slate-900 rounded-lg text-slate-200 font-mono text-meta overflow-x-auto relative group">
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                            <div class="inline-flex items-center bg-slate-800 p-0.5 rounded-lg border border-slate-700 text-meta font-sans font-semibold" role="tablist" aria-label="cURL example format">
+                                <button type="button" id="curlTabSimple" role="tab" aria-selected="true" onclick="switchCurlExample('simple')" class="curl-example-tab px-3 py-1 rounded-md bg-white text-slate-900 shadow-sm cursor-pointer">Simple</button>
+                                <button type="button" id="curlTabMeta" role="tab" aria-selected="false" onclick="switchCurlExample('meta')" class="curl-example-tab px-3 py-1 rounded-md text-slate-300 hover:text-white cursor-pointer">Meta</button>
+                            </div>
+                            <button type="button" onclick="copySnippetText(this)" class="text-emerald-400 hover:text-emerald-300 font-sans text-meta cursor-pointer">Copy</button>
+                        </div>
+                        <pre id="curlExampleSimple" class="curl-example-panel leading-relaxed select-all">curl -X POST "${sendUrl}" \\
+  -H "Authorization: Bearer ${safeToken}" \\
+  -H "Content-Type: application/json" \\
+  -d '{"to": "${testTo}", "message": "Hello from API"}'</pre>
+                        <pre id="curlExampleMeta" class="curl-example-panel hidden leading-relaxed select-all">curl -X POST "${metaUrl}" \\
+  -H "Authorization: Bearer ${safeToken}" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "messaging_product": "whatsapp",
+    "recipient_type": "individual",
+    "to": "${testTo}",
+    "type": "text",
+    "text": { "preview_url": false, "body": "Hello from API" }
+  }'</pre>
+                        <p class="mt-2 font-sans text-meta text-slate-400">${testNote} <span id="curlMetaNote" class="hidden">Meta format: replace 1234567890 with your phone number ID if your app expects one; your paired number is always the sender.</span></p>
+                    </div>
+                </div>
+            </div>`;
+
+            const dlBtn = document.getElementById('downloadNewKeyBtn');
+            if (dlBtn) dlBtn.addEventListener('click', () => downloadApiKey(token));
+            container.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+
+        function buildKeyRowHtml(key, idx) {
+            const id = Number(key.id) || 0;
+            const name = String(key.name || '');
+            const prefix = String(key.key_prefix || '');
+            const scopes = String(key.scopes || 'all (*)');
+            const status = String(key.status || 'active');
+            const statusLabel = String(key.status_label || (key.is_active ? 'Active' : 'Disabled'));
+            const expiresLabel = String(key.expires_label || 'Never');
+            const isActive = !!key.is_active;
+            const payloadAttr = escapeKeyHtml(JSON.stringify(key)).replace(/'/g, '&#039;');
+            const nameJsonAttr = escapeKeyHtml(JSON.stringify(name)).replace(/'/g, '&#039;');
+            const prefixJsonAttr = escapeKeyHtml(JSON.stringify(prefix)).replace(/'/g, '&#039;');
+            const safePrefixArg = escapeKeyHtml(prefix).replace(/'/g, '&#039;');
+
+            return `<tr id="keyRow-${id}" class="key-row hover:bg-slate-50/70 transition-colors" data-id="${id}" data-name="${escapeKeyHtml(name.toLowerCase())}" data-prefix="${escapeKeyHtml(prefix.toLowerCase())}" data-status="${escapeKeyHtml(status)}">
+                <td class="key-sno px-4 py-3 text-xs font-mono text-slate-500">${idx}</td>
+                <td class="px-4 py-3">
+                    <div class="text-body-sm font-semibold text-slate-900">${escapeKeyHtml(name)}</div>
+                    <div class="text-meta font-mono text-slate-500 mt-0.5 flex items-center gap-1.5">
+                        <span>${escapeKeyHtml(prefix)}••••</span>
+                        <button type="button" onclick="copyPrefix('${safePrefixArg}', this)" class="text-slate-500 hover:text-slate-600 transition-colors cursor-pointer" title="Copy prefix">
+                            <i data-lucide="copy" class="w-3 h-3"></i>
+                        </button>
+                    </div>
+                </td>
+                <td class="key-scope-cell px-4 py-3">
+                    ${isActive
+                        ? `<span class="px-2 py-0.5 text-meta font-mono font-semibold bg-emerald-50 text-emerald-700 rounded-md border border-emerald-200/80 inline-flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>${escapeKeyHtml(scopes)}</span>`
+                        : `<span class="px-2 py-0.5 text-meta font-semibold rounded-md border inline-flex items-center gap-1.5 bg-slate-100 text-slate-600 border-slate-200"><span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>${escapeKeyHtml(statusLabel)}</span>`}
+                </td>
+                <td class="px-4 py-3 text-meta font-mono text-slate-500">${escapeKeyHtml(expiresLabel)}</td>
+                <td class="px-4 py-3 text-right">
+                    <div class="inline-flex items-center gap-1.5">
+                        ${isActive
+                            ? `<button type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 text-meta font-medium text-amber-800 bg-white border border-amber-300 rounded-md hover:bg-amber-50 transition-colors cursor-pointer" onclick='openRotateKeyModal(${id}, ${nameJsonAttr}, ${prefixJsonAttr})' title="Replace only this key's secret"><i data-lucide="refresh-cw" class="w-3 h-3 text-amber-600"></i><span>Rotate</span></button>`
+                            : ''}
+                        <button type="button" class="key-manage-btn inline-flex items-center gap-1.5 px-2.5 py-1 text-meta font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors cursor-pointer" data-key='${payloadAttr}' onclick="openApiKeyActionModal(JSON.parse(this.dataset.key))">
+                            <i data-lucide="sliders-horizontal" class="w-3 h-3 text-slate-500"></i>
+                            <span>Manage</span>
+                        </button>
+                    </div>
+                </td>
+            </tr>`;
+        }
+
+        function showReauthInput(wrapId, inputId) {
+            const wrap = document.getElementById(wrapId);
+            const input = document.getElementById(inputId);
+            if (wrap) wrap.classList.remove('hidden');
+            if (input) {
+                input.disabled = false;
+                input.required = true;
+                input.focus();
+            }
+        }
+
+        function openReauthRegenerateModal() {
+            const modal = document.getElementById('reauthRegenerateModal');
+            const panel = document.getElementById('reauthRegeneratePanel');
+            const input = document.getElementById('regenCurrentPassword');
+            if (!modal || !panel) return;
+            if (input) input.value = '';
+            modal.classList.remove('hidden');
+            requestAnimationFrame(() => {
+                modal.classList.remove('opacity-0');
+                panel.classList.remove('scale-95', 'opacity-0');
+                panel.classList.add('scale-100', 'opacity-100');
+                if (input) input.focus();
+            });
+            if (window.refreshLucideIcons) window.refreshLucideIcons(modal);
+        }
+
+        function closeReauthRegenerateModal() {
+            const modal = document.getElementById('reauthRegenerateModal');
+            const panel = document.getElementById('reauthRegeneratePanel');
+            if (!modal || !panel) return;
+            modal.classList.add('opacity-0');
+            panel.classList.remove('scale-100', 'opacity-100');
+            panel.classList.add('scale-95', 'opacity-0');
+            setTimeout(() => { modal.classList.add('hidden'); }, 150);
+        }
+
+        async function handleFormSubmit(event) {
+            if (event) event.preventDefault();
+            const form = document.getElementById('createApiKeyForm');
             const submitBtn = document.getElementById('submitCreateKeyBtn');
+            if (!form || !submitBtn) return false;
             submitBtn.disabled = true;
             submitBtn.textContent = 'Creating...';
-            return true;
+            try {
+                const res = await fetch(form.action, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/x-www-form-urlencoded',
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: new URLSearchParams(new FormData(form)).toString(),
+                    credentials: 'same-origin'
+                });
+                const data = await res.json().catch(() => ({}));
+                if (data.requires_reauth) {
+                    showReauthInput('createReauthWrap', 'createCurrentPassword');
+                    throw new Error(data.error || 'Confirm your password to create an API key.');
+                }
+                if (!res.ok || data.ok === false) {
+                    throw new Error(data.error || 'Could not create API key.');
+                }
+                const tbody = document.getElementById('apiKeysTableBody');
+                if (tbody && data.key) {
+                    const emptyRow = document.getElementById('emptyTableRow');
+                    if (emptyRow) emptyRow.remove();
+                    tbody.insertAdjacentHTML('afterbegin', buildKeyRowHtml(data.key, 1));
+                    renumberKeyRows();
+                    if (window.refreshLucideIcons) window.refreshLucideIcons(tbody);
+                }
+                if (data.active_count !== undefined) updateActiveKeyCount(data.active_count);
+                renderNewKeyBanner(data.credentials);
+                form.reset();
+                const pw = document.getElementById('createCurrentPassword');
+                if (pw) pw.value = '';
+                closeCreateModal();
+                filterKeyRows();
+                if (typeof showToast === 'function') showToast(data.message || 'API key created.', 'success');
+            } catch (err) {
+                if (typeof showToast === 'function') showToast(err.message || 'Could not create API key.', 'error');
+            } finally {
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Create Key';
+            }
+            return false;
+        }
+
+        async function handleRotateKeySubmit(event) {
+            if (event) event.preventDefault();
+            const form = document.getElementById('rotateKeyForm');
+            const submitBtn = document.getElementById('submitRotateKeyBtn');
+            if (!form || !submitBtn) return false;
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Rotating...';
+            try {
+                const res = await fetch(form.action, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/x-www-form-urlencoded',
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: new URLSearchParams(new FormData(form)).toString(),
+                    credentials: 'same-origin'
+                });
+                const data = await res.json().catch(() => ({}));
+                if (data.requires_reauth) {
+                    showReauthInput('rotateReauthWrap', 'rotateCurrentPassword');
+                    throw new Error(data.error || 'Confirm your password to rotate this key.');
+                }
+                if (!res.ok || data.ok === false) {
+                    throw new Error(data.error || 'Could not rotate API key.');
+                }
+                if (data.key) {
+                    const existing = document.getElementById('keyRow-' + data.key.id);
+                    if (existing) {
+                        const sno = existing.querySelector('.key-sno')?.textContent || '1';
+                        existing.outerHTML = buildKeyRowHtml(data.key, sno);
+                        const updated = document.getElementById('keyRow-' + data.key.id);
+                        if (updated && window.refreshLucideIcons) window.refreshLucideIcons(updated);
+                    }
+                }
+                if (data.active_count !== undefined) updateActiveKeyCount(data.active_count);
+                renderNewKeyBanner(data.credentials);
+                const pw = document.getElementById('rotateCurrentPassword');
+                if (pw) pw.value = '';
+                closeRotateKeyModal();
+                filterKeyRows();
+                if (typeof showToast === 'function') showToast(data.message || 'API key rotated.', 'success');
+            } catch (err) {
+                if (typeof showToast === 'function') showToast(err.message || 'Could not rotate API key.', 'error');
+            } finally {
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Rotate Key';
+            }
+            return false;
+        }
+
+        async function executeRegenerateKeys(form, triggerBtn) {
+            if (triggerBtn) triggerBtn.disabled = true;
+            try {
+                const res = await fetch(form.action, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/x-www-form-urlencoded',
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: new URLSearchParams(new FormData(form)).toString(),
+                    credentials: 'same-origin'
+                });
+                const data = await res.json().catch(() => ({}));
+                if (data.requires_reauth) {
+                    openReauthRegenerateModal();
+                    if (typeof showToast === 'function') showToast(data.error || 'Confirm your password to regenerate all API keys.', 'error');
+                    return false;
+                }
+                if (!res.ok || data.ok === false) {
+                    throw new Error(data.error || 'Could not regenerate API keys.');
+                }
+                const tbody = document.getElementById('apiKeysTableBody');
+                if (tbody && Array.isArray(data.keys)) {
+                    const noSearchRow = '<tr id="noSearchResultsRow" class="hidden whitespace-normal"><td colspan="5" class="px-5 py-8 text-center text-xs text-slate-500">No API keys match your filter.</td></tr>';
+                    tbody.innerHTML = data.keys.map((k, i) => buildKeyRowHtml(k, i + 1)).join('') + noSearchRow;
+                    if (window.refreshLucideIcons) window.refreshLucideIcons(tbody);
+                }
+                if (data.active_count !== undefined) updateActiveKeyCount(data.active_count);
+                renderNewKeyBanner(data.credentials);
+                closeReauthRegenerateModal();
+                filterKeyRows();
+                if (typeof showToast === 'function') showToast(data.message || 'API key regenerated.', 'success');
+                return true;
+            } catch (err) {
+                if (typeof showToast === 'function') showToast(err.message || 'Could not regenerate API keys.', 'error');
+                return false;
+            } finally {
+                if (triggerBtn) triggerBtn.disabled = false;
+            }
+        }
+
+        async function handleReauthRegenerateSubmit(event) {
+            event.preventDefault();
+            const form = document.getElementById('reauthRegenerateForm');
+            const btn = document.getElementById('submitReauthRegenerateBtn');
+            if (!form) return false;
+            await executeRegenerateKeys(form, btn);
+            return false;
+        }
+
+        const regenerateFormEl = document.getElementById('regenerateKeysForm');
+        if (regenerateFormEl) {
+            regenerateFormEl.onsubmit = (e) => {
+                e.preventDefault();
+                const activeCount = Number(regenerateFormEl.dataset.activeCount || 0);
+                if (!confirm(`Emergency only: regenerate ALL API keys? This immediately revokes all ${activeCount} active key(s) and issues one new key preserving the current scopes. Every integration using the old keys will break. To replace just one key, use Rotate on that key instead.`)) {
+                    return false;
+                }
+                executeRegenerateKeys(regenerateFormEl, regenerateFormEl.querySelector('button[type="submit"]'));
+                return false;
+            };
         }
 
         let activeKeyPayload = null;
@@ -546,27 +907,12 @@
         function refreshKeyRowDom(updated) {
             const row = document.getElementById('keyRow-' + updated.id);
             if (!row) return;
-            row.dataset.status = updated.status;
-
-            const btn = row.querySelector('.key-manage-btn');
-            if (btn) btn.dataset.key = JSON.stringify(updated);
-
-            const scopeCell = row.querySelector('.key-scope-cell');
-            if (scopeCell) {
-                if (updated.is_active) {
-                    scopeCell.innerHTML = `
-                        <span class="px-2 py-0.5 text-meta font-mono font-semibold bg-emerald-50 text-emerald-700 rounded-md border border-emerald-200/80 inline-flex items-center gap-1.5">
-                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                            ${escapeKeyHtml(updated.scopes)}
-                        </span>`;
-                } else {
-                    scopeCell.innerHTML = `
-                        <span class="px-2 py-0.5 text-meta font-semibold rounded-md border inline-flex items-center gap-1.5 bg-slate-100 text-slate-600 border-slate-200">
-                            <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
-                            ${escapeKeyHtml(updated.status_label)}
-                        </span>`;
-                }
-            }
+            const sno = row.querySelector('.key-sno')?.textContent || '1';
+            row.outerHTML = buildKeyRowHtml(updated, sno);
+            const newRow = document.getElementById('keyRow-' + updated.id);
+            if (newRow && window.refreshLucideIcons) window.refreshLucideIcons(newRow);
+            const activeCount = Array.from(document.querySelectorAll('#apiKeysTableBody .key-row')).filter(r => r.dataset.status === 'active').length;
+            updateActiveKeyCount(activeCount);
             filterKeyRows();
         }
 
@@ -718,9 +1064,9 @@
                 } else if (formId === 'akDeleteForm' && activeKeyPayload) {
                     const row = document.getElementById('keyRow-' + activeKeyPayload.id);
                     if (row) row.remove();
-                    document.querySelectorAll('#apiKeysTableBody .key-row .key-sno').forEach((cell, i) => {
-                        cell.textContent = String(i + 1);
-                    });
+                    renumberKeyRows();
+                    const activeCount = Array.from(document.querySelectorAll('#apiKeysTableBody .key-row')).filter(r => r.dataset.status === 'active').length;
+                    updateActiveKeyCount(activeCount);
                 }
                 closeApiKeyActionModal();
                 if (typeof showToast === 'function') showToast(res.message || 'Updated.', 'success');
@@ -842,6 +1188,10 @@
                 if (modal && !modal.classList.contains('hidden')) closeCreateModal();
                 const actionModal = document.getElementById('apiKeyActionModal');
                 if (actionModal && !actionModal.classList.contains('hidden')) closeApiKeyActionModal();
+                const rotateModal = document.getElementById('rotateKeyModal');
+                if (rotateModal && !rotateModal.classList.contains('hidden')) closeRotateKeyModal();
+                const reauthModal = document.getElementById('reauthRegenerateModal');
+                if (reauthModal && !reauthModal.classList.contains('hidden')) closeReauthRegenerateModal();
             }
         });
     </script>
