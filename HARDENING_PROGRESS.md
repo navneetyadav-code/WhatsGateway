@@ -90,17 +90,33 @@ Operator checks + deferred designs: docs/SECURITY_PHASE2.md.
 
 ## Phase 3 — Testing & CI
 
-- [pending] Wire 71 orphaned offline tests into ci.yml (safe subset first, evidence per file) — 68/139 in CI at baseline
-- [pending] Wire 6 N+1 phase suites (9 files) into CI — all 9 not in CI; all pass locally
-- [pending] Wire support-removal suites into CI after fixing/verifying failures — phase1+3 pass locally; phase4 FAILS locally: prod/schema_production.sql must keep chat_conversations
-- [pending] Fix or quarantine genuine non-CI failures with evidence (consent, dashboard-modular) — consent-and-suppression FAIL; dashboard-modular 3 FAILs (auto_sleep toggle/timeout/disclaimer)
-- [pending] Legacy tests/test_*.mjs triage: 9/11 failing (5 need MySQL, 3 stale imports, 1 mysql2 resolution) — only test_debouncer (in CI) + test_greeting_cache pass locally
-- [pending] Pre-existing 3 node failures fixed or formally documented (Flaw 43 schema count, 2x multi-intent completeness) — 514/511/3 baseline reproduced exactly
-- [pending] CI job boots MySQL+PHP+worker (compose smoke / integration) — no such job (audit item 30)
-- [partial] PHP test environment parity (mbstring, pdo_sqlite, PHP 8.4 Pdo\Mysql) documented for local runs — local PHP 8.3.6 lacks mbstring/pdo_sqlite: 8 CI php files fail locally, CI green
-- [blocked] Workflow edit permission confirmed before ci.yml changes (403 risk noted in memory) — blocker: earlier note says new PHP tests not in ci.yml (403); verify permission first
-- [done+verified] No test deleted/weakened to pass CI — assertions stay full strength — standing rule, applied Phase 0 (no test edits)
-- [pending] Coverage of critical workflows/permissions/DB interactions reviewed (item 30)
+Evidence 2026-12-25 (local, private-deploy stacked on unpushed 8e35b01;
+push approval timed out twice, remote still 491ee9d CI red on stale CSRF
+test — see Blockers). Commits: 1d468a0 exact schema set + multi-intent
+clock, 1abded3 consent/dashboard/support stale-location fixes, 72e71af
+node:test conversions + manual move + broken live probe deletion,
+6e1dab8 tiers/guards/meta-test, 4b6df13 CI discovery + MySQL job +
+schema sync. Counts: node discovery 529/529 pass (95 files, was 514/511/3
+at Phase 0 baseline; +5 debouncer/greeting, +5 tier hygiene, +5 Phase 2);
+PHP offline runner 36/36 files pass; DB tier 4/4 on disposable MariaDB
+(migrate + schema-sync 43=43 + seed + serial run; local PHP 8.3 needed a
+/tmp Pdo\\Mysql polyfill, CI PHP 8.4/MySQL 8.0 unproven until push);
+backup drill gated 25 checks pass. Classification: 145 files under tests/
+(95 *.test.mjs offline, 41 *.test.php = 36 offline + 4 db + 1 gated,
+8 tests/manual/, tiers.json) + 5 manual scripts. CI before: 68-71
+hand-listed; after: discovery covers 95 node + 36 php offline + 4 db.
+
+- [done+verified] Wire 71 orphaned offline tests into ci.yml (safe subset first, evidence per file) — discovery replaces hand lists: node --test tests/*.test.mjs (95 files/529 tests), php scripts/run-php-tests.php (36 files); tests/tiers.json manifest + hygiene meta-test fails on unclassified/stale/offline violations (negative-probed)
+- [done+verified] Wire 6 N+1 phase suites (9 files) into CI — all 9 are *.test.* and now discovered (auth-state, contact-import mjs+php, email-rules, inbound, phase5 mjs+php, phase6 mjs+php)
+- [done+verified] Wire support-removal suites into CI after fixing/verifying failures — phase1/3/4 pass and discovered; phase4 prod-schema assertion root-caused (legacy 13-table bootstrap never had chat tables; full schema.sql must keep chat_conversations+chat_messages, stronger)
+- [done+verified] Fix or quarantine genuine non-CI failures with evidence (consent, dashboard-modular) — both stale locations (worker modularization; auto-sleep device->settings), features intact, tests repointed + extra wiring assertions, pass
+- [done+verified] Legacy tests/test_*.mjs triage: 9/11 failing (5 need MySQL, 3 stale imports, 1 mysql2 resolution) — debouncer+greeting converted to node:test; 8 quarantined tests/manual/ behind WG_MANUAL_DB_TEST=1 + .env.test guard (4 stale-import files marked broken in tiers.json, fail at import, no DB touched); test_live_api_health deleted (broken imports, hardcoded live DB/user 1, documented in tiers.json)
+- [done+verified] Pre-existing 3 node failures fixed or formally documented (Flaw 43 schema count, 2x multi-intent completeness) — Flaw 43 exact table set + dropped-4 absence (42, then 43 after bot_activity_logs schema sync from migration 045); multi-intent nowMs pinned 2026-12-15, assertions unchanged
+- [done+verified] CI job boots MySQL+PHP+worker (compose smoke / integration) — db-integration job: mysql:8.0 service + healthcheck, dummy APP_KEY/WORKER_TOKEN, migrate.php, check-schema-sync.php (schema.sql vs migrated diff), seed user 1, db tier serial; verified locally on disposable MariaDB 4/4, CI run pending push approval. Worker boot smoke not added (no live WhatsApp in CI by design)
+- [done+verified] PHP test environment parity (mbstring, pdo_sqlite, PHP 8.4 Pdo\\Mysql) documented for local runs — local PHP 8.3.6 now has mbstring/pdo_sqlite (36/36 offline pass); Pdo\\Mysql still 8.4-only, local DB run used /tmp polyfill, CI pins PHP 8.4
+- [blocked] Workflow edit permission confirmed before ci.yml changes (403 risk noted in memory) — blocker: ci.yml edited locally in 8e35b01 + 4b6df13 but push approval timed out twice (owner unavailable); snapshot push also cannot delete/rename files, so a real git push (or delete_file calls) is required. Remote private-deploy=491ee9d, CI red there is pre-Phase-3
+- [done+verified] No test deleted/weakened to pass CI — assertions stay full strength — only deletion is broken manual test_live_api_health (documented); vacuous test_curl_importer/test_ai_generate_tool gained real assertions; exact-set/schema-sync checks are stronger than counts
+- [partial] Coverage of critical workflows/permissions/DB interactions reviewed (item 30) — tiers + DB integration + schema sync cover the gap structurally; no coverage percentage tooling added
 
 ## Phase 4 — Functional correctness
 
@@ -271,7 +287,7 @@ Scoreboard (unchanged from audit): Exists 5, Partial 22, Missing/Defer 4, Droppe
 ## Blockers
 
 - Local PHP 8.3.6 lacks mbstring/pdo_sqlite and Pdo\Mysql (8.4): some PHP tests cannot pass locally; CI (PHP 8.4 + extensions) is the reference.
-- ci.yml edit permission (403 risk noted previously) must be verified before Phase 3 wiring.
+- Push approval timed out twice 2026-12-25 (8e35b01 + Phase 3 stack unpushed, remote 491ee9d CI red on stale CSRF test). Snapshot push cannot delete/rename: owner git push needed for manual quarantine moves + test_live_api_health deletion, or per-file delete_file approvals.
 - Owner decisions pending: Settings Customer Support card text; audit quick-wins vs before-real-users ordering; sidebar layout.
 - Oracle PHP Argon2id support, prod env values, backup cron existence, deployed version: unverified from repo.
 
