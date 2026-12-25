@@ -170,17 +170,88 @@ function meta_template_row_to_payload(array $row): array
 
 function meta_templates_list(int $userId, int $limit = 100, ?PDO $pdo = null): array
 {
-    $pdo ??= Database::pdo();
-    $limit = max(1, min(1000, $limit));
-    try {
-        $stmt = $pdo->prepare(
-            'SELECT * FROM meta_templates WHERE user_id = ? ORDER BY created_at ASC LIMIT ' . $limit
-        );
-        $stmt->execute([$userId]);
-        return array_map('meta_template_row_to_payload', $stmt->fetchAll(PDO::FETCH_ASSOC));
-    } catch (Throwable) {
-        return [];
+    return meta_templates_page($userId, $limit, null, null, $pdo)['data'];
+}
+
+/** Opaque template cursor: base64url(JSON{created_at,id}). */
+function meta_template_cursor_encode(string $createdAt, string $id): string
+{
+    return rtrim(strtr(base64_encode(json_encode(['c' => $createdAt, 'i' => $id])), '+/', '-_'), '=');
+}
+
+/** @return array{c:string,i:string}|null */
+function meta_template_cursor_decode(?string $cursor): ?array
+{
+    $cursor = trim((string) $cursor);
+    if ($cursor === '') {
+        return null;
     }
+    $json = base64_decode(strtr($cursor, '-_', '+/'), true);
+    $decoded = is_string($json) ? json_decode($json, true) : null;
+    if (!is_array($decoded) || !isset($decoded['c'], $decoded['i'])) {
+        throw new InvalidArgumentException('Invalid paging cursor.');
+    }
+    return ['c' => (string) $decoded['c'], 'i' => (string) $decoded['i']];
+}
+
+/**
+ * Cursor-paginated template list (stable order created_at,id).
+ * `after` returns rows after the cursor, `before` the page ending
+ * before it. Cursors are real (previously empty strings), so clients
+ * can detect and walk truncation. Limit clamps to 250.
+ *
+ * @return array{data:array,paging:array{cursors:array{before:string,after:string},has_more:bool,has_previous:bool}}
+ */
+function meta_templates_page(int $userId, int $limit = 100, ?string $after = null, ?string $before = null, ?PDO $pdo = null): array
+{
+    $pdo ??= Database::pdo();
+    $limit = max(1, min(250, $limit));
+    $afterCursor = meta_template_cursor_decode($after);
+    $beforeCursor = meta_template_cursor_decode($before);
+    try {
+        $where = 'user_id = ?';
+        $params = [$userId];
+        $reverse = false;
+        if ($afterCursor !== null) {
+            $where .= ' AND (created_at > ? OR (created_at = ? AND id > ?))';
+            array_push($params, $afterCursor['c'], $afterCursor['c'], $afterCursor['i']);
+        } elseif ($beforeCursor !== null) {
+            $where .= ' AND (created_at < ? OR (created_at = ? AND id < ?))';
+            array_push($params, $beforeCursor['c'], $beforeCursor['c'], $beforeCursor['i']);
+            $reverse = true;
+        }
+        $order = $reverse ? 'created_at DESC, id DESC' : 'created_at ASC, id ASC';
+        $stmt = $pdo->prepare(
+            "SELECT * FROM meta_templates WHERE {$where} ORDER BY {$order} LIMIT " . ($limit + 1)
+        );
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    } catch (InvalidArgumentException $e) {
+        throw $e;
+    } catch (Throwable) {
+        $rows = [];
+    }
+    $hasMore = count($rows) > $limit;
+    if ($hasMore) {
+        $rows = array_slice($rows, 0, $limit);
+    }
+    if ($reverse) {
+        $rows = array_reverse($rows);
+    }
+    $first = $rows[0] ?? null;
+    $last = $rows !== [] ? $rows[count($rows) - 1] : null;
+    return [
+        'data' => array_map('meta_template_row_to_payload', $rows),
+        'paging' => [
+            'cursors' => [
+                'before' => $first ? meta_template_cursor_encode((string) $first['created_at'], (string) $first['id']) : '',
+                'after' => $last ? meta_template_cursor_encode((string) $last['created_at'], (string) $last['id']) : '',
+            ],
+            // In `before` mode the extra row proves an earlier page exists.
+            'has_more' => $reverse ? false : $hasMore,
+            'has_previous' => $reverse ? $hasMore : ($afterCursor !== null),
+        ],
+    ];
 }
 
 /** Create/upsert a template. Returns payload row. Throws InvalidArgumentException on bad input. */

@@ -25,29 +25,50 @@ try {
         if ($method !== 'GET') {
             json_response(['success' => false, 'error' => 'List action requires GET.'], 405);
         }
+        $limit = pagination_limit($_GET['limit'] ?? null, 100, 250);
+        $offset = pagination_offset($_GET['offset'] ?? null);
+
+        $countStmt = $pdo->prepare('SELECT COUNT(*) FROM ai_user_memory WHERE user_id = ?');
+        $countStmt->execute([$userId]);
+        $totalMemories = (int) $countStmt->fetchColumn();
+
         $stmt = $pdo->prepare(
             'SELECT id, contact_phone, memory_type, is_durable, expires_at, memory_key, memory_value, access_count, last_accessed_at, updated_at
              FROM ai_user_memory
              WHERE user_id = ?
-             ORDER BY id DESC'
+             ORDER BY id DESC
+             LIMIT ? OFFSET ?'
         );
-        $stmt->execute([$userId]);
+        $stmt->bindValue(1, $userId, PDO::PARAM_INT);
+        $stmt->bindValue(2, $limit, PDO::PARAM_INT);
+        $stmt->bindValue(3, $offset, PDO::PARAM_INT);
+        $stmt->execute();
         $memories = $stmt->fetchAll();
+
+        $tCountStmt = $pdo->prepare('SELECT COUNT(*) FROM ai_training_examples WHERE user_id = ?');
+        $tCountStmt->execute([$userId]);
+        $totalTraining = (int) $tCountStmt->fetchColumn();
 
         $tStmt = $pdo->prepare(
             'SELECT id, category, user_query, ideal_response, negative_constraint, is_active, created_at
              FROM ai_training_examples
              WHERE user_id = ?
-             ORDER BY id DESC'
+             ORDER BY id DESC
+             LIMIT ? OFFSET ?'
         );
-        $tStmt->execute([$userId]);
+        $tStmt->bindValue(1, $userId, PDO::PARAM_INT);
+        $tStmt->bindValue(2, $limit, PDO::PARAM_INT);
+        $tStmt->bindValue(3, $offset, PDO::PARAM_INT);
+        $tStmt->execute();
         $training = $tStmt->fetchAll();
 
-        echo json_encode([
+        echo json_encode(array_merge([
             'success' => true,
             'memories' => $memories,
-            'training' => $training
-        ]);
+            'training' => $training,
+            'total_memories' => $totalMemories,
+            'total_training' => $totalTraining,
+        ], pagination_meta($totalMemories, $limit, $offset)));
         exit;
     }
 

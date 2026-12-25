@@ -2,7 +2,7 @@
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
         <div class="flex items-center gap-2.5">
             <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Contacts</h1>
-            <span class="px-2 py-0.5 text-meta font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full font-mono tabular-nums" id="contactCountBadge"><?= count($contacts) ?></span>
+            <span class="px-2 py-0.5 text-meta font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full font-mono tabular-nums" id="contactCountBadge" title="Total contacts matching the current filter"><?= (int) $contactsTotal ?></span>
         </div>
         <div class="flex flex-wrap items-center gap-2">
             <a class="px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg shadow-subtle hover:bg-slate-50 transition-colors inline-flex items-center gap-1.5 btn-tactile active:scale-[0.98] touch-manipulation" href="<?= e(base_url('index.php?page=google-contacts')) ?>">
@@ -93,19 +93,27 @@
         <div class="px-4 sm:px-5 py-3 border-b border-slate-100 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <h2 class="text-body-sm font-bold text-slate-900 tracking-tight">Saved Contacts</h2>
 
-            <div class="flex flex-wrap items-center gap-2">
+            <form method="get" action="<?= e(base_url('index.php')) ?>" class="flex flex-wrap items-center gap-2" role="search">
+                <input type="hidden" name="page" value="contacts">
+                <?php if ($contactsTab !== ''): ?><input type="hidden" name="tab" value="<?= e($contactsTab) ?>"><?php endif; ?>
+                <?php if ($contactsOptIn !== null): ?><input type="hidden" name="opt_in" value="<?= (int) $contactsOptIn ?>"><?php endif; ?>
                 <div class="relative flex-1 sm:flex-initial sm:w-60 min-w-[160px]">
-                    <input id="contactSearchInput" type="text" autocomplete="off" data-lpignore="true" placeholder="Search name or phone..." class="w-full pl-8 pr-3 py-1.5 text-xs placeholder:text-meta placeholder:text-slate-500 border border-slate-200 rounded-lg bg-white shadow-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
+                    <input id="contactSearchInput" name="q" type="search" autocomplete="off" data-lpignore="true" value="<?= e($contactsSearch) ?>" placeholder="Search name or phone..." aria-label="Search contacts by name or phone" class="w-full pl-8 pr-3 py-1.5 text-xs placeholder:text-meta placeholder:text-slate-500 border border-slate-200 rounded-lg bg-white shadow-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
                     <div class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-500">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
                     </div>
                 </div>
-
-                <div class="inline-flex items-center p-0.5 bg-slate-100 rounded-lg text-meta font-medium shrink-0">
-                    <button type="button" data-filter="all" class="contact-filter-btn px-2.5 py-1 rounded-md text-slate-800 bg-white shadow-sm font-semibold transition-colors cursor-pointer">All</button>
-                    <button type="button" data-filter="opted-in" class="contact-filter-btn px-2.5 py-1 rounded-md text-slate-500 hover:text-slate-800 transition-colors cursor-pointer">Opted in</button>
+                <button type="submit" class="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-subtle transition-colors cursor-pointer">Search</button>
+                <?php if ($contactsSearch !== '' || $contactsOptIn !== null): ?>
+                <a href="<?= e(base_url('index.php?page=contacts' . ($contactsTab !== '' ? '&tab=' . urlencode($contactsTab) : ''))) ?>" class="text-xs font-medium text-slate-600 hover:text-slate-900 underline">Clear</a>
+                <?php endif; ?>
+                <div class="inline-flex items-center p-0.5 bg-slate-100 rounded-lg text-meta font-medium shrink-0" role="group" aria-label="Filter by opt-in status">
+                    <?php $contactFilterBase = 'index.php?page=contacts' . ($contactsSearch !== '' ? '&q=' . urlencode($contactsSearch) : '') . ($contactsTab !== '' ? '&tab=' . urlencode($contactsTab) : ''); ?>
+                    <a href="<?= e(base_url($contactFilterBase)) ?>" aria-pressed="<?= $contactsOptIn === null ? 'true' : 'false' ?>" class="contact-filter-btn px-2.5 py-1 rounded-md <?= $contactsOptIn === null ? 'text-slate-800 bg-white shadow-sm font-semibold' : 'text-slate-500 hover:text-slate-800' ?> transition-colors">All</a>
+                    <a href="<?= e(base_url($contactFilterBase . '&opt_in=1')) ?>" aria-pressed="<?= $contactsOptIn === 1 ? 'true' : 'false' ?>" class="contact-filter-btn px-2.5 py-1 rounded-md <?= $contactsOptIn === 1 ? 'text-slate-800 bg-white shadow-sm font-semibold' : 'text-slate-500 hover:text-slate-800' ?> transition-colors">Opted in (<?= (int) $optedInCount ?>)</a>
+                    <a href="<?= e(base_url($contactFilterBase . '&opt_in=0')) ?>" aria-pressed="<?= $contactsOptIn === 0 ? 'true' : 'false' ?>" class="contact-filter-btn px-2.5 py-1 rounded-md <?= $contactsOptIn === 0 ? 'text-slate-800 bg-white shadow-sm font-semibold' : 'text-slate-500 hover:text-slate-800' ?> transition-colors">No opt-in</a>
                 </div>
-            </div>
+            </form>
         </div>
 
         <div class="overflow-x-auto">
@@ -178,16 +186,42 @@
                     <?php endforeach; ?>
                     <?php if (!$contacts): ?>
                         <tr id="emptyContactsRow" class="whitespace-normal"><td colspan="4" class="px-5 py-12 text-center text-body-sm text-slate-500">
+                            <?php if ($contactsSearch !== '' || $contactsOptIn !== null): ?>
+                            <p class="font-semibold text-slate-700">No contacts match your filter</p>
+                            <p class="text-xs text-slate-500 mt-1">Try a different search, or <a class="underline font-medium" href="<?= e(base_url('index.php?page=contacts')) ?>">clear the filter</a>.</p>
+                            <?php else: ?>
                             <p class="font-semibold text-slate-700">No contacts yet</p>
                             <p class="text-xs text-slate-500 mt-1">Add a contact or import a CSV above.</p>
+                            <?php endif; ?>
                         </td></tr>
                     <?php endif; ?>
-                    <tr id="noSearchResultsRow" class="hidden whitespace-normal"><td colspan="4" class="px-5 py-10 text-center text-xs text-slate-500">
-                        No contacts match your filter.
-                    </td></tr>
                 </tbody>
             </table>
         </div>
+
+        <?php if ($contactsTotal > 0): ?>
+        <div class="px-4 sm:px-5 py-2.5 border-t border-slate-100 bg-slate-50/60 flex flex-wrap items-center justify-between gap-2">
+            <div class="text-xs text-slate-500">
+                Showing <strong class="text-slate-900 font-mono tabular-nums"><?= $contactsOffset + 1 ?></strong>–<strong class="text-slate-900 font-mono tabular-nums"><?= min($contactsTotal, $contactsOffset + count($contacts)) ?></strong> of <strong class="text-slate-900 font-mono tabular-nums"><?= (int) $contactsTotal ?></strong> contacts
+            </div>
+            <?php if ($contactsTotalPages > 1): ?>
+            <nav class="flex items-center gap-1.5" aria-label="Contacts pages">
+                <?php $contactsPagerQuery = ($contactsSearch !== '' ? '&q=' . urlencode($contactsSearch) : '') . ($contactsOptIn !== null ? '&opt_in=' . (int) $contactsOptIn : '') . ($contactsTab !== '' ? '&tab=' . urlencode($contactsTab) : ''); ?>
+                <?php if ($contactsPage > 1): ?>
+                    <a href="<?= e(base_url('index.php?page=contacts&p=' . ($contactsPage - 1) . $contactsPagerQuery)) ?>" class="px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 transition-colors">Previous</a>
+                <?php else: ?>
+                    <button disabled class="px-2.5 py-1 text-xs font-medium text-slate-400 bg-slate-100 border border-slate-200 rounded-md cursor-not-allowed">Previous</button>
+                <?php endif; ?>
+                <span class="px-2 text-xs font-medium text-slate-700 font-mono tabular-nums"><?= (int) $contactsPage ?> / <?= (int) $contactsTotalPages ?></span>
+                <?php if ($contactsPage < $contactsTotalPages): ?>
+                    <a href="<?= e(base_url('index.php?page=contacts&p=' . ($contactsPage + 1) . $contactsPagerQuery)) ?>" class="px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 transition-colors">Next</a>
+                <?php else: ?>
+                    <button disabled class="px-2.5 py-1 text-xs font-medium text-slate-400 bg-slate-100 border border-slate-200 rounded-md cursor-not-allowed">Next</button>
+                <?php endif; ?>
+            </nav>
+            <?php endif; ?>
+        </div>
+        <?php endif; ?>
     </section>
 
     <script>
@@ -233,45 +267,8 @@
     }
 
     document.addEventListener('DOMContentLoaded', function() {
-        const searchInput = document.getElementById('contactSearchInput');
-        const filterBtns = document.querySelectorAll('.contact-filter-btn');
-        const rows = document.querySelectorAll('.contact-row');
-        const noResultsRow = document.getElementById('noSearchResultsRow');
-        const countBadge = document.getElementById('contactCountBadge');
-        let currentFilter = 'all';
-
-        function applyFilter() {
-            const query = (searchInput ? searchInput.value : '').toLowerCase().trim();
-            let visibleCount = 0;
-
-            rows.forEach(row => {
-                const name = row.getAttribute('data-name') || '';
-                const phone = row.getAttribute('data-phone') || '';
-                const optin = row.getAttribute('data-optin') === '1';
-
-                const show = (!query || name.includes(query) || phone.includes(query)) &&
-                             (currentFilter === 'all' || (currentFilter === 'opted-in' && optin));
-                row.classList.toggle('hidden', !show);
-                if (show) visibleCount++;
-            });
-
-            if (noResultsRow) noResultsRow.classList.toggle('hidden', visibleCount > 0 || rows.length === 0);
-            if (countBadge) countBadge.textContent = visibleCount;
-        }
-
-        if (searchInput) searchInput.addEventListener('input', applyFilter);
-
-        filterBtns.forEach(btn => {
-            btn.addEventListener('click', function() {
-                filterBtns.forEach(b => {
-                    b.className = 'contact-filter-btn px-2.5 py-1 rounded-md text-slate-500 hover:text-slate-800 transition-colors cursor-pointer';
-                });
-                this.className = 'contact-filter-btn px-2.5 py-1 rounded-md text-slate-800 bg-white shadow-sm font-semibold transition-colors cursor-pointer';
-                currentFilter = this.getAttribute('data-filter') || 'all';
-                applyFilter();
-            });
-        });
-
+        // Search / opt-in filter / pagination are server-side (URL params);
+        // this only restores the Add Contact / CSV tab state.
         try {
             const params = new URLSearchParams(window.location.search);
             const tabParam = params.get('tab');

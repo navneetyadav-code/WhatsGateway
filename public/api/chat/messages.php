@@ -15,7 +15,11 @@ if ($rawPhone === '') {
 
 $phone = normalize_chat_phone($rawPhone, $userId);
 $afterId = isset($_GET['after_id']) ? max(0, (int) $_GET['after_id']) : 0;
-$limit = min(200, max(1, (int) ($_GET['limit'] ?? 50)));
+// before_id pages backwards through history (older than the cursor);
+// after_id keeps its polling meaning (newer than the cursor). The two
+// are mutually exclusive: before_id wins when both are supplied.
+$beforeId = isset($_GET['before_id']) ? max(0, (int) $_GET['before_id']) : 0;
+$limit = pagination_limit($_GET['limit'] ?? null, 50, 200);
 
 // 1. Fetch conversation
 $convStmt = $pdo->prepare(
@@ -32,6 +36,7 @@ if (!$conv) {
         'ok' => true,
         'conversation' => null,
         'messages' => [],
+        'pagination' => ['limit' => $limit, 'after_id' => $afterId, 'before_id' => $beforeId, 'has_more' => false, 'oldest_id' => null, 'newest_id' => null, 'next_before_id' => null],
     ]);
 }
 
@@ -49,16 +54,31 @@ $msgSql = 'SELECT id, conversation_id, sender_type, sender_name, message_type, b
            WHERE conversation_id = ?';
 $params = [$convId];
 
-if ($afterId > 0) {
+if ($beforeId > 0) {
+    $msgSql .= ' AND id < ?';
+    $params[] = $beforeId;
+} elseif ($afterId > 0) {
     $msgSql .= ' AND id > ?';
     $params[] = $afterId;
 }
 
-$msgSql .= ' ORDER BY id ASC LIMIT ' . $limit;
+// Fetch one extra row so has_more is exact without a COUNT query.
+if ($beforeId > 0) {
+    $msgSql .= ' ORDER BY id DESC LIMIT ' . ($limit + 1);
+} else {
+    $msgSql .= ' ORDER BY id ASC LIMIT ' . ($limit + 1);
+}
 
 $msgStmt = $pdo->prepare($msgSql);
 $msgStmt->execute($params);
 $rows = $msgStmt->fetchAll();
+$hasMoreMessages = count($rows) > $limit;
+if ($hasMoreMessages) {
+    $rows = array_slice($rows, 0, $limit);
+}
+if ($beforeId > 0) {
+    $rows = array_reverse($rows); // back to chronological order
+}
 
 $messages = [];
 foreach ($rows as $row) {
@@ -112,4 +132,13 @@ json_response([
     ],
     'messages' => $messages,
     'statuses' => $statuses,
+    'pagination' => [
+        'limit' => $limit,
+        'after_id' => $afterId,
+        'before_id' => $beforeId,
+        'has_more' => $hasMoreMessages,
+        'oldest_id' => $messages !== [] ? $messages[0]['id'] : null,
+        'newest_id' => $messages !== [] ? $messages[count($messages) - 1]['id'] : null,
+        'next_before_id' => ($messages !== [] && $hasMoreMessages) ? $messages[0]['id'] : null,
+    ],
 ]);

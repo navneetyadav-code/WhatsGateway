@@ -62,7 +62,7 @@ try {
         'SELECT id, contact_phone, memory_type, is_durable, expires_at, memory_key, memory_value, access_count, last_accessed_at, updated_at
          FROM ai_user_memory
          WHERE user_id = ?
-         ORDER BY id DESC'
+         ORDER BY id DESC LIMIT 100'
     );
     $mStmt->execute([$userId]);
     $userMemories = $mStmt->fetchAll();
@@ -71,7 +71,7 @@ try {
         'SELECT id, category, user_query, ideal_response, negative_constraint, is_active, created_at
          FROM ai_training_examples
          WHERE user_id = ?
-         ORDER BY id DESC'
+         ORDER BY id DESC LIMIT 100'
     );
     $exStmt->execute([$userId]);
     $trainingExamples = $exStmt->fetchAll();

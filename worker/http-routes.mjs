@@ -166,12 +166,13 @@ export function registerWorkerHttpRoutes(app, deps) {
     if (session.state !== 'connected' || !session.sock) {
       try {
         const [cached] = await db.execute(
-          'SELECT group_jid AS id, subject, participants_count, is_admin, announce, description AS `desc`, profile_picture, created_time, last_synced_at FROM whatsapp_groups WHERE user_id = ? ORDER BY subject ASC',
+          'SELECT group_jid AS id, subject, participants_count, is_admin, announce, description AS `desc`, profile_picture, created_time, last_synced_at FROM whatsapp_groups WHERE user_id = ? ORDER BY subject ASC, group_jid ASC LIMIT 250',
           [userId]
         );
         return res.json({
           ok: true,
           count: cached.length,
+          truncated: cached.length >= 250,
           groups: cached.map(r => ({
             id: r.id,
             subject: r.subject || 'Unnamed Group',
@@ -259,8 +260,10 @@ export function registerWorkerHttpRoutes(app, deps) {
 
       res.json({
         ok: true,
-        count: groups.length,
-        groups,
+        count: Math.min(groups.length, 250),
+        total: groups.length,
+        truncated: groups.length > 250,
+        groups: groups.slice(0, 250),
         cached: false
       });
     } catch (error) {
@@ -268,12 +271,13 @@ export function registerWorkerHttpRoutes(app, deps) {
 
       try {
         const [cached] = await db.execute(
-          'SELECT group_jid AS id, subject, participants_count, is_admin, announce, description AS `desc`, profile_picture, created_time, last_synced_at FROM whatsapp_groups WHERE user_id = ? ORDER BY subject ASC',
+          'SELECT group_jid AS id, subject, participants_count, is_admin, announce, description AS `desc`, profile_picture, created_time, last_synced_at FROM whatsapp_groups WHERE user_id = ? ORDER BY subject ASC, group_jid ASC LIMIT 250',
           [userId]
         );
         return res.json({
           ok: true,
           count: cached.length,
+          truncated: cached.length >= 250,
           groups: cached.map(r => ({
             id: r.id,
             subject: r.subject || 'Unnamed Group',

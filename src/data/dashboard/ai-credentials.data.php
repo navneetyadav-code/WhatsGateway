@@ -16,7 +16,7 @@ $keysStmt = $pdo->prepare(
     'SELECT id, provider, label, api_key, model, endpoint, priority, is_active, status, fail_count, last_used_at, last_error, updated_at
      FROM ai_provider_keys
      WHERE user_id = ?
-     ORDER BY priority ASC, id ASC'
+     ORDER BY priority ASC, id ASC LIMIT 250'
 );
 $keysStmt->execute([$userId]);
 $allKeys = $keysStmt->fetchAll(PDO::FETCH_ASSOC);
@@ -47,7 +47,7 @@ $smtpStmt = $pdo->prepare(
     'SELECT id, label, transport, host, port, encryption, username, password, http_config, from_email, from_name, priority, is_active, status, fail_count, last_used_at, last_error, updated_at
      FROM user_smtp_credentials
      WHERE user_id = ?
-     ORDER BY priority ASC, id ASC'
+     ORDER BY priority ASC, id ASC LIMIT 250'
 );
 $smtpStmt->execute([$userId]);
 $smtpServers = $smtpStmt->fetchAll(PDO::FETCH_ASSOC);

@@ -33,11 +33,12 @@
                             <div>
                                 <!-- Contact -->
                                 <div data-message-panel="contact" <?= (isset($_GET['group']) ? 'hidden' : '') ?>>
+                                    <input type="search" id="contactTypeahead" autocomplete="off" data-lpignore="true" placeholder="Search contacts..." aria-label="Search contacts" class="block w-full px-3 py-2 mb-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white transition-colors shadow-subtle text-slate-700">
                                     <div class="relative">
-                                        <select name="contact_id" class="block w-full pl-3 pr-8 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white appearance-none transition-colors shadow-subtle text-slate-700 font-medium cursor-pointer">
+                                        <select name="contact_id" id="contactSelect" class="block w-full pl-3 pr-8 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white appearance-none transition-colors shadow-subtle text-slate-700 font-medium cursor-pointer">
                                             <option value="">Choose a recipient</option>
                                             <?php foreach ($contactOptions as $contact): ?>
-                                                <option value="<?= (int) $contact['id'] ?>"><?= e($contact['name']) ?> &middot; <?= e($contact['phone']) ?></option>
+                                                <option value="<?= (int) $contact['id'] ?>" <?= (int) $contact['id'] === (int) $selectedContactId ? 'selected' : '' ?>><?= e($contact['name']) ?> &middot; <?= e($contact['phone']) ?></option>
                                             <?php endforeach; ?>
                                         </select>
                                         <div class="absolute inset-y-0 right-0 flex items-center px-2.5 pointer-events-none text-slate-500">
@@ -135,5 +136,49 @@
                 input.form.addEventListener('reset', () => setTimeout(updateCount, 0));
             }
             updateCount();
+        })();
+    </script>
+    <script>
+        (function () {
+            const input = document.getElementById('contactTypeahead');
+            const select = document.getElementById('contactSelect');
+            if (!input || !select) return;
+            const contactsApiUrl = '<?= e(base_url('api/contacts.php')) ?>';
+            let timer = null;
+            let requestSeq = 0;
+            input.addEventListener('input', () => {
+                clearTimeout(timer);
+                timer = setTimeout(async () => {
+                    const q = input.value.trim();
+                    const seq = ++requestSeq;
+                    try {
+                        const res = await fetch(contactsApiUrl + '?limit=20&q=' + encodeURIComponent(q), { headers: { 'Accept': 'application/json' } });
+                        const data = await res.json();
+                        if (seq !== requestSeq || !data || !Array.isArray(data.contacts)) return;
+                        const selectedValue = select.value;
+                        const selectedLabel = select.selectedOptions[0] ? select.selectedOptions[0].textContent : '';
+                        select.innerHTML = '';
+                        const placeholder = document.createElement('option');
+                        placeholder.value = '';
+                        placeholder.textContent = data.contacts.length ? 'Choose a recipient' : 'No contacts match';
+                        select.appendChild(placeholder);
+                        let selectedPresent = false;
+                        data.contacts.forEach((contact) => {
+                            const option = document.createElement('option');
+                            option.value = String(contact.id);
+                            option.textContent = contact.name + ' \u00b7 ' + contact.phone;
+                            if (String(contact.id) === selectedValue) selectedPresent = true;
+                            select.appendChild(option);
+                        });
+                        if (selectedValue && !selectedPresent) {
+                            const keep = document.createElement('option');
+                            keep.value = selectedValue;
+                            keep.textContent = selectedLabel;
+                            select.appendChild(keep);
+                        }
+                        select.value = selectedValue;
+                    } catch (e) { /* keep current options on network error */ }
+                }, 250);
+            });
         })();
     </script>

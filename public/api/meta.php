@@ -164,11 +164,18 @@ switch ($action) {
     case 'templates': {
         if ($method === 'GET') {
             meta_require_scope($user, 'read');
-            $limit = (int) ($_GET['limit'] ?? 100);
-            json_response([
-                'data' => meta_templates_list($userId, $limit),
-                'paging' => ['cursors' => ['before' => '', 'after' => '']],
-            ], 200);
+            $limit = pagination_limit($_GET['limit'] ?? null, 100, 250);
+            try {
+                $page = meta_templates_page(
+                    $userId,
+                    $limit,
+                    isset($_GET['after']) ? (string) $_GET['after'] : null,
+                    isset($_GET['before']) ? (string) $_GET['before'] : null
+                );
+            } catch (InvalidArgumentException $e) {
+                meta_error_response($e->getMessage(), 400, 100);
+            }
+            json_response($page, 200);
         }
         if ($method === 'POST') {
             meta_require_scope($user, 'send');

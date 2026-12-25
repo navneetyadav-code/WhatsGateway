@@ -18,7 +18,9 @@ $isSessionUser = empty($user['id']);
 
 $userId = (int) ($user['user_id'] ?? $user['id']);
 $forceRefresh = !empty($_GET['refresh']) && ($_GET['refresh'] === '1' || strtolower((string) $_GET['refresh']) === 'true');
-$search = trim((string) ($_GET['search'] ?? ''));
+$search = trim((string) ($_GET['search'] ?? $_GET['q'] ?? ''));
+$limit = pagination_limit($_GET['limit'] ?? null, 100, 250);
+$offset = pagination_offset($_GET['offset'] ?? null);
 
 $pdo = Database::pdo();
 
@@ -53,20 +55,31 @@ if ($forceRefresh || ($cachedCount === 0 && $deviceConnected)) {
     }
 }
 
-// Query groups from database
-$sql = 'SELECT group_jid AS id, subject, participants_count, is_admin, announce, description, profile_picture, created_time, last_synced_at FROM whatsapp_groups WHERE user_id = ?';
+// Query groups from database (bounded page + total so truncation is
+// detectable; `count` keeps its meaning: rows in this page).
+$whereSql = 'user_id = ?';
 $params = [$userId];
 
 if ($search !== '') {
-    $sql .= ' AND (subject LIKE ? OR group_jid LIKE ?)';
-    $params[] = '%' . $search . '%';
-    $params[] = '%' . $search . '%';
+    $whereSql .= " AND (subject LIKE ? OR group_jid LIKE ?)";
+    $params[] = pagination_like_term($search);
+    $params[] = pagination_like_term($search);
 }
 
-$sql .= ' ORDER BY subject ASC';
+$countStmt = $pdo->prepare("SELECT COUNT(*) FROM whatsapp_groups WHERE {$whereSql}");
+$countStmt->execute($params);
+$totalGroups = (int) $countStmt->fetchColumn();
 
-$stmt = $pdo->prepare($sql);
-$stmt->execute($params);
+$stmt = $pdo->prepare(
+    "SELECT group_jid AS id, subject, participants_count, is_admin, announce, description, profile_picture, created_time, last_synced_at
+     FROM whatsapp_groups WHERE {$whereSql}
+     ORDER BY subject ASC, group_jid ASC
+     LIMIT ? OFFSET ?"
+);
+foreach (array_merge($params, [$limit, $offset]) as $idx => $val) {
+    $stmt->bindValue($idx + 1, $val, is_int($val) ? PDO::PARAM_INT : PDO::PARAM_STR);
+}
+$stmt->execute();
 $rows = $stmt->fetchAll();
 
 $formatted = array_map(static function (array $r): array {
@@ -83,11 +96,11 @@ $formatted = array_map(static function (array $r): array {
     ];
 }, $rows);
 
-json_response([
+json_response(array_merge([
     'ok' => true,
     'count' => count($formatted),
     'device_connected' => $deviceConnected,
     'cached' => !$isLiveSync,
     'notice' => $syncNotice,
     'groups' => $formatted,
-], 200);
+], pagination_meta($totalGroups, $limit, $offset)), 200);

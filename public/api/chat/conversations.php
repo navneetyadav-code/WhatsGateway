@@ -9,7 +9,8 @@ $userId = (int) $user['id'];
 $pdo = Database::pdo();
 
 $search = trim((string) ($_GET['q'] ?? ''));
-$limit = min(200, max(1, (int) ($_GET['limit'] ?? 50)));
+$limit = pagination_limit($_GET['limit'] ?? null, 50, 200);
+$offset = pagination_offset($_GET['offset'] ?? null);
 
 $statusFilter = trim((string) ($_GET['status'] ?? ''));
 $sql = 'SELECT id, phone, contact_name, last_message, last_message_at, unread_count, bot_paused, is_pinned, status, closed_at, session_uuid, resolution_remark, is_auto_closed, created_at, updated_at
@@ -23,14 +24,20 @@ if ($statusFilter === 'open' || $statusFilter === 'closed') {
 }
 
 if ($search !== '') {
-    $sql .= ' AND (phone LIKE ? OR contact_name LIKE ? OR last_message LIKE ?)';
-    $like = '%' . $search . '%';
+    $sql .= " AND (phone LIKE ? OR contact_name LIKE ? OR last_message LIKE ?)";
+    $like = pagination_like_term($search);
     $params[] = $like;
     $params[] = $like;
     $params[] = $like;
 }
 
-$sql .= ' ORDER BY is_pinned DESC, last_message_at DESC LIMIT ' . $limit;
+// Total over the same filter so clients can detect truncation and page.
+$countSql = preg_replace('/^SELECT .*? FROM chat_conversations/s', 'SELECT COUNT(*) FROM chat_conversations', $sql);
+$countStmt = $pdo->prepare($countSql);
+$countStmt->execute($params);
+$totalConversations = (int) $countStmt->fetchColumn();
+
+$sql .= ' ORDER BY is_pinned DESC, last_message_at DESC, id DESC LIMIT ' . $limit . ' OFFSET ' . $offset;
 
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
@@ -59,8 +66,8 @@ foreach ($rows as $row) {
     ];
 }
 
-json_response([
+json_response(array_merge([
     'ok' => true,
     'count' => count($conversations),
     'conversations' => $conversations,
-]);
+], pagination_meta($totalConversations, $limit, $offset)));

@@ -47,6 +47,7 @@ require_once __DIR__ . '/lib/MetaApi.php';
 require_once __DIR__ . '/lib/WorkerClient.php';
 require_once __DIR__ . '/lib/Security.php';
 require_once __DIR__ . '/lib/ContactService.php';
+require_once __DIR__ . '/lib/Pagination.php';
 require_once __DIR__ . '/lib/CurlImporter.php';
 require_once __DIR__ . '/lib/AntiBotBypass.php';
 require_once __DIR__ . '/lib/ToolsPackageService.php';

@@ -19,7 +19,7 @@ if (!isset($toolsConfig['admin_phones']) || !is_array($toolsConfig['admin_phones
 $agentMode = resolve_user_active_agent_mode($userId, $pdo);
 
 // 2. Universal Custom Tools Catalog for this User & Active Mode ONLY
-$toolsStmt = $pdo->prepare('SELECT * FROM ai_custom_tools WHERE user_id = ? AND agent_mode = ? ORDER BY id ASC');
+$toolsStmt = $pdo->prepare('SELECT * FROM ai_custom_tools WHERE user_id = ? AND agent_mode = ? ORDER BY id ASC LIMIT 250');
 $toolsStmt->execute([$userId, $agentMode]);
 $userTools = $toolsStmt->fetchAll();
 
@@ -44,7 +44,7 @@ $aiKeysStmt = $pdo->prepare(
     'SELECT id, provider, label, model, priority, is_active, status, fail_count, last_error
      FROM ai_provider_keys
      WHERE user_id = ?
-     ORDER BY provider ASC, priority ASC, id ASC'
+     ORDER BY provider ASC, priority ASC, id ASC LIMIT 250'
 );
 $aiKeysStmt->execute([$userId]);
 $userAiKeys = $aiKeysStmt->fetchAll(PDO::FETCH_ASSOC);

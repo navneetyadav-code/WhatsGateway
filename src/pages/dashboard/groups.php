@@ -11,14 +11,19 @@ declare(strict_types=1);
 <!-- Single Compact Toolbar (title comes from top navbar) -->
 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3.5 mb-4 border-b border-slate-200">
     <div class="flex items-center gap-2 flex-1 min-w-0">
-        <div class="relative w-full sm:w-72">
-            <span class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-500">
-                <i data-lucide="search" class="w-3.5 h-3.5"></i>
-            </span>
-            <input type="text" id="groupSearchInput" autocomplete="off" data-lpignore="true" oninput="filterGroups(this.value)" placeholder="Search group name or ID..." class="block w-full pl-8 pr-3 py-1.5 text-xs placeholder:text-slate-500 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900 bg-white transition-colors text-slate-800">
-        </div>
+        <form method="get" action="<?= e(base_url('index.php')) ?>" class="flex items-center gap-2 w-full sm:w-auto" role="search">
+            <input type="hidden" name="page" value="groups">
+            <div class="relative w-full sm:w-72">
+                <span class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-500">
+                    <i data-lucide="search" class="w-3.5 h-3.5"></i>
+                </span>
+                <input type="search" id="groupSearchInput" name="q" value="<?= e($groupsSearch) ?>" autocomplete="off" data-lpignore="true" placeholder="Search group name or ID..." aria-label="Search groups by name or ID" class="block w-full pl-8 pr-3 py-1.5 text-xs placeholder:text-slate-500 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900 bg-white transition-colors text-slate-800">
+            </div>
+            <button type="submit" class="px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-md transition-colors cursor-pointer shrink-0">Search</button>
+            <?php if ($groupsSearch !== ''): ?><a href="<?= e(base_url('index.php?page=groups')) ?>" class="text-xs font-medium text-slate-600 hover:text-slate-900 underline shrink-0">Clear</a><?php endif; ?>
+        </form>
 
-        <span class="px-2 py-0.5 rounded-md text-meta font-semibold bg-slate-100 text-slate-700 border border-slate-200 shrink-0" id="groupsCountBadge"><?= count($groups) ?></span>
+        <span class="px-2 py-0.5 rounded-md text-meta font-semibold bg-slate-100 text-slate-700 border border-slate-200 shrink-0" id="groupsCountBadge" title="Total groups matching the current filter"><?= (int) $groupsTotal ?></span>
 
         <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-meta font-medium bg-white border border-slate-200 text-slate-600 shrink-0">
             <span class="w-1.5 h-1.5 rounded-full <?= $deviceConnected ? 'bg-emerald-500' : 'bg-slate-400' ?>"></span>
@@ -113,6 +118,20 @@ declare(strict_types=1);
     <?php endif; ?>
 </div>
 
+<?php if ($groupsTotal > 0): ?>
+<div class="flex flex-wrap items-center justify-between gap-2 mb-6 -mt-3">
+    <div class="text-xs text-slate-500">Showing <strong class="text-slate-900 font-mono tabular-nums"><?= $groupsOffset + 1 ?></strong>–<strong class="text-slate-900 font-mono tabular-nums"><?= min($groupsTotal, $groupsOffset + count($groups)) ?></strong> of <strong class="text-slate-900 font-mono tabular-nums"><?= (int) $groupsTotal ?></strong> groups</div>
+    <?php if ($groupsTotalPages > 1): ?>
+    <nav class="flex items-center gap-1.5" aria-label="Groups pages">
+        <?php $groupsPagerQuery = $groupsSearch !== '' ? '&q=' . urlencode($groupsSearch) : ''; ?>
+        <?php if ($groupsPage > 1): ?><a href="<?= e(base_url('index.php?page=groups&p=' . ($groupsPage - 1) . $groupsPagerQuery)) ?>" class="px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors">Previous</a><?php else: ?><button disabled class="px-2.5 py-1 text-xs font-medium text-slate-400 bg-slate-100 border border-slate-200 rounded-md cursor-not-allowed">Previous</button><?php endif; ?>
+        <span class="px-2 text-xs font-medium text-slate-700 font-mono tabular-nums"><?= (int) $groupsPage ?> / <?= (int) $groupsTotalPages ?></span>
+        <?php if ($groupsPage < $groupsTotalPages): ?><a href="<?= e(base_url('index.php?page=groups&p=' . ($groupsPage + 1) . $groupsPagerQuery)) ?>" class="px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors">Next</a><?php else: ?><button disabled class="px-2.5 py-1 text-xs font-medium text-slate-400 bg-slate-100 border border-slate-200 rounded-md cursor-not-allowed">Next</button><?php endif; ?>
+    </nav>
+    <?php endif; ?>
+</div>
+<?php endif; ?>
+
 <!-- Quick Code Modal -->
 <div id="quickCodeModal" class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-sm transition-opacity opacity-0 pointer-events-none" onclick="if(event.target===this) closeQuickCodeModal()">
     <div class="bg-white rounded-xl sm:rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl max-h-[92dvh] flex flex-col overflow-hidden transform scale-95 transition">
@@ -155,7 +174,10 @@ window.__WA_GROUPS_CFG = {
     apiUrl: '<?= e(base_url('api/send.php')) ?>',
     groupsApiUrl: '<?= e(base_url('api/groups.php')) ?>',
     apiKey: '<?= e($primaryApiKey) ?>',
-    composeUrl: '<?= e(base_url('index.php?page=message&group=')) ?>'
+    composeUrl: '<?= e(base_url('index.php?page=message&group=')) ?>',
+    search: <?= json_encode($groupsSearch) ?>,
+    limit: <?= (int) $groupsPerPage ?>,
+    offset: <?= (int) $groupsOffset ?>
 };
 
 let currentModalJid = '';
@@ -269,21 +291,6 @@ function copyText(text, btn) {
     });
 }
 
-function filterGroups(query) {
-    const q = (query || '').toLowerCase().trim();
-    const cards = document.querySelectorAll('.group-card');
-    let visibleCount = 0;
-    cards.forEach(card => {
-        const name = card.getAttribute('data-name') || '';
-        const jid = card.getAttribute('data-jid') || '';
-        const match = name.includes(q) || jid.includes(q);
-        card.style.display = match ? '' : 'none';
-        if (match) visibleCount++;
-    });
-
-    const badge = document.getElementById('groupsCountBadge');
-    if (badge) badge.textContent = String(visibleCount);
-}
 
 function escapeHtml(str) {
     if (!str) return '';
@@ -295,12 +302,12 @@ function escapeHtml(str) {
         .replace(/'/g, '&#039;');
 }
 
-function renderGroupsDOM(groups) {
+function renderGroupsDOM(groups, total) {
     const container = document.getElementById('groupsListContainer');
     if (!container) return;
 
     const countBadge = document.getElementById('groupsCountBadge');
-    if (countBadge) countBadge.textContent = String(groups.length);
+    if (countBadge) countBadge.textContent = String(typeof total === 'number' ? total : groups.length);
 
     if (!groups || groups.length === 0) {
         container.innerHTML = `
@@ -382,14 +389,13 @@ async function refreshGroupsList(force = false) {
     if (btn) btn.disabled = true;
 
     try {
-        const res = await fetch(window.__WA_GROUPS_CFG.groupsApiUrl + (force ? '?refresh=1' : ''));
+        const params = new URLSearchParams({ limit: String(window.__WA_GROUPS_CFG.limit), offset: String(window.__WA_GROUPS_CFG.offset) });
+        if (window.__WA_GROUPS_CFG.search) params.set('search', window.__WA_GROUPS_CFG.search);
+        if (force) params.set('refresh', '1');
+        const res = await fetch(window.__WA_GROUPS_CFG.groupsApiUrl + '?' + params.toString());
         const data = await res.json();
         if (data.ok && Array.isArray(data.groups)) {
-            renderGroupsDOM(data.groups);
-            const searchInput = document.getElementById('groupSearchInput');
-            if (searchInput && searchInput.value.trim() !== '') {
-                filterGroups(searchInput.value);
-            }
+            renderGroupsDOM(data.groups, data.total);
             const originalText = btn.innerHTML;
             if (data.cached) {
                 btn.innerHTML = '<span class="font-semibold">Cached</span>';

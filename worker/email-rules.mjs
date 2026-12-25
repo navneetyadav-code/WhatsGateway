@@ -174,7 +174,8 @@ export async function listEmailRules(db, userId) {
             is_active, last_evaluated_at, matched_count, created_at
      FROM ai_email_rules
      WHERE user_id = ?
-     ORDER BY id ASC`,
+     ORDER BY id ASC
+     LIMIT 250`,
     [userId]
   );
   const rules = (rows || []).map((r, idx) => ({

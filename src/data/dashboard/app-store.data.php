@@ -9,7 +9,7 @@ $installedStmt = $pdo->prepare(
     'SELECT id, tool_slug, display_name, category, description, parameters_schema, execution_config, rbac_roles, is_active
      FROM ai_custom_tools
      WHERE user_id = ? AND agent_mode = ?
-     ORDER BY id DESC'
+     ORDER BY id DESC LIMIT 250'
 );
 $installedStmt->execute([$userId, $agentMode]);
 $installedRows = $installedStmt->fetchAll();

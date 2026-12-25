@@ -168,6 +168,10 @@ declare(strict_types=1);
                 </div>
             </div>
 
+            <?php if (!empty($memoriesTruncated)): ?>
+            <p class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">Showing the latest <?= count($userMemories) ?> of <?= (int) $totalMemories ?> notes. Use the memory API with limit/offset to page through the rest.</p>
+            <?php endif; ?>
+
             <!-- Notes Grid -->
             <div id="memoryListContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
                 <?php if (empty($userMemories)): ?>
@@ -268,6 +272,9 @@ declare(strict_types=1);
                 </div>
             </div>
 
+            <?php if (!empty($trainingTruncated)): ?>
+            <p class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3">Showing the latest <?= count($trainingExamples) ?> of <?= (int) $totalTrainingCount ?> training examples. Use the memory API with limit/offset to page through the rest.</p>
+            <?php endif; ?>
             <div id="trainingListContainer" class="space-y-3">
                 <?php if (empty($trainingExamples)): ?>
                     <div id="trainingEmptyState" class="py-12 text-center text-slate-500 text-xs bg-slate-50/50 rounded-xl border border-dashed border-slate-200">
