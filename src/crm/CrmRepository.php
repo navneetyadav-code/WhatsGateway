@@ -93,7 +93,7 @@ final class CrmRepository
             // Realtime search: name, phone, message text/preview, tags.
             // LIKE wildcards in user input are escaped, tenant + 1:1
             // customer predicates above always apply.
-            $where .= " AND (c.contact_name LIKE ? ESCAPE '!' OR c.phone LIKE ? ESCAPE '!' OR ct.name LIKE ? ESCAPE '!'
+            $where .= " AND (c.contact_name LIKE ? ESCAPE '!' OR c.phone LIKE ? ESCAPE '!'\n                OR EXISTS (SELECT 1 FROM contacts ct WHERE ct.user_id = c.user_id AND ct.name LIKE ? ESCAPE '!'\n                           AND (ct.phone = c.phone OR ct.normalized_phone = REGEXP_REPLACE(c.phone, '[^0-9]', '')\n                                OR RIGHT(REGEXP_REPLACE(COALESCE(ct.normalized_phone, ct.phone), '[^0-9]', ''), 10) = RIGHT(REGEXP_REPLACE(c.phone, '[^0-9]', ''), 10)))
                 OR c.last_message LIKE ? ESCAPE '!'
                 OR EXISTS (SELECT 1 FROM chat_messages sm WHERE sm.user_id = c.user_id AND sm.conversation_id = c.id AND sm.body LIKE ? ESCAPE '!')
                 OR EXISTS (SELECT 1 FROM crm_contact_tags sx JOIN crm_tags st ON st.id = sx.tag_id AND st.user_id = sx.user_id
@@ -123,9 +123,7 @@ final class CrmRepository
         }
 
         $count = $this->pdo->prepare(
-            "SELECT (SELECT COUNT(*) FROM chat_conversations c
-                      LEFT JOIN contacts ct ON ct.user_id = c.user_id AND ct.phone = c.phone
-                      WHERE {$where})
+            "SELECT (SELECT COUNT(*) FROM chat_conversations c WHERE {$where})
                   + (SELECT COUNT(*) FROM contacts ct2 WHERE {$contactWhere})"
         );
         $count->execute([...$params, ...$contactParams]);

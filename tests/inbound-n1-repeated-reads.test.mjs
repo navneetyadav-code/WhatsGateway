@@ -56,7 +56,7 @@ function makeDb(state = {}) {
         if (state.providerKeysEmpty) return [[]];
         return [[{ id: 7, provider: 'gemini', label: 'k', api_key: 'test-fake-key', model: 'gemini-2.0-flash', endpoint: null, priority: 1, status: 'active', fail_count: 0, last_used_at: null }]];
       }
-      if (q.startsWith('SELECT phone FROM users')) { counts.users++; return [[{ phone: '19990001111' }]]; }
+      if (q.startsWith('SELECT phone, workspace_mode FROM users')) { counts.users++; return [[{ phone: '19990001111', workspace_mode: state.workspaceMode || 'personal' }]]; }
       if (q.includes('FROM contacts WHERE')) {
         counts.contacts++; counts.contactsByUser[params[0]] = (counts.contactsByUser[params[0]] || 0) + 1;
         const has = state.contactsByUser ? Boolean(state.contactsByUser[params[0]]) : !state.contactMissing;
@@ -333,4 +333,16 @@ test('ttl cache: expiry, clone isolation, disable switch, eviction', () => {
 
   assert.ok(INBOUND_CONFIG_CACHE_TTL_MS > 0 && INBOUND_CONFIG_CACHE_TTL_MS <= 10000,
     'default TTL is small and explicit');
+});
+
+test('assistant auto-replies only in Personal mode; CRM and API-only stay silent', async () => {
+  for (const [mode, userId] of [['crm', 701], ['api_only', 702]]) {
+    const db = makeDb({ workspaceMode: mode });
+    const { caches } = fakeClockCaches();
+    const h = makeHandler(db, userId, caches);
+    await h(msg(`${mode}-1`, '15550002222', 'hello, pricing please'));
+    await h(msg(`${mode}-2`, '15550002222', 'hello again'));
+    await globalDebouncer.flushAll();
+    assert.equal(db.counts.queueInserts, 0, `${mode} mode queues zero assistant replies, repeated messages included`);
+  }
 });

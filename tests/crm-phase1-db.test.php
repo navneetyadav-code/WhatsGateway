@@ -73,6 +73,7 @@ try {
     crmdb_assert($list['total'] === 2, 'inbox lists only own conversations');
     $search = $repo->conversations($userA, 'Alice', 1);
     crmdb_assert($search['total'] === 1 && $search['rows'][0]['saved_name'] === 'Alice Saved', 'search finds own contact, not other tenant');
+    crmdb_assert($repo->conversations($userA, 'Alice Saved', 1)['total'] === 1, 'search matches saved contact name differing from conversation name');
     crmdb_assert($repo->conversation($userA, $convB) === null, 'other tenant conversation invisible');
     crmdb_assert($repo->conversation($userA, $convGroup) === null, 'group conversation direct access blocked');
     crmdb_assert($repo->conversations($userA, 'Family', 1)['total'] === 0, 'group excluded from search');

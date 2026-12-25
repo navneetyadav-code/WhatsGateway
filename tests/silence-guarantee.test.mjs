@@ -78,6 +78,7 @@ test('sentViaToolCallback is in debounced-callback scope and triggers fallback c
   const db = {
     async execute(sql, params = []) {
       const q = sql.replace(/\s+/g, ' ').trim();
+      if (q.startsWith('SELECT phone, workspace_mode FROM users')) return [[{ phone: '15550001111', workspace_mode: 'personal' }]];
       if (q.startsWith('SELECT 1 FROM recipient_suppressions')) return [[]];
       if (q.startsWith('SELECT * FROM ai_agent_settings')) {
         return [[{
