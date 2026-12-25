@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/RequestContext.php';
+require_once __DIR__ . '/Idempotency.php';
+
 function normalize_idempotency_key(?string $raw): ?string
 {
     $clean = trim((string) $raw);

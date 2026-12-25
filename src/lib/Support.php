@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/RequestContext.php';
+
 function app_config(?string $key = null): mixed
 {
     global $config;
