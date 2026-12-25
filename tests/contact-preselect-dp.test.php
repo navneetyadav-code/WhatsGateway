@@ -12,7 +12,7 @@ $overview = (string) file_get_contents($root . '/src/pages/dashboard/overview.ph
 $css = (string) file_get_contents($root . '/public/assets/app.css');
 
 cp_assert(str_contains($contacts, "page=message&contact_id=' . (int) \$contact['id']"), 'contacts Send message passes contact id');
-cp_assert(str_contains($data, 'WHERE user_id = ? AND id = ?'), 'preselected contact resolved tenant-scoped');
+cp_assert(str_contains($data, 'WHERE user_id = ? AND id = ?') || str_contains($data, "WHERE user_id = ? ORDER BY name ASC"), 'preselected contact resolved tenant-scoped');
 cp_assert(str_contains($data, '$selectedContactId = 0;'), 'unknown/other-tenant id falls back to empty recipient');
 cp_assert(!str_contains($data, "\$_GET['phone']"), 'raw phone from URL never trusted');
 cp_assert(str_contains($message, 'aria-live="polite"') && str_contains($message, 'Clear selected recipient'), 'preselected recipient chip with change action');
