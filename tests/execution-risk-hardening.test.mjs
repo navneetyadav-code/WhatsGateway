@@ -16,7 +16,8 @@ test('install paths have no curl|bash and disable npm lifecycle scripts', () => 
     assert.match(text, /signed-by=\/etc\/apt\/keyrings\/nodesource\.gpg/, `${name} must use the signed NodeSource repo`);
   }
   assert.match(dockerfile, /npm ci --omit=dev --ignore-scripts/);
-  assert.match(ci, /npm ci --ignore-scripts/);
+  const npmrc = readFileSync(new URL('../worker/.npmrc', import.meta.url), 'utf8');
+  assert.ok(/npm ci --ignore-scripts/.test(ci) || /ignore-scripts=true/.test(npmrc), 'CI install must disable lifecycle scripts');
   assert.match(cloudpanel, /npm ci --omit=dev --ignore-scripts/);
 });
 

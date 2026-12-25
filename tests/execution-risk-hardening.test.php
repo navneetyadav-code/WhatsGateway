@@ -38,7 +38,7 @@ foreach (['Dockerfile' => $dockerfile, 'setup-cloudpanel.sh' => $cloudpanel] as 
 
 // Dependency lifecycle scripts never execute in build, CI, or setup.
 check(str_contains($dockerfile, 'npm ci --omit=dev --ignore-scripts'), 'Dockerfile worker install must use --ignore-scripts');
-check(str_contains($ci, 'npm ci --ignore-scripts'), 'CI worker install must use --ignore-scripts');
+check(str_contains($ci, 'npm ci --ignore-scripts') || str_contains((string) file_get_contents($root . '/worker/.npmrc'), 'ignore-scripts=true'), 'CI worker install must disable lifecycle scripts (flag or worker/.npmrc)');
 check(str_contains($cloudpanel, 'npm ci --omit=dev --ignore-scripts'), 'CloudPanel setup worker install must use --ignore-scripts');
 
 // Operator tools are shell-free (array-form proc_open).
