@@ -31,21 +31,31 @@ declare(strict_types=1);
 
     <!-- Navigation Tabs -->
     <div class="border-b border-slate-200">
-        <nav class="-mb-px flex space-x-6 overflow-x-auto whitespace-nowrap" aria-label="Settings Tabs">
-            <a href="<?= e(base_url('index.php?page=settings&tab=session')) ?>" 
+        <nav class="-mb-px flex space-x-6 overflow-x-auto whitespace-nowrap" aria-label="Settings Tabs" role="tablist">
+            <a href="<?= e(base_url('index.php?page=settings&tab=session')) ?>"
+               id="settingsTabLink_session"
+               data-settings-tab="session"
+               role="tab"
+               aria-controls="settingsTabPanel_session"
+               aria-selected="<?= $activeTab === 'session' ? 'true' : 'false' ?>"
                class="settings-tab-btn inline-flex items-center gap-2 py-2.5 px-1 border-b-2 text-xs sm:text-sm font-semibold transition-colors <?= $activeTab === 'session' ? 'border-slate-900 text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300' ?>">
-                <svg class="w-4 h-4 <?= $activeTab === 'session' ? 'text-slate-900' : 'text-slate-500' ?>" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg class="settings-tab-icon w-4 h-4 <?= $activeTab === 'session' ? 'text-slate-900' : 'text-slate-500' ?>" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2 1.5 3 3.5 3h9c2 0 3.5-1 3.5-3V7c0-2-1.5-3-3.5-3h-9C5.5 4 4 5 4 7zm0 4h16M8 15h.01"></path>
                 </svg>
                 Session & Storage
-                <span class="ml-1 px-1.5 py-0.5 text-meta font-bold rounded-full <?= $storageDriver === 'database_encrypted' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-50 text-slate-600' ?>">
+                <span id="settingsTabStorageBadge" class="ml-1 px-1.5 py-0.5 text-meta font-bold rounded-full <?= $storageDriver === 'database_encrypted' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-50 text-slate-600' ?>">
                     <?= $storageDriver === 'database_encrypted' ? 'Database' : 'Disk' ?>
                 </span>
             </a>
 
-            <a href="<?= e(base_url('index.php?page=settings&tab=security')) ?>" 
+            <a href="<?= e(base_url('index.php?page=settings&tab=security')) ?>"
+               id="settingsTabLink_security"
+               data-settings-tab="security"
+               role="tab"
+               aria-controls="settingsTabPanel_security"
+               aria-selected="<?= $activeTab === 'security' ? 'true' : 'false' ?>"
                class="settings-tab-btn inline-flex items-center gap-2 py-2.5 px-1 border-b-2 text-xs sm:text-sm font-semibold transition-colors <?= $activeTab === 'security' ? 'border-slate-900 text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300' ?>">
-                <svg class="w-4 h-4 <?= $activeTab === 'security' ? 'text-slate-900' : 'text-slate-500' ?>" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg class="settings-tab-icon w-4 h-4 <?= $activeTab === 'security' ? 'text-slate-900' : 'text-slate-500' ?>" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path>
                 </svg>
                 Account Security
@@ -61,8 +71,7 @@ declare(strict_types=1);
     <!-- ==================================================================== -->
     <!-- TAB 1: SESSION & STORAGE ENGINE                                     -->
     <!-- ==================================================================== -->
-    <?php if ($activeTab === 'session'): ?>
-    <div class="space-y-5">
+    <div id="settingsTabPanel_session" role="tabpanel" aria-labelledby="settingsTabLink_session" class="space-y-5<?= $activeTab === 'session' ? '' : ' hidden' ?>">
         <!-- Profile Card -->
         <section class="bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden">
             <div class="px-4 py-3.5 border-b border-slate-100 bg-slate-50/50">
@@ -91,10 +100,8 @@ declare(strict_types=1);
                     </div>
                 </div>
                 <div class="pt-3 mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100">
-                    <?php if ($profileAvatar !== ''): ?>
-                    <label class="inline-flex items-center gap-2 text-xs text-slate-500 cursor-pointer"><input id="removePhoto" type="checkbox" name="remove_photo" value="1" class="h-4 w-4 shrink-0 rounded border-slate-300 text-rose-600 focus:ring-rose-500"> Remove current photo</label>
-                    <?php else: ?><span></span><?php endif; ?>
-                    <button type="submit" class="px-4 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-subtle focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-600 btn-tactile active:scale-[0.98] touch-manipulation cursor-pointer">Save Profile</button>
+                    <label id="removePhotoWrap" class="inline-flex items-center gap-2 text-xs text-slate-500 cursor-pointer<?= $profileAvatar === '' ? ' hidden' : '' ?>"><input id="removePhoto" type="checkbox" name="remove_photo" value="1" class="h-4 w-4 shrink-0 rounded border-slate-300 text-rose-600 focus:ring-rose-500"> Remove current photo</label>
+                    <button type="submit" class="ml-auto px-4 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-subtle focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-600 btn-tactile active:scale-[0.98] touch-manipulation cursor-pointer">Save Profile</button>
                 </div>
             </form>
             <p id="profilePhotoError" role="alert" class="hidden px-4 sm:px-5 pb-3 text-xs font-medium text-rose-600"></p>
@@ -107,20 +114,89 @@ declare(strict_types=1);
                 const input = document.getElementById('profilePhoto');
                 const hidden = document.getElementById('profilePhotoData');
                 const errorBox = document.getElementById('profilePhotoError');
+                const removePhoto = document.getElementById('removePhoto');
+                const removePhotoWrap = document.getElementById('removePhotoWrap');
+                const nameInput = document.getElementById('profileName');
                 if (!form || !input || !hidden) return;
                 const ALLOWED = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+                const toast = (msg, type) => {
+                    if (typeof window.showToast === 'function') window.showToast(msg, type);
+                };
                 const showError = (msg) => {
                     if (!errorBox) return;
                     errorBox.textContent = msg || '';
                     errorBox.classList.toggle('hidden', !msg);
                 };
-                const preview = (url) => {
+                const setPreview = (avatarUrl, initials) => {
                     const prev = document.getElementById('profileAvatarPreview');
                     if (!prev) return;
-                    if (prev.tagName === 'IMG') { prev.src = url; }
-                    else { const img = document.createElement('img'); img.id = 'profileAvatarPreview'; img.alt = 'Your profile photo'; img.className = 'w-16 h-16 rounded-xl object-cover border border-slate-200 shrink-0'; img.src = url; prev.replaceWith(img); }
+                    if (avatarUrl) {
+                        if (prev.tagName === 'IMG') {
+                            prev.src = avatarUrl;
+                        } else {
+                            const img = document.createElement('img');
+                            img.id = 'profileAvatarPreview';
+                            img.width = 64;
+                            img.height = 64;
+                            img.alt = 'Your profile photo';
+                            img.className = 'w-16 h-16 rounded-xl object-cover border border-slate-200 shrink-0';
+                            img.src = avatarUrl;
+                            prev.replaceWith(img);
+                        }
+                    } else {
+                        const div = document.createElement('div');
+                        div.id = 'profileAvatarPreview';
+                        div.className = 'w-16 h-16 rounded-xl bg-slate-900 text-white flex items-center justify-center text-lg font-bold font-mono shrink-0';
+                        div.setAttribute('aria-hidden', 'true');
+                        div.textContent = initials || 'AD';
+                        prev.replaceWith(div);
+                    }
                 };
-                const removePhoto = document.getElementById('removePhoto');
+                const syncChromeProfile = (profile) => {
+                    if (!profile) return;
+                    document.querySelectorAll('[data-user-name]').forEach((el) => {
+                        el.textContent = profile.name || 'Admin';
+                    });
+                    document.querySelectorAll('[data-user-chrome="sidebar"]').forEach((el) => {
+                        el.setAttribute('data-tooltip', profile.name || 'Admin');
+                    });
+                    document.querySelectorAll('[data-user-chrome]').forEach((wrap) => {
+                        const current = wrap.querySelector('[data-user-avatar]');
+                        if (!current) return;
+                        const isNavbar = wrap.getAttribute('data-user-chrome') === 'navbar';
+                        if (profile.avatar_data) {
+                            if (current.tagName === 'IMG') {
+                                current.src = profile.avatar_data;
+                                if (!isNavbar) current.title = profile.name || 'Admin';
+                            } else {
+                                const img = document.createElement('img');
+                                img.setAttribute('data-user-avatar', '');
+                                img.src = profile.avatar_data;
+                                img.alt = '';
+                                if (isNavbar) {
+                                    img.width = 28;
+                                    img.height = 28;
+                                    img.className = 'w-7 h-7 rounded-lg object-cover shadow-subtle';
+                                } else {
+                                    img.className = 'w-8 h-8 rounded-lg object-cover shrink-0';
+                                    img.title = profile.name || 'Admin';
+                                }
+                                current.replaceWith(img);
+                            }
+                        } else {
+                            const div = document.createElement('div');
+                            div.setAttribute('data-user-avatar', '');
+                            div.textContent = profile.initials || 'AD';
+                            if (isNavbar) {
+                                div.className = 'w-7 h-7 rounded-lg bg-slate-900 text-white flex items-center justify-center text-meta font-bold font-mono shadow-subtle';
+                            } else {
+                                div.className = 'w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center text-meta font-bold font-mono shrink-0';
+                                div.title = profile.name || 'Admin';
+                            }
+                            current.replaceWith(div);
+                        }
+                    });
+                };
                 // New photo and "remove current" are mutually exclusive:
                 // picking one clears the other so a save can't silently
                 // delete the photo the user just chose.
@@ -135,46 +211,79 @@ declare(strict_types=1);
                     if (!f) return;
                     if (!ALLOWED.includes(f.type)) { showError('Please choose a JPG, PNG, WebP or GIF image.'); input.value = ''; return; }
                     if (f.size > 2 * 1024 * 1024) { showError('Photo is too large (2 MB max).'); input.value = ''; return; }
-                    preview(URL.createObjectURL(f));
+                    setPreview(URL.createObjectURL(f));
                 });
-                let processing = false;
-                form.addEventListener('submit', async (e) => {
-                    const f = input.files?.[0];
-                    if (!f || hidden.value || processing) return; // normal submit
-                    e.preventDefault();
-                    processing = true;
+                const submitProfileAjax = async () => {
                     const btn = form.querySelector('button[type="submit"]');
-                    if (btn) btn.disabled = true;
+                    const origText = btn ? btn.textContent : 'Save Profile';
+                    if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+                    showError('');
                     try {
-                        let bmp;
-                        try { bmp = await createImageBitmap(f, { imageOrientation: 'from-image' }); }
-                        catch { bmp = await createImageBitmap(f); }
-                        const side = Math.min(bmp.width, bmp.height);
-                        const canvas = document.createElement('canvas');
-                        canvas.width = canvas.height = 256;
-                        const ctx = canvas.getContext('2d');
-                        ctx.fillStyle = '#ffffff';
-                        ctx.fillRect(0, 0, 256, 256);
-                        ctx.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, 256, 256);
-                        if (bmp.close) bmp.close();
-                        const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.82));
-                        if (!blob) throw new Error('encode');
-                        hidden.value = await new Promise((res, rej) => {
-                            const r = new FileReader();
-                            r.onload = () => res(String(r.result || ''));
-                            r.onerror = rej;
-                            r.readAsDataURL(blob);
+                        const res = await fetch(form.action, {
+                            method: 'POST',
+                            headers: {
+                                'Accept': 'application/json',
+                                'X-Requested-With': 'XMLHttpRequest'
+                            },
+                            body: new FormData(form),
+                            credentials: 'same-origin'
                         });
-                        input.value = ''; // send only the processed JPEG
-                        form.submit();
-                    } catch {
-                        // Canvas unavailable (old browser / HEIC): fall back to
-                        // the plain file upload; server handles GD/Imagick.
-                        processing = false;
-                        if (btn) btn.disabled = false;
+                        const data = await res.json().catch(() => ({}));
+                        if (!res.ok || data.ok === false) {
+                            throw new Error(data.error || 'Could not update profile.');
+                        }
+                        input.value = '';
                         hidden.value = '';
-                        form.submit();
+                        if (removePhoto) removePhoto.checked = false;
+                        if (data.profile) {
+                            if (nameInput && typeof data.profile.name === 'string') nameInput.value = data.profile.name;
+                            setPreview(data.profile.avatar_data || '', data.profile.initials || 'AD');
+                            if (removePhotoWrap) removePhotoWrap.classList.toggle('hidden', !data.profile.has_avatar);
+                            syncChromeProfile(data.profile);
+                        }
+                        toast(data.message || 'Profile updated.', 'success');
+                    } catch (err) {
+                        const msg = err?.message || 'Could not update profile.';
+                        showError(msg);
+                        toast(msg, 'error');
+                    } finally {
+                        if (btn) { btn.disabled = false; btn.textContent = origText; }
                     }
+                };
+                form.addEventListener('submit', async (e) => {
+                    e.preventDefault();
+                    const f = input.files?.[0];
+                    if (f && !hidden.value) {
+                        const btn = form.querySelector('button[type="submit"]');
+                        if (btn) btn.disabled = true;
+                        try {
+                            let bmp;
+                            try { bmp = await createImageBitmap(f, { imageOrientation: 'from-image' }); }
+                            catch { bmp = await createImageBitmap(f); }
+                            const side = Math.min(bmp.width, bmp.height);
+                            const canvas = document.createElement('canvas');
+                            canvas.width = canvas.height = 256;
+                            const ctx = canvas.getContext('2d');
+                            ctx.fillStyle = '#ffffff';
+                            ctx.fillRect(0, 0, 256, 256);
+                            ctx.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, 256, 256);
+                            if (bmp.close) bmp.close();
+                            const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.82));
+                            if (!blob) throw new Error('encode');
+                            hidden.value = await new Promise((res, rej) => {
+                                const r = new FileReader();
+                                r.onload = () => res(String(r.result || ''));
+                                r.onerror = rej;
+                                r.readAsDataURL(blob);
+                            });
+                            input.value = ''; // send only the processed JPEG
+                        } catch {
+                            // Canvas unavailable (old browser / HEIC): fall back to
+                            // sending the plain file upload via FormData; server handles GD/Imagick.
+                            hidden.value = '';
+                        }
+                    }
+                    await submitProfileAjax();
                 });
             })();
             </script>
@@ -186,9 +295,9 @@ declare(strict_types=1);
                     <h2 class="text-body-sm font-bold text-slate-900 tracking-tight">Timezone</h2>
                     <p class="text-meta text-slate-500 mt-0.5">All timestamps (audit logs, queue, activity) are shown in your timezone. Data is stored in UTC.</p>
                 </div>
-                <span class="self-start sm:self-auto px-2 py-0.5 text-meta font-semibold rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200">Active: <?= e($userTimezone ?? 'Asia/Kolkata') ?></span>
+                <span id="activeTimezoneBadge" class="self-start sm:self-auto px-2 py-0.5 text-meta font-semibold rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200">Active: <?= e($userTimezone ?? 'Asia/Kolkata') ?></span>
             </div>
-            <form method="post" action="<?= e(base_url('index.php?page=settings-timezone')) ?>" class="p-4 sm:p-5 space-y-3">
+            <form id="timezoneForm" method="post" action="<?= e(base_url('index.php?page=settings-timezone')) ?>" class="p-4 sm:p-5 space-y-3">
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
@@ -307,7 +416,7 @@ declare(strict_types=1);
                 </span>
             </div>
 
-            <form method="post" action="<?= e(base_url('index.php?page=settings-storage-driver')) ?>" class="p-4 sm:p-5 space-y-4">
+            <form id="storageDriverForm" method="post" action="<?= e(base_url('index.php?page=settings-storage-driver')) ?>" class="p-4 sm:p-5 space-y-4">
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5" id="storageDriverGroup">
@@ -383,7 +492,7 @@ declare(strict_types=1);
                 </div>
 
                 <div class="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-slate-100">
-                    <p class="text-meta text-slate-500">
+                    <p id="storageDriverNote" class="text-meta text-slate-500">
                         <?= $storageDriver === 'database_encrypted' && $storedKeyCount > 0 ? "Currently storing {$storedKeyCount} encrypted session keys in database." : 'Select a storage driver and click Save.' ?>
                     </p>
                     <button type="submit" class="self-end sm:self-auto px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg shadow-subtle hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-slate-900 transition btn-tactile active:scale-[0.98]">
@@ -400,11 +509,11 @@ declare(strict_types=1);
                     <h2 class="text-body-sm font-bold text-slate-900 tracking-tight">Session Auto-Sleep Settings</h2>
                     <p class="text-meta text-slate-500 mt-0.5">Automatically suspend the connection when inactive to conserve resources.</p>
                 </div>
-                <span class="px-2 py-0.5 text-meta font-semibold rounded-full border shadow-subtle <?= !empty($session['auto_sleep_enabled']) ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200' ?>">
+                <span id="autoSleepBadge" class="px-2 py-0.5 text-meta font-semibold rounded-full border shadow-subtle <?= !empty($session['auto_sleep_enabled']) ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200' ?>">
                     <?= !empty($session['auto_sleep_enabled']) ? 'Enabled' : 'Disabled' ?>
                 </span>
             </div>
-            <form method="post" action="<?= e(base_url('index.php?page=session-auto-sleep')) ?>" class="p-4 sm:p-5 space-y-3.5">
+            <form id="autoSleepForm" method="post" action="<?= e(base_url('index.php?page=session-auto-sleep')) ?>" class="p-4 sm:p-5 space-y-3.5">
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                 <input type="hidden" name="return_to" value="settings">
 
@@ -435,13 +544,11 @@ declare(strict_types=1);
             </form>
         </section>
     </div>
-    <?php endif; ?>
 
     <!-- ==================================================================== -->
     <!-- TAB 2: ACCOUNT SECURITY                                             -->
     <!-- ==================================================================== -->
-    <?php if ($activeTab === 'security'): ?>
-    <div class="space-y-5">
+    <div id="settingsTabPanel_security" role="tabpanel" aria-labelledby="settingsTabLink_security" class="space-y-5<?= $activeTab === 'security' ? '' : ' hidden' ?>">
         <?php
         $securityEmail = (string) ($userRecord['email'] ?? '');
         $securityFormAction = base_url('index.php?page=settings-security');
@@ -451,7 +558,6 @@ declare(strict_types=1);
         require dirname(__DIR__) . '/components/security-panel.php';
         ?>
     </div>
-    <?php endif; ?>
 
 </div>
 
@@ -557,5 +663,159 @@ function toggleElement(id) {
       g.hidden=!any;
     });
   },110); search.addEventListener('input',onTzSearch);}
+})();
+
+// Client-side Settings tabs (keep real hrefs for non-JS fallback)
+(function() {
+    const tabLinks = document.querySelectorAll('.settings-tab-btn[data-settings-tab]');
+    if (!tabLinks.length) return;
+    const panels = {
+        session: document.getElementById('settingsTabPanel_session'),
+        security: document.getElementById('settingsTabPanel_security')
+    };
+
+    function activateTab(tab, pushUrl) {
+        if (!panels[tab]) tab = 'session';
+        tabLinks.forEach(function(link) {
+            const isActive = link.dataset.settingsTab === tab;
+            link.setAttribute('aria-selected', isActive ? 'true' : 'false');
+            link.className = 'settings-tab-btn inline-flex items-center gap-2 py-2.5 px-1 border-b-2 text-xs sm:text-sm font-semibold transition-colors ' +
+                (isActive ? 'border-slate-900 text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300');
+            const icon = link.querySelector('.settings-tab-icon');
+            if (icon) {
+                icon.setAttribute('class', 'settings-tab-icon w-4 h-4 ' + (isActive ? 'text-slate-900' : 'text-slate-500'));
+            }
+        });
+        Object.keys(panels).forEach(function(key) {
+            if (panels[key]) panels[key].classList.toggle('hidden', key !== tab);
+        });
+        if (pushUrl) {
+            try {
+                const url = new URL(window.location.href);
+                url.searchParams.set('tab', tab);
+                if (tab !== 'security') url.searchParams.delete('setup_2fa');
+                window.history.pushState({ settingsTab: tab }, '', url.toString());
+            } catch (_) {}
+        }
+    }
+
+    tabLinks.forEach(function(link) {
+        link.addEventListener('click', function(e) {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+            e.preventDefault();
+            activateTab(link.dataset.settingsTab, true);
+        });
+    });
+
+    window.addEventListener('popstate', function() {
+        const params = new URLSearchParams(window.location.search);
+        const tab = params.get('tab') === 'security' || params.has('setup_2fa') ? 'security' : 'session';
+        activateTab(tab, false);
+    });
+})();
+
+// AJAX JSON saves for Timezone, Storage Driver, and Session Auto-Sleep
+// (Workspace Mode intentionally stays a full reload so navigation updates cleanly.)
+(function() {
+    const toast = (msg, type) => {
+        if (typeof window.showToast === 'function') window.showToast(msg, type);
+    };
+
+    async function postSettingsForm(form, onSuccess) {
+        const btn = form.querySelector('button[type="submit"]');
+        const origText = btn ? btn.textContent : '';
+        if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+        try {
+            const body = new URLSearchParams(new FormData(form));
+            const res = await fetch(form.action, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/x-www-form-urlencoded',
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest'
+                },
+                body: body.toString(),
+                credentials: 'same-origin'
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || data.ok === false) {
+                throw new Error(data.error || 'Could not save settings.');
+            }
+            if (typeof onSuccess === 'function') onSuccess(data);
+        } catch (err) {
+            toast(err?.message || 'Could not save settings.', 'error');
+        } finally {
+            if (btn) { btn.disabled = false; btn.textContent = origText; }
+        }
+    }
+
+    const tzForm = document.getElementById('timezoneForm');
+    if (tzForm) {
+        tzForm.addEventListener('submit', function(e) {
+            e.preventDefault();
+            postSettingsForm(tzForm, function(data) {
+                const tz = data.timezone || '';
+                const sel = document.getElementById('tzSelect');
+                const badge = document.getElementById('activeTimezoneBadge');
+                if (sel && tz) { sel.value = tz; sel.dataset.saved = tz; }
+                if (badge && tz) badge.textContent = 'Active: ' + tz;
+                try { localStorage.setItem('wg_tz_chosen', '1'); } catch (_) {}
+                toast(data.message || 'Timezone updated.', 'success');
+            });
+        });
+    }
+
+    const storageForm = document.getElementById('storageDriverForm');
+    if (storageForm) {
+        storageForm.addEventListener('submit', function(e) {
+            e.preventDefault();
+            postSettingsForm(storageForm, function(data) {
+                const isDb = data.storage_driver === 'database_encrypted';
+                const badge = document.getElementById('activeDriverBadge');
+                if (badge) {
+                    badge.textContent = 'Active: ' + (data.driver_label || (isDb ? 'Encrypted Database' : 'Persistent Disk'));
+                    badge.className = 'self-start sm:self-auto px-2 py-0.5 text-meta font-semibold rounded-full border shadow-subtle ' +
+                        (isDb ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-50 text-slate-600 border-slate-200');
+                }
+                const tabBadge = document.getElementById('settingsTabStorageBadge');
+                if (tabBadge) {
+                    tabBadge.textContent = data.badge_label || (isDb ? 'Database' : 'Disk');
+                    tabBadge.className = 'ml-1 px-1.5 py-0.5 text-meta font-bold rounded-full ' +
+                        (isDb ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-50 text-slate-600');
+                }
+                const note = document.getElementById('storageDriverNote');
+                if (note) {
+                    const count = Number(data.stored_key_count || 0);
+                    note.textContent = (isDb && count > 0)
+                        ? 'Currently storing ' + count + ' encrypted session keys in database.'
+                        : 'Select a storage driver and click Save.';
+                }
+                toast(data.message || 'Storage driver updated.', data.warning ? 'warning' : 'success');
+            });
+        });
+    }
+
+    const autoSleepForm = document.getElementById('autoSleepForm');
+    if (autoSleepForm) {
+        autoSleepForm.addEventListener('submit', function(e) {
+            e.preventDefault();
+            postSettingsForm(autoSleepForm, function(data) {
+                const enabled = Boolean(data.auto_sleep_enabled);
+                const checkbox = document.getElementById('autoSleepEnabledSettings');
+                const timeoutInput = document.getElementById('autoSleepTimeoutSettings');
+                const badge = document.getElementById('autoSleepBadge');
+                if (checkbox) checkbox.checked = enabled;
+                if (timeoutInput && typeof data.auto_sleep_timeout_seconds === 'number') {
+                    timeoutInput.value = String(data.auto_sleep_timeout_seconds);
+                }
+                if (badge) {
+                    badge.textContent = enabled ? 'Enabled' : 'Disabled';
+                    badge.className = 'px-2 py-0.5 text-meta font-semibold rounded-full border shadow-subtle ' +
+                        (enabled ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200');
+                }
+                toast(data.message || 'Auto-Sleep settings updated successfully.', 'success');
+            });
+        });
+    }
 })();
 </script>

@@ -489,16 +489,16 @@ $renderItem = static function (array $item, string $type = 'normal') use ($isAct
 
     <!-- User Profile Footer -->
     <div class="sidebar-footer p-3 border-t border-slate-200/70 bg-[#F8FAFC] shrink-0">
-        <div class="sidebar-user-card flex items-center gap-3 px-3 py-2.5 rounded-xl bg-white border border-slate-200/80 shadow-subtle transition-colors" data-tooltip="<?= e($userForSidebar['name'] ?? 'Admin') ?>">
+        <div class="sidebar-user-card flex items-center gap-3 px-3 py-2.5 rounded-xl bg-white border border-slate-200/80 shadow-subtle transition-colors" data-user-chrome="sidebar" data-tooltip="<?= e($userForSidebar['name'] ?? 'Admin') ?>">
             <?php if (!empty($avatar)): ?>
-            <img src="<?= e($avatar) ?>" alt="" class="w-8 h-8 rounded-lg object-cover shrink-0" title="<?= e($userForSidebar['name'] ?? 'Admin') ?>">
+            <img src="<?= e($avatar) ?>" alt="" data-user-avatar class="w-8 h-8 rounded-lg object-cover shrink-0" title="<?= e($userForSidebar['name'] ?? 'Admin') ?>">
             <?php else: ?>
-            <div class="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center text-meta font-bold font-mono shrink-0" title="<?= e($userForSidebar['name'] ?? 'Admin') ?>">
+            <div data-user-avatar class="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center text-meta font-bold font-mono shrink-0" title="<?= e($userForSidebar['name'] ?? 'Admin') ?>">
                 <?= e($initials) ?>
             </div>
             <?php endif; ?>
             <div class="sidebar-user-meta flex-1 truncate min-w-0">
-                <p class="text-xs font-semibold text-slate-900 truncate leading-tight">
+                <p data-user-name class="text-xs font-semibold text-slate-900 truncate leading-tight">
                     <?= e($userForSidebar['name'] ?? 'Admin') ?>
                 </p>
                 <p class="text-meta text-slate-500 truncate font-mono mt-0.5">

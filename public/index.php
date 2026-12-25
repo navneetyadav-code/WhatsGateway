@@ -771,6 +771,7 @@ if ($page === 'contact-delete' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 if ($page === 'ai-agent-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
+    $isAjax = index_is_ajax(false);
     $userId = (int) $user['id'];
     $pdo = Database::pdo();
 
@@ -904,8 +905,106 @@ if ($page === 'ai-agent-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             ->execute([json_encode($existingCfg, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), $userId]);
     }
 
+    if ($isAjax) {
+        json_response([
+            'ok' => true,
+            'message' => 'Personal AI Assistant configuration updated successfully.',
+            'settings' => [
+                'enabled' => (bool) $enabled,
+                'owner_name' => $ownerName,
+                'provider_priority' => $providerPriority,
+                'temperature' => $temperature,
+                'max_tokens' => $maxTokens,
+            ],
+        ]);
+    }
     flash('success', 'Personal AI Assistant configuration updated successfully.');
     redirect_to('index.php?page=personal-assistant');
+}
+
+if ($page === 'groups-list' && $_SERVER['REQUEST_METHOD'] === 'GET') {
+    $user = require_auth();
+    $pdo = Database::pdo();
+    require dirname(__DIR__) . '/src/data/dashboard/groups.data.php';
+
+    $formattedGroups = array_map(static function (array $grp): array {
+        $profilePic = trim((string) ($grp['profile_picture'] ?? ''));
+        $hasPic = $profilePic !== '' && preg_match('/^https?:\/\//i', $profilePic) === 1;
+        return [
+            'id' => (string) ($grp['group_jid'] ?? ''),
+            'group_jid' => (string) ($grp['group_jid'] ?? ''),
+            'subject' => (string) ($grp['subject'] ?? 'Unnamed Group'),
+            'participants_count' => (int) ($grp['participants_count'] ?? 0),
+            'is_admin' => !empty($grp['is_admin']),
+            'announce' => !empty($grp['announce']),
+            'description' => (string) ($grp['description'] ?? ''),
+            'profile_picture' => $hasPic ? $profilePic : null,
+        ];
+    }, $groups);
+
+    json_response([
+        'ok' => true,
+        'groups' => $formattedGroups,
+        'total' => $groupsTotal,
+        'page' => $groupsPage,
+        'total_pages' => $groupsTotalPages,
+        'offset' => $groupsOffset,
+        'per_page' => $groupsPerPage,
+        'q' => $groupsSearch,
+    ]);
+}
+
+if ($page === 'bot-activity-list' && $_SERVER['REQUEST_METHOD'] === 'GET') {
+    $user = require_auth();
+    $ctx = DashboardContext::forUser($user);
+    if (!$ctx['isPersonalMode']) {
+        json_response(['ok' => false, 'error' => 'Personal Assistant is off in this workspace mode.'], 403);
+    }
+    $pdo = Database::pdo();
+    require dirname(__DIR__) . '/src/data/dashboard/bot-activity.data.php';
+
+    $activityEventLabels = [
+        'bot_reply' => 'Bot Reply',
+        'tool_call' => 'Tool Action',
+    ];
+    $formattedLogs = array_map(static function (array $log) use ($activityEventLabels, $user): array {
+        $eventType = (string) ($log['event_type'] ?? '');
+        $durationMs = isset($log['duration_ms']) && $log['duration_ms'] !== null ? (int) $log['duration_ms'] : null;
+        $status = (string) ($log['status'] ?? 'ok');
+        return [
+            'id' => (int) ($log['id'] ?? 0),
+            'created_at_display' => format_user_time($log['created_at'] ?? '', 'M j, Y H:i:s T', $user),
+            'event_type' => $eventType,
+            'event_label' => $activityEventLabels[$eventType] ?? $eventType,
+            'summary' => (string) ($log['summary'] ?? ''),
+            'duration_ms' => $durationMs,
+            'status' => $status,
+            'status_label' => ucfirst($status),
+        ];
+    }, $activityLogs);
+
+    json_response([
+        'ok' => true,
+        'logs' => $formattedLogs,
+        'total' => $activityTotal,
+        'page' => $activityPage,
+        'per_page' => $activityPerPage,
+        'total_pages' => $activityTotalPages,
+        'status' => $activityStatusFilter,
+        'event' => $activityEventFilter,
+        'q' => $activitySearch,
+        'table_missing' => $activityTableMissing,
+        'event_types' => array_map(static fn (string $t): array => [
+            'value' => $t,
+            'label' => $activityEventLabels[$t] ?? $t,
+        ], $activityEventTypes),
+        'stats' => [
+            'last_24h' => $activityLast24hCount,
+            'errors' => $activityErrorCount,
+            'avg_tool_ms' => $activityAvgToolMs,
+            'slowest_ms' => $activitySlowestMs,
+        ],
+    ]);
 }
 
 if ($page === 'custom-tool-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -1509,6 +1608,7 @@ if ($page === 'ai-tools-config-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 if ($page === 'session-auto-sleep' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
+    $isAjax = index_is_ajax(false);
     $enabled = isset($_POST['auto_sleep_enabled']) ? 1 : 0;
     $rawTimeout = (int) ($_POST['auto_sleep_timeout_seconds'] ?? 60);
     $timeout = max(15, min(86400, $rawTimeout));
@@ -1539,6 +1639,14 @@ if ($page === 'session-auto-sleep' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     } catch (\Throwable $e) {}
 
+    if ($isAjax) {
+        json_response([
+            'ok' => true,
+            'message' => 'Auto-Sleep settings updated successfully.',
+            'auto_sleep_enabled' => (bool) $enabled,
+            'auto_sleep_timeout_seconds' => $timeout,
+        ]);
+    }
     flash('success', 'Auto-Sleep settings updated successfully.');
     $returnTo = ($_POST['return_to'] ?? '') === 'settings' ? 'settings' : 'device';
     redirect_to("index.php?page={$returnTo}");
@@ -1564,18 +1672,40 @@ function apply_storage_driver_change(int $userId, string $driver): array
 if ($page === 'settings-storage-driver' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
+    $isAjax = index_is_ajax(false);
     $rawDriver = trim((string) ($_POST['storage_driver'] ?? 'database_encrypted'));
     $driver = ($rawDriver === 'persistent_disk') ? 'persistent_disk' : 'database_encrypted';
 
     try {
         $res = apply_storage_driver_change((int) $user['id'], $driver);
         $driverName = $driver === 'persistent_disk' ? 'Persistent Disk' : 'Encrypted Database';
-        if (!empty($res['warning'])) {
-            flash('warning', "Storage driver updated to {$driverName}. Warning: {$res['warning']}");
+        $warning = !empty($res['warning']) ? (string) $res['warning'] : null;
+        $msg = $warning !== null
+            ? "Storage driver updated to {$driverName}. Warning: {$warning}"
+            : "Session memory storage driver updated to {$driverName}.";
+        if ($isAjax) {
+            $keysStmt = Database::pdo()->prepare('SELECT COUNT(*) FROM whatsapp_auth_keys WHERE user_id = ?');
+            $keysStmt->execute([(int) $user['id']]);
+            $storedKeyCount = (int) $keysStmt->fetchColumn();
+            json_response([
+                'ok' => true,
+                'message' => $msg,
+                'warning' => $warning,
+                'storage_driver' => $driver,
+                'driver_label' => $driverName,
+                'badge_label' => $driver === 'database_encrypted' ? 'Database' : 'Disk',
+                'stored_key_count' => $storedKeyCount,
+            ]);
+        }
+        if ($warning !== null) {
+            flash('warning', $msg);
         } else {
-            flash('success', "Session memory storage driver updated to {$driverName}.");
+            flash('success', $msg);
         }
     } catch (\Throwable $e) {
+        if ($isAjax) {
+            json_response(['ok' => false, 'error' => 'Failed to update storage driver: ' . $e->getMessage()], 500);
+        }
         flash('error', 'Failed to update storage driver: ' . $e->getMessage());
     }
 
@@ -1585,29 +1715,59 @@ if ($page === 'settings-storage-driver' && $_SERVER['REQUEST_METHOD'] === 'POST'
 if ($page === 'settings-profile' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
+    $isAjax = index_is_ajax(false);
     $pdo = Database::pdo();
     Profile::ensureColumn($pdo);
     $name = trim((string) ($_POST['name'] ?? ''));
     if ($name === '' || mb_strlen($name) > 80) {
+        if ($isAjax) {
+            json_response(['ok' => false, 'error' => 'Please enter a display name (80 characters max).'], 422);
+        }
         flash('error', 'Please enter a display name (80 characters max).');
         redirect_to('index.php?page=settings');
     }
     try {
+        $avatarResult = null;
         if (!empty($_POST['remove_photo'])) {
             $pdo->prepare('UPDATE users SET name = ?, avatar_data = NULL WHERE id = ?')->execute([$name, (int) $user['id']]);
+            $avatarResult = '';
         } elseif (!empty($_POST['photo_data'])) {
             // Browser-canvas cropped 256px JPEG (works without GD/Imagick);
             // fully re-validated + metadata-stripped server-side.
             $avatar = Profile::processClientData((string) $_POST['photo_data']);
             $pdo->prepare('UPDATE users SET name = ?, avatar_data = ? WHERE id = ?')->execute([$name, $avatar, (int) $user['id']]);
+            $avatarResult = Profile::avatarDataUri(['avatar_data' => $avatar]);
         } elseif (!empty($_FILES['photo']) && ($_FILES['photo']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
             $avatar = Profile::processUpload($_FILES['photo']);
             $pdo->prepare('UPDATE users SET name = ?, avatar_data = ? WHERE id = ?')->execute([$name, $avatar, (int) $user['id']]);
+            $avatarResult = Profile::avatarDataUri(['avatar_data' => $avatar]);
         } else {
             $pdo->prepare('UPDATE users SET name = ? WHERE id = ?')->execute([$name, (int) $user['id']]);
         }
+        if ($isAjax) {
+            if ($avatarResult === null) {
+                $avStmt = $pdo->prepare('SELECT avatar_data FROM users WHERE id = ? LIMIT 1');
+                $avStmt->execute([(int) $user['id']]);
+                $avatarResult = Profile::avatarDataUri(['avatar_data' => (string) ($avStmt->fetchColumn() ?: '')]);
+            }
+            $parts = preg_split('/\s+/', $name) ?: [];
+            $initials = strtoupper(substr($parts[0] ?? 'A', 0, 1) . substr($parts[1] ?? 'D', 0, 1));
+            json_response([
+                'ok' => true,
+                'message' => 'Profile updated.',
+                'profile' => [
+                    'name' => $name,
+                    'initials' => $initials,
+                    'avatar_data' => $avatarResult,
+                    'has_avatar' => $avatarResult !== '',
+                ],
+            ]);
+        }
         flash('success', 'Profile updated.');
     } catch (Throwable $e) {
+        if ($isAjax) {
+            json_response(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
         flash('error', $e->getMessage());
     }
     redirect_to('index.php?page=settings');
@@ -1616,6 +1776,7 @@ if ($page === 'settings-profile' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 if ($page === 'settings-timezone' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
+    $isAjax = index_is_ajax(false);
     $tz = trim((string) ($_POST['timezone'] ?? 'Asia/Kolkata'));
     if (!Timezone::isValid($tz)) {
         $tz = 'Asia/Kolkata';
@@ -1623,7 +1784,15 @@ if ($page === 'settings-timezone' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $pdo = Database::pdo();
     ensure_user_timezone_column($pdo);
     Timezone::save((int) $user['id'], $tz);
-    flash('success', "Timezone updated to {$tz}. All timestamps now show in your local time.");
+    $msg = "Timezone updated to {$tz}. All timestamps now show in your local time.";
+    if ($isAjax) {
+        json_response([
+            'ok' => true,
+            'message' => $msg,
+            'timezone' => $tz,
+        ]);
+    }
+    flash('success', $msg);
     redirect_to('index.php?page=settings');
 }
 
@@ -2209,14 +2378,21 @@ if (($page === 'settings-security' || $page === 'security' || ($page === 'settin
 if ($page === 'webhook' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
+    $isAjax = index_is_ajax(false);
     $reauth = verify_action_reauth((int) $user['id'], (string) ($user['email'] ?? ''), $_POST, $_SESSION);
     if (!$reauth['ok']) {
+        if ($isAjax) {
+            json_response(['ok' => false, 'requires_reauth' => true, 'error' => $reauth['error']], 403);
+        }
         flash('error', $reauth['error']);
         redirect_to('index.php?page=webhooks');
     }
     try {
         $targetUrl = validate_webhook_url($_POST['target_url'] ?? null);
     } catch (InvalidArgumentException $exception) {
+        if ($isAjax) {
+            json_response(['ok' => false, 'error' => $exception->getMessage()], 422);
+        }
         flash('error', $exception->getMessage());
         redirect_to('index.php?page=webhooks');
     }
@@ -2228,6 +2404,7 @@ if ($page === 'webhook' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $rawSecret = trim((string) ($_POST['secret'] ?? ''));
     $secretAlt = !empty($current['secret_alt']) ? encrypt_credential_if_plain((string) $current['secret_alt']) : null;
     $secretRotatedAt = null;
+    $generatedNewSecret = null;
 
     if (isset($_POST['rotate_secret']) || (isset($_POST['enabled']) && $targetUrl && is_masked_secret_value($rawSecret) && empty($current['secret']))) {
         $newSecret = bin2hex(random_bytes(32));
@@ -2236,7 +2413,10 @@ if ($page === 'webhook' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $secretRotatedAt = date('Y-m-d H:i:s');
         }
         $secretToStore = encrypt_credential($newSecret);
-        $_SESSION['new_webhook_secret'] = $newSecret;
+        $generatedNewSecret = $newSecret;
+        if (!$isAjax) {
+            $_SESSION['new_webhook_secret'] = $newSecret;
+        }
     } elseif (is_masked_secret_value($rawSecret)) {
         $secretToStore = !empty($current['secret']) ? encrypt_credential_if_plain((string) $current['secret']) : null;
     } else {
@@ -2244,6 +2424,7 @@ if ($page === 'webhook' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     $webhookFormat = (($_POST['format'] ?? 'gateway') === 'meta') ? 'meta' : 'gateway';
+    $webhookEnabledSave = isset($_POST['enabled']) && $targetUrl ? 1 : 0;
     $stmt = Database::pdo()->prepare(
         'INSERT INTO webhooks (user_id, target_url, secret, secret_alt, secret_rotated_at, enabled, format) VALUES (?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE target_url = VALUES(target_url), secret = VALUES(secret), secret_alt = VALUES(secret_alt), secret_rotated_at = COALESCE(VALUES(secret_rotated_at), secret_rotated_at), enabled = VALUES(enabled), format = VALUES(format)'
@@ -2254,9 +2435,22 @@ if ($page === 'webhook' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $secretToStore,
         $secretAlt,
         $secretRotatedAt,
-        isset($_POST['enabled']) && $targetUrl ? 1 : 0,
+        $webhookEnabledSave,
         $webhookFormat,
     ]);
+    if ($isAjax) {
+        json_response([
+            'ok' => true,
+            'message' => 'Webhook settings saved.',
+            'webhook' => [
+                'target_url' => (string) ($targetUrl ?? ''),
+                'format' => $webhookFormat,
+                'enabled' => (bool) $webhookEnabledSave,
+                'has_secret' => !empty($secretToStore),
+            ],
+            'new_secret' => $generatedNewSecret,
+        ]);
+    }
     flash('success', 'Webhook settings saved.');
     redirect_to('index.php?page=webhooks');
 }

@@ -512,5 +512,76 @@ $currentProvider = (string) ($aiSettings['provider_priority'] ?? 'gemini');
 
     updateCounts();
     updateCompiledPreview();
+
+    var paForm = document.getElementById('personalAgentForm');
+    var paSaveBtn = document.getElementById('paSaveBtn');
+    if (paForm) {
+        var paSaving = false;
+        paForm.addEventListener('submit', async function(e) {
+            e.preventDefault();
+            if (paSaving) return;
+            paSaving = true;
+            var origHtml = paSaveBtn ? paSaveBtn.innerHTML : '';
+            if (paSaveBtn) {
+                paSaveBtn.disabled = true;
+                paSaveBtn.innerHTML = '<span>Saving…</span>';
+            }
+            try {
+                var body = new URLSearchParams(new FormData(paForm));
+                var res = await fetch(paForm.action, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/x-www-form-urlencoded',
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: body.toString(),
+                    credentials: 'same-origin'
+                });
+                var data = await res.json().catch(function() { return {}; });
+                if (!res.ok || data.ok === false) {
+                    throw new Error(data.error || 'Could not save Personal Assistant settings.');
+                }
+                if (data.settings) {
+                    var toggle = document.getElementById('paEnabledToggle');
+                    if (toggle) {
+                        toggle.checked = Boolean(data.settings.enabled);
+                        syncAssistantToggleState(toggle.checked);
+                    }
+                    var ownerEl = document.getElementById('ownerNameInput');
+                    if (ownerEl && typeof data.settings.owner_name === 'string') {
+                        ownerEl.value = data.settings.owner_name;
+                    }
+                    var tempEl = document.getElementById('tempRangeInput');
+                    if (tempEl && typeof data.settings.temperature === 'number') {
+                        tempEl.value = String(data.settings.temperature);
+                        syncTemperatureDisplay(data.settings.temperature);
+                    }
+                    var maxTokensEl = paForm.querySelector('input[name="max_tokens"]');
+                    if (maxTokensEl && typeof data.settings.max_tokens === 'number') {
+                        maxTokensEl.value = String(data.settings.max_tokens);
+                    }
+                    var providerEl = paForm.querySelector('select[name="provider_priority"]');
+                    if (providerEl && typeof data.settings.provider_priority === 'string') {
+                        providerEl.value = data.settings.provider_priority;
+                    }
+                    updateCompiledPreview();
+                }
+                if (typeof window.showToast === 'function') {
+                    window.showToast(data.message || 'Personal AI Assistant configuration updated successfully.', 'success');
+                }
+            } catch (err) {
+                if (typeof window.showToast === 'function') {
+                    window.showToast(err && err.message ? err.message : 'Could not save Personal Assistant settings.', 'error');
+                }
+            } finally {
+                paSaving = false;
+                if (paSaveBtn) {
+                    paSaveBtn.disabled = false;
+                    paSaveBtn.innerHTML = origHtml;
+                }
+            }
+        });
+    }
 })();
 </script>

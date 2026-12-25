@@ -50,15 +50,15 @@ $title = $pageLabels[$page ?? ($_GET['page'] ?? 'dashboard')] ?? 'Overview';
         </a>
 
         <!-- User Identity Ribbon Mini -->
-        <div class="flex items-center gap-2 pl-2 border-l border-slate-200">
+        <div class="flex items-center gap-2 pl-2 border-l border-slate-200" data-user-chrome="navbar">
             <?php if (!empty($avatar)): ?>
-            <img src="<?= e($avatar) ?>" alt="" width="28" height="28" class="w-7 h-7 rounded-lg object-cover shadow-subtle">
+            <img src="<?= e($avatar) ?>" alt="" width="28" height="28" data-user-avatar class="w-7 h-7 rounded-lg object-cover shadow-subtle">
             <?php else: ?>
-            <div class="w-7 h-7 rounded-lg bg-slate-900 text-white flex items-center justify-center text-meta font-bold font-mono shadow-subtle">
+            <div data-user-avatar class="w-7 h-7 rounded-lg bg-slate-900 text-white flex items-center justify-center text-meta font-bold font-mono shadow-subtle">
                 <?= e($initials ?? 'AD') ?>
             </div>
             <?php endif; ?>
-            <span class="hidden lg:inline text-xs font-semibold text-slate-800"><?= e($userForLayout['name'] ?? 'Admin') ?></span>
+            <span data-user-name class="hidden lg:inline text-xs font-semibold text-slate-800"><?= e($userForLayout['name'] ?? 'Admin') ?></span>
         </div>
     </div>
 </header>
