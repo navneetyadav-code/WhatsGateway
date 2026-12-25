@@ -7,12 +7,14 @@ import assert from 'assert';
 import { buildPromptWithRag } from '../worker/ai-agent.mjs';
 import { getCurrentCustomTime } from '../worker/tools-engine.mjs';
 import { closeSession } from '../worker/chat-session-manager.mjs';
+import { assertManualDbTest } from './manual-db-guard.mjs';
+const manualDb = assertManualDbTest('scripts/test_personal_assistant_mode.mjs');
 
 const dbConfig = {
-  host: process.env.DB_HOST || '127.0.0.1',
-  user: process.env.DB_USER || 'root',
-  password: process.env.DB_PASSWORD || '',
-  database: process.env.DB_NAME || 'whatsapp_api'
+  host: manualDb.host,
+  user: manualDb.user,
+  password: manualDb.password,
+  database: manualDb.database
 };
 
 async function runTests() {

@@ -14,6 +14,28 @@ declare(strict_types=1);
  * - DB-06: Rolling Automated Retention Purge (DatabaseMaintenance::purgeExpiredRecords)
  */
 
+// DB-tier guard (tests/tiers.json): this suite needs real MySQL and writes
+// rows. Refuse unless the operator explicitly pointed DB_NAME at a
+// disposable *_test database on a local/CI host. Runs before bootstrap so
+// a repo .env can never silently supply production credentials.
+(function (): void {
+    $dbName = (string) (getenv('DB_NAME') ?: '');
+    $dbHost = (string) (getenv('DB_HOST') ?: '127.0.0.1');
+    $problems = [];
+    if (!str_ends_with($dbName, '_test')) {
+        $problems[] = 'DB_NAME must be set and end with _test (got "' . ($dbName ?: '(unset)') . '")';
+    }
+    if (!in_array($dbHost, ['localhost', '127.0.0.1', '::1'], true)
+        && getenv('CI') !== 'true'
+        && getenv('WG_DB_TEST_OVERRIDE') !== '1') {
+        $problems[] = 'DB_HOST "' . $dbHost . '" is not localhost (WG_DB_TEST_OVERRIDE=1 only for a disposable test DB)';
+    }
+    if ($problems !== []) {
+        fwrite(STDERR, "Refusing to run DB-tier test:\n - " . implode("\n - ", $problems) . "\n");
+        exit(2);
+    }
+})();
+
 require_once __DIR__ . '/../src/bootstrap.php';
 
 $testCount = 0;

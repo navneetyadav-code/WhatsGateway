@@ -1,17 +1,14 @@
 import mysql from '../worker/node_modules/mysql2/promise.js';
 import { generateAiReply } from '../worker/ai-agent.mjs';
+import { assertManualDbTest } from './manual-db-guard.mjs';
+const manualDb = assertManualDbTest('scripts/test_agent_universal_tools_e2e.mjs');
 
 async function main() {
   console.log('========================================================');
   console.log(' E2E VERIFICATION: UNIVERSAL CUSTOM TOOLS & WEATHER API ');
   console.log('========================================================\n');
 
-  const db = await mysql.createConnection({
-    host: '127.0.0.1',
-    user: 'root',
-    password: '',
-    database: 'whatsapp_api'
-  });
+  const db = await mysql.createConnection(manualDb);
 
   const userId = 1;
 

@@ -2,16 +2,9 @@ import mysql from '../worker/node_modules/mysql2/promise.js';
 import fs from 'fs';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
+import { assertManualDbTest } from './manual-db-guard.mjs';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const envPath = resolve(__dirname, '..', '.env');
-const env = fs.readFileSync(envPath, 'utf8');
-
-const dbUser = env.match(/DB_USER=(.*)/)?.[1]?.trim() || 'root';
-const dbPass = env.match(/DB_PASSWORD=(.*)/)?.[1]?.trim() || '';
-const dbName = env.match(/DB_NAME=(.*)/)?.[1]?.trim() || 'whatsapp_api';
-const dbHost = env.match(/DB_HOST=(.*)/)?.[1]?.trim() || '127.0.0.1';
-const dbPort = parseInt(env.match(/DB_PORT=(.*)/)?.[1]?.trim() || '3306', 10);
+const { host: dbHost, port: dbPort, user: dbUser, password: dbPass, database: dbName } = assertManualDbTest('scripts/wipe_test_messages.mjs');
 
 async function wipeTestChatData() {
   console.log('=====================================================');

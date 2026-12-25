@@ -227,59 +227,21 @@ Welcome! Thank you for your interest in contributing to **WhatsGateway** (`navne
   node --test tests/system-tools-registry.test.mjs tests/tool-mode-isolation-worker.test.mjs
   ```
 
-<details>
-<summary>Full Node.js CI test command from .github/workflows/ci.yml</summary>
+**Test tiers** (`tests/tiers.json` is the contract, enforced by
+`tests/test-tiers-hygiene.test.mjs`):
+
+- `tests/*.test.mjs` / `tests/*.test.php` are offline-safe and auto-discovered
+  by CI. Never open MySQL, autoload `.env`, or call live providers from them.
+- DB tier (real MySQL, CI `db-integration` job): `php scripts/run-php-tests.php --db`
+  with `DB_NAME` ending in `_test` on a disposable database.
+- Manual/destructive tier (`tests/manual/`, `scripts/test_*.mjs`): never run
+  by CI. Requires `WG_MANUAL_DB_TEST=1` and a `.env.test` pointing at a
+  disposable `*_test` database (see `.env.test.example`).
 
 ```bash
-node --test \
-  tests/batch1-worker-security.test.mjs \
-  tests/batch2-worker-security.test.mjs \
-  tests/batch2a-auth-rbac-csrf.test.mjs \
-  tests/batch2b-ssrf-tls-headers.test.mjs \
-  tests/batch2c-crypto-headers-xss.test.mjs \
-  tests/batch2d-jid-and-regression.test.mjs \
-  tests/batch2e-hardening-and-paths.test.mjs \
-  tests/security-hardening-audit.test.mjs \
-  tests/worker-ssrf.test.mjs \
-  tests/test_debouncer.mjs \
-  tests/docker-volume-persistence-audit.test.mjs \
-  tests/env-example-audit.test.mjs \
-  tests/security-maintenance-isolation.test.mjs \
-  tests/shared-hosting-antibot-bypass-audit.test.mjs \
-  tests/worker-token-timing.test.mjs \
-  tests/tools-dashboard-ui-audit.test.mjs \
-  tests/wa-studio-editor.test.mjs \
-  tests/database-init.test.mjs \
-  tests/messaging-integrity.test.mjs \
-  tests/prompt-injection-bounds.test.mjs \
-  tests/batch7-node-ssrf-behavioral.test.mjs \
-  tests/tool-acl-and-intent-hardening.test.mjs \
-  tests/tool-mode-isolation-worker.test.mjs \
-  tests/batch8a-node-secret-decryption.test.mjs \
-  tests/system-tools-registry.test.mjs \
-  tests/latency-optimizations.test.mjs \
-  tests/intent-router-scoring.test.mjs \
-  tests/confirm-pending-release.test.mjs \
-  tests/whatsapp-formatter.test.mjs \
-  tests/auth-state-resilience.test.mjs \
-  tests/message-status-tracking.test.mjs \
-  tests/rag-retrieval-pagination.test.mjs \
-  tests/opt-out-commands.test.mjs \
-  tests/live-test-bugs.test.mjs \
-  tests/provider-failure-fallback.test.mjs \
-  tests/provider-key-rotation.test.mjs \
-  tests/reminders-phase1.test.mjs \
-  tests/superior-priority-confirm.test.mjs \
-  tests/reminder-live-failures.test.mjs \
-  tests/reminder-origin-recipient.test.mjs \
-  tests/reminders-phase2.test.mjs \
-  tests/reminders-phase3.test.mjs \
-  tests/reminders-phase4.test.mjs \
-  tests/server-utils.test.mjs \
-  tests/human-test-morning.test.mjs
+node --test tests/*.test.mjs   # all offline Node tests, as CI runs them
+php scripts/run-php-tests.php  # all offline PHP tests, as CI runs them
 ```
-
-</details>
 
 ### Docker Compose Validation
 
@@ -308,7 +270,7 @@ docker compose config --quiet
 
 ## Review Process
 
-- All CI jobs in [.github/workflows/ci.yml](.github/workflows/ci.yml) (`php-ci`, `node-ci`, `docker-ci`, `hygiene-ci`) must pass before merge.
+- All CI jobs in [.github/workflows/ci.yml](.github/workflows/ci.yml) (`php-ci`, `node-ci`, `db-integration`, `docker-ci`, `hygiene-ci`) must pass before merge.
 - Maintainers review PRs on a **best-effort basis** (there is no guaranteed response SLA).
 - Address review feedback with new commits on your branch (avoid force-pushing during active review unless asked).
 - PRs that remain inactive for an extended period without updates may be closed as stale; you are welcome to reopen or rebase when ready.

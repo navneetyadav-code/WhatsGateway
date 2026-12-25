@@ -1,17 +1,14 @@
 import mysql from '../worker/node_modules/mysql2/promise.js';
 import { UniversalToolsRegistry } from '../worker/tools-engine.mjs';
+import { assertManualDbTest } from './manual-db-guard.mjs';
+const manualDb = assertManualDbTest('scripts/test_universal_tools_unit.mjs');
 
 async function runTest() {
   console.log('========================================================');
   console.log(' TESTING UNIVERSAL DYNAMIC TOOLS ENGINE                 ');
   console.log('========================================================\n');
 
-  const db = await mysql.createConnection({
-    host: '127.0.0.1',
-    user: 'root',
-    password: '',
-    database: 'whatsapp_api'
-  });
+  const db = await mysql.createConnection(manualDb);
 
   const userId = 1;
 

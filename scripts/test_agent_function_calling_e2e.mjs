@@ -1,12 +1,14 @@
 import mysql from '../worker/node_modules/mysql2/promise.js';
 import { generateAiReply } from '../worker/ai-agent.mjs';
+import { assertManualDbTest } from './manual-db-guard.mjs';
+const manualDb = assertManualDbTest('scripts/test_agent_function_calling_e2e.mjs');
 
 async function main() {
   console.log('========================================================');
   console.log(' E2E VERIFICATION: AUTONOMOUS AGENT FUNCTION CALLING     ');
   console.log('========================================================\n');
 
-  const db = await mysql.createConnection({ host: '127.0.0.1', user: 'root', database: 'whatsapp_api' });
+  const db = await mysql.createConnection(manualDb);
   const [rows] = await db.execute('SELECT * FROM ai_agent_settings WHERE user_id = 1 LIMIT 1');
   if (!rows || rows.length === 0) throw new Error('No ai_agent_settings for user 1');
   const aiSettings = rows[0];
