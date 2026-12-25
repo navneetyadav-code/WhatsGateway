@@ -67,6 +67,8 @@ test('WaStudio Phase 1: Core Engine and Security Hardening', async (t) => {
         assert.ok(parsed.includes('<span class="wa-token-pill'), 'Must style dynamic token');
         assert.ok(parsed.includes('{name}'), 'Must preserve token text {name}');
         assert.ok(parsed.includes('{phone}'), 'Must preserve token text {phone}');
+        assert.ok(parsed.includes('bg-indigo-100 text-indigo-800'), 'Token badges must use distinct indigo color');
+        assert.ok(!parsed.includes('bg-emerald-100'), 'Token badges must not use emerald');
     });
 
     await t.test('Multiline Preservation: Newlines convert to <br>', () => {
@@ -191,6 +193,10 @@ test('WaStudio Typography & Active Format Highlight Inspection', async (t) => {
         assert.ok(source.includes('background: #dcfce7 !important;'), 'Active button must have rich emerald background');
         assert.ok(source.includes('border: 1.5px solid #059669 !important;'), 'Active button must have prominent emerald border');
         assert.ok(source.includes("item.btn.classList.add('is-active', 'active');"), 'Active state must apply is-active class to button');
+    });
+
+    await t.test('Write/WA Preview tabs have spacing between them', () => {
+        assert.ok(source.includes('inline-flex items-center gap-1.5 p-1 bg-slate-100'), 'Tab switcher must gap Write and WA Preview');
     });
 
     await t.test('Event Listeners: updateActiveFormats bound to input, focus, selectionchange, keyup', () => {

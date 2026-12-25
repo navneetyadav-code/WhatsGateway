@@ -114,7 +114,7 @@
             text = text.replace(/(?<=^|[\s\(\[\{.,!?;:])~([^~\n]+?)~(?=$|[\s\)\]\}.,!?;:])/g, '<del class="opacity-75">$1</del>');
 
             // 5. Dynamic tokens
-            text = text.replace(/\{([a-zA-Z0-9_\-]+)\}/g, '<span class="wa-token-pill inline-flex items-center px-1.5 py-0.5 rounded font-mono text-meta font-semibold bg-emerald-100 text-emerald-800 border-0">{$1}</span>');
+            text = text.replace(/\{([a-zA-Z0-9_\-]+)\}/g, '<span class="wa-token-pill inline-flex items-center px-1.5 py-0.5 rounded font-mono text-meta font-semibold bg-indigo-100 text-indigo-800 border-0">{$1}</span>');
 
             // Restore code
             inlineCodes.forEach((ic, index) => {
@@ -139,7 +139,7 @@
             html = html.replace(/(?<=^|[\s\(\[\{.,!?;:])_([^_\n]+?)_(?=$|[\s\)\]\}.,!?;:])/g, '<i>$1</i>');
             html = html.replace(/(?<=^|[\s\(\[\{.,!?;:])~([^~\n]+?)~(?=$|[\s\)\]\}.,!?;:])/g, '<s>$1</s>');
             html = html.replace(/`([^`\n]+)`/g, '<code class="font-mono bg-slate-100 px-1 py-0.5 rounded text-xs text-slate-800">$1</code>');
-            html = html.replace(/\{([a-zA-Z0-9_\-]+)\}/g, '<span class="wa-token-chip inline-flex items-center px-1.5 py-0.5 rounded text-meta font-mono font-medium text-emerald-800 bg-emerald-50 select-none border-0" contenteditable="false">{$1}</span>');
+            html = html.replace(/\{([a-zA-Z0-9_\-]+)\}/g, '<span class="wa-token-chip inline-flex items-center px-1.5 py-0.5 rounded text-meta font-mono font-medium text-indigo-800 bg-indigo-50 select-none border-0" contenteditable="false">{$1}</span>');
             html = html.replace(/\n/g, '<br>');
             return html;
         },
@@ -464,7 +464,7 @@
                 presets.forEach(p => {
                     const tagBtn = document.createElement('button');
                     tagBtn.type = 'button';
-                    tagBtn.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded text-meta font-mono font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100/80 active:scale-95 transition-colors cursor-pointer border-0 shadow-none';
+                    tagBtn.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded text-meta font-mono font-medium text-indigo-700 bg-indigo-50 hover:bg-indigo-100 active:scale-95 transition-colors cursor-pointer border-0 shadow-none';
                     tagBtn.innerHTML = ICONS.tag;
                     const tagLabel = document.createElement('span');
                     tagLabel.textContent = String(p ?? '');
@@ -481,7 +481,7 @@
                         if (sel && sel.rangeCount > 0) {
                             const range = sel.getRangeAt(0);
                             const chip = document.createElement('span');
-                            chip.className = 'wa-token-chip inline-flex items-center px-1.5 py-0.5 rounded text-meta font-mono font-medium text-emerald-800 bg-emerald-50 select-none border-0';
+                            chip.className = 'wa-token-chip inline-flex items-center px-1.5 py-0.5 rounded text-meta font-mono font-medium text-indigo-800 bg-indigo-50 select-none border-0';
                             chip.setAttribute('contenteditable', 'false');
                             chip.textContent = p;
 
@@ -507,16 +507,16 @@
             rightGroup.className = 'flex items-center gap-1 select-none ml-auto';
 
             const tabSwitcher = document.createElement('div');
-            tabSwitcher.className = 'inline-flex items-center p-0.5 bg-slate-100 rounded-lg text-meta font-medium border-0';
+            tabSwitcher.className = 'inline-flex items-center gap-1.5 p-1 bg-slate-100 rounded-lg text-meta font-medium border-0';
 
             const writeTabBtn = document.createElement('button');
             writeTabBtn.type = 'button';
-            writeTabBtn.className = 'wa-tab-write px-2.5 py-0.5 rounded-md text-slate-800 bg-white shadow-sm font-semibold flex items-center gap-1 transition-colors border-0';
+            writeTabBtn.className = 'wa-tab-write px-3 py-1 rounded-md text-slate-800 bg-white shadow-sm font-semibold flex items-center gap-1 transition-colors border-0';
             writeTabBtn.innerHTML = ICONS.edit + '<span>Write</span>';
 
             const previewTabBtn = document.createElement('button');
             previewTabBtn.type = 'button';
-            previewTabBtn.className = 'wa-tab-preview px-2.5 py-0.5 rounded-md text-slate-500 hover:text-slate-800 flex items-center gap-1 transition-colors border-0';
+            previewTabBtn.className = 'wa-tab-preview px-3 py-1 rounded-md text-slate-500 hover:text-slate-800 flex items-center gap-1 transition-colors border-0';
             previewTabBtn.innerHTML = ICONS.preview + '<span>WA Preview</span>';
 
             tabSwitcher.appendChild(writeTabBtn);
@@ -659,15 +659,15 @@
                 if (mode === 'preview') {
                     composePane.classList.add('hidden');
                     previewContainer.classList.remove('hidden');
-                    writeTabBtn.className = 'wa-tab-write px-2.5 py-0.5 rounded-md text-slate-500 hover:text-slate-800 transition-colors flex items-center gap-1 border-0';
-                    previewTabBtn.className = 'wa-tab-preview px-2.5 py-0.5 rounded-md text-slate-800 bg-white shadow-sm font-semibold flex items-center gap-1 transition-colors border-0';
+                    writeTabBtn.className = 'wa-tab-write px-3 py-1 rounded-md text-slate-500 hover:text-slate-800 transition-colors flex items-center gap-1 border-0';
+                    previewTabBtn.className = 'wa-tab-preview px-3 py-1 rounded-md text-slate-800 bg-white shadow-sm font-semibold flex items-center gap-1 transition-colors border-0';
                     leftGroup.classList.add('opacity-40', 'pointer-events-none');
                     updatePreview();
                 } else {
                     composePane.classList.remove('hidden');
                     previewContainer.classList.add('hidden');
-                    writeTabBtn.className = 'wa-tab-write px-2.5 py-0.5 rounded-md text-slate-800 bg-white shadow-sm font-semibold flex items-center gap-1 transition-colors border-0';
-                    previewTabBtn.className = 'wa-tab-preview px-2.5 py-0.5 rounded-md text-slate-500 hover:text-slate-800 transition-colors flex items-center gap-1 border-0';
+                    writeTabBtn.className = 'wa-tab-write px-3 py-1 rounded-md text-slate-800 bg-white shadow-sm font-semibold flex items-center gap-1 transition-colors border-0';
+                    previewTabBtn.className = 'wa-tab-preview px-3 py-1 rounded-md text-slate-500 hover:text-slate-800 transition-colors flex items-center gap-1 border-0';
                     leftGroup.classList.remove('opacity-40', 'pointer-events-none');
                     visualEditor.focus();
                 }

@@ -682,7 +682,7 @@ const initRichTextEditor = () => {
             presets.forEach(p => {
                 const btn = document.createElement('button');
                 btn.type = 'button';
-                btn.className = 'px-2 py-1 rounded text-meta font-semibold text-slate-600 bg-white border border-slate-200 shadow-sm hover:bg-slate-50 hover:text-brand-wa_med transition-colors';
+                btn.className = 'px-2 py-1 rounded text-meta font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 shadow-sm hover:bg-indigo-100 hover:text-indigo-800 transition-colors';
                 btn.textContent = p;
                 btn.title = 'Insert ' + p;
                 
