@@ -4,6 +4,7 @@ import { fenceUntrustedData, sanitizeUntrustedText, UNTRUSTED_DATA_RULE } from '
 import { dispatchLlmCascade } from './llm-dispatcher.mjs';
 import { BOT_SUPERIOR_PRIORITY } from './queue-priority.mjs';
 import { resolveOriginRecipient } from './reminders.mjs';
+import { structuredConsole } from './structured-log.mjs';
 
 const GMAIL_API_BASE = 'https://gmail.googleapis.com/gmail/v1/users/me';
 export const DIGEST_INLINE_THRESHOLD = 10;
@@ -1166,7 +1167,7 @@ export async function runDailyEmailDigest(db, userId, {
           [errMsg, jobId]
         );
       } catch { /* ignore */ }
-      console.error('[EmailDigest] Background job failed:', { userId, jobId, error: errMsg });
+      structuredConsole.error('[EmailDigest] Background job failed:', { userId, jobId, error: errMsg });
       await deliverDigestMessage(
         db,
         userId,

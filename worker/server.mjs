@@ -1,7 +1,6 @@
 import express from 'express';
 import { attachClientErrorDiagnostics } from './http-diagnostics.mjs';
 import QRCode from 'qrcode';
-import pino from 'pino';
 import mysql from 'mysql2/promise';
 import crypto from 'crypto';
 import dns from 'dns/promises';
@@ -56,6 +55,9 @@ import { pollEmailRulesForAllUsers } from './email-rules.mjs';
 import { mapBaileysStatus } from './status-update.mjs';
 import { ProviderFallbackTracker } from './provider-fallback.mjs';
 import { pruneOldOperationalRecords } from './pending-actions.mjs';
+import { createWorkerLogger, requestIdMiddleware } from './logging.mjs';
+import { createShutdownHandler } from './shutdown.mjs';
+import { globalDebouncer } from './chat-debouncer.mjs';
 
 const providerFallbackTracker = new ProviderFallbackTracker();
 import {
@@ -101,7 +103,7 @@ const sessions = new Map();
 const activeUserRunners = new Map();
 let supportsSleepingColumn = true;
 
-const logger = pino({ level: process.env.LOG_LEVEL || 'warn' });
+const logger = createWorkerLogger({ workerId: WORKER_ID });
 
 const PLACEHOLDER_WORKER_TOKENS = new Set([
   'change-this-worker-token-before-production',
@@ -165,6 +167,8 @@ initActivityLog(db);
 const {
   enqueueWebhookEvent,
   processWebhookQueueOnce,
+  stopWebhookDispatcher,
+  drainWebhooks,
   sendWebhook,
 } = createWebhookDispatcher({ db, logger, workerId: WORKER_ID });
 const {
@@ -195,14 +199,7 @@ const {
 
 const app = express();
 app.use(express.json({ limit: '1mb' }));
-
-process.on('uncaughtException', (error) => {
-  logger.error({ error_class: error?.name || 'Error', error_code: error?.code || null, error_message: safeErrorMessage(error) }, 'Uncaught worker exception');
-});
-
-process.on('unhandledRejection', (error) => {
-  logger.error({ error_class: error?.name || 'Error', error_code: error?.code || null, error_message: safeErrorMessage(error) }, 'Unhandled worker rejection');
-});
+app.use(requestIdMiddleware(logger));
 
 app.use((req, res, next) => {
   if (req.path === '/health') {
@@ -685,6 +682,8 @@ const releaseMessageToQueue = (message) => releaseMessageToQueueWithDeps({ db },
 
 const {
   scheduleNextQueuePoll,
+  stopQueuePoller,
+  drainQueueRunners,
   wakeQueuePoller,
   sendQueuedMessage,
   markMessageSent,
@@ -737,11 +736,89 @@ registerWorkerHttpRoutes(app, {
   safeErrorMessage,
 });
 
+const shutdownState = {
+  server: null,
+  timers: [],
+  reminderScheduler: null,
+};
+
+const handleShutdown = createShutdownHandler({
+  logger,
+  drainTimeoutMs: 10_000,
+  closeServer: async () => {
+    if (!shutdownState.server) return;
+    await new Promise((resolve) => {
+      shutdownState.server.close(() => resolve());
+      shutdownState.server.closeIdleConnections?.();
+      setTimeout(resolve, 1_500).unref?.();
+    });
+  },
+  stopTimers: () => {
+    stopQueuePoller();
+    stopWebhookDispatcher();
+    shutdownState.reminderScheduler?.stop();
+    for (const timer of shutdownState.timers) {
+      clearInterval(timer);
+      clearTimeout(timer);
+    }
+    shutdownState.timers = [];
+    for (const sess of sessions.values()) {
+      if (sess?.leaseHeartbeat) {
+        clearInterval(sess.leaseHeartbeat);
+        sess.leaseHeartbeat = null;
+      }
+      if (sess?.reconnectTimer) {
+        clearTimeout(sess.reconnectTimer);
+        sess.reconnectTimer = null;
+      }
+    }
+  },
+  flushDebouncer: () => globalDebouncer.flushAll(),
+  drain: async () => {
+    await Promise.allSettled([drainQueueRunners(), drainWebhooks()]);
+  },
+  syncAuth: async () => {
+    const tasks = [];
+    for (const [uid, sess] of sessions.entries()) {
+      if (sess?.sock) {
+        try { sess.sock.end(); } catch (_) {}
+      }
+      const credsPath = join(SESSION_DIR, `user_${uid}`, 'creds.json');
+      if (existsSync(credsPath)) {
+        tasks.push(
+          readFile(credsPath, 'utf8')
+            .then((content) => syncKeyFileToDb(uid, 'creds.json', content, db, logger, false, () => ({ workerId: WORKER_ID, epoch: sess?.leaseEpoch ?? null })))
+            .catch(() => {})
+        );
+      }
+    }
+    await Promise.allSettled(tasks);
+  },
+  releaseLeases: async () => {
+    await db.execute(
+      'UPDATE whatsapp_sessions SET locked_by = NULL, lease_expires_at = NULL WHERE locked_by = ?',
+      [WORKER_ID]
+    );
+  },
+  closeDb: () => db.end(),
+});
+
+process.on('SIGTERM', () => handleShutdown('SIGTERM', 0));
+process.on('SIGINT', () => handleShutdown('SIGINT', 0));
+process.on('uncaughtException', (error) => {
+  logger.error({ error_class: error?.name || 'Error', error_code: error?.code || null, error_message: safeErrorMessage(error) }, 'Uncaught worker exception; shutting down');
+  handleShutdown('uncaughtException', 1);
+});
+process.on('unhandledRejection', (error) => {
+  logger.error({ error_class: error?.name || 'Error', error_code: error?.code || null, error_message: safeErrorMessage(error) }, 'Unhandled worker rejection; shutting down');
+  handleShutdown('unhandledRejection', 1);
+});
+
 async function startWorker() {
   const databaseStatus = await checkDatabaseHealth(db, safeErrorMessage);
   if (!databaseStatus.connected || !databaseStatus.schema_ready) {
     const error = new Error(
-      databaseStatus.error || `Database schema is incomplete; missing tables: ${databaseStatus.missing_tables.join(', ')}`
+      databaseStatus.error || `Database schema is incomplete; missing ${databaseStatus.missing_table_count ?? databaseStatus.missing_tables.length} required table(s)`
     );
     error.name = 'DatabaseInitializationError';
     logger.error({ error_class: error.name, error_message: safeErrorMessage(error) }, 'Worker startup blocked; queue processor was not started');
@@ -789,78 +866,31 @@ async function startWorker() {
     logger.warn({ err: err.message }, 'Failed to pre-load sessions from database on worker startup');
   }
 
-  let reminderScheduler = null;
-  let staleDigestTimer = null;
-  let emailRulesTimer = null;
-  let retentionPruneTimer = null;
   const server = app.listen(PORT, '127.0.0.1', () => {
-    console.info(`[worker] listener=http://127.0.0.1:${PORT} health_route=GET /health database=ready`);
+    logger.info({ port: PORT, health_route: 'GET /health' }, 'Worker listener ready');
     // Adaptive queue polling loop (legacy compatibility: setInterval(processQueueOnce, QUEUE_POLL_MS))
     scheduleNextQueuePoll(0);
-    setInterval(processWebhookQueueOnce, QUEUE_POLL_MS);
-    reminderScheduler = startReminderScheduler({ db, triggerUserQueue, logger });
-    staleDigestTimer = setInterval(() => {
+    shutdownState.timers.push(setInterval(processWebhookQueueOnce, QUEUE_POLL_MS));
+    shutdownState.reminderScheduler = startReminderScheduler({ db, triggerUserQueue, logger });
+    shutdownState.timers.push(setInterval(() => {
       checkStaleDigestJobs(db, { triggerQueue: triggerUserQueue }).catch(() => {});
-    }, 60_000);
-    emailRulesTimer = setInterval(() => {
+    }, 60_000));
+    shutdownState.timers.push(setInterval(() => {
       pollEmailRulesForAllUsers(db, { triggerQueue: triggerUserQueue }).catch(() => {});
-    }, 120_000);
+    }, 120_000));
     // Flaw 49: Periodic bounded retention cleanup for expired pending actions (>7d) and audit logs (>30d)
-    setTimeout(() => { pruneOldOperationalRecords(db).catch(() => {}); }, 30_000).unref?.();
-    retentionPruneTimer = setInterval(() => {
+    const retentionInitialTimer = setTimeout(() => { pruneOldOperationalRecords(db).catch(() => {}); }, 30_000);
+    retentionInitialTimer.unref?.();
+    shutdownState.timers.push(retentionInitialTimer);
+    const retentionPruneTimer = setInterval(() => {
       pruneOldOperationalRecords(db).catch(() => {});
     }, 6 * 60 * 60 * 1000);
     retentionPruneTimer.unref?.();
+    shutdownState.timers.push(retentionPruneTimer);
   });
+  shutdownState.server = server;
   attachClientErrorDiagnostics(server, logger);
 
-  // DIST-04: Graceful shutdown hook - flush in-flight debouncer, back up sessions, and release leases before exit
-  const handleGracefulShutdown = async (signal) => {
-    logger.info({ signal }, 'Received termination signal, starting graceful shutdown...');
-    try {
-      reminderScheduler?.stop();
-      if (staleDigestTimer) clearInterval(staleDigestTimer);
-      if (emailRulesTimer) clearInterval(emailRulesTimer);
-      if (retentionPruneTimer) clearInterval(retentionPruneTimer);
-    } catch (e) {}
-    try {
-      await globalDebouncer.flushAll();
-    } catch (e) {}
-    try {
-      const credsTasks = [];
-      for (const [uid, sess] of sessions.entries()) {
-        if (sess?.leaseHeartbeat) {
-          clearInterval(sess.leaseHeartbeat);
-          sess.leaseHeartbeat = null;
-        }
-        if (sess?.sock) {
-          try { sess.sock.end(); } catch (_) {}
-        }
-        const credsPath = join(SESSION_DIR, `user_${uid}`, 'creds.json');
-        if (existsSync(credsPath)) {
-          credsTasks.push(
-            readFile(credsPath, 'utf8')
-              .then((content) => syncKeyFileToDb(uid, 'creds.json', content, db, logger))
-              .catch(() => {})
-          );
-        }
-      }
-      // Release leases immediately so the incoming Render container can take over without waiting 30s
-      await db.execute(
-        'UPDATE whatsapp_sessions SET locked_by = NULL, lease_expires_at = NULL WHERE locked_by = ?',
-        [WORKER_ID]
-      );
-      if (credsTasks.length > 0) {
-        await Promise.race([
-          Promise.allSettled(credsTasks),
-          new Promise((resolve) => setTimeout(resolve, 2000))
-        ]);
-      }
-    } catch (e) {}
-    process.exit(0);
-  };
-  process.on('SIGTERM', () => handleGracefulShutdown('SIGTERM'));
-  process.on('SIGINT', () => handleGracefulShutdown('SIGINT'));
 }
 
 startWorker().catch(async (error) => {

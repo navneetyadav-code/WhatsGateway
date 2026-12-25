@@ -239,7 +239,7 @@ try {
     http_response_code(404);
     echo json_encode(['success' => false, 'error' => 'Unknown action.']);
 } catch (\Throwable $e) {
-    error_log('[api/memory.php] Error: ' . $e->getMessage());
+    log_json('error', 'memory_api_error', ['error_class' => get_class($e)]);
     http_response_code(500);
     echo json_encode(['success' => false, 'error' => 'Server error while processing memory request.']);
 }

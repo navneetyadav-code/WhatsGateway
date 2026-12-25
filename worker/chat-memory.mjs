@@ -1,3 +1,4 @@
+import { structuredConsole } from './structured-log.mjs';
 /**
  * WhatsApp Multi-Turn Conversation Memory Engine
  * -----------------------------------------------
@@ -60,7 +61,7 @@ export class ChatMemoryEngine {
         };
       });
     } catch (err) {
-      console.warn('[ChatMemoryEngine] Failed to retrieve turns:', err.message);
+      structuredConsole.warn('[ChatMemoryEngine] Failed to retrieve turns:', err.message);
       return [];
     }
   }

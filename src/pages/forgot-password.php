@@ -154,7 +154,7 @@ It expires in 15 minutes.";
                 enqueue_message($userId, $apiKeyId, $phone, $msgBody, ['type' => 'text', 'source' => 'system_otp', 'priority' => 10], 10);
                 $sentVia[] = 'WhatsApp';
             } else {
-                error_log('Password reset OTP via WhatsApp skipped: No active WhatsApp session or system API key configured.');
+                log_json('warn', 'password_reset_otp_skipped_no_session');
             }
         }
 

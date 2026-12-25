@@ -9,6 +9,7 @@
 import nodemailer from 'nodemailer';
 import { assertSafeHostTarget, assertSafeWebhookUrl } from './ssrf-validator.mjs';
 import { decryptCredential, decryptExecutionConfigSecrets } from './crypto-helper.mjs';
+import { structuredConsole } from './structured-log.mjs';
 
 function escapeHtml(text) {
   return String(text || '')
@@ -76,7 +77,7 @@ export async function hasActiveEmailConnector(userId, db) {
     );
     return Number(rows?.[0]?.cnt || 0) > 0;
   } catch (err) {
-    console.warn('[EmailConnector] Failed to check active connectors:', err.message);
+    structuredConsole.warn('[EmailConnector] Failed to check active connectors:', err.message);
     return false;
   }
 }
@@ -106,7 +107,7 @@ async function demoteConnectorPriority(db, userId, connectorId, status, errorMes
       [status, cleanErr, userId, userId, connectorId, userId]
     );
   } catch (err) {
-    console.warn('[EmailConnector] Failed to demote connector priority:', err.message);
+    structuredConsole.warn('[EmailConnector] Failed to demote connector priority:', err.message);
   }
 }
 
@@ -376,7 +377,7 @@ export async function sendViaEmailConnectors(userId, db, args = {}, interpolateV
           [row.id, userId]
         );
       } catch (bookErr) {
-        console.warn(`[EmailConnector] last_used_at update failed for "${row.label}":`, bookErr.message);
+        structuredConsole.warn(`[EmailConnector] last_used_at update failed for "${row.label}":`, bookErr.message);
       }
 
       return {
@@ -389,7 +390,7 @@ export async function sendViaEmailConnectors(userId, db, args = {}, interpolateV
         message_id: sendRes.messageId
       };
     } catch (err) {
-      console.warn(`[EmailConnector] Connector "${row.label}" (${transport}) failed:`, err.message);
+      structuredConsole.warn(`[EmailConnector] Connector "${row.label}" (${transport}) failed:`, err.message);
       lastPublicError = err.publicMessage || 'Email delivery failed.';
 
       if (err.failureKind === 'connector_error') {

@@ -9,11 +9,17 @@ header('Cache-Control: no-store, no-cache, must-revalidate');
 
 $worker = worker_request('GET', 'health');
 $workerOk = worker_health_ready($worker);
+// Keep identical to worker/http-routes.mjs REQUIRED_TABLES.
 $requiredTables = [
     'users', 'api_keys', 'api_request_logs', 'contacts',
     'login_attempts', 'message_logs', 'message_queue', 'password_resets',
-    'webhooks', 'webhook_deliveries', 'whatsapp_sessions',
+    'webhooks', 'webhook_queue', 'webhook_deliveries', 'whatsapp_sessions',
+    'whatsapp_auth_keys', 'chat_conversations', 'chat_messages',
+    'ai_email_rules', 'ai_email_rule_audit_log', 'ai_email_rule_eval_state',
+    'api_idempotency_keys', 'meta_templates',
 ];
+$schemaVersion = null;
+$queueCounts = ['message' => [], 'webhook' => []];
 $databaseOk = false;
 $databaseConnected = false;
 $missingTables = $requiredTables;
@@ -38,6 +44,8 @@ try {
     if (is_array($cached) && isset($cached['missing_tables'], $cached['database_ok'])) {
         $missingTables = $cached['missing_tables'];
         $databaseOk = (bool) $cached['database_ok'];
+        $schemaVersion = $cached['schema_version'] ?? null;
+        $queueCounts = $cached['queues'] ?? $queueCounts;
     } else {
         $databaseName = (string) $pdo->query('SELECT DATABASE()')->fetchColumn();
         if ($databaseName !== '') {
@@ -48,17 +56,39 @@ try {
             $missingTables = array_values(array_diff($requiredTables, $existingTables));
             $databaseOk = $missingTables === [];
 
+            if (in_array('schema_migrations', $existingTables, true)) {
+                try {
+                    $schemaVersion = $pdo->query('SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1')->fetchColumn() ?: null;
+                } catch (Throwable) {
+                    $schemaVersion = null;
+                }
+            }
+            // Global operational counts only (no tenant data), cached
+            // with the schema check.
+            try {
+                foreach ($pdo->query("SELECT status, COUNT(*) AS total FROM message_queue WHERE status IN ('queued','processing','failed') GROUP BY status") as $row) {
+                    $queueCounts['message'][$row['status']] = (int) $row['total'];
+                }
+                foreach ($pdo->query("SELECT status, COUNT(*) AS total FROM webhook_queue WHERE status IN ('queued','processing','dead_letter') GROUP BY status") as $row) {
+                    $queueCounts['webhook'][$row['status']] = (int) $row['total'];
+                }
+            } catch (Throwable) {
+                // Counts are best-effort health detail.
+            }
+
             if ($databaseOk) {
                 @file_put_contents($schemaCacheFile, json_encode([
                     'database_ok' => true,
                     'missing_tables' => [],
+                    'schema_version' => $schemaVersion,
+                    'queues' => $queueCounts,
                     'checked_at' => time(),
                 ]), LOCK_EX);
             }
         }
     }
 } catch (Throwable $error) {
-    error_log('[health] database probe failed: ' . get_class($error));
+    log_json('error', 'health_database_probe_failed', ['error_class' => get_class($error)]);
 }
 
 // Backup staleness only degrades health when backups are enabled/scheduled.
@@ -73,11 +103,19 @@ http_response_code($status);
 $isProductionHttp = (PHP_SAPI !== 'cli' && app_config('app.env') === 'production');
 $exposedMissingTables = $isProductionHttp ? [] : $missingTables;
 
+request_id_send_header();
 echo json_encode([
     'ok' => $ok,
     'status' => $ok ? 'healthy' : 'degraded',
     'timestamp' => date('c'),
     'service' => 'whatsapp-api-hub',
+    'version' => (string) (app_config('app.version') ?: 'dev'),
+    'build_sha' => (string) (app_config('app.build_sha') ?: ''),
+    'schema_version' => $schemaVersion,
+    // PHP has no long-lived process uptime under FPM; null is honest.
+    'uptime_seconds' => null,
+    'queues' => $queueCounts,
+    'request_id' => request_id_current(),
     'database' => [
         'ok' => $databaseOk,
         'connected' => $databaseConnected,

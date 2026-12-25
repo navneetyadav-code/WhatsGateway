@@ -16,6 +16,7 @@ import { decryptExecutionConfigSecrets, decryptCredential } from './crypto-helpe
 import { validateToolAcl } from './ai-security.mjs';
 import { loadAvailableSystemTools, SYSTEM_TOOL_SLUGS, fetchUserToolsConfigRaw, isSystemToolEnabled } from './system-tools/index.mjs';
 import { getPendingActionExpiresAt } from './pending-actions.mjs';
+import { structuredConsole } from './structured-log.mjs';
 
 /** User-configured tool timeouts are clamped to 1-30s; invalid -> fallback. */
 export function clampToolTimeoutMs(value, fallback = 15000) {
@@ -775,7 +776,7 @@ export class UniversalToolsRegistry {
           timeout_ms: Number(r.timeout_ms) || 5000,
           max_retries: Number(r.max_retries) || 1
         }]; } catch (rowErr) {
-          console.error(`[UniversalToolsRegistry] Skipping malformed tool row ${r.tool_slug}:`, rowErr.message);
+          structuredConsole.error(`[UniversalToolsRegistry] Skipping malformed tool row ${r.tool_slug}:`, rowErr.message);
           return [];
         }
       });
@@ -796,7 +797,7 @@ export class UniversalToolsRegistry {
 
       return mergedTools.filter(t => isToolAllowedForMode(t, mode));
     } catch (err) {
-      console.error('[UniversalToolsRegistry] Failed to load tools from database:', err.message);
+      structuredConsole.error('[UniversalToolsRegistry] Failed to load tools from database:', err.message);
       return [];
     }
   }
@@ -1100,7 +1101,7 @@ export class UniversalToolsRegistry {
               ]
             );
           } catch (clarErr) {
-            console.warn('[UniversalToolsRegistry] Failed to stage contact clarification:', clarErr.message);
+            structuredConsole.warn('[UniversalToolsRegistry] Failed to stage contact clarification:', clarErr.message);
           }
           const ambiguousResult = {
             ambiguous: true,
@@ -1168,7 +1169,7 @@ export class UniversalToolsRegistry {
         await UniversalToolsRegistry.logInvocation(db, userId, context.callerPhone, callerRole, toolName, args, stageResult, Date.now() - startTime, 'staged');
         return stageResult;
       } catch (stageErr) {
-        console.error('[UniversalToolsRegistry] Action staging failed (failing closed):', stageErr.message);
+        structuredConsole.error('[UniversalToolsRegistry] Action staging failed (failing closed):', stageErr.message);
         return {
           staged: false,
           requires_confirmation: true,
@@ -1282,7 +1283,7 @@ export class UniversalToolsRegistry {
         ]
       );
     } catch (e) {
-      console.error('[UniversalToolsRegistry] Audit log insert failed:', e.message);
+      structuredConsole.error('[UniversalToolsRegistry] Audit log insert failed:', e.message);
     }
   }
 }

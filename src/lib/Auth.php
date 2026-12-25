@@ -415,7 +415,7 @@ function is_owner(?array $user): bool
         static $warned = false;
         if (!$warned) {
             $warned = true;
-            error_log('WhatsGateway: ADMIN_EMAIL is not configured; is_owner() fails closed in production. Set ADMIN_EMAIL to the owner account email.');
+            log_json('error', 'admin_email_not_configured');
         }
         return false;
     }

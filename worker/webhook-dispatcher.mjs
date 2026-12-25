@@ -7,6 +7,7 @@ const MAX_CONCURRENT_WEBHOOKS = 10;
 
 export function createWebhookDispatcher({ db, logger, workerId, fetchImpl = fetch }) {
   let activeWebhookWorkers = 0;
+  let dispatcherStopped = false;
   let lastWebhookCleanupAt = 0;
 
   async function recordWebhookDelivery(webhook, payload, status, error, attempt) {
@@ -52,14 +53,26 @@ export function createWebhookDispatcher({ db, logger, workerId, fetchImpl = fetc
       };
 
       const payloadJson = JSON.stringify(fullPayload);
+      const requestId = typeof payload?.request_id === 'string' ? payload.request_id : null;
 
-      await db.execute(
-        `INSERT INTO webhook_queue
-         (event_id, user_id, webhook_id, event, payload, status)
-         VALUES (?, ?, ?, ?, ?, 'queued')
-         ON DUPLICATE KEY UPDATE id = id`,
-        [eventId, userId, webhook.id, event, payloadJson]
-      );
+      try {
+        await db.execute(
+          `INSERT INTO webhook_queue
+           (event_id, user_id, webhook_id, event, request_id, payload, status)
+           VALUES (?, ?, ?, ?, ?, ?, 'queued')
+           ON DUPLICATE KEY UPDATE id = id`,
+          [eventId, userId, webhook.id, event, requestId, payloadJson]
+        );
+      } catch (err) {
+        if (err?.code !== 'ER_BAD_FIELD_ERROR' && err?.errno !== 1054) throw err;
+        await db.execute(
+          `INSERT INTO webhook_queue
+           (event_id, user_id, webhook_id, event, payload, status)
+           VALUES (?, ?, ?, ?, ?, 'queued')
+           ON DUPLICATE KEY UPDATE id = id`,
+          [eventId, userId, webhook.id, event, payloadJson]
+        );
+      }
 
       setImmediate(processWebhookQueueOnce);
       return eventId;
@@ -215,8 +228,19 @@ export function createWebhookDispatcher({ db, logger, workerId, fetchImpl = fetc
     return fenced;
   }
 
+  function stopWebhookDispatcher() {
+    dispatcherStopped = true;
+  }
+
+  /** Wait for in-flight deliveries to finish (caller bounds time). */
+  async function drainWebhooks() {
+    while (activeWebhookWorkers > 0) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  }
+
   async function processWebhookQueueOnce() {
-    if (activeWebhookWorkers >= MAX_CONCURRENT_WEBHOOKS) {
+    if (dispatcherStopped || activeWebhookWorkers >= MAX_CONCURRENT_WEBHOOKS) {
       return;
     }
 
@@ -291,7 +315,7 @@ export function createWebhookDispatcher({ db, logger, workerId, fetchImpl = fetc
             logger.error({ err: jobErr.message, jobId: job.id }, 'Error delivering webhook job');
           } finally {
             activeWebhookWorkers--;
-            setImmediate(processWebhookQueueOnce);
+            if (!dispatcherStopped) setImmediate(processWebhookQueueOnce);
           }
         })();
       }
@@ -309,6 +333,9 @@ export function createWebhookDispatcher({ db, logger, workerId, fetchImpl = fetc
     enqueueWebhookEvent,
     deliverWebhookJob,
     processWebhookQueueOnce,
+    stopWebhookDispatcher,
+    drainWebhooks,
+    activeWebhookCount: () => activeWebhookWorkers,
     sendWebhook,
   };
 }

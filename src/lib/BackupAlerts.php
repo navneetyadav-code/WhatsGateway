@@ -45,7 +45,7 @@ final class BackupAlerts
                 ? static fn (string $to, string $subject, string $body): bool => send_smtp_email($to, $subject, $body)
                 : null);
             if ($send === null) {
-                error_log('[backup] alert email configured but no mailer is available.');
+                log_json('warn', 'backup_alert_no_mailer');
                 $result['email'] = false;
             } else {
                 try {
@@ -55,7 +55,7 @@ final class BackupAlerts
                         $message . "\n\n" . json_encode($payload, JSON_PRETTY_PRINT)
                     );
                 } catch (Throwable $e) {
-                    error_log('[backup] alert email failed: ' . $e->getMessage());
+                    log_json('error', 'backup_alert_email_failed', ['error_class' => get_class($e)]);
                     $result['email'] = false;
                 }
             }
@@ -67,7 +67,7 @@ final class BackupAlerts
             try {
                 $result['webhook'] = (bool) $post($webhook, $payload);
             } catch (Throwable $e) {
-                error_log('[backup] alert webhook failed: ' . $e->getMessage());
+                log_json('error', 'backup_alert_webhook_failed', ['error_class' => get_class($e)]);
                 $result['webhook'] = false;
             }
         }

@@ -328,7 +328,7 @@ final class BackupManager
                 $dir,
                 (int) $this->config['min_free_mb']
             );
-            error_log('[backup] WARNING: ' . $message);
+            log_json('warn', 'backup_warning', ['detail' => $message]);
             BackupAlerts::notify($this->config, 'backup_warning', $message);
         }
     }

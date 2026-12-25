@@ -1,3 +1,4 @@
+import { structuredConsole } from './structured-log.mjs';
 /**
  * WhatsApp Inbound Message Debouncer & Fragment Consolidator
  * ---------------------------------------------------------
@@ -149,7 +150,7 @@ export class MessageDebouncer {
           primaryItem: primary
         });
       } catch (err) {
-        console.error(`[MessageDebouncer] Error in onFlush for ${key}:`, err);
+        structuredConsole.error(`[MessageDebouncer] Error in onFlush for ${key}:`, err);
       }
     });
     const tracked = runTask.finally(() => {
@@ -175,7 +176,7 @@ export class MessageDebouncer {
           promises.push(res);
         }
       } catch (err) {
-        console.error(`[MessageDebouncer] Error in flushAll for ${key}:`, err);
+        structuredConsole.error(`[MessageDebouncer] Error in flushAll for ${key}:`, err);
       }
     }
     if (promises.length > 0) {

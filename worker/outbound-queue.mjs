@@ -34,8 +34,10 @@ export function createOutboundQueue(deps) {
 
   let currentQueuePollMs = queuePollIdleMs;
   let queuePollTimer = null;
+  let pollerStopped = false;
 
   function scheduleNextQueuePoll(delayMs = null) {
+    if (pollerStopped) return;
     if (queuePollTimer) {
       clearTimeout(queuePollTimer);
       queuePollTimer = null;
@@ -55,7 +57,23 @@ export function createOutboundQueue(deps) {
     }
   }
 
+  function stopQueuePoller() {
+    pollerStopped = true;
+    if (queuePollTimer) {
+      clearTimeout(queuePollTimer);
+      queuePollTimer = null;
+    }
+  }
+
+  /** Wait for active per-user runners to finish (caller bounds time). */
+  async function drainQueueRunners() {
+    while (activeUserRunners.size > 0) {
+      await Promise.allSettled([...activeUserRunners.values()]);
+    }
+  }
+
   function wakeQueuePoller(userId = null) {
+    if (pollerStopped) return;
     currentQueuePollMs = queuePollActiveMs;
     scheduleNextQueuePoll(0);
     if (userId) {
@@ -645,6 +663,9 @@ export function createOutboundQueue(deps) {
 
   return {
     scheduleNextQueuePoll,
+    stopQueuePoller,
+    drainQueueRunners,
+    activeRunnerCount: () => activeUserRunners.size,
     wakeQueuePoller,
     sendQueuedMessage,
     markMessageSent,

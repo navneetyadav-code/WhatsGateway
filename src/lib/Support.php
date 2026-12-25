@@ -962,7 +962,7 @@ function send_json_api_email(string $url, array $headers, array $payload, string
     $error = curl_error($ch);
 
     if ($error || $httpCode < 200 || $httpCode >= 300) {
-        error_log("{$providerLabel} Email Failed: HTTP {$httpCode} - {$response} ({$error})");
+        log_json('error', 'email_provider_failed', ['provider' => $providerLabel, 'http_status' => $httpCode]);
         return false;
     }
 
@@ -1012,7 +1012,7 @@ function send_smtp_email(string $to, string $subject, string $body): bool {
     $subject = str_replace(["\r", "\n"], '', trim($subject));
 
     if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
-        error_log("SMTP Error: Invalid recipient email address: {$to}");
+        log_json('error', 'smtp_invalid_recipient');
         return false;
     }
 
@@ -1040,13 +1040,13 @@ function send_smtp_email(string $to, string $subject, string $body): bool {
     $pass = str_replace([' ', '-', "\t", "\r", "\n"], '', trim((string) app_config('smtp.pass')));
 
     if (!$host) {
-        error_log("SMTP Error: No SMTP host configured.");
+        log_json('error', 'smtp_host_not_configured');
         return false;
     }
 
     $socket = @fsockopen($host, $port, $errno, $errstr, 10);
     if (!$socket) {
-        error_log("SMTP Connection Error: $errno - $errstr");
+        log_json('error', 'smtp_connection_failed', ['errno' => $errno]);
         return false;
     }
     
@@ -1060,12 +1060,12 @@ function send_smtp_email(string $to, string $subject, string $body): bool {
         fwrite($socket, "STARTTLS\r\n");
         $tls = fread($socket, 1024);
         if (!str_starts_with($tls, '220')) {
-            error_log("SMTP STARTTLS Error: " . trim($tls));
+            log_json('error', 'smtp_starttls_failed');
             fclose($socket);
             return false;
         }
         if (!stream_socket_enable_crypto($socket, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) {
-            error_log("SMTP TLS Handshake failed.");
+            log_json('error', 'smtp_tls_handshake_failed');
             fclose($socket);
             return false;
         }
@@ -1081,7 +1081,7 @@ function send_smtp_email(string $to, string $subject, string $body): bool {
         fwrite($socket, base64_encode($pass) . "\r\n");
         $passResponse = fread($socket, 1024);
         if (!str_starts_with($passResponse, '235')) {
-            error_log("SMTP Authentication failed: " . trim($passResponse));
+            log_json('error', 'smtp_auth_failed');
             fclose($socket);
             return false;
         }

@@ -7,6 +7,7 @@
 
 import { BOT_SUPERIOR_PRIORITY } from './queue-priority.mjs';
 import { cleanupPendingActions } from './pending-actions.mjs';
+import { structuredConsole } from './structured-log.mjs';
 
 export async function lookupCallerRole(db, userId, senderPhone) {
   const cleanPhone = String(senderPhone || '').replace(/\D/g, '');
@@ -71,7 +72,7 @@ export async function loadInboundAiContext({
       }
       return row;
     } catch (actionErr) {
-      console.warn('[Server] Failed to query pending actions:', actionErr.message);
+      structuredConsole.warn('[Server] Failed to query pending actions:', actionErr.message);
       return null;
     }
   })();

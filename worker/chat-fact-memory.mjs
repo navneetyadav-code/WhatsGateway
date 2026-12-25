@@ -10,6 +10,7 @@
  */
 
 import { tokenize, buildTfVector, cosineSimilarity } from './lib/vector-search.mjs';
+import { structuredConsole } from './structured-log.mjs';
 
 export { tokenize, buildTfVector, cosineSimilarity };
 
@@ -146,7 +147,7 @@ export class ChatFactMemory {
         factsMap
       };
     } catch (err) {
-      console.warn('[ChatFactMemory] Failed to load user facts:', err.message);
+      structuredConsole.warn('[ChatFactMemory] Failed to load user facts:', err.message);
       return { factsText: '', factsCount: 0, totalFactsCount: 0, retrievalMode: 'linear', factsMap: {} };
     }
   }
@@ -204,7 +205,7 @@ export class ChatFactMemory {
         type: cleanType
       };
     } catch (err) {
-      console.error('[ChatFactMemory] Failed to upsert fact:', err.message);
+      structuredConsole.error('[ChatFactMemory] Failed to upsert fact:', err.message);
       return { success: false, error: err.message };
     }
   }
@@ -251,7 +252,7 @@ export class ChatFactMemory {
       const top = scored.slice(0, limit).map(({ score, ...rest }) => rest);
       return { success: true, facts: top, count: top.length };
     } catch (err) {
-      console.error('[ChatFactMemory] Failed to search facts:', err.message);
+      structuredConsole.error('[ChatFactMemory] Failed to search facts:', err.message);
       return { success: false, facts: [], error: err.message };
     }
   }
@@ -285,7 +286,7 @@ export class ChatFactMemory {
         ? { success: true, deleted: true, key: cleanKey }
         : { success: false, deleted: false, key: cleanKey, error: `No saved memory found for key "${cleanKey}".` };
     } catch (err) {
-      console.error('[ChatFactMemory] Failed to delete fact:', err.message);
+      structuredConsole.error('[ChatFactMemory] Failed to delete fact:', err.message);
       return { success: false, error: err.message };
     }
   }

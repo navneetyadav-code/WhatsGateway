@@ -10,13 +10,28 @@ import {
   validateLocalAuthDir,
 } from './auth-state-sync.mjs';
 
+// Keep identical to public/api/health.php (parity test enforces).
 export const REQUIRED_TABLES = [
   'users', 'api_keys', 'api_request_logs', 'contacts',
   'login_attempts', 'message_logs', 'message_queue', 'password_resets',
-  'webhooks', 'webhook_deliveries', 'whatsapp_sessions', 'whatsapp_auth_keys'
+  'webhooks', 'webhook_queue', 'webhook_deliveries', 'whatsapp_sessions',
+  'whatsapp_auth_keys', 'chat_conversations', 'chat_messages',
+  'ai_email_rules', 'ai_email_rule_audit_log', 'ai_email_rule_eval_state',
+  'api_idempotency_keys', 'meta_templates'
 ];
 
-export async function checkDatabaseHealth(db, safeErrorMessage) {
+let healthCache = null;
+const HEALTH_CACHE_MS = 60_000;
+
+export function resetHealthCacheForTests() {
+  healthCache = null;
+}
+
+export async function checkDatabaseHealth(db, safeErrorMessage, { nowMs = Date.now(), useCache = true } = {}) {
+  if (useCache && healthCache && nowMs - healthCache.at < HEALTH_CACHE_MS) {
+    return healthCache.value;
+  }
+  let value;
   try {
     const connection = await db.getConnection();
     try {
@@ -26,13 +41,47 @@ export async function checkDatabaseHealth(db, safeErrorMessage) {
       );
       const found = new Set(rows.map((row) => row.TABLE_NAME || row.table_name));
       const missing = REQUIRED_TABLES.filter((table) => !found.has(table));
-      return { connected: true, schema_ready: missing.length === 0, missing_tables: missing };
+
+      let schemaVersion = null;
+      if (found.has('schema_migrations')) {
+        try {
+          const [versionRows] = await connection.query(
+            'SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1'
+          );
+          schemaVersion = versionRows?.[0]?.version ?? null;
+        } catch { schemaVersion = null; }
+      }
+
+      // Global operational counts only (no tenant data), cached with
+      // the schema check so probes cannot amplify into table scans.
+      const queues = { message: {}, webhook: {} };
+      try {
+        const [messageRows] = await connection.query(
+          "SELECT status, COUNT(*) AS total FROM message_queue WHERE status IN ('queued','processing','failed') GROUP BY status"
+        );
+        for (const row of messageRows || []) queues.message[row.status] = Number(row.total) || 0;
+        const [webhookRows] = await connection.query(
+          "SELECT status, COUNT(*) AS total FROM webhook_queue WHERE status IN ('queued','processing','dead_letter') GROUP BY status"
+        );
+        for (const row of webhookRows || []) queues.webhook[row.status] = Number(row.total) || 0;
+      } catch { /* counts are best-effort health detail */ }
+
+      value = {
+        connected: true,
+        schema_ready: missing.length === 0,
+        missing_tables: process.env.APP_ENV === 'production' ? [] : missing,
+        missing_table_count: missing.length,
+        schema_version: schemaVersion,
+        queues,
+      };
     } finally {
       connection.release();
     }
   } catch (error) {
-    return { connected: false, schema_ready: false, missing_tables: [], error: safeErrorMessage(error) };
+    value = { connected: false, schema_ready: false, missing_tables: [], missing_table_count: 0, schema_version: null, queues: { message: {}, webhook: {} }, error: safeErrorMessage(error) };
   }
+  if (useCache) healthCache = { at: nowMs, value };
+  return value;
 }
 
 const GROUP_UPSERT_CHUNK = 50; // rows per INSERT: 9 params/row = <= 450 params
@@ -128,8 +177,9 @@ export function registerWorkerHttpRoutes(app, deps) {
 
   app.post('/queue/notify', (req, res) => {
     const userId = req.body?.user_id;
+    (req.log || logger).debug({ user_id: userId ?? null }, 'Queue notify received');
     wakeQueuePoller(userId ? String(userId) : null);
-    res.json({ ok: true });
+    res.json({ ok: true, request_id: req.requestId ?? null });
   });
 
   app.get('/health', async (req, res) => {
@@ -144,6 +194,12 @@ export function registerWorkerHttpRoutes(app, deps) {
     res.status(statusCode).json({
       ok,
       service: 'whatsapp-worker',
+      version: process.env.APP_VERSION || 'dev',
+      build_sha: process.env.BUILD_SHA || '',
+      schema_version: databaseStatus.schema_version ?? null,
+      uptime_seconds: Math.floor(process.uptime()),
+      queues: databaseStatus.queues ?? { message: {}, webhook: {} },
+      request_id: req.requestId ?? null,
       error: ok ? null : { code: 'database_not_ready' },
       database: databaseStatus
     });

@@ -10,6 +10,7 @@ import { formatDirectToolReply } from './llm-dispatcher.mjs';
 import { getPendingActionExpiresAt, findRecentlyExpiredPendingAction } from './pending-actions.mjs';
 import { sendWhatsappTool } from './system-tools/send-whatsapp.mjs';
 import { UniversalToolsRegistry } from './tools-engine.mjs';
+import { structuredConsole } from './structured-log.mjs';
 
 export const CLARIFICATION_TOOL_SLUG = 'clarify_whatsapp_recipient';
 
@@ -321,7 +322,7 @@ export async function handlePendingClarificationOrHelp({
         replyText: directReply || `${prep.previewSummary}\n\n${sendWhatsappTool.confirmation_prompt}`,
       };
     } catch (err) {
-      console.warn('[PendingClarification] Failed to stage selected contact:', err.message);
+      structuredConsole.warn('[PendingClarification] Failed to stage selected contact:', err.message);
       return {
         handled: true,
         replyText: formatAmbiguousCandidatesMessage(

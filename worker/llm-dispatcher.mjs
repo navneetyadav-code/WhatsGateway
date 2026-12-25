@@ -17,6 +17,7 @@ import {
   globalKeyCooldowns,
   recordProviderKeyUsage
 } from './provider-keys.mjs';
+import { structuredConsole } from './structured-log.mjs';
 
 export function sanitizeJsonSchemaForOpenAi(schema, isOptionalProp = false) {
   if (!schema || typeof schema !== 'object') {
@@ -66,7 +67,7 @@ async function loadToolDeclarations(toolsContext, providerLabel) {
     const declarations = UniversalToolsRegistry.compileDeclarationsForRole(userTools, callerRole);
     return { userTools, declarations };
   } catch (e) {
-    console.error(`[LLM Dispatcher] Failed to compile ${providerLabel} tools:`, e.message);
+    structuredConsole.error(`[LLM Dispatcher] Failed to compile ${providerLabel} tools:`, e.message);
     return { userTools: [], declarations: [] };
   }
 }
@@ -400,11 +401,11 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
         lastErr = new Error(`Gemini API error status ${response.status}: ${errText.slice(0, 200)}`);
         lastErr.status = response.status;
         lastErr.retryAfter = response.headers?.get?.('retry-after') || null;
-        console.warn(`[LLM Dispatcher] Gemini model ${activeModel} failed (status ${response.status}): ${errText.slice(0, 200)}. Cascading...`);
+        structuredConsole.warn(`[LLM Dispatcher] Gemini model ${activeModel} failed (status ${response.status}): ${errText.slice(0, 200)}. Cascading...`);
         attempts++;
       } catch (fetchErr) {
         lastErr = fetchErr;
-        console.warn(`[LLM Dispatcher] Gemini network error for ${activeModel}: ${fetchErr.message}. Cascading...`);
+        structuredConsole.warn(`[LLM Dispatcher] Gemini network error for ${activeModel}: ${fetchErr.message}. Cascading...`);
         attempts++;
       }
     }
@@ -481,13 +482,13 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
       });
       if (verdict.action === 'retry' && turn < maxTurns) {
         fakeDraftRetried = true;
-        console.warn(`[LLM Dispatcher] Fake-draft guard (${verdict.claim.reason}): no tool executed, forcing corrective retry.`);
+        structuredConsole.warn(`[LLM Dispatcher] Fake-draft guard (${verdict.claim.reason}): no tool executed, forcing corrective retry.`);
         contents.push(candidate.content);
         contents.push({ role: 'user', parts: [{ text: FAKE_DRAFT_CORRECTION }] });
         continue;
       }
       if (verdict.action !== 'pass') {
-        console.warn(`[LLM Dispatcher] Fake-draft guard (${verdict.claim.reason}): replacing unbacked claim with honest fallback.`);
+        structuredConsole.warn(`[LLM Dispatcher] Fake-draft guard (${verdict.claim.reason}): replacing unbacked claim with honest fallback.`);
         return directPrefix || FAKE_DRAFT_FALLBACK;
       }
       const cleanText = scrubSecrets(text);
@@ -614,7 +615,7 @@ async function callOpenAiCompatible({
     if (fallbackWithoutToolsOnRejection && !response.ok && allowTools && turn === 1) {
       const errPeek = await response.text();
       if (/tool|function|parameter/i.test(errPeek)) {
-        console.warn(`[${providerLabel}] Endpoint does not support tools (${response.status}), retrying without tools...`);
+        structuredConsole.warn(`[${providerLabel}] Endpoint does not support tools (${response.status}), retrying without tools...`);
         allowTools = false;
         delete payload.tools;
         delete payload.tool_choice;
@@ -703,12 +704,12 @@ async function callOpenAiCompatible({
       });
       if (verdict.action === 'retry' && turn < maxTurns) {
         fakeDraftRetried = true;
-        console.warn(`[LLM Dispatcher] Fake-draft guard (${verdict.claim.reason}): no tool executed, forcing corrective retry.`);
+        structuredConsole.warn(`[LLM Dispatcher] Fake-draft guard (${verdict.claim.reason}): no tool executed, forcing corrective retry.`);
         messages.push({ role: 'user', content: FAKE_DRAFT_CORRECTION });
         continue;
       }
       if (verdict.action !== 'pass') {
-        console.warn(`[LLM Dispatcher] Fake-draft guard (${verdict.claim.reason}): replacing unbacked claim with honest fallback.`);
+        structuredConsole.warn(`[LLM Dispatcher] Fake-draft guard (${verdict.claim.reason}): replacing unbacked claim with honest fallback.`);
         return directPrefix || FAKE_DRAFT_FALLBACK;
       }
       const cleanText = scrubSecrets(text);
@@ -841,7 +842,7 @@ export async function dispatchLlmCascade(settings, systemPrompt, customerMessage
         break;
       }
       if (cooldownTracker.isCooledDown(keyEntry)) {
-        console.info(`[LLM Dispatcher] Skipping cooled-down ${prov} key (${keyEntry.label || 'Key'}, priority=${keyEntry.priority ?? '?'})`);
+        structuredConsole.info(`[LLM Dispatcher] Skipping cooled-down ${prov} key (${keyEntry.label || 'Key'}, priority=${keyEntry.priority ?? '?'})`);
         continue;
       }
 
@@ -890,7 +891,7 @@ export async function dispatchLlmCascade(settings, systemPrompt, customerMessage
       } catch (err) {
         const errDetail = err.cause?.message ? `${err.message} (${err.cause.message})` : err.message;
         if (err?.afterToolExecution) {
-          console.warn(`[LLM Dispatcher] Provider '${prov}' failed after tool execution (${errDetail}); returning deterministic tool result instead of fallback error.`);
+          structuredConsole.warn(`[LLM Dispatcher] Provider '${prov}' failed after tool execution (${errDetail}); returning deterministic tool result instead of fallback error.`);
           const results = Array.isArray(err.allToolResults) && err.allToolResults.length > 0
             ? err.allToolResults
             : [err.lastToolResult];
@@ -901,13 +902,13 @@ export async function dispatchLlmCascade(settings, systemPrompt, customerMessage
         lastError = err;
 
         if (errClass.isRequestError) {
-          console.warn(`[LLM Dispatcher] Provider '${prov}' returned 400 request error (${errDetail}); skipping remaining keys for '${prov}'.`);
+          structuredConsole.warn(`[LLM Dispatcher] Provider '${prov}' returned 400 request error (${errDetail}); skipping remaining keys for '${prov}'.`);
           break;
         }
 
         const cooldownMs = cooldownTracker.markFailed(keyEntry, err);
         await recordProviderKeyUsage({ db: toolsContext?.db, keyEntry, ok: false, err });
-        console.warn(
+        structuredConsole.warn(
           `[LLM Dispatcher] Provider '${prov}' key (${keyEntry.label || 'Key'}, priority=${keyEntry.priority ?? '?'}) failed (${errDetail}); cooled down for ${Math.round(cooldownMs / 1000)}s and rotating...`
         );
       }

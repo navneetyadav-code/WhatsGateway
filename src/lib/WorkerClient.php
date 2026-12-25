@@ -111,7 +111,7 @@ function worker_request(string $method, string $path, array $payload = [], int $
 
     if ($raw === false) {
         if ($isHealthProbe) {
-            error_log('[worker-health] target=' . worker_safe_target($url) . ' peer=' . ($peerAddress ?: 'none') . ' status=' . $status . ' content_type=' . worker_safe_content_type($contentType) . ' response=[no response] transport_error');
+            log_json('warn', 'worker_health_transport_error', ['target' => worker_safe_target($url), 'status' => $status]);
         }
         return ['ok' => false, 'status' => 0, 'error' => $error ?: 'Worker is not reachable.'];
     }
@@ -119,13 +119,13 @@ function worker_request(string $method, string $path, array $payload = [], int $
     $data = worker_decode_response($raw, $status);
     if (!empty($data['invalid_json'])) {
         if ($isHealthProbe) {
-            error_log('[worker-health] target=' . worker_safe_target($url) . ' peer=' . ($peerAddress ?: 'none') . ' status=' . $status . ' content_type=' . worker_safe_content_type($contentType) . ' response=' . worker_safe_response_excerpt($raw) . ' invalid_json');
+            log_json('warn', 'worker_health_invalid_json', ['target' => worker_safe_target($url), 'status' => $status]);
         }
         return $data;
     }
 
     if ($isHealthProbe && !worker_health_ready($data)) {
-        error_log('[worker-health] target=' . worker_safe_target($url) . ' peer=' . ($peerAddress ?: 'none') . ' status=' . $status . ' content_type=' . worker_safe_content_type($contentType) . ' response=' . worker_safe_response_excerpt($raw) . ' readiness_rejected');
+        log_json('warn', 'worker_health_readiness_rejected', ['target' => worker_safe_target($url), 'status' => $status]);
     }
     return $data;
 }
