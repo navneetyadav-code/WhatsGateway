@@ -127,44 +127,50 @@ try {
     $pdo->exec("USE `{$dbName}`");
     echo "  ✔ Database '{$dbName}' selected.\n";
 
-    // Read and run initial schema
-    $schemaPath = __DIR__ . '/migrations/001_initial_schema.sql';
-    if (!file_exists($schemaPath)) {
-        throw new RuntimeException("Schema file not found at: {$schemaPath}");
-    }
-
-    $schemaSql = (string) file_get_contents($schemaPath);
-    $schemaSql = preg_replace('/^\s*--.*$/m', '', $schemaSql) ?? $schemaSql;
-    $statements = preg_split('/;\s*(?:\R|$)/', $schemaSql, -1, PREG_SPLIT_NO_EMPTY) ?: [];
-
-    $createdTables = 0;
-    foreach ($statements as $statement) {
-        $statement = trim($statement);
-        if ($statement === '') {
-            continue;
-        }
-        $pdo->exec($statement);
-        if (preg_match('/^CREATE TABLE IF NOT EXISTS `([a-z0-9_]+)`/i', $statement)) {
-            $createdTables++;
-        }
-    }
-
-    // Ensure sleeping column in whatsapp_sessions
-    try {
-        $colCheck = $pdo->query("SHOW COLUMNS FROM `whatsapp_sessions` LIKE 'sleeping'")->fetch();
-        if (!$colCheck) {
-            $pdo->exec("ALTER TABLE `whatsapp_sessions` ADD COLUMN `sleeping` tinyint(1) NOT NULL DEFAULT 0 AFTER `status`");
-        }
-    } catch (Throwable) {}
-
-    // Mark migration version
+    // Apply EVERY migration in order (Phase 5: previously only 001 ran,
+    // leaving a fresh install missing 30+ tables/columns that the code
+    // requires, with schema_migrations falsely claiming only 001).
+    // Mirrors scripts/migrate.php semantics: duplicate table/column/key
+    // and drop-of-absent errors are tolerated so re-runs are idempotent.
     $pdo->exec(
         "CREATE TABLE IF NOT EXISTS `schema_migrations` (" .
-        "`version` varchar(120) NOT NULL, `applied_at` timestamp NOT NULL DEFAULT current_timestamp(), " .
+        "`version` varchar(120) NOT NULL, `checksum` varchar(64) NULL DEFAULT NULL, `applied_at` timestamp NOT NULL DEFAULT current_timestamp(), " .
         "PRIMARY KEY (`version`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
     );
-    $pdo->prepare("INSERT IGNORE INTO schema_migrations (version) VALUES (?)")->execute(['001_initial_schema']);
-    echo "  ✔ Applied initial schema ({$createdTables} tables ready).\n";
+    $migrationFiles = glob(__DIR__ . '/migrations/*.sql') ?: [];
+    sort($migrationFiles);
+    if ($migrationFiles === []) {
+        throw new RuntimeException('No migration files found in migrations/.');
+    }
+    $appliedVersions = [];
+    foreach ($migrationFiles as $migrationPath) {
+        $version = basename($migrationPath, '.sql');
+        $rawSql = (string) file_get_contents($migrationPath);
+        $checksum = hash('sha256', str_replace(["\r\n", "\r"], "\n", $rawSql));
+        $schemaSql = preg_replace('/^\s*--.*$/m', '', $rawSql) ?? $rawSql;
+        $statements = preg_split('/;\s*(?:\R|$)/', $schemaSql, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        foreach ($statements as $statement) {
+            $statement = trim($statement);
+            if ($statement === '') {
+                continue;
+            }
+            try {
+                $pdo->exec($statement);
+            } catch (PDOException $e) {
+                $code = (int) ($e->errorInfo[1] ?? 0);
+                if (!in_array($code, [1050, 1060, 1061, 1091], true)) {
+                    throw $e;
+                }
+            }
+        }
+        $pdo->prepare("INSERT IGNORE INTO schema_migrations (version, checksum) VALUES (?, ?)")
+            ->execute([$version, $checksum]);
+        $appliedVersions[] = $version;
+    }
+    $tableCount = (int) $pdo->query(
+        "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> 'schema_migrations'"
+    )->fetchColumn();
+    echo "  ✔ Applied " . count($appliedVersions) . " migrations ({$tableCount} application tables ready).\n";
 
     // Setup Admin account
     $passwordHash = defined('PASSWORD_ARGON2ID')

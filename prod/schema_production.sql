@@ -1,3 +1,12 @@
+-- =====================================================================
+-- DEPRECATED (Phase 5, 2026-12-25): DO NOT USE for new installs.
+-- This legacy 13-table bootstrap predates most of the application
+-- (chat, AI, email, Meta, idempotency, ... tables are missing) and
+-- even contains a dropped table (user_contacts). It is kept only as a
+-- historical artifact. New installs: import ../schema.sql (44 tables)
+-- and then run `php scripts/migrate.php`, which is authoritative.
+-- =====================================================================
+
 USE test;
 
 SET FOREIGN_KEY_CHECKS = 0;

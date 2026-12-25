@@ -97,17 +97,17 @@ function migrationRun(): void
                 if ($statement === '') {
                     continue;
                 }
-                if (preg_match('/^CREATE TABLE IF NOT EXISTS `([a-z0-9_]+)`/i', $statement, $matches)) {
+                if (preg_match('/^CREATE TABLE IF NOT EXISTS `?([a-z0-9_]+)`?/i', $statement, $matches)) {
                     $tableDefinitions[$matches[1]] = $statement;
                 }
-                if (preg_match('/^DROP TABLE IF EXISTS `([a-z0-9_]+)`/i', $statement, $matches)) {
+                if (preg_match('/^DROP TABLE IF EXISTS `?([a-z0-9_]+)`?/i', $statement, $matches)) {
                     unset($tableDefinitions[$matches[1]]);
                 }
                 // Columns/indexes dropped by a later migration must not be
                 // resurrected by the ensure-columns/indexes pass below, even
                 // when an earlier CREATE TABLE definition still lists them.
                 // Matches plain ALTERs and guarded prepared-statement drops.
-                if (preg_match_all('/ALTER TABLE `([a-z0-9_]+)`\s+DROP (COLUMN|INDEX) `([a-z0-9_]+)`/i', $statement, $drops, PREG_SET_ORDER)) {
+                if (preg_match_all('/ALTER TABLE `?([a-z0-9_]+)`?\s+DROP (COLUMN|INDEX) `?([a-z0-9_]+)`?/i', $statement, $drops, PREG_SET_ORDER)) {
                     foreach ($drops as $drop) {
                         if (strtoupper($drop[2]) === 'COLUMN') {
                             $droppedColumns[$drop[1]][$drop[3]] = true;
@@ -187,7 +187,7 @@ function migrationEnsureIndexes(PDO $pdo, string $table, string $definition, arr
     if (preg_match('/^\s*PRIMARY\s+KEY\s*\(([^)]+)\)/mi', $definition, $primary)) {
         $indexes[] = ['kind' => 'PRIMARY', 'name' => 'PRIMARY', 'columns' => $primary[1]];
     }
-    preg_match_all('/^\s*(UNIQUE\s+)?KEY\s+`([^`]+)`\s*\(([^)]+)\)/mi', $definition, $declared, PREG_SET_ORDER);
+    preg_match_all('/^\s*(UNIQUE\s+)?(?:KEY|INDEX)\s+`?([a-z0-9_]+)`?\s*\(([^)]+)\)/mi', $definition, $declared, PREG_SET_ORDER);
     foreach ($declared as $index) {
         $indexes[] = [
             'kind' => trim((string) ($index[1] ?? '')) === '' ? 'INDEX' : 'UNIQUE',
@@ -276,10 +276,10 @@ function migrationEnsureColumns(PDO $pdo, string $table, string $definition, arr
     $columnDefs = [];
     foreach ($lines as $line) {
         $trimmed = trim($line);
-        if (preg_match('/^`([^`]+)`\s+(.+?),?$/', $trimmed, $colMatch)) {
+        if (preg_match('/^`?([a-z0-9_]+)`?\s+(.+?),?$/i', $trimmed, $colMatch)) {
             $colName = $colMatch[1];
             $colDef = rtrim($colMatch[2], ',');
-            if (!in_array(strtoupper($colName), ['PRIMARY', 'KEY', 'UNIQUE', 'CONSTRAINT', 'FOREIGN'], true)) {
+            if (!in_array(strtoupper($colName), ['PRIMARY', 'KEY', 'INDEX', 'UNIQUE', 'CONSTRAINT', 'FOREIGN', 'CHECK', 'CREATE', 'ENGINE'], true)) {
                 $columnDefs[$colName] = $colDef;
             }
         }

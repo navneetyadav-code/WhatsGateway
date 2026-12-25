@@ -173,7 +173,9 @@ clpctl db:add \
   --databaseUserName="$DB_USER" \
   --databaseUserPassword="$DB_PASS" || true
 
-# Import schema
+# Import fresh-install schema (fast path). This alone is NOT sufficient:
+# scripts/migrate.php runs after .env generation below and is the
+# authority (Phase 5: schema-only installs drifted from migrations).
 if [ -f "${SITE_DIR}/schema.sql" ]; then
   mysql -u "${DB_USER}" -p"${DB_PASS}" "${DB_NAME}" < "${SITE_DIR}/schema.sql" || {
     echo -e "${YELLOW}Warning: Direct user import failed, attempting root MySQL import...${NC}"
@@ -215,6 +217,14 @@ LOG_LEVEL=warn
 
 SYSTEM_API_SECRET=${SYSTEM_API_SECRET}
 EOF
+
+# Step 5b: Apply all migrations (authoritative; fail the install loudly
+# rather than leaving a half-migrated schema serving traffic).
+echo -e "${BLUE}[5b/7] Applying database migrations...${NC}"
+if ! sudo -u "${SITE_USER}" php "${SITE_DIR}/scripts/migrate.php"; then
+  echo -e "${RED}[ERROR] Database migrations failed; aborting install.${NC}"
+  exit 1
+fi
 
 # Step 6: Configure Nginx Vhost for Clean URLs and Meta Cloud API
 echo -e "${BLUE}[6/7] Configuring Nginx Vhost and routing...${NC}"

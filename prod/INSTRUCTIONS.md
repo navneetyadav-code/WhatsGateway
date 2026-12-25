@@ -19,25 +19,14 @@ This guide provides full instructions for hosting the **WhatsApp API Gateway** 1
 
 1. Log in to [TiDB Cloud](https://tidbcloud.com/).
 2. Open your cluster SQL Editor (e.g. `whatsgateway`).
-3. Open `prod/schema_production.sql`.
-4. Copy the entire contents of `schema_production.sql`.
+3. Open `schema.sql` in the repository root (44 tables). Do NOT use
+   `prod/schema_production.sql` — it is a deprecated 13-table legacy
+   bootstrap kept only as a historical artifact.
+4. Copy the entire contents of `schema.sql`.
 5. Paste it into the TiDB Cloud SQL Editor.
 6. Select all text (`Ctrl + A`) and click **Run** (or `Ctrl + Enter`).
 7. Verify all statements execute with green checkmarks.
-8. On the left sidebar under **Schemas**, refresh and expand `test`. You should see 13 tables:
-   - `users`
-   - `api_keys`
-   - `whatsapp_sessions`
-   - `message_queue`
-   - `templates`
-   - `campaign_recipients`
-   - `scheduled_messages`
-   - `quick_replies`
-   - `chat_history`
-   - `chat_conversations`
-   - `chat_labels`
-   - `chat_conversation_labels`
-   - `rate_limits`
+8. On the left sidebar under **Schemas**, refresh and expand `test`. You should see 44 application tables (users, api_keys, whatsapp_sessions, message_queue, contacts, chat_conversations, chat_messages, ...). After first deploy, run `php scripts/migrate.php` once — migrations are authoritative and record `schema_migrations`.
 
 ---
 
