@@ -28,21 +28,6 @@
 
 ---
 
-## What it looks like
-
-<table>
-  <tr>
-    <td width="50%">
-      <img src="public/assets/home/shot-api-1200.webp" alt="Creating a scoped API key with rate limits in the WhatsGateway dashboard">
-      <br><sub><strong>Scoped API keys</strong> — send/read/contacts scopes with per-minute, per-hour, and per-day limits.</sub>
-    </td>
-    <td width="50%">
-      <img src="public/assets/home/shot-ai-1200.webp" alt="Personal AI assistant settings in the WhatsGateway dashboard">
-      <br><sub><strong>Personal AI assistant</strong> — instructions, model settings, and guest screening on your own number.</sub>
-    </td>
-  </tr>
-</table>
-
 ## What you can do with it
 
 - **OTPs and alerts** — login codes, order confirmations, shipping updates, payment receipts, with no per-message invoice.
