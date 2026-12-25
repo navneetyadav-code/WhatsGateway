@@ -132,7 +132,7 @@ if ($isPersonalMode) {
                     'label' => 'AI & Email',
                     'page' => 'ai-credentials',
                     'pages' => ['ai-credentials', 'ai-keys'],
-                    'icon' => 'plug',
+                    'icon' => 'mail',
                 ],
                 [
                     'label' => 'Connectors',
@@ -209,7 +209,7 @@ if ($isPersonalMode) {
                     'label' => 'AI & Email',
                     'page' => 'ai-credentials',
                     'pages' => ['ai-credentials', 'ai-keys'],
-                    'icon' => 'plug',
+                    'icon' => 'mail',
                 ],
                 [
                     'label' => 'Connectors',
@@ -406,6 +406,10 @@ $iconPaths = [
 
     'chevron' =>
         '<path d="m9 18 6-6-6-6"/>',
+
+    'mail' =>
+        '<rect x="2" y="4" width="20" height="16" rx="2"/>
+         <path d="m22 7-10 6L2 7"/>',
 
     'logout' =>
         '<path d="M10 17l5-5-5-5"/>

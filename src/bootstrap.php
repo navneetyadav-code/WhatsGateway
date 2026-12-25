@@ -55,3 +55,4 @@ require_once __DIR__ . '/lib/DatabaseMaintenance.php';
 require_once __DIR__ . '/lib/ApiHelper.php';
 require_once __DIR__ . '/lib/AiProviderClient.php';
 require_once __DIR__ . '/lib/DashboardContext.php';
+require_once __DIR__ . '/lib/Pagination.php';
