@@ -55,6 +55,7 @@ import { pollEmailRulesForAllUsers } from './email-rules.mjs';
 import { mapBaileysStatus } from './status-update.mjs';
 import { ProviderFallbackTracker } from './provider-fallback.mjs';
 import { pruneOldOperationalRecords } from './pending-actions.mjs';
+import { refreshContactAvatars } from './contact-avatars.mjs';
 
 const providerFallbackTracker = new ProviderFallbackTracker();
 import {
@@ -767,6 +768,10 @@ async function startWorker() {
       pruneOldOperationalRecords(db).catch(() => {});
     }, 6 * 60 * 60 * 1000);
     retentionPruneTimer.unref?.();
+    const avatarInitialTimer = setTimeout(() => { refreshContactAvatars({ db, sessions, logger }).catch(() => {}); }, 60_000);
+    avatarInitialTimer.unref?.();
+    const avatarTimer = setInterval(() => { refreshContactAvatars({ db, sessions, logger }).catch(() => {}); }, 30 * 60 * 1000);
+    avatarTimer.unref?.();
   });
   attachClientErrorDiagnostics(server, logger);
 

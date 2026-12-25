@@ -198,6 +198,8 @@
             </div>
 
             <div class="relative w-full h-64 sm:h-72">
+                <div id="chartSkeleton" class="wg-skeleton absolute inset-0" aria-hidden="true"></div>
+                <div id="analyticsSkeleton" class="wg-skeleton absolute inset-0 hidden" aria-hidden="true"></div>
                 <canvas id="chartTimeSeries" role="img" aria-label="Messages Over Time Chart"></canvas>
                 <div id="timeSeriesEmpty" class="hidden absolute inset-0 bg-white/90 backdrop-blur-sm flex flex-col items-center justify-center text-center p-4">
                     <div class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center mb-1.5">
@@ -708,6 +710,7 @@
 
         // Initialize on DOM ready
         document.addEventListener('DOMContentLoaded', function () {
+            document.getElementById('chartSkeleton')?.remove();
             // Charts are optional: if Chart.js failed to load, the
             // quickstart tabs and copy button below must still work.
             if (typeof Chart !== 'undefined') {
@@ -736,6 +739,10 @@
                     this.classList.add('bg-white', 'text-slate-900', 'shadow-sm', 'border-slate-200/60', 'font-bold');
 
                     const seq = ++periodRequestSeq;
+                    const analyticsSkeleton = document.getElementById('analyticsSkeleton');
+                    const analyticsRegion = analyticsSkeleton?.closest('section');
+                    analyticsSkeleton?.classList.remove('hidden');
+                    analyticsRegion?.setAttribute('aria-busy', 'true');
                     try {
                         const response = await fetch(`${statsApiUrl}?period=${period}`, {
                             credentials: 'same-origin',
@@ -754,6 +761,11 @@
                     } catch (e) {
                         console.error('Failed to fetch period stats', e);
                         setAnalyticsStatus('Could not refresh data', true);
+                    } finally {
+                        if (seq === periodRequestSeq) {
+                            analyticsSkeleton?.classList.add('hidden');
+                            analyticsRegion?.removeAttribute('aria-busy');
+                        }
                     }
                 });
             });

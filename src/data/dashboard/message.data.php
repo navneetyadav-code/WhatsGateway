@@ -7,6 +7,16 @@ $contactOptionsStmt = $pdo->prepare('SELECT * FROM contacts WHERE user_id = ? OR
 $contactOptionsStmt->execute([$user['id']]);
 $contactOptions = $contactOptionsStmt->fetchAll();
 
+// Preselected recipient from /contacts "Send message" (?contact_id=),
+// resolved only against the signed-in tenant's own contacts above;
+// unknown/deleted/other-tenant ids fall back to an empty recipient.
+$selectedContactId = max(0, (int) ($_GET['contact_id'] ?? 0));
+$selectedContact = null;
+foreach ($contactOptions as $option) {
+    if ((int) $option['id'] === $selectedContactId) { $selectedContact = $option; break; }
+}
+if ($selectedContact === null) { $selectedContactId = 0; }
+
 $optedInCount = count(opted_in_contacts((int) $user['id']));
 $campaigns = recent_campaigns((int) $user['id']);
 
