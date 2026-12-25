@@ -59,6 +59,7 @@ if ($action === 'hub_verify') {
 
 $user = authenticate_api_request();
 if (!$user) {
+    log_api_request_unauthenticated('meta');
     meta_error_response('Invalid OAuth access token - Cannot parse access token', 401, 190);
 }
 $userId = (int) $user['user_id'];

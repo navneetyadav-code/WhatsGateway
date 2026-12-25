@@ -197,15 +197,19 @@ MySQL 8 unproven until push), syntax clean PHP+JS. N+1 suites pass.
 
 ## Phase 7 — Observability & reliability
 
-- [pending] duration_ms column on api_request_logs + p95 percentile query — no duration column (schema.sql:146-162 verified); bot_activity_logs has duration_ms (045)
+- [done+verified] duration_ms + method on api_request_logs — migration 057 (index endpoint/created_at/duration_ms, user_id nullable for 401s, no sentinel), schema.sql synced, log_api_request captures REQUEST_TIME_FLOAT + method, error_message sanitised (500 cap, secrets stripped, phones masked last4), contacts info strings no longer stored as errors, 401 logging widened (ApiHelper/send/meta/messages); sqlite fixture test
+- [done+verified] p50/p95/p99 per endpoint 1h/24h/7d — nearest-rank, n>=30 else insufficient_data, windowed error rates, 50k sample cap; audit page surface (tenant-scoped table + method/duration columns + webhook terminal rates); message sent/failure rates now terminal-only (queued/processing excluded) in stats endpoint + overview
+- [done+verified] Queue/DLQ/oldest/stuck + DB ping timed + worker rss/heap/uptime/sessions/event-loop delay — internal-only GET /api/metrics.php (X-Metrics-Token/Bearer, METRICS_TOKEN else worker token, 401 otherwise) aggregating obs_queue_metrics + endpoint stats + token-gated worker GET /metrics; health liveness/readiness split additive (?probe=liveness, default unchanged), version/build already Phase 4 verified kept
 - [done+verified] request_id propagation PHP -> worker logs — X-Request-Id validated/generated, always returned, stored on queue rows+payloads, api_request_logs same ID, worker child logger (de977f3, 2565885)
-- [done+verified] pino redact config + request-id child logger in worker — base service/worker/version/build, redact paths incl phone/body/secrets, req.log child; redaction test (2565885)
+- [done+verified] pino redact config + request-id child logger in worker — Phase 4 verified, Phase 7 extended paths (jid/remote_jid/email/cookie); PHP log_json sanitises every string value, allowlist discipline documented
 - [done+verified] console.* sweep in worker; PHP structured JSON log helper — zero console.* in worker/*.mjs hot paths (structured JSON fallback), PHP log_json with redaction, all error_log sites migrated, SMTP recipient/response removed (2565885)
 - [done+verified] API timeouts: 4 Google curl sites bounded — CURLOPT_TIMEOUT 15 / CONNECTTIMEOUT 5 at all 4 sites (Phase 2, a82e0fc)
 - [done+verified] safeFetch default timeout signal — 15s default AbortSignal; user timeout_ms clamped 1-30s at tools-engine sites (Phase 2, a82e0fc)
-- [partial] Circuit breaker for WhatsApp reconnect storms / DB / tool HTTP assessed — LLM provider breaker strong; others timeouts only (audit)
+- [partial] Circuit breaker for WhatsApp reconnect storms / DB / tool HTTP assessed — LLM provider breaker strong; others timeouts only; trigger documented in docs/observability.md (observed storms in metrics)
 - [partial] Rollback runbook + compose app healthcheck + pre-deploy backup hook — runbook in docs/BACKUP_AND_DR.md, compose app healthcheck added, scripts/backup.php --pre-deploy exists; wiring the hook on the server is owner manual setup
-- [partial] Alerting on DLQ / backup failure / disk usage — backup failure + low-disk alerting done Phase 1 (email/webhook/health staleness); DLQ alerting still pending
+- [partial] Alerting on DLQ / backup failure / disk usage — backup failure + low-disk done Phase 1; DLQ now exposed via metrics + starter thresholds/external uptime guidance in docs/observability.md, no in-repo paging integration
+- [done+verified] docs/observability.md — thresholds table (starter, tune after baseline), external uptime alert, purge schedule (backup_and_clean -> purgeExpiredRecords 30d), no OTel/Redis with triggers
+- [blocked] Phase 7 push/CI + live migration — local private-deploy ahead of remote, owner real `git push origin private-deploy` required; migration 057 must run on deploy (scripts/migrate.php), metrics/health live verification pending deploy
 
 ## Phase 8 — Deferred / scale (document triggers, do not build now)
 

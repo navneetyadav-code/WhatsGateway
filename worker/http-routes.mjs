@@ -1,4 +1,5 @@
 import { join } from 'path';
+import { monitorEventLoopDelay } from 'perf_hooks';
 import { BOT_SUPERIOR_PRIORITY } from './queue-priority.mjs';
 import { publicSession, emptySession } from './session-helpers.mjs';
 import {
@@ -21,6 +22,38 @@ export const REQUIRED_TABLES = [
 ];
 
 let healthCache = null;
+
+// Phase 7: event-loop delay histogram for /metrics (internal, token-gated
+// by the server middleware; only /health is exempt there).
+const eventLoopDelay = monitorEventLoopDelay({ resolution: 20 });
+eventLoopDelay.enable();
+
+export function workerRuntimeMetrics(sessions) {
+  const mem = process.memoryUsage();
+  let sessionCount = 0;
+  let connectedCount = 0;
+  try {
+    const values = sessions && typeof sessions.values === 'function' ? [...sessions.values()] : [];
+    sessionCount = values.length;
+    connectedCount = values.filter((s) => s && s.state === 'connected').length;
+  } catch { /* metrics are best-effort */ }
+  return {
+    uptime_seconds: Math.floor(process.uptime()),
+    rss_bytes: mem.rss,
+    heap_used_bytes: mem.heapUsed,
+    heap_total_bytes: mem.heapTotal,
+    external_bytes: mem.external,
+    sessions: sessionCount,
+    sessions_connected: connectedCount,
+    event_loop_delay_ms: {
+      mean: Math.round((eventLoopDelay.mean / 1e6) * 100) / 100,
+      p95: Math.round((eventLoopDelay.percentile(95) / 1e6) * 100) / 100,
+      max: Math.round((eventLoopDelay.max / 1e6) * 100) / 100,
+    },
+    version: process.env.APP_VERSION || 'dev',
+    build_sha: process.env.BUILD_SHA || '',
+  };
+}
 const HEALTH_CACHE_MS = 60_000;
 
 export function resetHealthCacheForTests() {
@@ -196,7 +229,18 @@ export function registerWorkerHttpRoutes(app, deps) {
     res.json({ ok: true, request_id: req.requestId ?? null });
   });
 
+  app.get('/metrics', (req, res) => {
+    res.json({ ok: true, service: 'whatsapp-worker', request_id: req.requestId ?? null, metrics: workerRuntimeMetrics(sessions) });
+  });
+
   app.get('/health', async (req, res) => {
+    if (req.query?.probe === 'liveness') {
+      return res.json({
+        ok: true, status: 'alive', probe: 'liveness', service: 'whatsapp-worker',
+        version: process.env.APP_VERSION || 'dev', build_sha: process.env.BUILD_SHA || '',
+        uptime_seconds: Math.floor(process.uptime()), request_id: req.requestId ?? null,
+      });
+    }
     logger.info({ event: 'health_handler_started', method: 'GET', path: '/health' }, 'Worker health handler entered');
     const databaseStatus = await checkDatabaseHealth(db, safeErrorMessage);
     const ok = databaseStatus.connected && databaseStatus.schema_ready;
@@ -207,6 +251,7 @@ export function registerWorkerHttpRoutes(app, deps) {
     });
     res.status(statusCode).json({
       ok,
+      probe: 'readiness',
       service: 'whatsapp-worker',
       version: process.env.APP_VERSION || 'dev',
       build_sha: process.env.BUILD_SHA || '',

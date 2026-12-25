@@ -353,11 +353,13 @@ CREATE TABLE IF NOT EXISTS `api_keys` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS `api_request_logs` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-  `user_id` bigint(20) unsigned NOT NULL,
+  `user_id` bigint(20) unsigned DEFAULT NULL,
   `api_key_id` bigint(20) unsigned DEFAULT NULL,
   `endpoint` varchar(120) NOT NULL,
+  `method` varchar(10) DEFAULT NULL,
   `ip_address` varchar(64) NOT NULL,
   `status_code` int(10) unsigned NOT NULL,
+  `duration_ms` int(10) unsigned DEFAULT NULL,
   `request_id` varchar(64) NOT NULL,
   `error_message` text DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
@@ -365,6 +367,7 @@ CREATE TABLE IF NOT EXISTS `api_request_logs` (
   KEY `idx_api_request_logs_user_created` (`user_id`,`created_at`),
   KEY `idx_api_request_logs_key_created` (`api_key_id`,`created_at`),
   KEY `idx_api_request_logs_user_status_created` (`user_id`,`status_code`,`created_at`),
+  KEY `idx_api_request_logs_endpoint_created_duration` (`endpoint`,`created_at`,`duration_ms`),
   CONSTRAINT `fk_api_request_logs_api_key` FOREIGN KEY (`api_key_id`) REFERENCES `api_keys` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_api_request_logs_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

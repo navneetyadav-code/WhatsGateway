@@ -62,7 +62,7 @@ if ($method === 'GET') {
     $result = ContactService::list($userId, $search, $optIn, $limit, $offset);
 
     if (!empty($user['id'])) {
-        log_api_request($userId, (int) $user['id'], 'contacts:list', 200, "Listed " . count($result['contacts']) . " contacts.");
+        log_api_request($userId, (int) $user['id'], 'contacts:list', 200);
     }
 
     json_response(array_merge(['ok' => true], $result), 200);
@@ -82,7 +82,7 @@ if ($method === 'POST') {
         try {
             $batchResult = ContactService::batchUpsert($userId, $data['contacts']);
             if (!empty($user['id'])) {
-                log_api_request($userId, (int) $user['id'], 'contacts:batch-upsert', 200, "Upserted {$batchResult['processed']} contacts.");
+                log_api_request($userId, (int) $user['id'], 'contacts:batch-upsert', 200);
             }
             json_response([
                 'ok' => true,
@@ -122,7 +122,7 @@ if ($method === 'POST') {
     try {
         $contact = ContactService::upsert($userId, $data);
         if (!empty($user['id'])) {
-            log_api_request($userId, (int) $user['id'], 'contacts:upsert', 200, "Upserted contact.");
+            log_api_request($userId, (int) $user['id'], 'contacts:upsert', 200);
         }
         json_response([
             'ok' => true,
@@ -166,7 +166,7 @@ if ($method === 'DELETE') {
     }
 
     if (!empty($user['id'])) {
-        log_api_request($userId, (int) $user['id'], 'contacts:delete-one', 200, "Deleted contact {$id}.");
+        log_api_request($userId, (int) $user['id'], 'contacts:delete-one', 200);
     }
 
     json_response([

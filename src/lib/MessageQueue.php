@@ -276,15 +276,59 @@ function api_request_rate_status(int $userId, ?int $apiKeyId, string $endpoint, 
     ];
 }
 
-function log_api_request(int $userId, ?int $apiKeyId, string $endpoint, int $statusCode, ?string $error = null, ?PDO $pdo = null): string
+function log_api_request(?int $userId, ?int $apiKeyId, string $endpoint, int $statusCode, ?string $error = null, ?PDO $pdo = null): string
 {
     $requestId = request_id_current();
-    $stmt = ($pdo ?? Database::pdo())->prepare(
-        'INSERT INTO api_request_logs (user_id, api_key_id, endpoint, ip_address, status_code, request_id, error_message)
-         VALUES (?, ?, ?, ?, ?, ?, ?)'
-    );
-    $stmt->execute([$userId, $apiKeyId, $endpoint, client_ip(), $statusCode, $requestId, $error]);
+    // Duration from request start (Phase 7). REQUEST_TIME_FLOAT is set by
+    // the SAPI; CLI/tests may not have it, hence null rather than a fake 0.
+    $startedAt = $_SERVER['REQUEST_TIME_FLOAT'] ?? null;
+    $durationMs = is_numeric($startedAt)
+        ? max(0, (int) round((microtime(true) - (float) $startedAt) * 1000))
+        : null;
+    $method = strtoupper(substr((string) ($_SERVER['REQUEST_METHOD'] ?? ''), 0, 10)) ?: null;
+    $db = $pdo ?? Database::pdo();
+    try {
+        $stmt = $db->prepare(
+            'INSERT INTO api_request_logs (user_id, api_key_id, endpoint, method, ip_address, status_code, duration_ms, request_id, error_message)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        );
+        $stmt->execute([
+            $userId, $apiKeyId, substr($endpoint, 0, 120), $method, client_ip(),
+            $statusCode, $durationMs, $requestId, obs_sanitize_error($error),
+        ]);
+    } catch (PDOException $e) {
+        // Pre-migration-057 database (code deployed before migrate.php):
+        // fall back to the old column set so API logging never breaks the
+        // request path. NULL user (401) cannot be stored pre-migration
+        // (user_id NOT NULL), so those rows are skipped until migrated.
+        if (!preg_match('/method|duration_ms|Unknown column|no column/i', $e->getMessage())) {
+            throw $e;
+        }
+        if ($userId !== null) {
+            $stmt = $db->prepare(
+                'INSERT INTO api_request_logs (user_id, api_key_id, endpoint, ip_address, status_code, request_id, error_message)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)'
+            );
+            $stmt->execute([
+                $userId, $apiKeyId, substr($endpoint, 0, 120), client_ip(),
+                $statusCode, $requestId, obs_sanitize_error($error),
+            ]);
+        }
+    }
     return $requestId;
+}
+
+/**
+ * Log an unauthenticated API attempt (401) with NULL user/api_key.
+ * Best-effort: logging must never break the auth response itself.
+ */
+function log_api_request_unauthenticated(string $endpoint, int $statusCode = 401): void
+{
+    try {
+        log_api_request(null, null, $endpoint, $statusCode, 'Unauthenticated request.');
+    } catch (Throwable) {
+        // Intentionally silent: see docblock.
+    }
 }
 
 function message_stats(int $userId): array

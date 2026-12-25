@@ -27,14 +27,15 @@ $deviceHasIdentity = !empty($session['phone']) || !empty($session['push_name']);
 $deviceConnected = (($session['status'] ?? 'idle') === 'connected') || ($deviceSleeping && $deviceHasIdentity);
 
 $msgStats = message_stats($userId);
-$sentCount = (int) ($msgStats['sent'] ?? 0);
+$sentCount = (int) ($msgStats['sent'] ?? 0) + (int) ($msgStats['delivered'] ?? 0) + (int) ($msgStats['read'] ?? 0);
 $failedCount = (int) ($msgStats['failed'] ?? 0);
 $queuedCount = (int) ($msgStats['queued'] ?? 0);
 $processingCount = (int) ($msgStats['processing'] ?? 0);
 $rawTotal = $sentCount + $failedCount + $queuedCount + $processingCount;
-$denom = max(1, $rawTotal);
-$sentRate = $rawTotal > 0 ? (int) round(($sentCount / $denom) * 100) : 0;
-$failureRate = $rawTotal > 0 ? (int) round(($failedCount / $denom) * 100) : 0;
+// Terminal rates only (Phase 7): queued/processing are not outcomes yet.
+$terminal = obs_terminal_rates($msgStats);
+$sentRate = $terminal['sent_rate'];
+$failureRate = $terminal['failure_rate'];
 $queueDepth = $queuedCount + $processingCount;
 
 $apiKeys = list_api_keys($userId);
@@ -67,6 +68,7 @@ echo json_encode([
         'failureRate' => $failureRate,
         'sentCount' => $sentCount,
         'failedCount' => $failedCount,
+        'terminalTotal' => $terminal['terminal_total'],
         'queueDepth' => $queueDepth,
         'processingCount' => $processingCount,
         'queuedCount' => $queuedCount,

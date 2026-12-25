@@ -14,6 +14,7 @@ if ($method === 'POST') {
 if ($method === 'GET') {
     $user = authenticate_api_request();
     if (!$user) {
+        log_api_request_unauthenticated('messages');
         json_response([
             'ok' => false,
             'error' => 'Invalid API key or access token.',

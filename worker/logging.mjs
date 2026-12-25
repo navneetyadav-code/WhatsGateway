@@ -28,6 +28,13 @@ export const LOG_REDACT_PATHS = [
   '*.phone',
   '*.recipient',
   '*.body',
+  'jid',
+  'remote_jid',
+  'email',
+  'headers.cookie',
+  '*.jid',
+  '*.remote_jid',
+  '*.email',
 ];
 
 export function createWorkerLogger({

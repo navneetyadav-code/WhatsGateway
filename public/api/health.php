@@ -7,6 +7,24 @@ require_once dirname(__DIR__, 2) . '/src/bootstrap.php';
 ApiHelper::sendSecurityHeaders();
 header('Cache-Control: no-store, no-cache, must-revalidate');
 
+// Phase 7 probe split (additive): ?probe=liveness answers "process is up"
+// without touching DB/worker (safe for frequent container probes);
+// ?probe=readiness and the default keep the full dependency check below.
+if (($_GET['probe'] ?? '') === 'liveness') {
+    request_id_send_header();
+    echo json_encode([
+        'ok' => true,
+        'status' => 'alive',
+        'probe' => 'liveness',
+        'timestamp' => date('c'),
+        'service' => 'whatsapp-api-hub',
+        'version' => (string) (app_config('app.version') ?: 'dev'),
+        'build_sha' => (string) (app_config('app.build_sha') ?: ''),
+        'request_id' => request_id_current(),
+    ]);
+    exit;
+}
+
 $worker = worker_request('GET', 'health');
 $workerOk = worker_health_ready($worker);
 // Keep identical to worker/http-routes.mjs REQUIRED_TABLES.
@@ -22,6 +40,7 @@ $schemaVersion = null;
 $queueCounts = ['message' => [], 'webhook' => []];
 $databaseOk = false;
 $databaseConnected = false;
+$databasePingMs = null;
 $missingTables = $requiredTables;
 
 // OPS-01: High-performance lightweight health monitoring.
@@ -33,7 +52,9 @@ $schemaCacheTtl = 60;
 
 try {
     $pdo = Database::pdo();
+    $pingStartedAt = microtime(true);
     $pdo->query('SELECT 1')->fetch();
+    $databasePingMs = (int) round((microtime(true) - $pingStartedAt) * 1000);
     $databaseConnected = true;
 
     $cached = null;
@@ -106,6 +127,7 @@ $exposedMissingTables = $isProductionHttp ? [] : $missingTables;
 request_id_send_header();
 echo json_encode([
     'ok' => $ok,
+    'probe' => 'readiness',
     'status' => $ok ? 'healthy' : 'degraded',
     'timestamp' => date('c'),
     'service' => 'whatsapp-api-hub',
@@ -119,6 +141,7 @@ echo json_encode([
     'database' => [
         'ok' => $databaseOk,
         'connected' => $databaseConnected,
+        'ping_ms' => $databasePingMs,
         'schema_ready' => $databaseOk,
         'missing_tables' => $exposedMissingTables,
         'missing_table_count' => count($missingTables),

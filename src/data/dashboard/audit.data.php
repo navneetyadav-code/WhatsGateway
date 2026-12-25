@@ -28,3 +28,14 @@ $auditLast24hCount = (int) $last24hStmt->fetchColumn();
 $blockedStmt = $pdo->prepare('SELECT COUNT(*) FROM api_request_logs WHERE user_id = ? AND status_code IN (401, 403, 429)');
 $blockedStmt->execute([(int) $user['id']]);
 $auditBlockedCount = (int) $blockedStmt->fetchColumn();
+
+// Phase 7: per-endpoint latency percentiles + error rates (tenant-scoped)
+// and webhook terminal rates for the audit surface. Best-effort: a
+// pre-migration DB without duration_ms must not break the audit page.
+try {
+    $auditEndpointStats = obs_endpoint_stats($pdo, (int) $user['id']);
+    $auditWebhookRates = obs_webhook_terminal_rates($pdo, (int) $user['id']);
+} catch (Throwable) {
+    $auditEndpointStats = [];
+    $auditWebhookRates = null;
+}

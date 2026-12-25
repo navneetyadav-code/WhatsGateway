@@ -9,6 +9,7 @@ require_once __DIR__ . '/lib/Timezone.php';
 require_once __DIR__ . '/lib/ImageUpload.php';
 require_once __DIR__ . '/lib/Profile.php';
 require_once __DIR__ . '/lib/RequestContext.php';
+require_once __DIR__ . '/lib/Observability.php';
 require_once __DIR__ . '/lib/Support.php';
 require_once __DIR__ . '/lib/Crypto.php';
 require_once __DIR__ . '/lib/DatabaseSessionHandler.php';

@@ -11,15 +11,16 @@ $stats = message_stats((int) $user['id']);
 $messages = recent_messages((int) $user['id']);
 $totalQueueMessages = count_messages((int) $user['id']);
 
-$sentCount = (int) ($stats['sent'] ?? 0);
+$sentCount = (int) ($stats['sent'] ?? 0) + (int) ($stats['delivered'] ?? 0) + (int) ($stats['read'] ?? 0);
 $failedCount = (int) ($stats['failed'] ?? 0);
 $queuedCount = (int) ($stats['queued'] ?? 0);
 $processingCount = (int) ($stats['processing'] ?? 0);
 $rawDeliveryTotal = $sentCount + $failedCount + $queuedCount + $processingCount;
 $deliveryTotal = $rawDeliveryTotal;
-$deliveryDenom = max(1, $rawDeliveryTotal);
-$sentRate = $rawDeliveryTotal > 0 ? (int) round(($sentCount / $deliveryDenom) * 100) : 0;
-$failureRate = $rawDeliveryTotal > 0 ? (int) round(($failedCount / $deliveryDenom) * 100) : 0;
+// Terminal rates only (Phase 7): queued/processing are not outcomes yet.
+$terminalRates = obs_terminal_rates($stats);
+$sentRate = $terminalRates['sent_rate'];
+$failureRate = $terminalRates['failure_rate'];
 $queueDepth = $queuedCount + $processingCount;
 
 $apiRequestCountStmt = $pdo->prepare('SELECT COUNT(*) FROM api_request_logs WHERE user_id = ?');

@@ -52,6 +52,51 @@
         </div>
     </div>
 
+    <!-- Phase 7: endpoint latency + error rates -->
+    <section class="bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden mb-8">
+        <div class="px-5 py-4 border-b border-slate-100 bg-slate-50/50 flex flex-wrap justify-between items-center gap-2">
+            <h2 class="text-sm font-bold text-slate-900 tracking-tight">Endpoint latency &amp; errors</h2>
+            <span class="text-meta text-slate-500">p50/p95/p99 need at least 30 samples; otherwise shown as —</span>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse whitespace-nowrap">
+                <thead>
+                    <tr class="bg-slate-50/70 text-meta font-semibold text-slate-500 uppercase tracking-wider border-b border-slate-100">
+                        <th class="px-5 py-3 font-semibold">Window</th>
+                        <th class="px-5 py-3 font-semibold">Endpoint</th>
+                        <th class="px-5 py-3 font-semibold text-right">Requests</th>
+                        <th class="px-5 py-3 font-semibold text-right">Error rate</th>
+                        <th class="px-5 py-3 font-semibold text-right">p50</th>
+                        <th class="px-5 py-3 font-semibold text-right">p95</th>
+                        <th class="px-5 py-3 font-semibold text-right">p99</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    <?php $auditHasStats = false; foreach (($auditEndpointStats ?? []) as $window => $endpoints): foreach ($endpoints as $endpoint => $row): $auditHasStats = true; $lat = $row['latency']; ?>
+                        <tr class="hover:bg-slate-50/60 transition-colors">
+                            <td class="px-5 py-3 font-mono text-xs text-slate-600"><?= e($window) ?></td>
+                            <td class="px-5 py-3 font-mono text-xs text-slate-700 font-semibold">/api/<?= e($endpoint) ?></td>
+                            <td class="px-5 py-3 text-right font-mono text-xs tabular-nums"><?= number_format($row['requests']) ?></td>
+                            <td class="px-5 py-3 text-right font-mono text-xs tabular-nums"><?= number_format($row['error_rate'] * 100, 1) ?>%</td>
+                            <td class="px-5 py-3 text-right font-mono text-xs tabular-nums"><?= $lat['p50'] !== null ? number_format($lat['p50']) . ' ms' : '—' ?></td>
+                            <td class="px-5 py-3 text-right font-mono text-xs tabular-nums"><?= $lat['p95'] !== null ? number_format($lat['p95']) . ' ms' : '—' ?></td>
+                            <td class="px-5 py-3 text-right font-mono text-xs tabular-nums"><?= $lat['p99'] !== null ? number_format($lat['p99']) . ' ms' : '—' ?></td>
+                        </tr>
+                    <?php endforeach; endforeach; if (!$auditHasStats): ?>
+                        <tr><td colspan="7" class="px-5 py-8 text-center text-body-sm text-slate-500">No API requests in the last 7 days yet. Latency appears here after requests are logged.</td></tr>
+                    <?php endif; ?>
+                </tbody>
+            </table>
+        </div>
+        <?php if (!empty($auditWebhookRates)): ?>
+        <div class="px-5 py-3 border-t border-slate-100 text-meta text-slate-600">
+            Webhook delivery (terminal): <?= number_format($auditWebhookRates['delivered_count']) ?> delivered,
+            <?= number_format($auditWebhookRates['failed_count']) ?> failed/dead-letter,
+            failure rate <?= number_format($auditWebhookRates['failure_rate'] * 100, 1) ?>%.
+        </div>
+        <?php endif; ?>
+    </section>
+
     <!-- Data Table -->
     <section class="bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden mb-8">
         <div class="px-5 py-4 border-b border-slate-100 bg-slate-50/50 flex justify-between items-center">
@@ -64,6 +109,8 @@
                         <th class="px-5 py-3 font-semibold">Response Status</th>
                         <th class="px-5 py-3 font-semibold">API Endpoint</th>
                         <th class="px-5 py-3 font-semibold">API key</th>
+                        <th class="px-5 py-3 font-semibold">Method</th>
+                        <th class="px-5 py-3 font-semibold text-right">Duration</th>
                         <th class="px-5 py-3 font-semibold">IP address</th>
                         <th class="px-5 py-3 font-semibold text-right">Timestamp</th>
                     </tr>
@@ -99,6 +146,8 @@
                                     <span class="text-slate-500 italic text-meta">Unauthenticated / Invalid</span>
                                 <?php endif; ?>
                             </td>
+                            <td class="px-5 py-3 font-mono text-xs text-slate-600"><?= e($log['method'] ?? '—') ?></td>
+                            <td class="px-5 py-3 text-right font-mono text-xs text-slate-600 tabular-nums"><?= isset($log['duration_ms']) && $log['duration_ms'] !== null ? number_format((int) $log['duration_ms']) . ' ms' : '—' ?></td>
                             <td class="px-5 py-3">
                                 <span class="font-mono text-meta text-slate-600 bg-slate-50 border border-slate-200/60 px-1.5 py-0.5 rounded shadow-subtle tabular-nums"><?= e($log['ip_address']) ?></span>
                             </td>
@@ -108,7 +157,7 @@
                         </tr>
                     <?php endforeach; ?>
                     <?php if (!$auditLogs): ?>
-                        <tr><td colspan="5" class="px-5 py-12 text-center text-body-sm text-slate-500">No API activity logged yet. Incoming API requests will appear here.</td></tr>
+                        <tr><td colspan="7" class="px-5 py-12 text-center text-body-sm text-slate-500">No API activity logged yet. Incoming API requests will appear here.</td></tr>
                     <?php endif; ?>
                 </tbody>
             </table>

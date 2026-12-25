@@ -10,6 +10,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 $user = authenticate_api_request();
 if (!$user) {
+    log_api_request_unauthenticated('send');
     json_response([
         'ok' => false,
         'error' => 'Invalid API key or access token.',

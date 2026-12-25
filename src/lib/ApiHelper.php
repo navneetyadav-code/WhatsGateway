@@ -44,6 +44,14 @@ final class ApiHelper
         return $method;
     }
 
+    /** Sanitised endpoint label for request logs (script basename). */
+    public static function endpointLabel(): string
+    {
+        $script = basename((string) ($_SERVER['SCRIPT_NAME'] ?? 'api'), '.php');
+        $label = preg_replace('/[^a-zA-Z0-9_\-]/', '-', $script) ?? 'api';
+        return substr($label !== '' ? $label : 'api', 0, 120);
+    }
+
     public static function requireMethod(array|string $allowedMethods, string $errorMessage = ''): string
     {
         $allowed = array_map('strtoupper', (array) $allowedMethods);
@@ -73,6 +81,7 @@ final class ApiHelper
     {
         $user = current_user();
         if (!$user) {
+            log_api_request_unauthenticated(self::endpointLabel());
             json_response(['ok' => false, 'error' => 'Unauthorized. Please log in.'], 401);
         }
         if ($withCsrf) {
@@ -194,6 +203,7 @@ final class ApiHelper
             : ($resolveSession() ?? $resolveApiKey());
 
         if (!$resolved) {
+            log_api_request_unauthenticated($rateEndpoint ?? self::endpointLabel());
             $payload = ['ok' => false, 'error' => $unauthorizedError];
             if ($includeMetaError) {
                 $payload['meta_error'] = [

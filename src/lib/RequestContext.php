@@ -53,8 +53,13 @@ function log_redact_context(array $context): array
             $out[$key] = '[redacted]';
         } elseif (is_array($value)) {
             $out[$key] = log_redact_context($value);
-        } elseif (is_string($value) && strlen($value) > 500) {
-            $out[$key] = substr($value, 0, 500) . '…';
+        } elseif (is_string($value)) {
+            // Allowlist discipline: callers pass operational keys only
+            // (ids, counts, statuses, durations); any string value is
+            // still sanitised so a phone/secret cannot ride along.
+            $out[$key] = function_exists('obs_sanitize_error')
+                ? (obs_sanitize_error($value) ?? '')
+                : (strlen($value) > 500 ? substr($value, 0, 500) . '…' : $value);
         } else {
             $out[$key] = $value;
         }
