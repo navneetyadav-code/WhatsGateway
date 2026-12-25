@@ -34,3 +34,9 @@ cp_assert(!str_contains($messagePage, 'data-sub="<?= e($gJid) ?>"'), 'group sear
 cp_assert(!str_contains($messagePage, '&middot; <?= e($gJid) ?>'), 'group dropdown does not show group id');
 cp_assert(str_contains($messagePage, "'Unnamed group'"), 'unnamed group fallback without id');
 cp_assert(str_contains($index, 'FROM whatsapp_groups WHERE user_id = ? AND group_jid = ?'), 'group send validated tenant-scoped');
+cp_assert(str_contains($messagePage, 'id="addButtonBtn"'), 'composer has Add button builder');
+cp_assert(str_contains($index, 'at most 3 buttons'), 'server enforces max 3 buttons');
+cp_assert(str_contains($index, 'at most 20 characters'), 'server enforces button label length');
+cp_assert(str_contains($index, 'Button IDs must be unique'), 'server enforces unique button ids');
+cp_assert(str_contains($index, "'kind' => 'button'"), 'buttons reuse worker interactive payload');
+cp_assert(str_contains($index, 'cannot be sent with attachments'), 'buttons+attachment combination rejected clearly');

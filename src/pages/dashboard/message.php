@@ -125,6 +125,18 @@
                     <textarea id="messageBodyInput" name="message" data-presets='["{name}", "{phone}"]' rows="5" class="wa-editor block w-full px-3.5 py-3 min-h-[130px] text-sm sm:text-[15px] border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white transition-colors shadow-subtle placeholder:text-slate-500 font-sans leading-relaxed" placeholder="Write your message... Use *bold*, _italic_, or {name} / {phone}"></textarea>
                 </div>
 
+
+                <!-- Reply Buttons Builder -->
+                <div class="pt-4 border-t border-slate-100">
+                    <div class="flex items-center justify-between gap-2 mb-2">
+                        <span class="block text-xs font-semibold text-slate-700">Reply buttons <span class="text-slate-500 font-normal">(Optional, up to 3)</span></span>
+                        <button type="button" id="addButtonBtn" class="px-2.5 py-1.5 text-meta font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 transition-colors cursor-pointer">Add button</button>
+                    </div>
+                    <div id="buttonRows" class="space-y-2"></div>
+                    <div id="buttonPreview" class="hidden mt-3 flex flex-wrap gap-2" aria-live="polite" aria-label="Button preview"></div>
+                    <p class="text-meta text-slate-500 mt-2">Labels up to 20 characters. Button ID is optional and auto-generated when empty. Buttons need a message and cannot be sent with attachments.</p>
+                </div>
+
                 <!-- Footer Actions -->
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-4 border-t border-slate-100">
                     <label class="flex items-center gap-2.5 cursor-pointer group">
@@ -159,5 +171,41 @@
                 input.form.addEventListener('reset', () => setTimeout(updateCount, 0));
             }
             updateCount();
+        })();
+    </script>
+
+    <script>
+        (function () {
+            const rows = document.getElementById('buttonRows');
+            const addBtn = document.getElementById('addButtonBtn');
+            const preview = document.getElementById('buttonPreview');
+            if (!rows || !addBtn || !preview) return;
+            const refresh = () => {
+                const labels = Array.from(rows.querySelectorAll('input[name="button_label[]"]')).map((i) => i.value.trim()).filter(Boolean);
+                preview.innerHTML = '';
+                preview.classList.toggle('hidden', labels.length === 0);
+                preview.classList.toggle('flex', labels.length > 0);
+                labels.forEach((label) => {
+                    const chip = document.createElement('span');
+                    chip.className = 'px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-white border border-emerald-300 rounded-full shadow-subtle';
+                    chip.textContent = label;
+                    preview.appendChild(chip);
+                });
+                addBtn.disabled = rows.children.length >= 3;
+                addBtn.classList.toggle('opacity-50', addBtn.disabled);
+            };
+            addBtn.addEventListener('click', () => {
+                if (rows.children.length >= 3) return;
+                const row = document.createElement('div');
+                row.className = 'flex flex-col sm:flex-row gap-2';
+                row.innerHTML = '<input name="button_label[]" type="text" maxlength="20" placeholder="Button label, e.g. Yes" aria-label="Button label" class="flex-1 px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white shadow-subtle text-slate-700">'
+                    + '<input name="button_id[]" type="text" maxlength="64" placeholder="Button ID (optional)" aria-label="Button ID (optional)" class="sm:w-44 px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white shadow-subtle text-slate-700 font-mono">'
+                    + '<button type="button" class="px-2.5 py-2 text-meta font-semibold text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer" aria-label="Remove button">Remove</button>';
+                row.querySelector('button').addEventListener('click', () => { row.remove(); refresh(); });
+                row.querySelectorAll('input').forEach((i) => i.addEventListener('input', refresh));
+                rows.appendChild(row);
+                row.querySelector('input').focus();
+                refresh();
+            });
         })();
     </script>
