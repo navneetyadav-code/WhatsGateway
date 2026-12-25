@@ -64,9 +64,9 @@ declare(strict_types=1);
                 <span class="text-xs text-slate-500 font-medium">active notes</span>
             </div>
             <div class="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-meta text-slate-500">
-                <span><?= $bossMemoriesCount ?> Business/General</span>
+                <span id="kpiBossMemories"><?= $bossMemoriesCount ?> Business/General</span>
                 <span>•</span>
-                <span><?= $customerMemoriesCount ?> Customer-specific</span>
+                <span id="kpiCustomerMemories"><?= $customerMemoriesCount ?> Customer-specific</span>
             </div>
         </div>
 
@@ -473,7 +473,219 @@ declare(strict_types=1);
         } catch (_) {}
     });
 
+    let activeMemoryFilter = 'all';
+
+    function escapeHtmlSafe(str) {
+        if (window.WGCore && typeof window.WGCore.escapeHtml === 'function') {
+            return window.WGCore.escapeHtml(str);
+        }
+        return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    }
+
+    function calcDaysLeft(expiresAt) {
+        if (!expiresAt) return null;
+        const ts = Date.parse(String(expiresAt).replace(' ', 'T'));
+        if (Number.isNaN(ts)) return null;
+        return Math.max(0, Math.ceil((ts - Date.now()) / 86400000));
+    }
+
+    function renderMemoryEmptyState() {
+        return `<div id="memoryEmptyState" class="col-span-full py-12 text-center text-slate-500 text-xs bg-slate-50/50 rounded-xl border border-dashed border-slate-200">
+            <svg class="w-10 h-10 text-slate-300 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+            <p class="font-bold text-slate-700 text-sm">No notes yet</p>
+            <p class="text-xs text-slate-500 mt-1 max-w-sm mx-auto">Add business information or let the assistant learn automatically during WhatsApp conversations.</p>
+            <button type="button" onclick="openMemoryModal()" class="mt-3.5 inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-sm transition active:scale-[0.98] cursor-pointer">
+                + Add Your First Note
+            </button>
+        </div>`;
+    }
+
+    function renderMemoryCard(m) {
+        const id = Number(m.id) || 0;
+        const key = String(m.memory_key ?? '');
+        const val = String(m.memory_value ?? '');
+        const phone = String(m.contact_phone ?? '');
+        const type = String(m.memory_type ?? 'fact');
+        const isDurable = Boolean(Number(m.is_durable));
+        const isCustomer = phone !== '';
+        const hasExpiry = Boolean(m.expires_at);
+        const daysLeft = hasExpiry ? calcDaysLeft(m.expires_at) : null;
+        const accessCount = Number(m.access_count) || 0;
+
+        const scopeBadge = isCustomer
+            ? `<span class="text-meta font-mono font-medium px-2 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200" title="Customer Phone Number">${escapeHtmlSafe(phone)}</span>`
+            : `<span class="text-meta font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">General</span>`;
+
+        const durabilityBadge = isDurable
+            ? `<span class="text-meta font-medium px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">Permanent</span>`
+            : (daysLeft !== null ? `<span class="text-meta font-medium px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">${daysLeft}d left</span>` : '');
+
+        return `<div class="memory-card bg-white rounded-xl border border-slate-200 hover:border-slate-300 p-3.5 shadow-sm hover:shadow-sm transition-colors flex flex-col justify-between gap-3 group relative"
+                     data-id="${id}"
+                     data-key="${escapeHtmlSafe(key)}"
+                     data-val="${escapeHtmlSafe(val)}"
+                     data-phone="${escapeHtmlSafe(phone)}"
+                     data-type="${escapeHtmlSafe(type)}"
+                     data-durable="${isDurable ? '1' : '0'}"
+                     data-scope="${isCustomer ? 'customers' : 'owner'}"
+                     data-expiring="${hasExpiry ? '1' : '0'}">
+                    <div class="space-y-2">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="font-mono text-xs font-bold text-slate-900 bg-slate-100 px-2.5 py-1 rounded-md border border-slate-200/80 truncate">${escapeHtmlSafe(key)}</span>
+                            <div class="flex items-center gap-1.5 shrink-0">${scopeBadge}${durabilityBadge}</div>
+                        </div>
+                        <div class="text-xs text-slate-700 font-normal leading-relaxed bg-slate-50 p-2.5 rounded-lg border border-slate-100 break-words line-clamp-4">${escapeHtmlSafe(val)}</div>
+                    </div>
+                    <div class="flex items-center justify-between pt-2.5 border-t border-slate-100 text-meta text-slate-500">
+                        <span>Used <strong class="text-slate-700 font-semibold">${accessCount}</strong> times</span>
+                        <div class="flex items-center gap-1.5">
+                            <button type="button" onclick="editMemoryRow(this)" class="px-2.5 py-1 text-xs font-semibold text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-200 rounded-md cursor-pointer transition-colors shadow-sm">Edit</button>
+                            <button type="button" onclick="deleteMemoryRow(${id}, this.closest('.memory-card')?.dataset.key || '')" class="px-2.5 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50 border border-rose-200 rounded-md cursor-pointer transition-colors shadow-sm">Delete</button>
+                        </div>
+                    </div>
+                </div>`;
+    }
+
+    function renderTrainingEmptyState() {
+        return `<div id="trainingEmptyState" class="py-12 text-center text-slate-500 text-xs bg-slate-50/50 rounded-xl border border-dashed border-slate-200">
+            <svg class="w-10 h-10 text-slate-300 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
+            <p class="font-bold text-slate-700 text-sm">No examples yet</p>
+            <p class="text-xs text-slate-500 mt-1 max-w-sm mx-auto">Add your first example question and answer to guide how the assistant handles common requests.</p>
+            <button type="button" onclick="openTrainingModal()" class="mt-3.5 inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-sm transition active:scale-[0.98] cursor-pointer">
+                + Add First Example Q&amp;A
+            </button>
+        </div>`;
+    }
+
+    function renderTrainingCard(t) {
+        const id = Number(t.id) || 0;
+        const query = String(t.user_query ?? '');
+        const resp = String(t.ideal_response ?? '');
+        const constraint = String(t.negative_constraint ?? '');
+        const cat = String(t.category || 'general');
+
+        const constraintHtml = constraint
+            ? `<div class="bg-amber-50/80 p-2.5 rounded-lg border border-amber-200/80 flex items-center gap-2 text-xs text-amber-900">
+                   <span class="text-meta font-bold px-1.5 py-0.5 rounded bg-amber-600 text-white shrink-0">Rule / Avoid</span>
+                   <span>${escapeHtmlSafe(constraint)}</span>
+               </div>`
+            : '';
+
+        return `<div class="training-card bg-white rounded-xl border border-slate-200 hover:border-slate-300 p-4 shadow-sm hover:shadow-sm transition-colors space-y-3 group"
+                     data-id="${id}"
+                     data-query="${escapeHtmlSafe(query)}"
+                     data-resp="${escapeHtmlSafe(resp)}"
+                     data-const="${escapeHtmlSafe(constraint)}"
+                     data-cat="${escapeHtmlSafe(cat)}">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-meta font-bold px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200">${escapeHtmlSafe(cat)}</span>
+                        <div class="flex items-center gap-1.5">
+                            <button type="button" onclick="editTrainingRow(this)" class="px-2.5 py-1 text-xs font-semibold text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-200 rounded-md cursor-pointer transition-colors shadow-sm">Edit</button>
+                            <button type="button" onclick="deleteTrainingRow(${id})" class="px-2.5 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50 border border-rose-200 rounded-md cursor-pointer transition-colors shadow-sm">Delete</button>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                        <div class="bg-slate-50 p-3 rounded-lg border border-slate-200/80">
+                            <span class="text-meta font-bold text-slate-500 block mb-1">When Customer Asks:</span>
+                            <p class="font-medium text-slate-900 leading-relaxed">${escapeHtmlSafe(query)}</p>
+                        </div>
+                        <div class="bg-emerald-50/70 p-3 rounded-lg border border-emerald-200/80">
+                            <span class="text-meta font-bold text-emerald-700 block mb-1">Approved Response:</span>
+                            <p class="text-emerald-950 font-normal leading-relaxed">${escapeHtmlSafe(resp)}</p>
+                        </div>
+                    </div>
+                    ${constraintHtml}
+                </div>`;
+    }
+
+    function applyMemoryVisibility() {
+        const q = (document.getElementById('memorySearchInput')?.value || '').toLowerCase().trim();
+        document.querySelectorAll('.memory-card').forEach(card => {
+            const filterMatch =
+                activeMemoryFilter === 'all' ||
+                (activeMemoryFilter === 'owner' && card.dataset.scope === 'owner') ||
+                (activeMemoryFilter === 'customers' && card.dataset.scope === 'customers') ||
+                (activeMemoryFilter === 'expiring' && card.dataset.expiring === '1');
+            const key = (card.dataset.key || '').toLowerCase();
+            const val = (card.dataset.val || '').toLowerCase();
+            const phone = (card.dataset.phone || '').toLowerCase();
+            const searchMatch = (!q || key.includes(q) || val.includes(q) || phone.includes(q));
+            card.classList.toggle('hidden', !(filterMatch && searchMatch));
+        });
+    }
+
+    function updateMemorySummaryUI(memories, totalMemories, training, totalTraining) {
+        const memTotal = Number.isFinite(Number(totalMemories)) ? Number(totalMemories) : memories.length;
+        const trainTotal = Number.isFinite(Number(totalTraining)) ? Number(totalTraining) : training.length;
+
+        const kpiMem = document.getElementById('kpiTotalMemories');
+        if (kpiMem) kpiMem.textContent = String(memTotal);
+        const badgeMem = document.getElementById('badgeMemTab');
+        if (badgeMem) badgeMem.textContent = String(memTotal);
+
+        const kpiTrain = document.getElementById('kpiTotalTraining');
+        if (kpiTrain) kpiTrain.textContent = String(trainTotal);
+        const badgeTrain = document.getElementById('badgeTrainTab');
+        if (badgeTrain) badgeTrain.textContent = String(trainTotal);
+
+        const allBtn = document.querySelector('.mem-filter-btn[data-filter="all"]');
+        if (allBtn) allBtn.textContent = `All Notes (${memTotal})`;
+
+        if (memories.length === memTotal) {
+            const bossCount = memories.filter(m => !m.contact_phone).length;
+            const customerCount = memories.filter(m => Boolean(m.contact_phone)).length;
+            const expiringCount = memories.filter(m => Boolean(m.expires_at)).length;
+
+            const kpiBoss = document.getElementById('kpiBossMemories');
+            if (kpiBoss) kpiBoss.textContent = `${bossCount} Business/General`;
+            const kpiCust = document.getElementById('kpiCustomerMemories');
+            if (kpiCust) kpiCust.textContent = `${customerCount} Customer-specific`;
+
+            const ownerBtn = document.querySelector('.mem-filter-btn[data-filter="owner"]');
+            if (ownerBtn) ownerBtn.textContent = `General (${bossCount})`;
+            const custBtn = document.querySelector('.mem-filter-btn[data-filter="customers"]');
+            if (custBtn) custBtn.textContent = `Customer-Specific (${customerCount})`;
+            const expBtn = document.querySelector('.mem-filter-btn[data-filter="expiring"]');
+            if (expBtn) expBtn.textContent = `Temporary (${expiringCount})`;
+        }
+    }
+
+    async function refreshMemoryData() {
+        const { data } = await WGCore.apiFetch('<?= e(base_url("api/memory.php?action=list")) ?>', {
+            method: 'GET'
+        });
+        if (!data || !data.success) {
+            throw new Error((data && data.error) || 'Failed to refresh memory list.');
+        }
+
+        const memories = Array.isArray(data.memories) ? data.memories : [];
+        const training = Array.isArray(data.training) ? data.training : [];
+
+        const memContainer = document.getElementById('memoryListContainer');
+        if (memContainer) {
+            memContainer.innerHTML = memories.length > 0
+                ? memories.map(renderMemoryCard).join('')
+                : renderMemoryEmptyState();
+        }
+
+        const trainContainer = document.getElementById('trainingListContainer');
+        if (trainContainer) {
+            trainContainer.innerHTML = training.length > 0
+                ? training.map(renderTrainingCard).join('')
+                : renderTrainingEmptyState();
+        }
+
+        updateMemorySummaryUI(memories, data.total_memories, training, data.total_training);
+        applyMemoryVisibility();
+    }
+
     function filterMemories(filterType) {
+        activeMemoryFilter = filterType;
         document.querySelectorAll('.mem-filter-btn').forEach(btn => {
             if (btn.dataset.filter === filterType) {
                 btn.className = 'mem-filter-btn px-2.5 py-1 rounded-lg font-bold bg-slate-900 text-white cursor-pointer shadow-sm';
@@ -482,28 +694,11 @@ declare(strict_types=1);
             }
         });
 
-        document.querySelectorAll('.memory-card').forEach(card => {
-            if (filterType === 'all') {
-                card.classList.remove('hidden');
-            } else if (filterType === 'owner') {
-                card.classList.toggle('hidden', card.dataset.scope !== 'owner');
-            } else if (filterType === 'customers') {
-                card.classList.toggle('hidden', card.dataset.scope !== 'customers');
-            } else if (filterType === 'expiring') {
-                card.classList.toggle('hidden', card.dataset.expiring !== '1');
-            }
-        });
+        applyMemoryVisibility();
     }
 
-    function searchMemories(query) {
-        const q = (query || '').toLowerCase().trim();
-        document.querySelectorAll('.memory-card').forEach(card => {
-            const key = (card.dataset.key || '').toLowerCase();
-            const val = (card.dataset.val || '').toLowerCase();
-            const phone = (card.dataset.phone || '').toLowerCase();
-            const match = (!q || key.includes(q) || val.includes(q) || phone.includes(q));
-            card.classList.toggle('hidden', !match);
-        });
+    function searchMemories() {
+        applyMemoryVisibility();
     }
 
     function openMemoryModal() {
@@ -561,7 +756,10 @@ declare(strict_types=1);
             });
             if (data.success) {
                 closeMemoryModal();
-                window.location.reload();
+                await refreshMemoryData();
+                if (window.WGCore && typeof window.WGCore.showToast === 'function') {
+                    window.WGCore.showToast(data.message || 'Note saved.', 'success');
+                }
             } else {
                 alert(data.error || 'Failed to save note.');
             }
@@ -630,7 +828,10 @@ declare(strict_types=1);
             });
             if (data.success) {
                 closeTrainingModal();
-                window.location.reload();
+                await refreshMemoryData();
+                if (window.WGCore && typeof window.WGCore.showToast === 'function') {
+                    window.WGCore.showToast(data.message || 'Example Q&A saved.', 'success');
+                }
             } else {
                 alert(data.error || 'Failed to save example Q&A.');
             }

@@ -310,13 +310,24 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
         const [label, cls] = badgeStyles[c.status] || badgeStyles.not_configured;
         badgeEl.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-current mr-1.5" aria-hidden="true"></span>' + label;
         const gmailCard = document.getElementById('gmailConnectorCard');
-        if (gmailCard) gmailCard.setAttribute('data-connector-card', c.connected ? 'connected' : 'available');
+        if (gmailCard) {
+            gmailCard.setAttribute('data-connector-card', c.connected ? 'connected' : 'available');
+            gmailCard.classList.toggle('border-emerald-200', Boolean(c.connected));
+            gmailCard.classList.toggle('ring-1', Boolean(c.connected));
+            gmailCard.classList.toggle('ring-emerald-100', Boolean(c.connected));
+            gmailCard.classList.toggle('border-slate-200/80', !c.connected);
+        }
         const countEl = document.getElementById('connectorCount');
         if (countEl) countEl.textContent = (c.connected ? '1' : '0') + ' connected \u00b7 3 coming soon';
         badgeEl.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ' + cls;
 
         if (c.connected && c.connected_email) {
-            summaryEl.textContent = 'Connected as ' + c.connected_email;
+            summaryEl.textContent = '';
+            summaryEl.appendChild(document.createTextNode('Connected as '));
+            const emailSpan = document.createElement('span');
+            emailSpan.className = 'font-medium text-slate-800';
+            emailSpan.textContent = c.connected_email;
+            summaryEl.appendChild(emailSpan);
         } else if (c.connected) {
             summaryEl.textContent = 'Connected to your Google account.';
         } else {
@@ -473,7 +484,19 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
         if (!event.data || event.data.type !== 'wg-google-oauth') return;
         try { oauthPopup?.close(); } catch {}
         showFeedback(Boolean(event.data.ok), event.data.message || (event.data.ok ? 'Google account connected.' : 'Google connection was not completed.'));
-        if (event.data.ok) setTimeout(() => window.location.reload(), 800);
+        if (event.data.ok) {
+            const msg = typeof event.data.message === 'string' ? event.data.message : '';
+            const emailMatch = msg.match(/\(([^)\s]+@[^)\s]+)\)/);
+            const connectedEmail = (event.data.connected_email || (emailMatch ? emailMatch[1] : '') || '').trim();
+            applyState({
+                status: 'connected',
+                connected: true,
+                configured: true,
+                connected_email: connectedEmail
+            });
+            document.getElementById('googleErrorBanner')?.classList.add('hidden');
+            document.querySelector('[data-connector-filter][aria-pressed="true"]')?.click();
+        }
     });
     [connectBtn, reconnectBtn].forEach((btn) => btn?.addEventListener('click', (e) => {
         e.preventDefault();

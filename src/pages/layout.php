@@ -68,6 +68,7 @@ $isApiOnly = $ctx['isApiOnly'];
     }
     </script>
     
+    <script>try{if(window.innerWidth>=768&&localStorage.getItem('sidebar-collapsed')==='true'){document.documentElement.classList.add('preload-sidebar-collapsed');}}catch(e){}</script>
     <!-- Critical first-paint CSS: reserves shell geometry before the
          Tailwind Play CDN generates utilities, so the sidebar/main do
          not jump (CLS). Compiled Tailwind stays deferred until FOUC/CLS
@@ -77,6 +78,7 @@ $isApiOnly = $ctx['isApiOnly'];
         #sidebar{width:280px;flex-shrink:0;background:#F8FAFC}
         @media (min-width:1024px){#sidebar{width:288px}}
         @media (max-width:767px){#sidebar{position:fixed;inset:0 auto 0 0;transform:translateX(-100%)}}
+        html.preload-sidebar-collapsed #sidebar{width:72px!important;min-width:72px!important;transition:none!important}
         img{max-width:100%}
         @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.01ms !important;transition-duration:.01ms !important;scroll-behavior:auto !important}}
     </style>
@@ -575,7 +577,7 @@ $isApiOnly = $ctx['isApiOnly'];
             return window.innerWidth >= 768;
         }
 
-        function setSidebarCollapsed(collapsed) {
+        function setSidebarCollapsed(collapsed, silent) {
             if (!sidebar) return;
             if (collapsed) {
                 sidebar.classList.add('sidebar-collapsed');
@@ -590,12 +592,24 @@ $isApiOnly = $ctx['isApiOnly'];
                     collapseSidebarBtn.setAttribute('title', 'Collapse sidebar (Ctrl+B)');
                 }
             }
-            document.documentElement.classList.remove('preload-sidebar-collapsed');
-            window.dispatchEvent(new Event('resize'));
+            if (silent) {
+                requestAnimationFrame(function () {
+                    document.documentElement.classList.remove('preload-sidebar-collapsed');
+                });
+            } else {
+                document.documentElement.classList.remove('preload-sidebar-collapsed');
+                window.dispatchEvent(new Event('resize'));
+            }
         }
 
-        if (isDesktop() && localStorage.getItem('sidebar-collapsed') === 'true') {
-            setSidebarCollapsed(true);
+        try {
+            if (isDesktop() && localStorage.getItem('sidebar-collapsed') === 'true') {
+                setSidebarCollapsed(true, true);
+            } else {
+                document.documentElement.classList.remove('preload-sidebar-collapsed');
+            }
+        } catch (e) {
+            document.documentElement.classList.remove('preload-sidebar-collapsed');
         }
 
         function toggleSidebar() {
@@ -622,12 +636,7 @@ $isApiOnly = $ctx['isApiOnly'];
                 const groupKey = group.dataset.group;
 
                 if (sidebar && sidebar.classList.contains('sidebar-collapsed')) {
-                    setSidebarCollapsed(false);
-                    group.classList.add('is-open');
-                    btn.setAttribute('aria-expanded', 'true');
-                    if (groupKey) {
-                        try { localStorage.setItem('sidebar_group_' + groupKey, 'open'); } catch (err) {}
-                    }
+                    // Collapsed rail uses hover flyout menus; never force-expand.
                     return;
                 }
 
@@ -708,7 +717,7 @@ if (!empty($tzUser) && empty($tzUser['timezone_set'])):
     if(!tz) return;
     var body=new URLSearchParams({timezone:tz, csrf_token:document.querySelector('meta[name="csrf-token"]').content});
     fetch('<?= e(base_url('index.php?page=settings-timezone-auto')) ?>',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','X-Requested-With':'XMLHttpRequest'},body:body,credentials:'same-origin'})
-      .then(function(r){ if(r.ok && !sessionStorage.getItem('wg_tz_reloaded')){ sessionStorage.setItem('wg_tz_reloaded','1'); location.reload(); } })
+      .then(function(r){ if(r.ok){ sessionStorage.setItem('wg_tz_set','1'); } })
       .catch(function(){});
   }catch(e){}
 })();

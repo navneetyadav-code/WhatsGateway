@@ -440,7 +440,7 @@ $renderItem = static function (array $item, string $type = 'normal') use ($isAct
                 <?php else: ?>
                     <!-- Collapsible Dropdown Group -->
                     <?php
-                        $isGroupOpen = $categoryActive;
+                        $isGroupOpen = false; // JS restores saved state; never force menu open
                     ?>
                     <div class="sidebar-group <?= $isGroupOpen ? 'is-open' : '' ?>" data-group="<?= e($categoryKey) ?>">
                         <button
@@ -523,16 +523,9 @@ $renderItem = static function (array $item, string $type = 'normal') use ($isAct
                 document.querySelectorAll('#sidebar .sidebar-group').forEach(function(group) {
                     var groupKey = group.getAttribute('data-group');
                     if (!groupKey) return;
-                    // If the active page is inside this group, ensure it is open
-                    if (group.querySelector('.is-active')) {
-                        group.classList.add('is-open');
-                        var btn = group.querySelector('.sidebar-group-btn');
-                        if (btn) btn.setAttribute('aria-expanded', 'true');
-                        return;
-                    }
                     var stored = localStorage.getItem('sidebar_group_' + groupKey);
                     var btn = group.querySelector('.sidebar-group-btn');
-                    if (stored === 'open') {
+                    if (stored === 'open' || (stored === null && group.querySelector('.is-active'))) {
                         group.classList.add('is-open');
                         if (btn) btn.setAttribute('aria-expanded', 'true');
                     } else if (stored === 'closed') {
