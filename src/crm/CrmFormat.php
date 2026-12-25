@@ -6,10 +6,15 @@ final class CrmFormat
     public static function preview(?string $body, ?string $type = null): string
     {
         $t = strtolower(trim((string)$type));
-        $labels = ['image'=>'Photo','video'=>'Video','audio'=>'Voice message','document'=>'Document','sticker'=>'Sticker','location'=>'Location','contact'=>'Contact card'];
+        $labels = ['image'=>'🖼 Photo','video'=>'🎬 Video','audio'=>'🎤 Voice message','document'=>'📄 Document','sticker'=>'Sticker','location'=>'📍 Location','contact'=>'Contact card','media'=>'📎 Attachment','file'=>'📎 Attachment'];
         $b = trim((string)$body);
-        if ($b === '' || preg_match('/^\[(image|video|audio|document|sticker|media|file)\]$/i', $b, $m)) {
-            return $labels[strtolower($m[1] ?? '')] ?? $labels[$t] ?? 'Message';
+        if (preg_match('/^\[(image|video|audio|document|sticker|media|file)\]\s*(.*)$/is', $b, $m)) {
+            $label = $labels[strtolower($m[1])] ?? 'Message';
+            $caption = trim((string)($m[2] ?? ''));
+            return $caption === '' ? $label : $label . ' · ' . self::preview($caption);
+        }
+        if ($b === '') {
+            return $labels[$t] ?? 'Message';
         }
         // Strip URLs, raw ids and markdown markers from previews.
         $b = preg_replace('#https?://\S+#', '', $b) ?? $b;
@@ -17,14 +22,15 @@ final class CrmFormat
         $b = str_replace(['*','_','~','`'], '', $b);
         $b = trim(preg_replace('/\s+/', ' ', $b) ?? '');
         if ($b === '') return $labels[$t] ?? 'Message';
+        if (isset($labels[$t]) && $t !== 'text') return $labels[$t] . ' · ' . (mb_strlen($b) > 70 ? mb_substr($b, 0, 70) . '…' : $b);
         return mb_strlen($b) > 90 ? mb_substr($b, 0, 90) . '…' : $b;
     }
     public static function mediaLabel(?string $type, ?string $url): ?string
     {
         $t = strtolower(trim((string)$type));
-        $labels = ['image'=>'Photo','video'=>'Video','audio'=>'Voice message','document'=>'Document','sticker'=>'Sticker'];
+        $labels = ['image'=>'🖼 Photo','video'=>'🎬 Video','audio'=>'🎤 Voice message','document'=>'📄 Document','sticker'=>'Sticker'];
         if (isset($labels[$t])) return $labels[$t];
-        if ($url) return 'Attachment';
+        if ($url) return '📎 Attachment';
         return null;
     }
     public static function isEmptyMessage(?string $body, ?string $type, ?string $url): bool
@@ -54,6 +60,15 @@ final class CrmFormat
         if (date('Y-m-d', $t) === date('Y-m-d', $now - 86400)) return 'Yesterday';
         return date('j M Y', $t);
     }
+    public static function initials(string $name): string
+    {
+        $letters = [];
+        foreach (preg_split('/\s+/', trim($name)) ?: [] as $part) {
+            if (preg_match('/\p{L}/u', $part, $m)) $letters[] = mb_strtoupper($m[0]);
+            if (count($letters) === 2) break;
+        }
+        return $letters !== [] ? implode('', $letters) : '#';
+    }
     public static function avatarColor(string $seed): string
     {
         $palette = ['#0f766e','#1d4ed8','#7c3aed','#be185d','#b45309','#0369a1','#15803d','#a21caf'];
@@ -63,7 +78,9 @@ final class CrmFormat
     public static function renderBody(string $body): string
     {
         $h = htmlspecialchars($body, ENT_QUOTES, 'UTF-8');
+        $h = preg_replace('/\*\*([^*\n]{1,200})\*\*/', '<strong>$1</strong>', $h) ?? $h;
         $h = preg_replace('/\*([^*\n]{1,200})\*/', '<strong>$1</strong>', $h) ?? $h;
+        $h = str_replace('*', '', $h);
         $h = preg_replace('/(?<![\w])_([^_\n]{1,200})_(?![\w])/', '<em>$1</em>', $h) ?? $h;
         $h = preg_replace('/~([^~\n]{1,200})~/', '<s>$1</s>', $h) ?? $h;
         $h = preg_replace('/`([^`\n]{1,200})`/', '<code>$1</code>', $h) ?? $h;

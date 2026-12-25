@@ -7,9 +7,13 @@ $root = dirname(__DIR__);
 $read = static fn(string $p): string => (string) file_get_contents($root . '/' . $p);
 require_once $root . '/src/crm/CrmFormat.php';
 
-ui_assert(CrmFormat::preview('[document]') === 'Document', 'media placeholder friendly');
+ui_assert(CrmFormat::preview('[document]') === '📄 Document', 'media placeholder friendly');
+ui_assert(CrmFormat::preview('[image] hello *x*') === '🖼 Photo · hello x', 'media caption preview');
+ui_assert(CrmFormat::preview('caption here', 'document') === '📄 Document · caption here', 'typed media preview');
 ui_assert(CrmFormat::preview('see https://x.test/abc *hi* 919999999999') === 'see hi', 'preview strips url/id/markdown');
-ui_assert(CrmFormat::preview('', 'image') === 'Photo', 'empty image preview label');
+ui_assert(CrmFormat::preview('', 'image') === '🖼 Photo', 'empty image preview label');
+ui_assert(CrmFormat::initials('😀 Kumar') === 'K' && CrmFormat::initials('123') === '#' && CrmFormat::initials('Asha Verma') === 'AV', 'avatar initials fallback');
+ui_assert(CrmFormat::renderBody('**hi** *yo* a*b') === '<strong>hi</strong> <strong>yo</strong> ab', 'double/single markdown, no literal asterisks');
 ui_assert(CrmFormat::isEmptyMessage('', 'text', null), 'empty bubble guard');
 ui_assert(!CrmFormat::isEmptyMessage('', 'image', null), 'media bubble kept');
 $now = strtotime('2026-12-25 22:00:00');
@@ -23,7 +27,7 @@ ui_assert(CrmFormat::avatarColor('9199') === CrmFormat::avatarColor('9199'), 'av
 ui_assert(CrmFormat::phoneDisplay('919999999999') === '+919999999999', 'phone display');
 
 $view = $read('src/pages/dashboard/crm.php');
-foreach (['crm-app','width:340px','width:300px','crm-scroll','crm-filter','Assigned to me','crmComposer','Shift+Enter','crmAttach','crm-day','crm-meta','details'] as $needle) {
+foreach (['crm-app','width:340px','width:300px','crm-scroll','crm-filter','Assigned to me','crmComposer','Shift+Enter','crmAttach','crm-day','crm-meta','details','crmJumpLatest','summary::after','Contact details'] as $needle) {
     ui_assert(str_contains($view, $needle), "view has {$needle}");
 }
 ui_assert(!str_contains($view, 'max-h-[55vh]'), 'no capped chat height');
@@ -33,4 +37,10 @@ ui_assert(str_contains($read('src/pages/components/navbar.php'), "'crm'         
 $repo = $read('src/crm/CrmRepository.php');
 ui_assert(str_contains($repo, "filter === 'unread'") && str_contains($repo, "filter === 'assigned'"), 'repo filters');
 ui_assert(str_contains($repo, 'tag_names'), 'list tag cues');
+
+$data = $read('src/data/dashboard/crm.data.php');
+ui_assert(str_contains($data, 'crmFilterRaw'), 'bare /crm filter defaults safely');
+ui_assert(!str_contains($data, 'in_array(($_GET'), 'no undefined f array key regression');
+ui_assert(str_contains($view, 'array_merge($q, $extra)'), 'explicit filter pill wins over current filter');
+ui_assert(substr_count($view, '>CRM Inbox<') === 0, 'no duplicate CRM Inbox header in column');
 echo "CRM inbox UI contract OK\n";

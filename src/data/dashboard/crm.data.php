@@ -15,7 +15,8 @@ if (!CrmSettings::gateAllows(CrmSettings::isEnabled($pdo, $userId))) {
 $crmRepo = new CrmRepository($pdo);
 $crmSearch = trim((string) ($_GET['q'] ?? ''));
 $crmPage = max(1, (int) ($_GET['p'] ?? 1));
-$crmFilter = in_array(($_GET['f'] ?? 'all'), ['all','unread','assigned'], true) ? (string) $_GET['f'] : 'all';
+$crmFilterRaw = (string) ($_GET['f'] ?? 'all');
+$crmFilter = in_array($crmFilterRaw, ['all', 'unread', 'assigned'], true) ? $crmFilterRaw : 'all';
 $crmList = $crmRepo->conversations($userId, $crmSearch, $crmPage, $crmFilter);
 $crmConversations = $crmList['rows'];
 $crmTotal = $crmList['total'];
