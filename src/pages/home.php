@@ -28,7 +28,7 @@ $seoDesc = 'Production-grade, self-hosted WhatsApp API gateway powered by Bailey
 <meta property="og:image" content="<?= e(public_url('assets/social-preview.png')) ?>" />
 <meta name="twitter:image" content="<?= e(public_url('assets/social-preview.png')) ?>" />
 <title><?= e($seoTitle) ?></title>
-<link rel="dns-prefetch" href="https://whatsgateway.onrender.com" />
+<link rel="dns-prefetch" href="https://whatsgateway.duckdns.org" />
 <link rel="dns-prefetch" href="https://github.com" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -1152,7 +1152,7 @@ footer{padding:clamp(60px,8vw,110px) 0 34px;overflow:hidden}
 {"@context":"https://schema.org","@type":"SoftwareApplication","name":"WhatsGateway",
 "applicationCategory":"DeveloperApplication","operatingSystem":"Self-hosted (PHP, MySQL, Node.js)",
 "description":"A self-hosted WhatsApp REST API and dashboard. Pair your number once, then send, automate, and track messages from your own stack.",
-"url":"https://whatsgateway.onrender.com/"}
+"url":"https://whatsgateway.duckdns.org/"}
 </script>
 <noscript><style>
   .hero-controls{display:none}
@@ -1248,7 +1248,7 @@ footer{padding:clamp(60px,8vw,110px) 0 34px;overflow:hidden}
                 <span class="ring-tag" id="execTag" aria-hidden="true">Press send</span>
               </span>
             </div>
-            <pre class="code" id="codeEl" aria-hidden="true"><span class="code-line" data-line="1"><span><span class="tok-c">// Meta Cloud drop-in — same payload</span></span></span><span class="code-line" data-line="2"><span><span class="tok-k">const</span> <span class="tok-v">res</span> <span class="tok-p">=</span> <span class="tok-k">await</span> <span class="tok-f">fetch</span><span class="tok-p">(</span></span></span><span class="code-line" data-line="3"><span>  <span class="tok-s">"https://whatsgateway.onrender.com"</span> <span class="tok-p">+</span></span></span><span class="code-line" data-line="4"><span>  <span class="tok-s">"/api/messages.php"</span><span class="tok-p">,</span> <span class="tok-p">{</span></span></span><span class="code-line" data-line="5"><span>  <span class="tok-v">method</span><span class="tok-p">:</span> <span class="tok-s">"POST"</span><span class="tok-p">,</span></span></span><span class="code-line" data-line="6"><span>  <span class="tok-v">headers</span><span class="tok-p">: {</span></span></span><span class="code-line" data-line="7"><span>    <span class="tok-s">"Authorization"</span><span class="tok-p">:</span></span></span><span class="code-line" data-line="8"><span>      <span class="tok-s">"Bearer wa_live_xxxx"</span><span class="tok-p">,</span></span></span><span class="code-line" data-line="9"><span>    <span class="tok-s">"Content-Type"</span><span class="tok-p">:</span> <span class="tok-s">"application/json"</span></span></span><span class="code-line" data-line="10"><span>  <span class="tok-p">},</span></span></span><span class="code-line" data-line="11"><span>  <span class="tok-v">body</span><span class="tok-p">:</span> <span class="tok-v">JSON</span><span class="tok-p">.</span><span class="tok-f">stringify</span><span class="tok-p">({</span></span></span><span class="code-line" data-line="12"><span>    <span class="tok-v">messaging_product</span><span class="tok-p">:</span> <span class="tok-s">"whatsapp"</span><span class="tok-p">,</span></span></span><span class="code-line" data-line="13"><span>    <span class="tok-v">to</span><span class="tok-p">:</span> <span class="tok-s">"919876543210"</span><span class="tok-p">,</span> <span class="tok-v">type</span><span class="tok-p">:</span> <span class="tok-s">"text"</span><span class="tok-p">,</span></span></span><span class="code-line" data-line="14"><span>    <span class="tok-v">text</span><span class="tok-p">: {</span> <span class="tok-v">body</span><span class="tok-p">:</span> <span class="tok-s">"Your OTP is 482913"</span> <span class="tok-p">}</span></span></span><span class="code-line" data-line="15"><span>  <span class="tok-p">})</span></span></span><span class="code-line" data-line="16"><span><span class="tok-p">});</span></span></span></pre>
+            <pre class="code" id="codeEl" aria-hidden="true"><span class="code-line" data-line="1"><span><span class="tok-c">// Meta Cloud drop-in — same payload</span></span></span><span class="code-line" data-line="2"><span><span class="tok-k">const</span> <span class="tok-v">res</span> <span class="tok-p">=</span> <span class="tok-k">await</span> <span class="tok-f">fetch</span><span class="tok-p">(</span></span></span><span class="code-line" data-line="3"><span>  <span class="tok-s">"https://whatsgateway.duckdns.org"</span> <span class="tok-p">+</span></span></span><span class="code-line" data-line="4"><span>  <span class="tok-s">"/api/messages.php"</span><span class="tok-p">,</span> <span class="tok-p">{</span></span></span><span class="code-line" data-line="5"><span>  <span class="tok-v">method</span><span class="tok-p">:</span> <span class="tok-s">"POST"</span><span class="tok-p">,</span></span></span><span class="code-line" data-line="6"><span>  <span class="tok-v">headers</span><span class="tok-p">: {</span></span></span><span class="code-line" data-line="7"><span>    <span class="tok-s">"Authorization"</span><span class="tok-p">:</span></span></span><span class="code-line" data-line="8"><span>      <span class="tok-s">"Bearer wa_live_xxxx"</span><span class="tok-p">,</span></span></span><span class="code-line" data-line="9"><span>    <span class="tok-s">"Content-Type"</span><span class="tok-p">:</span> <span class="tok-s">"application/json"</span></span></span><span class="code-line" data-line="10"><span>  <span class="tok-p">},</span></span></span><span class="code-line" data-line="11"><span>  <span class="tok-v">body</span><span class="tok-p">:</span> <span class="tok-v">JSON</span><span class="tok-p">.</span><span class="tok-f">stringify</span><span class="tok-p">({</span></span></span><span class="code-line" data-line="12"><span>    <span class="tok-v">messaging_product</span><span class="tok-p">:</span> <span class="tok-s">"whatsapp"</span><span class="tok-p">,</span></span></span><span class="code-line" data-line="13"><span>    <span class="tok-v">to</span><span class="tok-p">:</span> <span class="tok-s">"919876543210"</span><span class="tok-p">,</span> <span class="tok-v">type</span><span class="tok-p">:</span> <span class="tok-s">"text"</span><span class="tok-p">,</span></span></span><span class="code-line" data-line="14"><span>    <span class="tok-v">text</span><span class="tok-p">: {</span> <span class="tok-v">body</span><span class="tok-p">:</span> <span class="tok-s">"Your OTP is 482913"</span> <span class="tok-p">}</span></span></span><span class="code-line" data-line="15"><span>  <span class="tok-p">})</span></span></span><span class="code-line" data-line="16"><span><span class="tok-p">});</span></span></span></pre>
             <div class="terminal" aria-hidden="true">
               <span class="term-line show" data-term="0"><span class="term-dot"></span><span class="term-text">$ fetch → POST /api/messages.php</span></span>
               <span class="term-line show" data-term="1"><span class="term-dot"></span><span class="term-text"><b>200 OK</b> · queued</span></span>
@@ -1864,7 +1864,7 @@ footer{padding:clamp(60px,8vw,110px) 0 34px;overflow:hidden}
         lines: [
           [["// Native endpoint \u2014 flat REST payload","tok-c"]],
           [["const","tok-k"],[" ",""],["res","tok-v"],[" = ","tok-p"],["await","tok-k"],[" ",""],["fetch","tok-f"],["(","tok-p"]],
-          [["  ",""],["\"https://whatsgateway.onrender.com\"","tok-s"],[" +","tok-p"]],
+          [["  ",""],["\"https://whatsgateway.duckdns.org\"","tok-s"],[" +","tok-p"]],
           [["  ",""],["\"/api/send.php\"","tok-s"],[", {","tok-p"]],
           [["  ",""],["method","tok-v"],[": ","tok-p"],["\"POST\"","tok-s"],[",","tok-p"]],
           [["  ",""],["headers","tok-v"],[": {","tok-p"]],
@@ -1889,7 +1889,7 @@ footer{padding:clamp(60px,8vw,110px) 0 34px;overflow:hidden}
         lines: [
           [["// Meta Cloud drop-in \u2014 same payload","tok-c"]],
           [["const","tok-k"],[" ",""],["res","tok-v"],[" = ","tok-p"],["await","tok-k"],[" ",""],["fetch","tok-f"],["(","tok-p"]],
-          [["  ",""],["\"https://whatsgateway.onrender.com\"","tok-s"],[" +","tok-p"]],
+          [["  ",""],["\"https://whatsgateway.duckdns.org\"","tok-s"],[" +","tok-p"]],
           [["  ",""],["\"/api/messages.php\"","tok-s"],[", {","tok-p"]],
           [["  ",""],["method","tok-v"],[": ","tok-p"],["\"POST\"","tok-s"],[",","tok-p"]],
           [["  ",""],["headers","tok-v"],[": {","tok-p"]],
@@ -2837,7 +2837,7 @@ var count = 0, lineEnds = LINE_ENDS;
 
   var TEMPLATES = {
     curl: { file: "send-otp.sh", kind: "cURL", code:
-`curl -X POST "https://whatsgateway.onrender.com/api/send.php" \\
+`curl -X POST "https://whatsgateway.duckdns.org/api/send.php" \\
   -H "X-API-Key: wa_live_xxxx" \\
   -H "Content-Type: application/json" \\
   -d '{
@@ -2847,7 +2847,7 @@ var count = 0, lineEnds = LINE_ENDS;
   }'` },
     php: { file: "send-otp.php", kind: "PHP", code:
 `<\?php
-$ch = curl_init("https://whatsgateway.onrender.com/api/send.php");
+$ch = curl_init("https://whatsgateway.duckdns.org/api/send.php");
 
 curl_setopt_array($ch, [
     CURLOPT_POST => true,
@@ -2869,7 +2869,7 @@ echo $response;` },
     node: { file: "send-otp.js", kind: "Node.js", code:
 `// Node.js 18+ — built-in fetch, no dependencies
 const res = await fetch(
-  "https://whatsgateway.onrender.com/api/send.php",
+  "https://whatsgateway.duckdns.org/api/send.php",
   {
     method: "POST",
     headers: {
@@ -2889,7 +2889,7 @@ console.log(await res.json());` },
 `import requests
 
 res = requests.post(
-    "https://whatsgateway.onrender.com/api/send.php",
+    "https://whatsgateway.duckdns.org/api/send.php",
     headers={
         "X-API-Key": "wa_live_xxxx",
         "Content-Type": "application/json",
@@ -2923,7 +2923,7 @@ func main() {
 
 	req, _ := http.NewRequest(
 		"POST",
-		"https://whatsgateway.onrender.com/api/send.php",
+		"https://whatsgateway.duckdns.org/api/send.php",
 		bytes.NewBuffer(body),
 	)
 	req.Header.Set("X-API-Key", "wa_live_xxxx")
@@ -2956,7 +2956,7 @@ public class SendOtp {
 
         HttpRequest request = HttpRequest.newBuilder()
             .uri(URI.create(
-                "https://whatsgateway.onrender.com/api/send.php"))
+                "https://whatsgateway.duckdns.org/api/send.php"))
             .header("X-API-Key", "wa_live_xxxx")
             .header("Content-Type", "application/json")
             .POST(HttpRequest.BodyPublishers.ofString(json))

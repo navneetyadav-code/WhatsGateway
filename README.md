@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://whatsgateway.onrender.com" target="_blank" rel="noopener noreferrer">
+  <a href="https://whatsgateway.duckdns.org" target="_blank" rel="noopener noreferrer">
     <img src="public/assets/logo_white.png" alt="WhatsGateway Logo" width="112" style="border-radius: 50%;">
   </a>
 </p>
@@ -25,7 +25,7 @@
   <a href="#api-reference">📖 API Reference</a> •
   <a href="#webhooks--configuration">⚙️ Configuration</a> •
   <a href="#anti-ban-engine">🛡️ Anti-Ban</a> •
-  <a href="https://whatsgateway.onrender.com" target="_blank">⚡ Live Demo</a>
+  <a href="https://whatsgateway.duckdns.org" target="_blank">⚡ Live Demo</a>
 </p>
 
 ---

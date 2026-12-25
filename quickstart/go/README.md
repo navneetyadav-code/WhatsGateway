@@ -31,5 +31,5 @@ go build -o send_whatsapp main.go
 ## ⚙️ Environment Variables
 ```bash
 export WA_API_KEY="wa_live_YOUR_KEY"
-export WA_API_URL="https://whatsgateway.onrender.com/api/send.php"
+export WA_API_URL="https://whatsgateway.duckdns.org/api/send.php"
 ```

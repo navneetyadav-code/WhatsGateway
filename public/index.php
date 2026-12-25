@@ -2,6 +2,28 @@
 
 declare(strict_types=1);
 
+// Canonical-host redirect (opt-in): set CANONICAL_REDIRECT_URL only on a
+// non-canonical deployment (e.g. the Render mirror) to permanently redirect
+// page requests to the canonical host. Unset on the canonical host itself,
+// so this is a no-op there. API and health paths are never redirected, so
+// API clients and platform health checks keep working.
+$canonicalRedirectUrl = trim((string) (getenv('CANONICAL_REDIRECT_URL') ?: ''));
+if ($canonicalRedirectUrl !== '' && in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) {
+    $canonicalHost = parse_url($canonicalRedirectUrl, PHP_URL_HOST);
+    $requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '/';
+    $isApiPath = str_starts_with($requestPath, '/api/')
+        || str_starts_with($requestPath, '/meta/')
+        || preg_match('#^/v[0-9.]+/#', $requestPath) === 1;
+    if ($canonicalHost !== null && $canonicalHost !== ''
+        && strcasecmp((string) ($_SERVER['HTTP_HOST'] ?? ''), $canonicalHost) !== 0
+        && !$isApiPath) {
+        $queryString = $_SERVER['QUERY_STRING'] ?? '';
+        header('Location: ' . rtrim($canonicalRedirectUrl, '/') . $requestPath
+            . ($queryString !== '' ? '?' . $queryString : ''), true, 301);
+        exit;
+    }
+}
+
 /**
  * WhatsApp API Hub — Web Front Controller & Application Entry Point
  *
