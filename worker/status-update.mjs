@@ -68,8 +68,12 @@ export async function applyMessageStatusUpdate({
 
   // Sync status to native chat_messages table (non-fatal)
   try {
+    // Monotonic: a late delivered receipt must never downgrade read.
+    const guard = newStatus === 'read'
+      ? "status IN ('queued', 'processing', 'sent', 'delivered')"
+      : "status IN ('queued', 'processing', 'sent')";
     const [res] = await db.execute(
-      'UPDATE chat_messages SET status = ? WHERE wa_message_id = ? AND user_id = ?',
+      `UPDATE chat_messages SET status = ? WHERE wa_message_id = ? AND user_id = ? AND ${guard}`,
       [newStatus, providerMessageId, userId]
     );
     if (res.affectedRows === 0) {
@@ -84,7 +88,7 @@ export async function applyMessageStatusUpdate({
             : qRows[0].payload;
         if (p?.chat_message_id) {
           await db.execute(
-            'UPDATE chat_messages SET status = ?, wa_message_id = ? WHERE id = ? AND user_id = ?',
+            `UPDATE chat_messages SET status = ?, wa_message_id = ? WHERE id = ? AND user_id = ? AND ${guard}`,
             [newStatus, providerMessageId, p.chat_message_id, userId]
           );
         }

@@ -29,7 +29,7 @@ import { handleDisconnectedConnectorChatCue, hasActiveGoogleGmailConnector } fro
 import { runDeterministicCommands } from './deterministic-commands.mjs';
 import { BOT_SUPERIOR_PRIORITY } from './queue-priority.mjs';
 import { logBotActivity } from './activity-log.mjs';
-import { isEnumTruncationError } from './status-update.mjs';
+import { applyMessageStatusUpdate } from './status-update.mjs';
 import { getProviderFailureFallbackText, recordFailedAiRequest } from './provider-fallback.mjs';
 import { buildOrderedProviderKeys } from './provider-keys.mjs';
 import { defaultPersonalSystemPrompt, defaultPersonalInternalPrompt } from './prompt-defaults.mjs';
@@ -288,136 +288,11 @@ export function createInboundHandlers(deps) {
   }
 
   async function handleMessageStatusUpdate(userId, providerMessageId, newStatus, timestamp = null) {
-    if (!providerMessageId) return;
-    const occurredAt = timestamp ? new Date(Number(timestamp) * 1000).toISOString() : new Date().toISOString();
-
-    try {
-      const [res] = await db.execute(
-        'UPDATE chat_messages SET status = ? WHERE wa_message_id = ? AND user_id = ?',
-        [newStatus, providerMessageId, userId]
-      );
-      if (res.affectedRows === 0) {
-        const [qRows] = await db.execute(
-          'SELECT payload FROM message_queue WHERE provider_message_id = ? AND user_id = ? LIMIT 1',
-          [providerMessageId, userId]
-        );
-        if (qRows && qRows[0]?.payload) {
-          const p = typeof qRows[0].payload === 'string' ? JSON.parse(qRows[0].payload) : qRows[0].payload;
-          if (p?.chat_message_id) {
-            await db.execute(
-              'UPDATE chat_messages SET status = ?, wa_message_id = ? WHERE id = ? AND user_id = ?',
-              [newStatus, providerMessageId, p.chat_message_id, userId]
-            );
-          }
-        }
-      }
-    } catch (err) {
-      // Non-fatal
-    }
-
-    const [rows] = await db.execute(
-      'SELECT id, user_id, recipient, normalized_recipient, status, delivered_at, read_at FROM message_queue WHERE provider_message_id = ? AND user_id = ? LIMIT 1',
-      [providerMessageId, userId]
-    );
-    const msg = rows[0];
-    if (!msg) {
-      return;
-    }
-
-    if (msg.status === 'read') {
-      return;
-    }
-    if (msg.status === 'delivered' && newStatus === 'delivered') {
-      return;
-    }
-
-    if (newStatus === 'delivered') {
-      if (msg.delivered_at) return;
-      let res;
-      try {
-        [res] = await db.execute(
-          `UPDATE message_queue
-           SET status = 'delivered',
-               delivered_at = COALESCE(delivered_at, NOW())
-           WHERE id = ? AND status IN ('queued', 'processing', 'sent')`,
-          [msg.id]
-        );
-      } catch (err) {
-        if (!isEnumTruncationError(err)) throw err;
-        [res] = await db.execute(
-          `UPDATE message_queue
-           SET delivered_at = COALESCE(delivered_at, NOW())
-           WHERE id = ? AND delivered_at IS NULL AND status IN ('queued', 'processing', 'sent')`,
-          [msg.id]
-        );
-      }
-
-      if (res.affectedRows > 0) {
-        try {
-          await db.execute(
-            `UPDATE message_logs
-             SET status = 'delivered'
-             WHERE user_id = ? AND recipient = ? AND status IN ('queued', 'sent')
-             ORDER BY id DESC LIMIT 1`,
-            [userId, msg.normalized_recipient || msg.recipient]
-          );
-        } catch (err) {
-          if (!isEnumTruncationError(err)) throw err;
-        }
-
-        await enqueueWebhookEvent(userId, 'message.delivered', {
-          message_id: msg.id,
-          provider_message_id: providerMessageId,
-          to: msg.normalized_recipient || msg.recipient,
-          delivered_at: occurredAt,
-          status: 'delivered'
-        }, msg.id);
-      }
-    } else if (newStatus === 'read') {
-      if (msg.read_at) return;
-      let res;
-      try {
-        [res] = await db.execute(
-          `UPDATE message_queue
-           SET status = 'read',
-               read_at = COALESCE(read_at, NOW()),
-               delivered_at = COALESCE(delivered_at, NOW())
-           WHERE id = ? AND status IN ('queued', 'processing', 'sent', 'delivered')`,
-          [msg.id]
-        );
-      } catch (err) {
-        if (!isEnumTruncationError(err)) throw err;
-        [res] = await db.execute(
-          `UPDATE message_queue
-           SET read_at = COALESCE(read_at, NOW()),
-               delivered_at = COALESCE(delivered_at, NOW())
-           WHERE id = ? AND read_at IS NULL AND status IN ('queued', 'processing', 'sent', 'delivered')`,
-          [msg.id]
-        );
-      }
-
-      if (res.affectedRows > 0) {
-        try {
-          await db.execute(
-            `UPDATE message_logs
-             SET status = 'read'
-             WHERE user_id = ? AND recipient = ? AND status IN ('queued', 'sent', 'delivered')
-             ORDER BY id DESC LIMIT 1`,
-            [userId, msg.normalized_recipient || msg.recipient]
-          );
-        } catch (err) {
-          if (!isEnumTruncationError(err)) throw err;
-        }
-
-        await enqueueWebhookEvent(userId, 'message.read', {
-          message_id: msg.id,
-          provider_message_id: providerMessageId,
-          to: msg.normalized_recipient || msg.recipient,
-          read_at: occurredAt,
-          status: 'read'
-        }, msg.id);
-      }
-    }
+    // Single shared implementation (monotonic transitions, tenant
+    // scoping, webhook dedupe) — see worker/status-update.mjs.
+    return applyMessageStatusUpdate({
+      db, enqueueWebhookEvent, userId, providerMessageId, newStatus, timestamp,
+    });
   }
 
   function attachMessagesUpsertListener(sock, session, userId) {

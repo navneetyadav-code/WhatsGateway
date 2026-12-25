@@ -85,6 +85,21 @@ try {
     $repo->markRead($userA, $convA);
     crmdb_assert($repo->unreadTotal($userA) === 0, 'mark read clears unread');
 
+    // Saved contacts without a conversation appear as start-chat rows;
+    // +91/91/10-digit variants of an existing conversation dedupe.
+    $pdo->prepare('INSERT INTO contacts (user_id, name, phone, normalized_phone, opt_in) VALUES (?, ?, ?, ?, 1)')
+        ->execute([$userA, 'Carol New', '+919876543210', '919876543210']);
+    $pdo->prepare('INSERT INTO contacts (user_id, name, phone, normalized_phone, opt_in) VALUES (?, ?, ?, ?, 1)')
+        ->execute([$userA, 'Alice Dup', '+15551110001', '15551110001']);
+    $withContacts = $repo->conversations($userA, 'Carol', 1);
+    crmdb_assert($withContacts['total'] === 1 && !empty($withContacts['rows'][0]['is_contact_only']), 'contact without conversation listed for start chat');
+    crmdb_assert($repo->conversations($userA, 'Alice Dup', 1)['total'] === 0, 'country-code duplicate contact deduped against conversation');
+    $started = $repo->findOrCreateConversation($userA, '+919876543210');
+    crmdb_assert($started !== null && (int) $started['id'] > 0, 'start chat creates conversation');
+    $again = $repo->findOrCreateConversation($userA, '9876543210');
+    crmdb_assert($again !== null && (int) $again['id'] === (int) $started['id'], 'start chat finds same conversation by last-10');
+    crmdb_assert($repo->findOrCreateConversation($userA, '120363301269645058@g.us') === null, 'group start chat blocked');
+
     $tag = $repo->addTag($userA, '15551110001', 'Hot lead');
     crmdb_assert($tag !== null && count($repo->tagsForPhone($userA, '15551110001')) === 1, 'tag added');
     crmdb_assert($repo->conversations($userA, 'Hot lead', 1)['total'] === 1, 'search matches tag');

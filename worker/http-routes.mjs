@@ -666,8 +666,9 @@ export function registerWorkerHttpRoutes(app, deps) {
   app.post('/sessions/:userId/read', async (req, res) => {
     const session = getSession(req.params.userId);
     const remoteJid = String(req.body?.remote_jid || '').trim();
-    const messageId = String(req.body?.message_id || '').trim();
-    if (!remoteJid || !messageId) {
+    const messageIds = (Array.isArray(req.body?.message_ids) ? req.body.message_ids : [req.body?.message_id])
+      .map((id) => String(id || '').trim()).filter(Boolean).slice(0, 100);
+    if (!remoteJid || messageIds.length === 0) {
       res.status(422).json({ ok: false, error: 'remote_jid and message_id are required.' });
       return;
     }
@@ -676,9 +677,12 @@ export function registerWorkerHttpRoutes(app, deps) {
       return;
     }
     try {
-      const key = { remoteJid, id: messageId, fromMe: false };
-      if (req.body?.participant) key.participant = String(req.body.participant);
-      await session.sock.readMessages([key]);
+      const keys = messageIds.map((id) => {
+        const key = { remoteJid, id, fromMe: false };
+        if (req.body?.participant) key.participant = String(req.body.participant);
+        return key;
+      });
+      await session.sock.readMessages(keys);
       res.json({ ok: true });
     } catch (error) {
       res.status(500).json({ ok: false, error: error.message });

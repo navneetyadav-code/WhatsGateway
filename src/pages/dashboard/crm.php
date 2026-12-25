@@ -28,7 +28,7 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
 .crm-media-img{display:block;max-width:260px;width:100%;border-radius:10px;margin-bottom:4px}.crm-media-sticker{display:block;width:120px;height:120px;object-fit:contain;margin-bottom:4px}.crm-media-video{display:block;max-width:300px;width:100%;border-radius:10px;margin-bottom:4px;background:#000}.crm-media-audio{display:block;width:260px;max-width:100%;margin-bottom:4px}.crm-media-card{display:block;background:rgba(255,255,255,.65);border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;margin-bottom:4px;font-size:12.5px}.crm-media-card a{color:#047857;font-weight:700}.crm-media-fallback{display:block;font-style:italic;color:#334155;font-size:12px}
 .crm-unsupported{font-style:italic;color:#334155}
 .crm-chat{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;background:#f8fafc}
-.crm-details{width:300px;flex:0 0 300px;border-left:1px solid #e2e8f0;overflow-y:auto;min-height:0;background:#fff}
+.crm-details{width:300px;flex:0 0 300px;border-left:1px solid #e2e8f0;overflow-y:auto;min-height:0;background:#fff;padding-bottom:72px;scroll-padding-bottom:72px}
 .crm-scroll{overflow-y:auto;min-height:0;flex:1}
 .crm-row{display:flex;gap:10px;min-height:68px;scroll-snap-align:start;padding:10px 12px;border-bottom:1px solid #f1f5f9;text-decoration:none;color:inherit}
 .crm-row:hover{background:#f8fafc}.crm-row.active{background:#ecfdf5;box-shadow:inset 3px 0 0 #059669}
@@ -62,7 +62,7 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
     <div class="p-3 border-b border-slate-200 space-y-2.5 shrink-0">
       <div class="flex items-center justify-between">
         <h1 class="text-[15px] font-bold">Conversations</h1>
-        <span id="crmUnreadBadge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white"><?= (int)$crmUnreadTotal ?> unread messages</span>
+        <span id="crmUnreadBadge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white"><?= (int)$crmUnreadTotal ?> unread message<?= (int)$crmUnreadTotal === 1 ? '' : 's' ?></span>
       </div>
       <form method="get" action="<?= e(base_url('index.php')) ?>" id="crmSearchForm" data-filter="<?= e($crmFilter) ?>" data-search-url="<?= e(base_url('index.php?page=crm-search')) ?>">
         <input type="hidden" name="page" value="crm"><?php if ($crmFilter !== 'all'): ?><input type="hidden" name="f" value="<?= e($crmFilter) ?>"><?php endif; ?>
@@ -88,7 +88,7 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
         <?php if ($crmFilter==='assigned' && $crmSearch===''): ?><a href="<?= e(base_url($crmQs(['f'=>'all']))) ?>" class="inline-block mt-3 px-3 py-1.5 text-xs font-bold text-white bg-emerald-700 rounded-full">View all conversations to assign</a><?php endif; ?></div>
       <?php endif; ?>
       <?php foreach ($crmConversations as $row): $name=$crmName($row); $active=(int)$row['id']===$crmSelectedId; ?>
-        <a href="<?= e(base_url($crmQs(['c'=>(int)$row['id']] + ($crmPage>1 ? ['p'=>$crmPage] : [])))) ?>" class="crm-row <?= $active?'active':'' ?>" <?= $active?'aria-current="true"':'' ?>>
+        <a href="<?= e(base_url($crmQs(!empty($row['is_contact_only']) ? ['phone'=>(string)$row['phone']] : (['c'=>(int)$row['id']] + ($crmPage>1 ? ['p'=>$crmPage] : []))))) ?>" class="crm-row <?= $active?'active':'' ?>" <?= $active?'aria-current="true"':'' ?>>
           <?php if (!empty($row['profile_picture_url'])): ?>
             <img src="<?= e((string)$row['profile_picture_url']) ?>" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML='<span class=crm-av style=background:<?= e(CrmFormat::avatarColor((string)$row['phone'])) ?>><?= e($crmInitials($name)) ?></span>'" class="crm-av">
           <?php else: ?><span class="crm-av" style="background:<?= e(CrmFormat::avatarColor((string)$row['phone'])) ?>" aria-hidden="true"><?= e($crmInitials($name)) ?></span><?php endif; ?>
@@ -98,7 +98,7 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
               <span class="text-[11px] <?= (int)$row['unread_count']>0?'text-emerald-700 font-bold':'text-slate-800' ?> shrink-0"><?= e(CrmFormat::relativeTime($row['last_message_at'] ?? null)) ?></span>
             </span>
             <span class="flex items-center justify-between gap-2 mt-0.5">
-              <span class="text-xs text-slate-800 truncate"><?= e(CrmFormat::conversationPreview($row)) ?></span>
+              <span class="text-xs text-slate-800 truncate"><?= e(!empty($row['is_contact_only']) ? 'Start chat' : CrmFormat::conversationPreview($row)) ?></span>
               <?php if ((int)$row['unread_count']>0): ?><span class="px-1.5 py-px text-[10px] font-bold rounded-full bg-emerald-600 text-white shrink-0"><?= (int)$row['unread_count'] ?></span><?php endif; ?>
             </span>
             <?php if (!empty($row['tag_names']) || !empty($row['crm_assignee_user_id'])): ?>
@@ -143,51 +143,33 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
         </div>
         <a href="<?= e(base_url('index.php?page=contacts')) ?>" class="text-xs font-semibold text-slate-800 hover:text-slate-900 shrink-0">Contact</a>
       </div>
-      <div id="crmMessages" class="crm-scroll px-4 py-3" aria-live="polite">
+      <div id="crmMessages" class="crm-scroll px-4 pt-5 pb-4" aria-live="polite" data-conversation-id="<?= (int)$crmSelectedId ?>" data-last-id="<?= $crmMessages ? (int)end($crmMessages)['id'] : 0 ?>" data-live-url="<?= e(base_url('index.php?page=crm-live')) ?>">
         <?php if ($crmMessages === []): ?><p class="text-xs text-slate-800 text-center py-8">No messages in this conversation yet.</p><?php endif; ?>
         <?php $lastDay=''; $lastSender=''; $crmRendered=0; foreach ($crmMessages as $msg):
           if (CrmFormat::isEmptyMessage($msg['body'] ?? null, $msg['message_type'] ?? null, $msg['media_url'] ?? null)) continue;
           $crmRendered++;
           $day = CrmFormat::dayLabel($msg['created_at'] ?? null);
           if ($day !== $lastDay) { echo '<div class="crm-day"><span>' . e($day) . '</span></div>'; $lastDay=$day; $lastSender=''; }
-          $mine = in_array((string)$msg['sender_type'], ['agent','bot'], true);
-          $media = CrmFormat::mediaLabel($msg['message_type'] ?? null, $msg['media_url'] ?? null);
-          $body = trim((string)($msg['body'] ?? ''));
-          if ($media !== null && ($body==='' || preg_match('/^\[.*\]$/',$body) || in_array(CrmFormat::canonicalType($msg['message_type'] ?? null), ['contact','contacts','poll','poll_vote','location','live_location'], true))) $body = '';
           $showLabel = (string)$msg['sender_type']==='bot' && $lastSender!=='bot';
-          $lastSender = (string)$msg['sender_type']; ?>
-          <div class="flex <?= $mine?'justify-end':'justify-start' ?> mb-1.5">
-            <div class="crm-bubble <?= $mine?'crm-mine':'crm-theirs' ?>">
-              <?php if ($showLabel): ?><span class="block text-[10.5px] font-bold text-teal-800">Assistant</span><?php endif; ?>
-              <?php if ($media !== null): ?>
-                <?php
-                  // Tenant-owned stored media -> short-lived signed URL.
-                  // Raw internal file paths never reach the browser.
-                  $crmSecureMediaUrl = null;
-                  $crmMediaPath = trim((string)($msg['media_file_path'] ?? ''));
-                  $crmMediaExpired = !empty($msg['media_expires_at']) && strtotime((string)$msg['media_expires_at']) < time();
-                  if ($crmMediaPath !== '' && !$crmMediaExpired && is_file($crmMediaPath)) {
-                      try { $crmSecureMediaUrl = media_secure_url($crmMediaPath, (int)$userId); } catch (Throwable) { $crmSecureMediaUrl = null; }
-                  }
-                  echo CrmFormat::renderMedia($msg, $crmSecureMediaUrl);
-                ?>
-              <?php endif; ?>
-              <?php if ($body !== ''): ?><span class="whitespace-pre-wrap"><?= CrmFormat::renderBody($body) ?></span>
-              <?php elseif ($media === null): ?><span class="crm-unsupported"><?= e(CrmFormat::placeholderLabel($msg['message_type'] ?? null)) ?></span><?php endif; ?>
-              <span class="crm-meta"><?= e(CrmFormat::clockTime($msg['created_at'] ?? null)) ?><?= $mine && CrmFormat::ticks($msg['status'] ?? null)!=='' ? ' <span title="'.e((string)$msg['status']).'">'.CrmFormat::ticks($msg['status'] ?? null).'</span>' : '' ?></span>
-            </div>
-          </div>
+          $lastSender = (string)$msg['sender_type'];
+          $crmSecureMediaUrl = null;
+          $crmMediaPath = trim((string)($msg['media_file_path'] ?? ''));
+          $crmMediaExpired = !empty($msg['media_expires_at']) && strtotime((string)$msg['media_expires_at']) < time();
+          if ($crmMediaPath !== '' && !$crmMediaExpired && is_file($crmMediaPath)) {
+              try { $crmSecureMediaUrl = media_secure_url($crmMediaPath, (int)$userId); } catch (Throwable) { $crmSecureMediaUrl = null; }
+          }
+          echo CrmFormat::renderBubble($msg, $crmSecureMediaUrl, $showLabel); ?>
         <?php endforeach; ?>
         <?php if ($crmMessages !== [] && ($crmRendered ?? 0) === 0): ?>
           <div class="flex justify-start mb-1.5"><div class="crm-bubble crm-theirs"><span class="crm-unsupported">Unsupported message — this message type can't be displayed here.</span></div></div>
         <?php endif; ?>
       </div>
       <button type="button" id="crmJumpLatest" class="crm-jump" hidden>↓ Latest</button>
-      <form id="crmComposer" method="post" enctype="multipart/form-data" action="<?= e(base_url('index.php?page=crm-send')) ?>" class="bg-white border-t border-slate-200 px-3 py-2.5 shrink-0">
+      <form id="crmComposer" method="post" enctype="multipart/form-data" action="<?= e(base_url('index.php?page=crm-send')) ?>" class="bg-white border-t border-slate-200 px-3 pt-2.5 pb-4 shrink-0">
         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
         <input type="hidden" name="conversation_id" value="<?= (int)$crmSelected['id'] ?>">
-        <div class="flex items-center gap-2">
-          <label class="shrink-0 cursor-pointer p-2.5 rounded-full hover:bg-slate-100 text-slate-800" title="Attach a file (15 MB max)" aria-label="Attach a file">
+        <div class="flex items-end gap-2">
+          <label class="shrink-0 cursor-pointer p-2.5 mb-5 rounded-full hover:bg-slate-100 text-slate-800" title="Attach a file (15 MB max)" aria-label="Attach a file">
             <span class="sr-only">Attach a file</span>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12.5l-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8L13 5a3.7 3.7 0 0 1 5.2 5.2l-8.2 8.2a1.85 1.85 0 0 1-2.6-2.6L14 9"/></svg>
             <input id="crmAttach" type="file" name="attachment" class="hidden" aria-label="Attach a file">
@@ -195,10 +177,10 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
           <div class="flex-1 min-w-0">
             <label class="sr-only" for="crmReply">Reply</label>
             <textarea id="crmReply" name="message" rows="1" placeholder="Write a reply..."
-              class="block w-full px-3 py-2 text-[13.5px] leading-5 border border-slate-300 rounded-2xl focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600 resize-none max-h-32 placeholder:text-slate-800"></textarea>
+              class="block w-full px-3 py-1.5 text-[13.5px] leading-5 border border-slate-300 rounded-2xl focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600 resize-none overflow-y-auto placeholder:text-slate-800" style="height:36px;max-height:128px"></textarea>
             <p class="text-[11px] text-slate-800 mt-1"><span id="crmAttachName">15 MB max</span> · Enter to send · Shift+Enter for new line</p>
           </div>
-          <button type="submit" id="crmSend" disabled class="shrink-0 px-4 py-2 text-[13px] font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-full cursor-pointer">Send</button>
+          <button type="submit" id="crmSend" disabled class="shrink-0 px-4 py-2 mb-5 text-[13px] font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-full cursor-pointer">Send</button>
         </div>
       </form>
     <?php endif; ?>
@@ -263,7 +245,7 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
           <form method="post" action="<?= e(base_url('index.php?page=crm-note')) ?>" class="space-y-2 mt-2">
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="conversation_id" value="<?= (int)$crmSelected['id'] ?>">
             <label class="sr-only" for="crmNoteBody">New note</label>
-            <textarea id="crmNoteBody" name="body" rows="2" maxlength="2000" placeholder="Add a private note..." class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg placeholder:text-slate-800"></textarea>
+            <textarea id="crmNoteBody" name="body" rows="1" maxlength="2000" placeholder="Add a private note..." class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg placeholder:text-slate-800"></textarea>
             <button type="submit" class="px-3 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer placeholder:text-slate-800">Save note</button>
           </form>
         </details>
@@ -288,43 +270,46 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
 (() => {
   document.getElementById('crmSkeleton')?.remove();
   const badge=document.getElementById('crmUnreadBadge');
-  if(badge){const poll=async()=>{try{const r=await fetch('<?= e(base_url('index.php?page=crm-poll')) ?>',{headers:{'Accept':'application/json'}});if(!r.ok)return;const d=await r.json();if(d&&d.ok)badge.textContent=d.unread_total+' unread messages';}catch(e){}};setInterval(poll,15000);}
-
-  // Realtime search: debounced, latest request wins, filter preserved.
-  // No-JS fallback is the plain GET form above.
   const sForm=document.getElementById('crmSearchForm'), sInput=document.getElementById('crmSearch'),
         sClear=document.getElementById('crmSearchClear'), sStatus=document.getElementById('crmSearchStatus'),
         sList=document.getElementById('crmConversationList'), sPager=document.getElementById('crmPagination');
+  const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
+  let currentConvId=0;
+  const renderRows=rows=>{
+    if(!sList)return;
+    const scrollTop=sList.scrollTop;
+    sList.replaceChildren();
+    if(!rows.length){
+      const wrap=el('div','p-8 text-center');
+      wrap.append(el('p','text-sm font-semibold text-slate-800','No conversations match your search'),
+                  el('p','text-xs text-slate-800 mt-1','Try a different name, number, message or tag.'));
+      sList.append(wrap);
+    }
+    for(const r of rows){
+      const a=el('a','crm-row'+(r.id&&r.id===currentConvId?' active':'')); a.href=r.href;
+      if(r.dp){const img=el('img','crm-av');img.src=r.dp;img.alt='';img.loading='lazy';img.referrerPolicy='no-referrer';
+        img.onerror=()=>{const sp=el('span','crm-av',r.initials);sp.style.background=r.color;img.replaceWith(sp);};a.append(img);}
+      else{const sp=el('span','crm-av',r.initials);sp.style.background=r.color;sp.setAttribute('aria-hidden','true');a.append(sp);}
+      const main=el('span','flex-1 min-w-0');
+      const top=el('span','flex items-baseline justify-between gap-2');
+      top.append(el('span','text-[13.5px] font-semibold truncate',r.name),
+                 el('span','text-[11px] shrink-0 '+(r.unread>0?'text-emerald-700 font-bold':'text-slate-800'),r.time));
+      const mid=el('span','flex items-center justify-between gap-2 mt-0.5');
+      mid.append(el('span','text-xs text-slate-800 truncate',r.preview));
+      if(r.unread>0)mid.append(el('span','px-1.5 py-px text-[10px] font-bold rounded-full bg-emerald-600 text-white shrink-0',String(r.unread)));
+      main.append(top,mid);
+      const chips=[...(r.tags||[]).slice(0,3)]; if(r.assigned)chips.push('Assigned');
+      if(chips.length){const cw=el('span','flex flex-wrap gap-1 mt-1.5');
+        for(const t of chips)cw.append(el('span','crm-chip',t)); main.append(cw);}
+      a.append(main); sList.append(a);
+    }
+    sList.scrollTop=scrollTop;
+  };
+
+  // Realtime search: debounced, latest request wins, filter preserved.
+  // No-JS fallback is the plain GET form above.
   if(sForm&&sInput&&sList){
     let timer=null, seq=0, ctrl=null;
-    const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
-    const render=rows=>{
-      sList.replaceChildren();
-      if(!rows.length){
-        const wrap=el('div','p-8 text-center');
-        wrap.append(el('p','text-sm font-semibold text-slate-800','No conversations match your search'),
-                    el('p','text-xs text-slate-800 mt-1','Try a different name, number, message or tag.'));
-        sList.append(wrap); return;
-      }
-      for(const r of rows){
-        const a=el('a','crm-row'); a.href=r.href;
-        if(r.dp){const img=el('img','crm-av');img.src=r.dp;img.alt='';img.loading='lazy';img.referrerPolicy='no-referrer';
-          img.onerror=()=>{const sp=el('span','crm-av',r.initials);sp.style.background=r.color;img.replaceWith(sp);};a.append(img);}
-        else{const sp=el('span','crm-av',r.initials);sp.style.background=r.color;sp.setAttribute('aria-hidden','true');a.append(sp);}
-        const main=el('span','flex-1 min-w-0');
-        const top=el('span','flex items-baseline justify-between gap-2');
-        top.append(el('span','text-[13.5px] font-semibold truncate',r.name),
-                   el('span','text-[11px] shrink-0 '+(r.unread>0?'text-emerald-700 font-bold':'text-slate-800'),r.time));
-        const mid=el('span','flex items-center justify-between gap-2 mt-0.5');
-        mid.append(el('span','text-xs text-slate-800 truncate',r.preview));
-        if(r.unread>0)mid.append(el('span','px-1.5 py-px text-[10px] font-bold rounded-full bg-emerald-600 text-white shrink-0',String(r.unread)));
-        main.append(top,mid);
-        const chips=[...(r.tags||[]).slice(0,3)]; if(r.assigned)chips.push('Assigned');
-        if(chips.length){const cw=el('span','flex flex-wrap gap-1 mt-1.5');
-          for(const t of chips)cw.append(el('span','crm-chip',t)); main.append(cw);}
-        a.append(main); sList.append(a);
-      }
-    };
     const run=async()=>{
       const q=sInput.value.trim(), mySeq=++seq;
       if(ctrl)ctrl.abort(); ctrl=new AbortController();
@@ -334,12 +319,12 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
       try{
         const url=sForm.dataset.searchUrl+'&q='+encodeURIComponent(q)+'&f='+encodeURIComponent(sForm.dataset.filter||'all');
         const res=await fetch(url,{headers:{'Accept':'application/json'},signal:ctrl.signal});
-        if(mySeq!==seq)return; // stale response: latest request wins
+        if(mySeq!==seq)return;
         if(!res.ok)throw new Error('search failed');
         const d=await res.json();
         if(mySeq!==seq||!d||!d.ok)return;
-        render(d.rows||[]);
-        if(sStatus){sStatus.textContent=d.total+' result'+(d.total===1?'':'s');}
+        renderRows(d.rows||[]);
+        if(sStatus)sStatus.textContent=d.total+' result'+(d.total===1?'':'s');
         const u=new URL(location.href);
         if(q)u.searchParams.set('q',q);else u.searchParams.delete('q');
         history.replaceState(null,'',u);
@@ -354,14 +339,103 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
     });
     if(sClear)sClear.addEventListener('click',()=>{sInput.value='';sInput.focus();clearTimeout(timer);run();});
   }
-  const box=document.getElementById('crmMessages'), jump=document.getElementById('crmJumpLatest'); if(box){box.scrollTop=box.scrollHeight; const near=()=>box.scrollHeight-box.scrollTop-box.clientHeight<160; box.addEventListener('scroll',()=>{if(jump)jump.hidden=near();}); if(jump)jump.addEventListener('click',()=>box.scrollTo({top:box.scrollHeight,behavior:'smooth'}));}
-  const ta=document.getElementById('crmReply'), form=document.getElementById('crmComposer'), send=document.getElementById('crmSend');
-  const att=document.getElementById('crmAttach'), name=document.getElementById('crmAttachName');
-  const syncSend=()=>{if(send)send.disabled=!(ta&&ta.value.trim())&&!(att&&att.files&&att.files[0]);};
-  if(ta&&form){ta.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();syncSend();if(send&&!send.disabled)form.requestSubmit();}});
-    ta.addEventListener('input',()=>{ta.style.height='auto';ta.style.height=Math.min(ta.scrollHeight,128)+'px';syncSend();});}
-  if(att&&name)att.addEventListener('change',()=>{name.textContent=att.files&&att.files[0]?att.files[0].name+' · 15 MB max':'15 MB max';syncSend();});
-  syncSend();
+
+  // Chat pane bindings (rebound after AJAX open swaps the pane).
+  let liveTimer=null, liveDelay=5000, lastMsgId=0, lastDay='';
+  const bindChat=()=>{
+    const box=document.getElementById('crmMessages'), jump=document.getElementById('crmJumpLatest');
+    currentConvId=box?Number(box.dataset.conversationId||0):0;
+    lastMsgId=box?Number(box.dataset.lastId||0):0;
+    const days=box?box.querySelectorAll('.crm-day span'):[];
+    lastDay=days.length?days[days.length-1].textContent:'';
+    if(box){
+      box.scrollTop=box.scrollHeight;
+      const near=()=>box.scrollHeight-box.scrollTop-box.clientHeight<160;
+      box.addEventListener('scroll',()=>{if(jump)jump.hidden=near();});
+      if(jump)jump.onclick=()=>box.scrollTo({top:box.scrollHeight,behavior:'smooth'});
+    }
+    const ta=document.getElementById('crmReply'), form=document.getElementById('crmComposer'), send=document.getElementById('crmSend');
+    const att=document.getElementById('crmAttach'), name=document.getElementById('crmAttachName');
+    const syncSend=()=>{if(send)send.disabled=!(ta&&ta.value.trim())&&!(att&&att.files&&att.files[0]);};
+    if(ta&&form){
+      ta.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();syncSend();if(send&&!send.disabled)form.requestSubmit();}});
+      ta.addEventListener('input',()=>{ta.style.height='36px';ta.style.height=Math.min(Math.max(ta.scrollHeight,36),128)+'px';syncSend();});
+    }
+    if(att&&name)att.addEventListener('change',()=>{name.textContent=att.files&&att.files[0]?att.files[0].name+' · 15 MB max':'15 MB max';syncSend();});
+    syncSend();
+  };
+
+  // Realtime live updates: bounded polling (SSE would pin a PHP/Apache
+  // worker per inbox), backoff on error, paused when tab hidden.
+  // Composer draft/attachment and list scroll/search are preserved.
+  const livePoll=async()=>{
+    const box=document.getElementById('crmMessages');
+    const liveUrl=box?box.dataset.liveUrl:'<?= e(base_url('index.php?page=crm-live')) ?>';
+    try{
+      const q=sInput?sInput.value.trim():'';
+      const f=sForm?(sForm.dataset.filter||'all'):'all';
+      const url=liveUrl+'&q='+encodeURIComponent(q)+'&f='+encodeURIComponent(f)
+        +'&c='+currentConvId+'&after='+lastMsgId;
+      const res=await fetch(url,{headers:{'Accept':'application/json'}});
+      if(!res.ok)throw new Error('live failed');
+      const d=await res.json();
+      if(!d||!d.ok)throw new Error('live failed');
+      liveDelay=5000;
+      if(badge)badge.textContent=d.unread_total+' unread message'+(d.unread_total===1?'':'s');
+      if(document.activeElement!==sInput||q)renderRows(d.rows||[]);
+      if(box&&d.messages&&d.messages.length){
+        const near=box.scrollHeight-box.scrollTop-box.clientHeight<160;
+        let appended=false;
+        for(const m of d.messages){
+          if(m.id<=lastMsgId||box.querySelector('[data-msg-id="'+m.id+'"]'))continue;
+          if(m.day&&m.day!==lastDay){
+            const day=el('div','crm-day');day.append(el('span','',m.day));box.append(day);lastDay=m.day;
+          }
+          const tpl=document.createElement('template');tpl.innerHTML=m.html.trim();
+          box.append(tpl.content);lastMsgId=Math.max(lastMsgId,m.id);appended=true;
+        }
+        if(appended){
+          const jump=document.getElementById('crmJumpLatest');
+          if(near)box.scrollTop=box.scrollHeight;
+          else if(jump){jump.hidden=false;jump.textContent='↓ New messages';}
+        }
+      }
+      if(box&&d.statuses)for(const st of d.statuses){
+        const row=box.querySelector('[data-msg-id="'+st.id+'"] .crm-ticks');
+        if(row&&st.ticks){row.textContent=st.ticks;row.title=st.status;}
+      }
+    }catch(e){ liveDelay=Math.min(liveDelay*2,30000); }
+    liveTimer=setTimeout(livePoll,document.hidden?15000:liveDelay);
+  };
+
+  // AJAX chat opening: swap chat+details only; list/scroll/search stay.
+  const openChat=async(url,push=true)=>{
+    const chat=document.querySelector('.crm-chat');
+    if(chat){chat.style.opacity='.55';chat.setAttribute('aria-busy','true');}
+    try{
+      const res=await fetch(url,{headers:{'Accept':'text/html'}});
+      if(!res.ok)throw new Error('open failed');
+      const doc=new DOMParser().parseFromString(await res.text(),'text/html');
+      const newChat=doc.querySelector('.crm-chat'), newDetails=doc.querySelector('.crm-details');
+      if(!newChat)throw new Error('open failed');
+      chat.replaceWith(newChat);
+      const details=document.querySelector('.crm-details');
+      if(details&&newDetails)details.replaceWith(newDetails);
+      if(push)history.pushState(null,'',url);
+      bindChat();
+      document.querySelectorAll('.crm-row').forEach(r=>r.classList.toggle('active',r.href===url));
+    }catch(e){ location.href=url; }
+  };
+  document.addEventListener('click',e=>{
+    const row=e.target.closest('.crm-row');
+    if(row&&row.href&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey){
+      e.preventDefault();openChat(row.href);
+    }
+  });
+  window.addEventListener('popstate',()=>openChat(location.href,false));
+
+  bindChat();
+  liveTimer=setTimeout(livePoll,5000);
   document.addEventListener('click',async e=>{
     const copy=e.target.closest('.crm-code-copy');
     if(copy){const code=copy.parentElement.querySelector('code');const w=copy.offsetWidth;copy.style.minWidth=w+'px';try{await navigator.clipboard.writeText(code?code.textContent:'');copy.textContent='Copied ✓';copy.setAttribute('aria-label','Copied');setTimeout(()=>{copy.textContent='Copy';copy.setAttribute('aria-label','Copy code');},1500);}catch(err){copy.textContent='Copy failed';setTimeout(()=>copy.textContent='Copy',1500);}return;}

@@ -34,19 +34,7 @@ final class CrmService
         }
         $phone = (string) $conv['phone'];
 
-        $payload = ['source' => 'crm', 'conversation_id' => $conversationId];
-        if ($attachment !== null) {
-            $payload['attachment'] = [
-                'path' => $attachment['path'],
-                'name' => $attachment['name'],
-                'type' => $attachment['type'],
-                'mime' => $attachment['mime'],
-                'is_temp' => true,
-            ];
-        }
-        $queueId = enqueue_message($userId, null, $phone, $body, $payload);
-
-        // Keep a history copy of CRM attachments: the queued temp file
+        // History copy of CRM attachments first: the queued temp file
         // is deleted after send, so register a copy as tenant media
         // (30-day expiry, same as inbound) for inbox rendering.
         $mediaRef = null;
@@ -61,11 +49,14 @@ final class CrmService
                     $mediaRef = 'meta-media:' . meta_media_register($userId, $history, 'upload', $this->pdo);
                 }
             } catch (Throwable) {
-                $mediaRef = null; // reply already queued; history is best-effort
+                $mediaRef = null; // history copy is best-effort
             }
         }
 
         $preview = $body !== '' ? $body : ('[' . (string) ($attachment['type'] ?? 'file') . ']');
+        // Chat row BEFORE enqueue so the queue payload carries
+        // chat_message_id: the worker stamps wa_message_id and the
+        // sent -> delivered -> read status (ticks) onto this row.
         $this->pdo->prepare(
             "INSERT INTO chat_messages
              (user_id, conversation_id, sender_type, sender_name, message_type, body, media_url, status)
@@ -77,6 +68,27 @@ final class CrmService
             $preview,
             $mediaRef,
         ]);
+        $chatMessageId = (int) $this->pdo->lastInsertId();
+
+        $payload = ['source' => 'crm', 'conversation_id' => $conversationId, 'chat_message_id' => $chatMessageId];
+        if ($attachment !== null) {
+            $payload['attachment'] = [
+                'path' => $attachment['path'],
+                'name' => $attachment['name'],
+                'type' => $attachment['type'],
+                'mime' => $attachment['mime'],
+                'is_temp' => true,
+            ];
+        }
+        try {
+            $queueId = enqueue_message($userId, null, $phone, $body, $payload);
+        } catch (Throwable $e) {
+            $this->pdo->prepare(
+                "UPDATE chat_messages SET status = 'failed' WHERE id = ? AND user_id = ?"
+            )->execute([$chatMessageId, $userId]);
+            throw $e;
+        }
+
         // Human replied from CRM: pause the bot for this conversation so
         // the personal assistant does not talk over the agent.
         $this->pdo->prepare(

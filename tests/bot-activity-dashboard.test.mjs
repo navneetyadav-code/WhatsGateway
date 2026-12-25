@@ -12,8 +12,9 @@ test('bot activity page is wired end to end', () => {
   assert.match(read('src/pages/components/sidebar.php'), /'label' => 'Bot Activity',\s+'page' => 'bot-activity'/);
   assert.match(read('src/pages/components/sidebar.php'), /'activity' =>/);
   assert.match(read('src/pages/components/navbar.php'), /'bot-activity' => 'Bot Activity'/);
-  // API-only mode has no bot, so the page is guarded like other AI pages.
-  assert.match(read('src/pages/dashboard.php'), /isApiOnly[\s\S]*?'bot-activity'\]/);
+  // Assistant pages (incl. bot activity) only in Personal mode;
+  // CRM/API modes guard them like other AI pages.
+  assert.match(read('src/pages/dashboard.php'), /!\$isPersonalMode[\s\S]*?'bot-activity'\]/);
 });
 
 test('data loader is owner-scoped, whitelists filters, survives missing table', () => {

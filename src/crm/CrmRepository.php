@@ -35,6 +35,47 @@ final class CrmRepository
         return mb_substr($name, 0, 60);
     }
 
+    /** Digits-only phone for matching (+91 / 91 / 10-digit variants). */
+    public static function phoneDigits(?string $phone): string
+    {
+        return preg_replace('/\D+/', '', (string) $phone) ?? '';
+    }
+
+    /**
+     * Find or create the 1:1 conversation for a saved contact the user
+     * explicitly opened (start-chat). Tenant-scoped, customers only.
+     */
+    public function findOrCreateConversation(int $userId, string $phone): ?array
+    {
+        $digits = self::phoneDigits($phone);
+        if (!CrmFormat::isCustomerPhone($digits)) {
+            return null;
+        }
+        $stmt = $this->pdo->prepare(
+            "SELECT c.id FROM chat_conversations c
+             WHERE c.user_id = ? AND " . self::customerWhere('c') . "
+               AND (REPLACE(REPLACE(c.phone, '+', ''), '@s.whatsapp.net', '') = ?
+                    OR RIGHT(REPLACE(REPLACE(c.phone, '+', ''), '@s.whatsapp.net', ''), 10) = RIGHT(?, 10))
+             ORDER BY c.last_message_at DESC, c.id DESC LIMIT 1"
+        );
+        $stmt->execute([$userId, $digits, $digits]);
+        $id = (int) ($stmt->fetchColumn() ?: 0);
+        if ($id <= 0) {
+            $nameStmt = $this->pdo->prepare(
+                'SELECT name FROM contacts WHERE user_id = ? AND (phone = ? OR normalized_phone = ? OR RIGHT(REPLACE(phone, \'+\', \'\'), 10) = RIGHT(?, 10)) LIMIT 1'
+            );
+            $nameStmt->execute([$userId, $digits, $digits, $digits]);
+            $name = (string) ($nameStmt->fetchColumn() ?: '');
+            $this->pdo->prepare(
+                'INSERT INTO chat_conversations (user_id, phone, contact_name, last_message, last_message_at)
+                 VALUES (?, ?, ?, \'\', NOW())
+                 ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)'
+            )->execute([$userId, $digits, $name !== '' ? $name : null]);
+            $id = (int) $this->pdo->lastInsertId();
+        }
+        return $id > 0 ? $this->conversation($userId, $id) : null;
+    }
+
     /** @return array{rows: array<int,array>, total: int} */
     public function conversations(int $userId, string $search, int $page, string $filter = 'all'): array
     {
@@ -47,6 +88,7 @@ final class CrmRepository
             $where .= ' AND c.crm_assignee_user_id = ?';
             $params[] = $userId;
         }
+        $like = null;
         if ($search !== '') {
             // Realtime search: name, phone, message text/preview, tags.
             // LIKE wildcards in user input are escaped, tenant + 1:1
@@ -59,44 +101,79 @@ final class CrmRepository
             $like = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search) . '%';
             array_push($params, $like, $like, $like, $like, $like, $like);
         }
+
+        // Saved contacts without a conversation yet also belong in CRM
+        // (start-chat rows), deduped against conversations by digits /
+        // last-10 so +91 / 91 / 10-digit variants never double-list.
+        // Unread/Assigned filters stay conversation-only.
+        $contactWhere = 'ct2.user_id = ? AND ' . self::customerWhere('ct2') . "
+            AND NOT EXISTS (SELECT 1 FROM chat_conversations dc
+                WHERE dc.user_id = ct2.user_id AND " . self::customerWhere('dc') . "
+                  AND (REPLACE(REPLACE(dc.phone, '+', ''), '@s.whatsapp.net', '') = REPLACE(ct2.phone, '+', '')
+                       OR RIGHT(REPLACE(REPLACE(dc.phone, '+', ''), '@s.whatsapp.net', ''), 10) = RIGHT(REPLACE(ct2.phone, '+', ''), 10)))";
+        $contactParams = [$userId];
+        if ($filter !== 'all') {
+            $contactWhere .= ' AND 1 = 0';
+        }
+        if ($like !== null) {
+            $contactWhere .= " AND (ct2.name LIKE ? ESCAPE '!' OR ct2.phone LIKE ? ESCAPE '!' OR ct2.normalized_phone LIKE ? ESCAPE '!'
+                OR EXISTS (SELECT 1 FROM crm_contact_tags sx2 JOIN crm_tags st2 ON st2.id = sx2.tag_id AND st2.user_id = sx2.user_id
+                           WHERE sx2.user_id = ct2.user_id AND sx2.phone = ct2.phone AND st2.name LIKE ? ESCAPE '!'))";
+            array_push($contactParams, $like, $like, $like, $like);
+        }
+
         $count = $this->pdo->prepare(
-            "SELECT COUNT(*) FROM chat_conversations c
-             LEFT JOIN contacts ct ON ct.user_id = c.user_id AND ct.phone = c.phone
-             WHERE {$where}"
+            "SELECT (SELECT COUNT(*) FROM chat_conversations c
+                      LEFT JOIN contacts ct ON ct.user_id = c.user_id AND ct.phone = c.phone
+                      WHERE {$where})
+                  + (SELECT COUNT(*) FROM contacts ct2 WHERE {$contactWhere})"
         );
-        $count->execute($params);
+        $count->execute([...$params, ...$contactParams]);
         $total = (int) $count->fetchColumn();
 
         $offset = ($page - 1) * self::PAGE_SIZE;
         $stmt = $this->pdo->prepare(
-            "SELECT c.id, c.phone, c.contact_name, c.last_message, c.last_message_at,
-                    c.last_inbound_at, c.unread_count, c.status, c.bot_paused,
-                    c.crm_assignee_user_id,
-                    ct.name AS saved_name, ct.opt_in, ct.profile_picture_url,
-                    (SELECT m.body FROM chat_messages m WHERE m.user_id = c.user_id AND m.conversation_id = c.id AND (TRIM(COALESCE(m.body,'')) <> '' OR COALESCE(m.media_url,'') <> '' OR COALESCE(m.message_type,'text') NOT IN ('text','')) ORDER BY m.id DESC LIMIT 1) AS latest_body,
-                    (SELECT m.message_type FROM chat_messages m WHERE m.user_id = c.user_id AND m.conversation_id = c.id AND (TRIM(COALESCE(m.body,'')) <> '' OR COALESCE(m.media_url,'') <> '' OR COALESCE(m.message_type,'text') NOT IN ('text','')) ORDER BY m.id DESC LIMIT 1) AS latest_type,
-                    (SELECT m.media_url FROM chat_messages m WHERE m.user_id = c.user_id AND m.conversation_id = c.id AND (TRIM(COALESCE(m.body,'')) <> '' OR COALESCE(m.media_url,'') <> '' OR COALESCE(m.message_type,'text') NOT IN ('text','')) ORDER BY m.id DESC LIMIT 1) AS latest_media_url,
-                    (SELECT COUNT(*) FROM chat_messages m WHERE m.user_id = c.user_id AND m.conversation_id = c.id) AS message_count,
-                    (SELECT GROUP_CONCAT(t.name ORDER BY t.name SEPARATOR ', ')
-                     FROM crm_contact_tags x JOIN crm_tags t ON t.id = x.tag_id AND t.user_id = x.user_id
-                     WHERE x.user_id = c.user_id AND x.phone = c.phone) AS tag_names
-             FROM chat_conversations c
-             LEFT JOIN contacts ct ON ct.user_id = c.user_id AND ct.phone = c.phone
-             WHERE {$where}
-             ORDER BY c.is_pinned DESC, c.last_message_at DESC, c.id DESC
+            "SELECT * FROM (
+                SELECT c.id, c.phone, c.contact_name, c.last_message, c.last_message_at,
+                        c.last_inbound_at, c.unread_count, c.status, c.bot_paused,
+                        c.crm_assignee_user_id, c.is_pinned, 0 AS is_contact_only,
+                        (SELECT ct.name FROM contacts ct WHERE ct.user_id = c.user_id AND (ct.phone = c.phone OR ct.normalized_phone = REGEXP_REPLACE(c.phone, '[^0-9]', '') OR RIGHT(REGEXP_REPLACE(COALESCE(ct.normalized_phone, ct.phone), '[^0-9]', ''), 10) = RIGHT(REGEXP_REPLACE(c.phone, '[^0-9]', ''), 10)) ORDER BY (ct.phone = c.phone) DESC, ct.id ASC LIMIT 1) AS saved_name, (SELECT ct.opt_in FROM contacts ct WHERE ct.user_id = c.user_id AND (ct.phone = c.phone OR ct.normalized_phone = REGEXP_REPLACE(c.phone, '[^0-9]', '') OR RIGHT(REGEXP_REPLACE(COALESCE(ct.normalized_phone, ct.phone), '[^0-9]', ''), 10) = RIGHT(REGEXP_REPLACE(c.phone, '[^0-9]', ''), 10)) ORDER BY (ct.phone = c.phone) DESC, ct.id ASC LIMIT 1) AS opt_in,
+                        (SELECT ct.profile_picture_url FROM contacts ct WHERE ct.user_id = c.user_id AND (ct.phone = c.phone OR ct.normalized_phone = REGEXP_REPLACE(c.phone, '[^0-9]', '') OR RIGHT(REGEXP_REPLACE(COALESCE(ct.normalized_phone, ct.phone), '[^0-9]', ''), 10) = RIGHT(REGEXP_REPLACE(c.phone, '[^0-9]', ''), 10)) ORDER BY (ct.phone = c.phone) DESC, ct.id ASC LIMIT 1) AS profile_picture_url,
+                        (SELECT m.body FROM chat_messages m WHERE m.user_id = c.user_id AND m.conversation_id = c.id AND (TRIM(COALESCE(m.body,'')) <> '' OR COALESCE(m.media_url,'') <> '' OR COALESCE(m.message_type,'text') NOT IN ('text','')) ORDER BY m.id DESC LIMIT 1) AS latest_body,
+                        (SELECT m.message_type FROM chat_messages m WHERE m.user_id = c.user_id AND m.conversation_id = c.id AND (TRIM(COALESCE(m.body,'')) <> '' OR COALESCE(m.media_url,'') <> '' OR COALESCE(m.message_type,'text') NOT IN ('text','')) ORDER BY m.id DESC LIMIT 1) AS latest_type,
+                        (SELECT m.media_url FROM chat_messages m WHERE m.user_id = c.user_id AND m.conversation_id = c.id AND (TRIM(COALESCE(m.body,'')) <> '' OR COALESCE(m.media_url,'') <> '' OR COALESCE(m.message_type,'text') NOT IN ('text','')) ORDER BY m.id DESC LIMIT 1) AS latest_media_url,
+                        (SELECT COUNT(*) FROM chat_messages m WHERE m.user_id = c.user_id AND m.conversation_id = c.id) AS message_count,
+                        (SELECT GROUP_CONCAT(t.name ORDER BY t.name SEPARATOR ', ')
+                         FROM crm_contact_tags x JOIN crm_tags t ON t.id = x.tag_id AND t.user_id = x.user_id
+                         WHERE x.user_id = c.user_id AND x.phone = c.phone) AS tag_names
+                 FROM chat_conversations c
+                 WHERE {$where}
+                UNION ALL
+                SELECT 0 AS id, ct2.phone, ct2.name AS contact_name, '' AS last_message, NULL AS last_message_at,
+                        NULL AS last_inbound_at, 0 AS unread_count, 'open' AS status, 0 AS bot_paused,
+                        NULL AS crm_assignee_user_id, 0 AS is_pinned, 1 AS is_contact_only,
+                        ct2.name AS saved_name, ct2.opt_in, ct2.profile_picture_url,
+                        NULL AS latest_body, NULL AS latest_type, NULL AS latest_media_url,
+                        0 AS message_count,
+                        (SELECT GROUP_CONCAT(t.name ORDER BY t.name SEPARATOR ', ')
+                         FROM crm_contact_tags x JOIN crm_tags t ON t.id = x.tag_id AND t.user_id = x.user_id
+                         WHERE x.user_id = ct2.user_id AND x.phone = ct2.phone) AS tag_names
+                 FROM contacts ct2
+                 WHERE {$contactWhere}
+             ) crm_rows
+             ORDER BY is_contact_only ASC, is_pinned DESC, last_message_at DESC, id DESC
              LIMIT " . self::PAGE_SIZE . " OFFSET {$offset}"
         );
-        $stmt->execute($params);
+        $stmt->execute([...$params, ...$contactParams]);
         return ['rows' => $stmt->fetchAll() ?: [], 'total' => $total];
     }
 
     public function conversation(int $userId, int $conversationId): ?array
     {
         $stmt = $this->pdo->prepare(
-            'SELECT c.*, ct.name AS saved_name, ct.opt_in, ct.notes AS contact_notes,
-                    ct.profile_picture_url
+            'SELECT c.*, (SELECT ct.name FROM contacts ct WHERE ct.user_id = c.user_id AND (ct.phone = c.phone OR ct.normalized_phone = REGEXP_REPLACE(c.phone, \'[^0-9]\', \'\') OR RIGHT(REGEXP_REPLACE(COALESCE(ct.normalized_phone, ct.phone), \'[^0-9]\', \'\'), 10) = RIGHT(REGEXP_REPLACE(c.phone, \'[^0-9]\', \'\'), 10)) ORDER BY (ct.phone = c.phone) DESC, ct.id ASC LIMIT 1) AS saved_name, (SELECT ct.opt_in FROM contacts ct WHERE ct.user_id = c.user_id AND (ct.phone = c.phone OR ct.normalized_phone = REGEXP_REPLACE(c.phone, \'[^0-9]\', \'\') OR RIGHT(REGEXP_REPLACE(COALESCE(ct.normalized_phone, ct.phone), \'[^0-9]\', \'\'), 10) = RIGHT(REGEXP_REPLACE(c.phone, \'[^0-9]\', \'\'), 10)) ORDER BY (ct.phone = c.phone) DESC, ct.id ASC LIMIT 1) AS opt_in,
+                    (SELECT ct.notes FROM contacts ct WHERE ct.user_id = c.user_id AND (ct.phone = c.phone OR ct.normalized_phone = REGEXP_REPLACE(c.phone, \'[^0-9]\', \'\') OR RIGHT(REGEXP_REPLACE(COALESCE(ct.normalized_phone, ct.phone), \'[^0-9]\', \'\'), 10) = RIGHT(REGEXP_REPLACE(c.phone, \'[^0-9]\', \'\'), 10)) ORDER BY (ct.phone = c.phone) DESC, ct.id ASC LIMIT 1) AS contact_notes, (SELECT ct.profile_picture_url FROM contacts ct WHERE ct.user_id = c.user_id AND (ct.phone = c.phone OR ct.normalized_phone = REGEXP_REPLACE(c.phone, \'[^0-9]\', \'\') OR RIGHT(REGEXP_REPLACE(COALESCE(ct.normalized_phone, ct.phone), \'[^0-9]\', \'\'), 10) = RIGHT(REGEXP_REPLACE(c.phone, \'[^0-9]\', \'\'), 10)) ORDER BY (ct.phone = c.phone) DESC, ct.id ASC LIMIT 1) AS profile_picture_url
              FROM chat_conversations c
-             LEFT JOIN contacts ct ON ct.user_id = c.user_id AND ct.phone = c.phone
              WHERE c.user_id = ? AND c.id = ? AND ' . self::customerWhere('c') . ' LIMIT 1'
         );
         $stmt->execute([$userId, $conversationId]);
@@ -105,7 +182,7 @@ final class CrmRepository
     }
 
     /** Latest messages, oldest first for display. */
-    public function messages(int $userId, int $conversationId, int $limit = 100): array
+    public function messages(int $userId, int $conversationId, int $limit = 100, int $afterId = 0): array
     {
         $limit = max(1, min(200, $limit));
         // Media metadata: tenant-owned meta_media linked either by the
@@ -129,11 +206,38 @@ final class CrmRepository
              LEFT JOIN meta_media mm ON mm.user_id = m.user_id AND mm.id = COALESCE(
                  NULLIF(JSON_UNQUOTE(JSON_EXTRACT(im.payload, '$.media.id')), 'null'),
                  CASE WHEN m.media_url LIKE 'meta-media:%' THEN SUBSTRING(m.media_url, 12) END)
-             WHERE m.user_id = ? AND m.conversation_id = ?
+             WHERE m.user_id = ? AND m.conversation_id = ? AND m.id > ?
              ORDER BY m.id DESC LIMIT {$limit}"
         );
-        $stmt->execute([$userId, $conversationId]);
+        $stmt->execute([$userId, $conversationId, $afterId]);
         return array_reverse($stmt->fetchAll() ?: []);
+    }
+
+    /** WhatsApp keys of unread inbound messages (for read receipts). */
+    public function unreadInboundKeys(int $userId, int $conversationId, int $limit = 50): array
+    {
+        $limit = max(1, min(100, $limit));
+        $stmt = $this->pdo->prepare(
+            "SELECT wa_message_id FROM chat_messages
+             WHERE user_id = ? AND conversation_id = ? AND sender_type = 'contact'
+               AND status = 'received' AND wa_message_id IS NOT NULL AND wa_message_id <> ''
+             ORDER BY id DESC LIMIT {$limit}"
+        );
+        $stmt->execute([$userId, $conversationId]);
+        return array_map(static fn ($r) => (string) $r['wa_message_id'], $stmt->fetchAll() ?: []);
+    }
+
+    /** Recent delivery statuses for realtime tick updates. */
+    public function messageStatuses(int $userId, int $conversationId, int $limit = 50): array
+    {
+        $limit = max(1, min(100, $limit));
+        $stmt = $this->pdo->prepare(
+            "SELECT id, status FROM chat_messages
+             WHERE user_id = ? AND conversation_id = ? AND sender_type IN ('agent','bot')
+             ORDER BY id DESC LIMIT {$limit}"
+        );
+        $stmt->execute([$userId, $conversationId]);
+        return $stmt->fetchAll() ?: [];
     }
 
     /** Real activity summary for details panel; tenant-scoped. */

@@ -32,6 +32,14 @@ if ($crmPage > $crmTotalPages) {
 // browsing the list can never mark anything read.
 $crmSelectedId = (int) ($_GET['c'] ?? 0);
 $crmSelected = $crmSelectedId > 0 ? $crmRepo->conversation($userId, $crmSelectedId) : null;
+if ($crmSelected === null && !empty($_GET['phone'])) {
+    // Explicit start-chat click on a saved contact without a
+    // conversation yet: create/find it now (never on list browsing).
+    $crmSelected = $crmRepo->findOrCreateConversation($userId, (string) $_GET['phone']);
+    if ($crmSelected !== null) {
+        $crmSelectedId = (int) $crmSelected['id'];
+    }
+}
 if ($crmSelected !== null && $crmFilter !== 'all') {
     // A filtered view must not retain an open chat that is not in its
     // list (e.g. a stale Unread link to an already-read conversation).
@@ -60,7 +68,23 @@ if ($crmSelected !== null) {
         // refetching, which would drop the just-opened chat out of the
         // Unread list while it is on screen. The header total below is
         // queried after this, so it already reflects the change.
+        // Explicit open also sends the WhatsApp read receipt (blue
+        // ticks on the customer's phone) via the worker, best-effort.
+        $crmUnreadKeys = $crmRepo->unreadInboundKeys($userId, $crmSelectedId);
         $crmRepo->markRead($userId, $crmSelectedId);
+        if ($crmUnreadKeys !== [] && function_exists('worker_request')) {
+            $crmPhoneDigits = preg_replace('/\D+/', '', (string) ($crmSelected['phone'] ?? ''));
+            if ($crmPhoneDigits !== '') {
+                try {
+                    worker_request('POST', "sessions/{$userId}/read", [
+                        'remote_jid' => $crmPhoneDigits . '@s.whatsapp.net',
+                        'message_ids' => $crmUnreadKeys,
+                    ], 5);
+                } catch (Throwable) {
+                    // Local read state saved; receipt is best-effort.
+                }
+            }
+        }
         $crmSelected['unread_count'] = 0;
         foreach ($crmConversations as $i => $row) {
             if ((int) $row['id'] === $crmSelectedId) {

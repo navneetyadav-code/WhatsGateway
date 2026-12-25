@@ -10,7 +10,7 @@ final class CrmFormat
         $raw = ['imagemessage'=>'image','videomessage'=>'video','audiomessage'=>'audio','documentmessage'=>'document','stickermessage'=>'sticker','contactmessage'=>'contact','contactsarraymessage'=>'contact','locationmessage'=>'location','livelocationmessage'=>'live_location','reactionmessage'=>'reaction','buttonsresponsemessage'=>'button_reply','templatebuttonreplymessage'=>'button_reply','listresponsemessage'=>'list_reply','interactiveresponsemessage'=>'interactive','pollcreationmessage'=>'poll','pollupdatemessage'=>'poll_vote','protocolmessage'=>'protocol','editedmessage'=>'edited','viewoncemessage'=>'media','viewoncemessagev2'=>'media','ephemeralmessage'=>'text','extendedtextmessage'=>'text','ptv'=>'video','gif'=>'video','groupinvite'=>'group_invite','requestphone'=>'phone_request','newsletter'=>'channel','pollcreationmessagev2'=>'poll','pollcreationmessagev3'=>'poll','pollupdatemessagev2'=>'poll_vote','keepinchatmessage'=>'system','pinmessage'=>'system','senderkeydistributionmessage'=>'system','messagehistorybundle'=>'system','ordermessage'=>'order','productmessage'=>'product','catalogmessage'=>'catalog','groupinvitemessage'=>'group_invite','requestphonenumbermessage'=>'phone_request','calllogmessage'=>'call','paymentmessage'=>'payment','requestpaymentmessage'=>'payment','sendpaymentmessage'=>'payment','invoicemessage'=>'payment','albummessage'=>'media','eventmessage'=>'event','newsletteradmininvitemessage'=>'channel','statusmentionmessage'=>'system','botinvokemessage'=>'system','scheduledcallcreationmessage'=>'call','devicesentmessage'=>'text','buttonsmessage'=>'interactive','templatemessage'=>'template','listmessage'=>'interactive','interactivemessage'=>'interactive','nativeflowmessage'=>'interactive','carouselmessage'=>'media','richresponsemessage'=>'text','botforwardedmessage'=>'text','placeholdermessage'=>'system','lottlestickermessage'=>'sticker','stickerpackmessage'=>'sticker','groupstatusmessage'=>'system','statusnotificationmessage'=>'system','newsletterfollowerinvitemessage'=>'channel','sendervideomessage'=>'video','ptvmessage'=>'video','viewoncemessagev2extension'=>'media','documentwithcaptionmessage'=>'document','imagewithcaptionmessage'=>'image','videowithcaptionmessage'=>'video','highlystructuredmessage'=>'template','smbappstatefetchrequestmessage'=>'system','appstatesyncmessage'=>'system','historysyncnotification'=>'system','peerdataoperationrequestmessage'=>'system','groupmentionmessage'=>'system'];
         $squashed = str_replace(['_','-',' '], '', $t);
         if (isset($raw[$squashed])) $t = $raw[$squashed];
-        $labels = ['image'=>'🖼 Photo','video'=>'🎬 Video','audio'=>'🎤 Voice message','ptt'=>'🎤 Voice message','document'=>'📄 Document','sticker'=>'Sticker','location'=>'📍 Location','live_location'=>'📍 Live location','contact'=>'Contact card','contacts'=>'Contact card','media'=>'📎 Attachment','file'=>'📎 Attachment','reaction'=>'Reaction','button_reply'=>'Button reply','list_reply'=>'List reply','interactive'=>'Interactive reply','template'=>'Template message','poll'=>'📊 Poll','order'=>'🛒 Order','product'=>'Product','catalog'=>'Catalog','call'=>'📞 Call','group_invite'=>'Group invite','phone_request'=>'Phone number request','channel'=>'Channel update','unknown'=>'Unsupported message','system'=>'System update','protocol'=>'System update','revoke'=>'Message deleted','edited'=>'Edited message','poll_vote'=>'📊 Poll vote','payment'=>'💳 Payment','event'=>'📅 Event','invite'=>'Invite','pin'=>'📌 Pinned message','keep_in_chat'=>'Kept in chat'];
+        $labels = ['image'=>'Photo','video'=>'Video','audio'=>'Voice message','ptt'=>'Voice message','document'=>'Document','sticker'=>'Sticker','location'=>'Location','live_location'=>'Live location','contact'=>'Contact card','contacts'=>'Contact card','media'=>'Attachment','file'=>'Attachment','reaction'=>'Reaction','button_reply'=>'Button reply','list_reply'=>'List reply','interactive'=>'Interactive reply','template'=>'Template message','poll'=>'Poll','order'=>'Order','product'=>'Product','catalog'=>'Catalog','call'=>'Call','group_invite'=>'Group invite','phone_request'=>'Phone number request','channel'=>'Channel update','unknown'=>'Unsupported message','system'=>'System update','protocol'=>'System update','revoke'=>'Message deleted','edited'=>'Edited message','poll_vote'=>'Poll vote','payment'=>'Payment','event'=>'Event','invite'=>'Invite','pin'=>'Pinned message','keep_in_chat'=>'Kept in chat'];
         if (isset($labels[$t])) return $labels[$t];
         if ($t === '' || $t === 'text' || $t === 'conversation' || $t === 'extended_text' || $t === 'message') return null;
         return ucfirst(str_replace('_', ' ', $t));
@@ -48,7 +48,7 @@ final class CrmFormat
             return $caption === '' ? $inner : $inner . ' · ' . self::preview($caption);
         }
         if (preg_match('/^\[?message\]?$/i', $b)) $b = '';
-        if ($b === '') return $label ?? ($url ? '📎 Attachment' : 'No message preview');
+        if ($b === '') return $label ?? ($url ? 'Attachment' : 'No message preview');
         $hadUrl = (bool)preg_match('#https?://\S+#', $b);
         $hadCode = str_contains($b, '```') || str_contains($b, '~~~');
         // Fences (closed, unclosed, language-tagged, content on same line).
@@ -65,9 +65,9 @@ final class CrmFormat
         if ($b === '') {
             if ($label !== null) return $label;
             if ($hadCode) return 'Code snippet';
-            if ($hadUrl) return '🔗 Link';
-            if (preg_match('/@(?:s\.whatsapp\.net|g\.us|lid)\b|\b\d{10,}\b/', (string)$body)) return '📇 Phone number';
-            return $url ? '📎 Attachment' : 'No message preview';
+            if ($hadUrl) return 'Link';
+            if (preg_match('/@(?:s\.whatsapp\.net|g\.us|lid)\b|\b\d{10,}\b/', (string)$body)) return 'Phone number';
+            return $url ? 'Attachment' : 'No message preview';
         }
         $excerpt = mb_strlen($b) > 90 ? mb_substr($b, 0, 90) . '…' : $b;
         if ($label !== null) return $label . ' · ' . (mb_strlen($b) > 70 ? mb_substr($b, 0, 70) . '…' : $b);
@@ -96,7 +96,7 @@ final class CrmFormat
     {
         $label = self::typeLabel($type);
         if ($label !== null && !in_array(strtolower(trim((string)$type)), ['reaction','button_reply','list_reply','interactive','template','system','protocol','revoke','edited'], true)) return $label;
-        if ($url) return '📎 Attachment';
+        if ($url) return 'Attachment';
         return null;
     }
     public static function isEmptyMessage(?string $body, ?string $type, ?string $url): bool
@@ -304,18 +304,18 @@ final class CrmFormat
                 . '<img class="' . $cls . '" src="' . $esc($url) . '" alt="' . $esc($label ?? 'Photo') . '" loading="lazy" referrerpolicy="no-referrer"' . $onerr . '>' . $fallback . '</a>';
         }
         if ($type === 'video') {
-            if ($url === null) return '<span class="crm-media-card">' . $esc('🎬 Video unavailable — media expired or was not downloaded' . ($name !== '' ? ' · ' . $name : '')) . '</span>';
+            if ($url === null) return '<span class="crm-media-card">' . $esc('Video unavailable — media expired or was not downloaded' . ($name !== '' ? ' · ' . $name : '')) . '</span>';
             return '<video class="crm-media-video" controls preload="metadata" playsinline src="' . $esc($url) . '"' . $onerr . '></video>' . $fallback;
         }
         if (in_array($type, ['audio','ptt'], true)) {
-            if ($url === null) return '<span class="crm-media-card">' . $esc('🎤 Voice message unavailable — media expired or was not downloaded') . '</span>';
+            if ($url === null) return '<span class="crm-media-card">' . $esc('Voice message unavailable — media expired or was not downloaded') . '</span>';
             return '<audio class="crm-media-audio" controls preload="metadata" src="' . $esc($url) . '"' . $onerr . '></audio>' . $fallback;
         }
         if (in_array($type, ['document','media','file','attachment'], true) || ($url !== null && $label !== null)) {
             $docName = $name !== '' ? $name : 'Document';
             $meta = trim(($mime !== '' ? $mime : 'File') . ($size !== '' ? ' · ' . $size : ''));
-            if ($url === null) return '<span class="crm-media-card">📄 <strong>' . $esc($docName) . '</strong><br><small>' . $esc($meta . ' · unavailable — media expired or was not downloaded') . '</small></span>';
-            return '<span class="crm-media-card">📄 <strong>' . $esc($docName) . '</strong><br><small>' . $esc($meta) . '</small><br>'
+            if ($url === null) return '<span class="crm-media-card"><strong>' . $esc($docName) . '</strong><br><small>' . $esc($meta . ' · unavailable — media expired or was not downloaded') . '</small></span>';
+            return '<span class="crm-media-card"><strong>' . $esc($docName) . '</strong><br><small>' . $esc($meta) . '</small><br>'
                 . '<a href="' . $esc($url) . '" target="_blank" rel="noopener noreferrer">Open</a> · '
                 . '<a href="' . $esc($url) . '" download rel="noopener noreferrer">Download</a></span>';
         }
@@ -340,6 +340,43 @@ final class CrmFormat
             return '<span class="crm-media-card">📊 <strong>' . $esc($q !== '' && !preg_match('/^\[.*\]$/', $q) ? $q : ($label ?? 'Poll')) . '</strong></span>';
         }
         return $label !== null ? '<span class="block font-semibold">' . $esc($label) . '</span>' : '';
+    }
+
+    /** One chat bubble HTML (shared by page render + realtime append). */
+    public static function renderBubble(array $msg, ?string $secureUrl = null, bool $showLabel = false): string
+    {
+        $mine = in_array((string)($msg['sender_type'] ?? ''), ['agent','bot'], true);
+        $media = self::mediaLabel($msg['message_type'] ?? null, $msg['media_url'] ?? null);
+        $body = trim((string)($msg['body'] ?? ''));
+        // Rendered media must not carry a contradictory filename /
+        // unavailable caption underneath (screenshot flaw).
+        $mediaHtml = $media !== null ? self::renderMedia($msg, $secureUrl) : '';
+        $mediaRendered = str_contains($mediaHtml, '<img') || str_contains($mediaHtml, '<video')
+            || str_contains($mediaHtml, '<audio') || str_contains($mediaHtml, '>Open</a>');
+        if ($mediaRendered && ($body === (string)($msg['media_original_name'] ?? '')
+            || preg_match('/^(media\.php|[^\s]+\.(?:jpe?g|png|webp|gif|mp4|mp3|ogg|pdf|docx?|xlsx?|zip))$/i', $body)
+            || str_contains(strtolower($body), 'unavailable'))) {
+            $body = '';
+        }
+        if ($media !== null && ($body === '' || preg_match('/^\[.*\]$/', $body)
+            || in_array(self::canonicalType($msg['message_type'] ?? null), ['contact','contacts','poll','poll_vote','location','live_location'], true))) {
+            $body = '';
+        }
+        $esc = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+        $html = '<div class="flex ' . ($mine ? 'justify-end' : 'justify-start') . ' mb-1.5" data-msg-id="' . (int)($msg['id'] ?? 0) . '">'
+            . '<div class="crm-bubble ' . ($mine ? 'crm-mine' : 'crm-theirs') . '">';
+        if ($showLabel) $html .= '<span class="block text-[10.5px] font-bold text-teal-800">Assistant</span>';
+        if ($media !== null) $html .= $mediaHtml;
+        if ($body !== '') {
+            $html .= '<span class="whitespace-pre-wrap">' . self::renderBody($body) . '</span>';
+        } elseif ($media === null) {
+            $html .= '<span class="crm-unsupported">' . $esc(self::placeholderLabel($msg['message_type'] ?? null)) . '</span>';
+        }
+        $ticks = $mine ? self::ticks($msg['status'] ?? null) : '';
+        $html .= '<span class="crm-meta">' . $esc(self::clockTime($msg['created_at'] ?? null))
+            . ($ticks !== '' ? ' <span class="crm-ticks" title="' . $esc((string)($msg['status'] ?? '')) . '">' . $ticks . '</span>' : '')
+            . '</span></div></div>';
+        return $html;
     }
     public static function ticks(?string $status): string
     {

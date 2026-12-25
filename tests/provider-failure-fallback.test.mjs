@@ -133,3 +133,28 @@ test('D. messages.update maps Baileys statuses and survives ENUM truncation on m
   assert.equal(webhooks[0].ev, 'message.delivered');
   assert.equal(queries.some((q) => q.includes('SET delivered_at = COALESCE(delivered_at, NOW())') && !q.includes("SET status = 'delivered'")), true);
 });
+
+test('receipt transitions are monotonic and webhooks fire once', async () => {
+  const queries = [];
+  const webhooks = [];
+  let queueStatus = 'read';
+  const db = {
+    async execute(sql) {
+      const q = String(sql).trim();
+      queries.push(q);
+      if (q.startsWith('SELECT id, user_id, recipient')) {
+        return [[{ id: 5, user_id: 1, recipient: '1555', normalized_recipient: '1555', status: queueStatus, delivered_at: 'x', read_at: 'x' }]];
+      }
+      return [{ affectedRows: 1 }];
+    },
+  };
+  // Late delivered receipt after read: no downgrade, no webhook.
+  const late = await applyMessageStatusUpdate({
+    db, enqueueWebhookEvent: async (...a) => webhooks.push(a),
+    userId: 1, providerMessageId: 'WA1', newStatus: 'delivered',
+  });
+  assert.equal(late.updated, false);
+  assert.equal(webhooks.length, 0);
+  assert.ok(queries.some((q) => q.includes("UPDATE chat_messages") && q.includes("status IN ('queued', 'processing', 'sent')")),
+    'chat tick update guarded against read downgrade');
+});

@@ -1404,11 +1404,11 @@ if ($page === 'settings-crm' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect_to('index.php?page=settings');
 }
 
-if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-tag-remove', 'crm-assign', 'crm-poll', 'crm-search'], true)) {
+if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-tag-remove', 'crm-assign', 'crm-poll', 'crm-search', 'crm-live'], true)) {
     $user = require_auth();
     $pdo = Database::pdo();
     if (!CrmSettings::gateAllows(CrmSettings::isEnabled($pdo, (int) $user['id']))) {
-        if ($page === 'crm-poll' || $page === 'crm-search' || index_is_ajax()) {
+        if ($page === 'crm-poll' || $page === 'crm-search' || $page === 'crm-live' || index_is_ajax()) {
             json_response(['ok' => false, 'error' => 'CRM is turned off.'], 403);
         }
         flash('info', 'CRM is off in this workspace mode. Switch to CRM mode in Settings to use the inbox.');
@@ -1429,7 +1429,9 @@ if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-
         $rows = [];
         foreach ($result['rows'] as $row) {
             $name = CrmFormat::displayName($row);
-            $hrefParams = ['page' => 'crm', 'c' => (int) $row['id']];
+            $hrefParams = !empty($row['is_contact_only'])
+                ? ['page' => 'crm', 'phone' => (string) $row['phone']]
+                : ['page' => 'crm', 'c' => (int) $row['id']];
             if ($q !== '') $hrefParams['q'] = $q;
             if ($f !== 'all') $hrefParams['f'] = $f;
             $rows[] = [
@@ -1447,6 +1449,64 @@ if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-
             ];
         }
         json_response(['ok' => true, 'q' => $q, 'filter' => $f, 'total' => $result['total'], 'rows' => $rows]);
+    }
+
+    if ($page === 'crm-live') {
+        // Bounded polling realtime (SSE would pin an Apache/PHP worker
+        // per inbox): tenant-scoped, customers only via repository.
+        $q = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 100);
+        $fRaw = (string) ($_GET['f'] ?? 'all');
+        $f = in_array($fRaw, ['all', 'unread', 'assigned'], true) ? $fRaw : 'all';
+        $result = $crmRepo->conversations($userId, $q, 1, $f);
+        $rows = [];
+        foreach ($result['rows'] as $row) {
+            $name = CrmFormat::displayName($row);
+            $hrefParams = !empty($row['is_contact_only'])
+                ? ['page' => 'crm', 'phone' => (string) $row['phone']]
+                : ['page' => 'crm', 'c' => (int) $row['id']];
+            if ($q !== '') $hrefParams['q'] = $q;
+            if ($f !== 'all') $hrefParams['f'] = $f;
+            $rows[] = [
+                'id' => (int) $row['id'], 'name' => $name,
+                'initials' => CrmFormat::initials($name),
+                'color' => CrmFormat::avatarColor((string) $row['phone']),
+                'dp' => !empty($row['profile_picture_url']) ? (string) $row['profile_picture_url'] : null,
+                'preview' => !empty($row['is_contact_only']) ? 'Start chat' : CrmFormat::conversationPreview($row),
+                'time' => CrmFormat::relativeTime($row['last_message_at'] ?? null),
+                'unread' => (int) $row['unread_count'],
+                'tags' => array_values(array_filter(array_map('trim', explode(', ', (string) ($row['tag_names'] ?? ''))))),
+                'assigned' => !empty($row['crm_assignee_user_id']),
+                'href' => base_url('index.php?' . http_build_query($hrefParams)),
+            ];
+        }
+        $convId = (int) ($_GET['c'] ?? 0);
+        $afterId = max(0, (int) ($_GET['after'] ?? 0));
+        $newMessages = [];
+        $statuses = [];
+        if ($convId > 0 && $crmRepo->conversation($userId, $convId) !== null) {
+            foreach ($crmRepo->messages($userId, $convId, 100, $afterId) as $msg) {
+                if (CrmFormat::isEmptyMessage($msg['body'] ?? null, $msg['message_type'] ?? null, $msg['media_url'] ?? null)) continue;
+                $secureUrl = null;
+                $mediaPath = trim((string) ($msg['media_file_path'] ?? ''));
+                $expired = !empty($msg['media_expires_at']) && strtotime((string) $msg['media_expires_at']) < time();
+                if ($mediaPath !== '' && !$expired && is_file($mediaPath)) {
+                    try { $secureUrl = media_secure_url($mediaPath, $userId); } catch (Throwable) { $secureUrl = null; }
+                }
+                $newMessages[] = [
+                    'id' => (int) $msg['id'],
+                    'day' => CrmFormat::dayLabel($msg['created_at'] ?? null),
+                    'html' => CrmFormat::renderBubble($msg, $secureUrl, (string) $msg['sender_type'] === 'bot'),
+                ];
+            }
+            foreach ($crmRepo->messageStatuses($userId, $convId) as $st) {
+                $statuses[] = ['id' => (int) $st['id'], 'status' => (string) $st['status'], 'ticks' => CrmFormat::ticks($st['status'] ?? null)];
+            }
+        }
+        json_response([
+            'ok' => true, 'unread_total' => $crmRepo->unreadTotal($userId),
+            'total' => $result['total'], 'rows' => $rows,
+            'messages' => $newMessages, 'statuses' => $statuses,
+        ]);
     }
 
     verify_csrf();

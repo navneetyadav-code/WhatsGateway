@@ -1,6 +1,7 @@
-import { existsSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
-import { basename, resolve } from 'node:path';
+import { existsSync, statSync } from 'node:fs';
+import { copyFile, rm } from 'node:fs/promises';
+import { basename, dirname, extname, join, resolve } from 'node:path';
+import crypto from 'node:crypto';
 
 /**
  * Safely cleans up ephemeral temp media attachments once no
@@ -66,6 +67,33 @@ export async function safelyCleanupAttachment({ db, logger }, message, payload) 
         }
       }
     } catch (_) {}
+
+    // Preserve a history copy for chat rendering (CRM document/image
+    // open) before deleting the temp file: tenant media, 30-day expiry.
+    if (payload?.chat_message_id) {
+      try {
+        const [chatRows] = await db.execute(
+          'SELECT media_url FROM chat_messages WHERE id = ? AND user_id = ? LIMIT 1',
+          [payload.chat_message_id, message.user_id]
+        );
+        if (chatRows?.[0] && !chatRows[0].media_url) {
+          const mediaId = crypto.randomBytes(16).toString('hex');
+          const ext = extname(attachmentPath).replace('.', '').toLowerCase() || 'bin';
+          const historyPath = join(dirname(attachmentPath), `media_${mediaId}.${ext}`);
+          await copyFile(attachmentPath, historyPath);
+          await db.execute(
+            `INSERT INTO meta_media (id, user_id, file_path, original_name, mime_type, file_size, source, expires_at)
+             VALUES (?, ?, ?, ?, ?, ?, 'upload', DATE_ADD(NOW(), INTERVAL 30 DAY))`,
+            [mediaId, message.user_id, historyPath, attachment.name || filename,
+             attachment.mime || 'application/octet-stream', statSync(historyPath).size]
+          );
+          await db.execute(
+            'UPDATE chat_messages SET media_url = ? WHERE id = ? AND user_id = ? AND (media_url IS NULL OR media_url = \'\')',
+            [`meta-media:${mediaId}`, payload.chat_message_id, message.user_id]
+          );
+        }
+      } catch (_) { /* history copy is best-effort */ }
+    }
 
     // No active references left: safely delete file
     await rm(attachmentPath, { force: true });

@@ -37,7 +37,7 @@ crm_assert(str_contains($sidebar, 'CrmSettings::isEnabled') && str_contains($sid
 $index = $read('public/index.php');
 crm_assert(str_contains($index, "'crm']"), 'crm is a dashboard page');
 crm_assert(str_contains($index, "CrmSettings::gateAllows(CrmSettings::isEnabled"), 'CRM routes gated by toggle');
-crm_assert(str_contains($index, "'crm-poll'") && str_contains($index, 'CRM is turned off.'), 'CRM poll API blocked when off');
+crm_assert(str_contains($index, "'crm-live'") && str_contains($index, 'CRM is turned off.'), 'CRM poll API blocked when off');
 crm_assert(str_contains($index, 'verify_csrf();'), 'CRM POST handlers CSRF protected');
 
 $data = $read('src/data/dashboard/crm.data.php');
@@ -61,7 +61,7 @@ crm_assert(str_contains($worker, 'unread_count = unread_count + 1'), 'inbound in
 $view = $read('src/pages/dashboard/crm.php');
 crm_assert(str_contains($view, 'CRM Inbox') && str_contains($view, 'crmSearch'), 'inbox view with search');
 crm_assert(str_contains($view, 'wg-skeleton') && str_contains($view, 'aria-busy'), 'inbox skeleton loading');
-crm_assert(str_contains($view, 'crm-poll'), 'inbox polls unread counts');
+crm_assert(str_contains($view, 'crm-live'), 'inbox polls unread counts');
 crm_assert(str_contains($view, '15 MB max'), 'attach shows 15 MB limit');
 crm_assert(str_contains($view, 'Opted in') && str_contains($view, 'Tags') && str_contains($view, 'Notes'), 'contact panel opt-in/tags/notes');
 crm_assert(str_contains($read('NOTICE.md'), 'epifive/whatsapp-crm'), 'Epifive MIT attribution present');

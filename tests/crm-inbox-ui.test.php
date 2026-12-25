@@ -7,12 +7,12 @@ $root = dirname(__DIR__);
 $read = static fn(string $p): string => (string) file_get_contents($root . '/' . $p);
 require_once $root . '/src/crm/CrmFormat.php';
 
-ui_assert(CrmFormat::preview('[document]') === '📄 Document', 'media placeholder friendly');
-ui_assert(CrmFormat::preview('[image] hello *x*') === '🖼 Photo · hello x', 'media caption preview');
-ui_assert(CrmFormat::preview('caption here', 'document') === '📄 Document · caption here', 'typed media preview');
+ui_assert(CrmFormat::preview('[document]') === 'Document', 'media placeholder friendly');
+ui_assert(CrmFormat::preview('[image] hello *x*') === 'Photo · hello x', 'media caption preview');
+ui_assert(CrmFormat::preview('caption here', 'document') === 'Document · caption here', 'typed media preview');
 ui_assert(CrmFormat::preview('see https://x.test/abc *hi* 919999999999') === 'see hi', 'preview strips url/id/markdown');
-ui_assert(CrmFormat::preview('', 'image') === '🖼 Photo', 'empty image preview label');
-ui_assert(CrmFormat::initials('😀 Kumar') === 'K' && CrmFormat::initials('123') === '#' && CrmFormat::initials('Asha Verma') === 'AV', 'avatar initials fallback');
+ui_assert(CrmFormat::preview('', 'image') === 'Photo', 'empty image preview label');
+ui_assert(CrmFormat::initials('Kumar') === 'K' && CrmFormat::initials('123') === '#' && CrmFormat::initials('Asha Verma') === 'AV', 'avatar initials fallback');
 ui_assert(CrmFormat::renderBody('**hi** *yo* a*b') === '<strong>hi</strong> <strong>yo</strong> ab', 'double/single markdown, no literal asterisks');
 ui_assert(CrmFormat::isEmptyMessage('', 'text', null), 'empty bubble guard');
 ui_assert(!CrmFormat::isEmptyMessage('', 'image', null), 'media bubble kept');
@@ -44,7 +44,7 @@ ui_assert(!str_contains($data, 'in_array(($_GET'), 'no undefined f array key reg
 ui_assert(str_contains($view, 'array_merge($q, $extra)'), 'explicit filter pill wins over current filter');
 ui_assert(substr_count($view, '>CRM Inbox<') === 0, 'no duplicate CRM Inbox header in column');
 ui_assert(CrmFormat::preview("```php\necho hello;\n```") === 'echo hello;', 'preview excerpts code fence text');
-ui_assert(CrmFormat::preview('https://example.test/very/long') === '🔗 Link', 'url-only preview is Link not generic');
+ui_assert(CrmFormat::preview('https://example.test/very/long') === 'Link', 'url-only preview is Link not generic');
 ui_assert(CrmFormat::preview("| Name | Price |\n|---|---|\n| Tea | 10 |") === 'Name Price Tea 10', 'preview excerpts table cells');
 ui_assert(CrmFormat::preview('Actual customer text here') === 'Actual customer text here', 'preview shows actual text');
 ui_assert(str_contains(CrmFormat::renderBody("```\n<b>x</b>\n```"), '<pre class="crm-code"><code>&lt;b&gt;x&lt;/b&gt;</code></pre>'), 'code fence escaped pre');
@@ -60,13 +60,13 @@ ui_assert(str_contains($view, 'aria-label="Tags"') && str_contains($view, 'crm-c
 // Regression fixtures: every preview variant that showed generic "Message".
 foreach ([
     ['', 'reaction', 'Reaction'], ['', 'button_reply', 'Button reply'], ['', 'list_reply', 'List reply'],
-    ['', 'contact', 'Contact card'], ['', 'location', '📍 Location'], ['', 'poll', '📊 Poll'],
-    ['[reaction] 👍', null, 'Reaction · 👍'], ['[audio]', null, '🎤 Voice message'],
+    ['', 'contact', 'Contact card'], ['', 'location', 'Location'], ['', 'poll', 'Poll'],
+    ['[reaction] 👍', null, 'Reaction · 👍'], ['[audio]', null, 'Voice message'],
     ['{"text":"Order ready hai"}', 'text', 'Order ready hai'],
     ['```markdown' . "\n" . '# Heading' . "\n" . 'body text', 'text', 'Heading body text'],
-    ['https://x.test/abc', 'text', '🔗 Link'], ['', 'image', '🖼 Photo'],
+    ['https://x.test/abc', 'text', 'Link'], ['', 'image', 'Photo'],
 ] as [$b,$t,$want]) ui_assert(CrmFormat::preview($b,$t) === $want, "preview variant {$want}");
-ui_assert(CrmFormat::preview('', 'text', 'https://x.test/f.pdf') === '📎 Attachment', 'preview url-only attachment');
+ui_assert(CrmFormat::preview('', 'text', 'https://x.test/f.pdf') === 'Attachment', 'preview url-only attachment');
 ui_assert(!str_contains(CrmFormat::renderBody("```markdown\n# Hi\n```"), '```'), 'language-tagged fence rendered');
 ui_assert(!str_contains(CrmFormat::renderBody("```php\necho 1;"), '```'), 'unclosed fence rendered as code');
 ui_assert(str_contains(CrmFormat::renderBody("````\n```inner\n````"), '```inner'), 'nested fence keeps inner literal');
@@ -79,10 +79,10 @@ ui_assert(str_contains($repo,"TRIM(COALESCE(m.body,''))"), 'latest meaningful me
 
 // Remaining-flaw regressions (2026-12-25 re-verification).
 foreach ([
-    ['', 'pollCreationMessage', '📊 Poll'], ['', 'protocolMessage', 'System update'],
-    ['', 'imageMessage', '🖼 Photo'], ['', 'reactionMessage', 'Reaction'],
+    ['', 'pollCreationMessage', 'Poll'], ['', 'protocolMessage', 'System update'],
+    ['', 'imageMessage', 'Photo'], ['', 'reactionMessage', 'Reaction'],
     ['Message', 'text', 'No message preview'], ['[message]', null, 'No message preview'],
-    ['', 'text', 'No message preview'], ['919999999999@s.whatsapp.net', 'text', '📇 Phone number'],
+    ['', 'text', 'No message preview'], ['919999999999@s.whatsapp.net', 'text', 'Phone number'],
     ['{"id":"abc","flow":"x"}', 'text', 'Interactive message'],
 ] as [$b,$t,$want]) ui_assert(CrmFormat::preview($b,$t) === $want, "preview never generic: {$want}");
 ui_assert(CrmFormat::conversationPreview(['latest_type'=>null,'latest_body'=>null,'latest_media_url'=>null,'last_message'=>'','message_count'=>3]) === 'Unsupported message', 'unsupported-only conversation preview specific');
@@ -93,7 +93,7 @@ ui_assert(str_contains($repo, 'AS message_count'), 'repo message_count for previ
 ui_assert(CrmFormat::activityTime('2026-12-20 16:40:00', $now) === '20 Dec 2026, 4:40 PM', 'activity old date full');
 ui_assert(CrmFormat::activityTime('2026-12-24 16:40:00', $now) === 'Yesterday 4:40 PM', 'activity yesterday');
 ui_assert(CrmFormat::activityTime('2026-12-25 16:40:00', $now) === 'Today 4:40 PM', 'activity today labeled');
-ui_assert(str_contains($view, 'unread messages') && str_contains($data, 'markRead'), 'unread header labeled');
+ui_assert(str_contains($view, 'unread message') && str_contains($data, 'markRead'), 'unread header labeled');
 // Navigation must never auto-open/mark-read: only explicit c= opens.
 ui_assert(!str_contains($data, '$crmConversations[0]'), 'no auto-open first conversation on filter/page navigation');
 ui_assert(str_contains($data, "Only an explicit conversation click"), 'explicit-click-only open contract');
@@ -129,7 +129,7 @@ ui_assert(CrmFormat::displayName(['saved_name'=>'120207123456789012','phone'=>'1
 ui_assert(CrmFormat::displayName(['contact_name'=>'919999999999@s.whatsapp.net','phone'=>'919999999999']) === '+919999999999', 'jid name becomes formatted phone');
 ui_assert(CrmFormat::displayName(['saved_name'=>'Asha Verma','phone'=>'919999999999']) === 'Asha Verma', 'real name kept');
 ui_assert(CrmFormat::displayName(['phone'=>'']) === 'Unknown contact', 'no identity unknown contact');
-ui_assert(CrmFormat::preview('', 'pollCreationMessage') === '📊 Poll' && CrmFormat::preview('', 'pollUpdateMessage') === '📊 Poll vote' && CrmFormat::preview('', 'protocolMessage') === 'System update' && CrmFormat::preview('', 'contactMessage') === 'Contact card' && CrmFormat::preview('', 'locationMessage') === '📍 Location' && CrmFormat::preview('', 'reactionMessage') === 'Reaction', 'raw baileys types specific preview labels');
+ui_assert(CrmFormat::preview('', 'pollCreationMessage') === 'Poll' && CrmFormat::preview('', 'pollUpdateMessage') === 'Poll vote' && CrmFormat::preview('', 'protocolMessage') === 'System update' && CrmFormat::preview('', 'contactMessage') === 'Contact card' && CrmFormat::preview('', 'locationMessage') === 'Location' && CrmFormat::preview('', 'reactionMessage') === 'Reaction', 'raw baileys types specific preview labels');
 ui_assert(str_contains($read('worker/inbound-handler.mjs'), "messageType = 'poll_vote'") && str_contains($read('worker/inbound-handler.mjs'), 'Object.keys(content)[0]'), 'worker stores specific type for unsupported kinds');
 
 // Group/newsletter/LID exclusion + media rendering (2026-12-26).
@@ -139,8 +139,8 @@ ui_assert(!CrmFormat::isCustomerPhone('123456789012345@lid') && !CrmFormat::isCu
 ui_assert(str_contains($repo, 'customerWhere') && substr_count($repo, 'customerWhere') >= 5, 'customer predicate on list/direct/unread/mark/assign');
 ui_assert(CrmFormat::displayName(['phone'=>'12345678901234']) === 'Unknown contact · ID •••1234', 'raw +14-digit title masked');
 ui_assert(CrmFormat::phoneDisplay('12345678901234') === 'ID •••1234', '14-digit lid not phone-like');
-ui_assert(CrmFormat::preview('[pollCreationMessage] Lunch?') === '📊 Poll · Lunch?', 'legacy bracket raw type preview');
-ui_assert(CrmFormat::preview('{"pollCreationMessage":{"name":"Lunch?"}}') === '📊 Poll', 'legacy json raw type preview');
+ui_assert(CrmFormat::preview('[pollCreationMessage] Lunch?') === 'Poll · Lunch?', 'legacy bracket raw type preview');
+ui_assert(CrmFormat::preview('{"pollCreationMessage":{"name":"Lunch?"}}') === 'Poll', 'legacy json raw type preview');
 ui_assert(CrmFormat::preview('', 'buttonsMessage') === 'Interactive reply' && CrmFormat::preview('', 'deviceSentMessage') === 'No message preview', 'legacy raw types specific/system');
 ui_assert(str_contains($view, 'scroll-padding-bottom:72px') && str_contains($view, 'padding-bottom:72px'), 'bottom row scroll padding above footer');
 $img = CrmFormat::renderMedia(['message_type'=>'image','media_url'=>'https://cdn.example.test/a.jpg'], null);
@@ -162,7 +162,7 @@ ui_assert(str_contains($poll, 'Lunch kab?'), 'poll card');
 $gone = CrmFormat::renderMedia(['message_type'=>'image','media_original_name'=>'old.jpg'], null);
 ui_assert(str_contains($gone, 'unavailable') && str_contains($gone, 'old.jpg'), 'expired media fallback with filename');
 ui_assert(CrmFormat::safeExternalMediaUrl('javascript:alert(1)') === null && CrmFormat::safeExternalMediaUrl('http://x.test/a.jpg') === null && CrmFormat::safeExternalMediaUrl('https://user:pass@x.test/a.jpg') === null, 'unsafe media urls rejected');
-ui_assert(str_contains($view, 'media_secure_url') && str_contains($view, 'renderMedia($msg') && !str_contains($view, "e((string)(\$msg['media_file_path']"), 'signed tenant media, raw path never printed');
+ui_assert(str_contains($view, 'media_secure_url') && str_contains($view, 'renderBubble($msg') && !str_contains($view, "e((string)(\$msg['media_file_path']"), 'signed tenant media, raw path never printed');
 ui_assert(str_contains($repo, 'meta_media mm') && str_contains($repo, 'mm.user_id = m.user_id'), 'media join tenant-scoped');
 ui_assert(str_contains($read('worker/inbound-handler.mjs'), 'meta-media:'), 'worker links inbound media to chat row');
 
@@ -175,4 +175,23 @@ ui_assert(str_contains($view, 'method="get"') && str_contains($view, 'id="crmSea
 ui_assert(str_contains($repo, 'sm.body LIKE') && str_contains($repo, 'st.name LIKE') && str_contains($repo, "ESCAPE '!'"), 'search name/phone/message/tags, wildcards escaped');
 $index = $read('public/index.php');
 ui_assert(str_contains($index, "'crm-search'") && str_contains($index, 'conversationPreview($row)'), 'crm-search endpoint gated with previews');
+
+// Contacts without conversation + AJAX open + realtime + receipts.
+$repo = file_get_contents($root . '/src/crm/CrmRepository.php');
+$svc = file_get_contents($root . '/src/crm/CrmService.php');
+ui_assert(str_contains($repo, 'is_contact_only') && str_contains($repo, 'findOrCreateConversation'), 'saved contacts listed, start-chat creates conversation');
+ui_assert(str_contains($repo, 'RIGHT(REGEXP_REPLACE'), 'contact match by last-10 digits');
+ui_assert(str_contains($view, 'openChat') && str_contains($view, 'pushState') && str_contains($view, 'popstate'), 'ajax chat open with back support');
+ui_assert(str_contains($view, 'crm-live') && str_contains($view, 'livePoll') && str_contains($view, 'data-msg-id'), 'realtime polling appends without duplicates');
+ui_assert(str_contains($view, 'New messages'), 'jump-to-new indicator');
+$index = file_get_contents($root . '/public/index.php');
+ui_assert(str_contains($index, "'crm-live'") && str_contains($index, 'messageStatuses'), 'crm-live endpoint with tick statuses');
+ui_assert(str_contains($svc, "'chat_message_id' => $chatMessageId"), 'crm send carries chat_message_id for ticks');
+$data2 = file_get_contents($root . '/src/data/dashboard/crm.data.php');
+ui_assert(str_contains($data2, 'unreadInboundKeys') && str_contains($data2, '/read'), 'explicit open sends whatsapp read receipt');
+ui_assert(str_contains($view, "unread message<?= (int)\$crmUnreadTotal === 1 ? '' : 's' ?>"), 'singular unread grammar');
+$photo = CrmFormat::renderBubble(['id'=>7,'sender_type'=>'contact','message_type'=>'image','body'=>'media.php','media_url'=>'https://x.test/a.jpg','status'=>'received','created_at'=>'2026-12-26 03:00:00'], 'https://x.test/a.jpg');
+ui_assert(str_contains($photo, '<img') && !str_contains($photo, '>media.php<'), 'rendered photo has no unavailable caption');
+ui_assert(CrmFormat::preview('', 'image') === 'Photo', 'preview labels have no broken glyph icons');
+
 echo "CRM inbox UI contract OK\n";
