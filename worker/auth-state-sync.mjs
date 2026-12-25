@@ -14,8 +14,13 @@ import { encryptCredential, decryptCredentialStrict, CredentialDecryptError } fr
 // fire-and-forget and the DB pool runs writes concurrently, so unordered
 // upserts could land an older snapshot after a newer one (session rollback)
 // or resurrect a deleted/cleared key. Every DB writer below enqueues here;
-// enqueue order = invocation order. (Cross-process overlap during a rolling
-// deploy is NOT covered — that needs a DB version/fencing column.)
+// enqueue order = invocation order. Cross-process overlap is fenced by
+// whatsapp_sessions.lease_epoch (migration 055): writers that pass a
+// fence { workerId, epoch } verify ownership inside the chain slot
+// before writing. Residual window: check-then-write is not one atomic
+// statement, so a takeover landing between check and upsert can still
+// interleave one batch; the stale worker self-fences within two lease
+// heartbeats and its later writes are rejected here.
 const _authWriteChains = new Map();
 function enqueueAuthWrite(uid, fn) {
   const prev = _authWriteChains.get(uid) || Promise.resolve();
@@ -47,6 +52,43 @@ function chunkArray(values, size) {
 
 function placeholders(count) {
   return Array.from({ length: count }, () => '?').join(', ');
+}
+
+function resolveFence(fence) {
+  const resolved = typeof fence === 'function' ? fence() : fence;
+  if (!resolved || resolved.epoch === null || resolved.epoch === undefined || !resolved.workerId) {
+    return null; // no fence supplied / legacy schema: writes proceed
+  }
+  return resolved;
+}
+
+/**
+ * Lease-epoch guard for auth-state DB writes. Returns true when the
+ * write may proceed. A fenced writer whose epoch no longer matches
+ * (another worker took over) is skipped, never queued for later.
+ */
+export async function assertAuthWriteFence(uid, db, logger, fence) {
+  const resolved = resolveFence(fence);
+  if (!resolved) return true;
+  try {
+    const [rows] = await db.execute(
+      'SELECT locked_by, lease_epoch FROM whatsapp_sessions WHERE user_id = ? LIMIT 1',
+      [uid]
+    );
+    const row = rows?.[0];
+    if (row && row.locked_by === resolved.workerId && Number(row.lease_epoch) === Number(resolved.epoch)) {
+      return true;
+    }
+    logger?.warn?.(
+      { userId: uid, workerId: resolved.workerId, epoch: resolved.epoch, heldBy: row?.locked_by ?? null, currentEpoch: row ? Number(row.lease_epoch) : null },
+      'Stale auth writer fenced out (lease epoch mismatch); skipping DB auth write'
+    );
+    return false;
+  } catch (err) {
+    if (err?.code === 'ER_BAD_FIELD_ERROR' || err?.errno === 1054) return true; // pre-055 schema
+    logger?.warn?.({ err: err.message, userId: uid }, 'Auth write fence check failed; skipping DB auth write');
+    return false;
+  }
 }
 
 
@@ -327,11 +369,12 @@ async function insertAuthKeyRow(uid, keyId, payload, db) {
  * Upserts a single auth key file content into MySQL with AES-256-GCM encryption.
  * Skips write if driver is 'persistent_disk'.
  */
-async function syncKeyFileToDbInternal(userId, keyId, content, db, logger, skipDriverCheck = false) {
+async function syncKeyFileToDbInternal(userId, keyId, content, db, logger, skipDriverCheck = false, fence = null) {
   if (!keyId || typeof content !== 'string') return false;
   const uid = Number(userId);
 
   try {
+    if (!(await assertAuthWriteFence(uid, db, logger, fence))) return false;
     if (!skipDriverCheck) {
       const driver = await getStorageDriver(uid, db);
       if (driver === 'persistent_disk') {
@@ -444,8 +487,9 @@ async function deleteAuthKeysBatched(uid, keyIds, db, logger) {
  * driver fails (in which case the sets are skipped and logged, instead of
  * retrying the failing SELECT once per key).
  */
-async function syncAuthKeyEntriesInternal(uid, entries, db, logger) {
+async function syncAuthKeyEntriesInternal(uid, entries, db, logger, fence = null) {
   if (entries.length === 0) return;
+  if (!(await assertAuthWriteFence(uid, db, logger, fence))) return;
   const byKeyId = new Map();
   for (const entry of entries) byKeyId.set(entry.keyId, entry);
   const sets = [];
@@ -502,11 +546,12 @@ async function clearSessionFromDbInternal(userId, db, logger) {
 /**
  * Scans the local session directory and encrypts all .json auth files into MySQL.
  */
-async function backupSessionToDbInternal(userId, authDir, db, logger) {
+async function backupSessionToDbInternal(userId, authDir, db, logger, fence = null) {
   const uid = Number(userId);
   if (!existsSync(authDir)) return 0;
 
   try {
+    if (!(await assertAuthWriteFence(uid, db, logger, fence))) return 0;
     const driver = await getStorageDriver(uid, db);
     if (driver === 'persistent_disk') {
       return 0; // Persistent disk mode strictly avoids DB storage
@@ -555,8 +600,8 @@ async function backupSessionToDbInternal(userId, authDir, db, logger) {
   }
 }
 
-export function syncKeyFileToDb(userId, keyId, content, db, logger, skipDriverCheck = false) {
-  return enqueueAuthWrite(Number(userId), () => syncKeyFileToDbInternal(userId, keyId, content, db, logger, skipDriverCheck));
+export function syncKeyFileToDb(userId, keyId, content, db, logger, skipDriverCheck = false, fence = null) {
+  return enqueueAuthWrite(Number(userId), () => syncKeyFileToDbInternal(userId, keyId, content, db, logger, skipDriverCheck, fence));
 }
 
 export function deleteKeyFileFromDb(userId, keyId, db, logger) {
@@ -567,16 +612,16 @@ export function clearSessionFromDb(userId, db, logger) {
   return enqueueAuthWrite(Number(userId), () => clearSessionFromDbInternal(userId, db, logger));
 }
 
-export function backupSessionToDb(userId, authDir, db, logger) {
+export function backupSessionToDb(userId, authDir, db, logger, fence = null) {
   // Files are read inside the chain slot, so a backup queued behind a
   // keys.set reads the post-update files, not a stale snapshot.
-  return enqueueAuthWrite(Number(userId), () => backupSessionToDbInternal(userId, authDir, db, logger));
+  return enqueueAuthWrite(Number(userId), () => backupSessionToDbInternal(userId, authDir, db, logger, fence));
 }
 
 /**
  * Wraps Baileys auth state saveCreds and keys.set to automatically mirror all updates into MySQL if encrypted DB driver is enabled.
  */
-export function wrapAuthStateWithDbSync(userId, authDir, state, saveCreds, db, logger) {
+export function wrapAuthStateWithDbSync(userId, authDir, state, saveCreds, db, logger, fence = null) {
   const uid = Number(userId);
 
   const wrappedSaveCreds = () => {
@@ -587,7 +632,7 @@ export function wrapAuthStateWithDbSync(userId, authDir, state, saveCreds, db, l
       await saveCreds();
       try {
         if (serialized) {
-          await syncKeyFileToDbInternal(uid, 'creds.json', serialized, db, logger);
+          await syncKeyFileToDbInternal(uid, 'creds.json', serialized, db, logger, false, fence);
         }
       } catch (err) {
         logger?.warn?.({ err: err.message, userId: uid }, 'Non-fatal error syncing creds.json to DB');
@@ -609,7 +654,7 @@ export function wrapAuthStateWithDbSync(userId, authDir, state, saveCreds, db, l
     return enqueueAuthWrite(uid, async () => {
       await originalKeysSet(data);
       try {
-        await syncAuthKeyEntriesInternal(uid, entries, db, logger);
+        await syncAuthKeyEntriesInternal(uid, entries, db, logger, fence);
       } catch (err) {
         logger?.warn?.({ err: err.message, userId: uid }, 'Non-fatal error syncing keys to DB');
       }

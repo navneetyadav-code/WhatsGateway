@@ -46,6 +46,7 @@ import {
   destroySocketWithDeps,
   waitForSessionConnection,
   acquireSessionLease as acquireSessionLeaseWithDeps,
+  renewSessionLease as renewSessionLeaseWithDeps,
   releaseSessionLease as releaseSessionLeaseWithDeps,
   acquireSessionLeaseWithRetry as acquireSessionLeaseWithRetryWithDeps
 } from './session-helpers.mjs';
@@ -228,6 +229,7 @@ const updateSessionRecord = (userId, session) => updateSessionRecordWithDeps(
   {
     db,
     logger,
+    workerId: WORKER_ID,
     getSupportsSleepingColumn: () => supportsSleepingColumn,
     setSupportsSleepingColumn: (val) => { supportsSleepingColumn = val; }
   },
@@ -247,8 +249,10 @@ const normalizeRecipient = (value) => normalizeRecipientWithCountryCode(value, D
 
 const acquireSessionLease = (userId, workerId, leaseSeconds = 30) =>
   acquireSessionLeaseWithDeps(userId, workerId, leaseSeconds, { db, logger });
-const releaseSessionLease = (userId, workerId) =>
-  releaseSessionLeaseWithDeps(userId, workerId, { db, logger });
+const releaseSessionLease = (userId, workerId, epoch = null) =>
+  releaseSessionLeaseWithDeps(userId, workerId, epoch, { db, logger });
+const renewSessionLease = (userId, workerId, epoch, leaseSeconds = 30) =>
+  renewSessionLeaseWithDeps(userId, workerId, epoch, leaseSeconds, { db, logger });
 const acquireSessionLeaseWithRetry = (userId, workerId, leaseSeconds = 30, retries = 13, delayMs = 2500) =>
   acquireSessionLeaseWithRetryWithDeps(userId, workerId, leaseSeconds, retries, delayMs, { db, logger });
 const destroySocket = (session) =>
@@ -290,8 +294,8 @@ async function startSession(userId, forceOrOptions = false, waitForReady = true)
   session.starting = null;
 
   // DIST-02: Multi-worker collision guard with retry for rolling deployment handover
-  const hasLease = await acquireSessionLeaseWithRetry(userId, WORKER_ID, 30);
-  if (!hasLease) {
+  const lease = await acquireSessionLeaseWithRetry(userId, WORKER_ID, 30);
+  if (!lease.acquired) {
     logger.warn({ userId, workerId: WORKER_ID }, 'Skipping session startup: active lease held by another worker replica; scheduling retry');
     session.state = 'disconnected';
     session.error = 'Session is active on another worker instance. Retrying handover...';
@@ -305,6 +309,9 @@ async function startSession(userId, forceOrOptions = false, waitForReady = true)
     }
     return session;
   }
+  session.leaseEpoch = lease.epoch;
+  session.fenceWrites = true;
+  session.leaseHeartbeatFailures = 0;
 
   session.state = 'connecting';
   session.sleeping = false;
@@ -313,7 +320,9 @@ async function startSession(userId, forceOrOptions = false, waitForReady = true)
   const authDir = join(SESSION_DIR, `user_${userId}`);
   const restoreResult = await restoreSessionFromDb(userId, authDir, db, logger);
   if (!restoreResult.ok && restoreResult.reason === 'decrypt_error') {
-    await releaseSessionLease(userId, WORKER_ID);
+    session.fenceWrites = false;
+    await releaseSessionLease(userId, WORKER_ID, session.leaseEpoch);
+    session.leaseEpoch = null;
     session.state = 'error';
     session.error = 'Encryption key mismatch while restoring WhatsApp session. Check APP_KEY / WORKER_TOKEN consistency; saved DB credentials were preserved.';
     await updateSessionRecord(userId, session);
@@ -333,7 +342,7 @@ async function startSession(userId, forceOrOptions = false, waitForReady = true)
   session.starting = (async () => {
 
     const rawAuthState = await useMultiFileAuthState(authDir);
-    const { state, saveCreds } = wrapAuthStateWithDbSync(userId, authDir, rawAuthState.state, rawAuthState.saveCreds, db, logger);
+    const { state, saveCreds } = wrapAuthStateWithDbSync(userId, authDir, rawAuthState.state, rawAuthState.saveCreds, db, logger, () => ({ workerId: WORKER_ID, epoch: session.leaseEpoch }));
     
     let version;
     try {
@@ -411,16 +420,43 @@ async function startSession(userId, forceOrOptions = false, waitForReady = true)
           session.starting = null;
           session.badSessionRetries = 0;
           session.state = 'connected';
-          // DIST-02: Maintain lease heartbeat every 10s while connected
+          // DIST-02: Lease heartbeat every 10s, fenced by epoch. Two
+          // consecutive renewal failures = another worker took over (or
+          // DB unreachable): self-fence by destroying the socket so we
+          // stop sending/writing as a stale owner. The queue runner
+          // stops at its next claim check (state disconnected).
           if (session.leaseHeartbeat) clearInterval(session.leaseHeartbeat);
-          session.leaseHeartbeat = setInterval(() => {
-            if (session.state === 'connected' && session.sock) {
-              acquireSessionLease(userId, WORKER_ID, 30).catch(() => {});
-            } else {
+          session.leaseHeartbeatFailures = 0;
+          let heartbeatInFlight = false;
+          session.leaseHeartbeat = setInterval(async () => {
+            if (!(session.state === 'connected' && session.sock)) {
               clearInterval(session.leaseHeartbeat);
               session.leaseHeartbeat = null;
+              return;
+            }
+            if (heartbeatInFlight) return;
+            heartbeatInFlight = true;
+            try {
+              const renewed = await renewSessionLease(userId, WORKER_ID, session.leaseEpoch, 30);
+              if (renewed) {
+                session.leaseHeartbeatFailures = 0;
+                return;
+              }
+              session.leaseHeartbeatFailures = (session.leaseHeartbeatFailures || 0) + 1;
+              logger.warn({ userId, failures: session.leaseHeartbeatFailures, leaseEpoch: session.leaseEpoch }, 'Session lease heartbeat renewal failed');
+              if (session.leaseHeartbeatFailures >= 2) {
+                logger.error({ userId, leaseEpoch: session.leaseEpoch }, 'Session lease lost; self-fencing socket');
+                session.state = 'disconnected';
+                session.error = 'Session lease was taken over by another worker instance.';
+                destroySocket(session);
+              }
+            } catch (_) {
+              session.leaseHeartbeatFailures = (session.leaseHeartbeatFailures || 0) + 1;
+            } finally {
+              heartbeatInFlight = false;
             }
           }, 10000);
+          session.leaseHeartbeat.unref?.();
           session.sleeping = false;
           session.qr = null;
           session.hasQr = false;
@@ -432,7 +468,7 @@ async function startSession(userId, forceOrOptions = false, waitForReady = true)
           try { session.profilePicture = await sock.profilePictureUrl(sock.user.id, 'image'); } catch(e) { session.profilePicture = null; }
           await updateSessionRecord(userId, session);
           // Persist full auth state snapshot to MySQL to ensure immediate survivability
-          await backupSessionToDb(userId, authDir, db, logger).catch(() => {});
+          await backupSessionToDb(userId, authDir, db, logger, () => ({ workerId: WORKER_ID, epoch: session.leaseEpoch })).catch(() => {});
 
           // WhatsApp device detected/connected: release all waiting queued messages immediately!
           try {
