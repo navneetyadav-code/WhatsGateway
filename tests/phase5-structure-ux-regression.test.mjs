@@ -183,6 +183,9 @@ test('Flaw 43, 45, 46, 48, 49: localized fallback + request store, ai_pending_ac
     'meta_templates',
     'bot_activity_logs',
     'api_idempotency_keys',
+    'crm_tags',
+    'crm_contact_tags',
+    'crm_notes',
   ].sort(), 'schema.sql table set changed; review migrations and update this exact set deliberately');
   for (const dropped of ['chat_escalations', 'chat_feedback', 'ai_knowledge_chunks', 'campaigns']) {
     assert.ok(!schemaTables.includes(dropped), `dropped support table ${dropped} must stay out of schema.sql`);
