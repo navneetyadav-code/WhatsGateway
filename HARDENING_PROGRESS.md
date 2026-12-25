@@ -120,14 +120,19 @@ hand-listed; after: discovery covers 95 node + 36 php offline + 4 db.
 
 ## Phase 4 — Functional correctness
 
-- [pending] Contacts dashboard 50-cap removed: pagination UI, contact 51+ visible/searchable — cap confirmed src/data/dashboard/contacts.data.php:5 list(...,50,0)
-- [pending] Groups API result limit/pagination — unbounded groups.php:57-69 (audit)
-- [pending] Memory API result limit/pagination
-- [deferred] Pagination scheme consistency across APIs (or documented deferral) — defer until public API consumers beyond own CRM (audit)
-- [pending] Idempotency-Key required/documented for CRM integrators — opt-in only today (audit item 25)
-- [pending] Idempotency extended to other mutating APIs
-- [pending] Dead-letter queue visibility/replay in dashboard — webhook DLQ in data, no surface (audit)
-- [pending] DLQ count shown in dashboard (quick win)
+- [done+verified] Contacts dashboard 50-cap removed: pagination UI, contact 51+ visible/searchable — server pagination ?p=&q=&opt_in=&tab= via ContactService, total badge, pager, GET search (f2b8a4a); DB test seeds 120 tenant A/5 tenant B: page2 disjoint, search beyond page1, opt-in total 60, page99 clamps, isolation (phase4-pagination-db)
+- [done+verified] Groups API result limit/pagination — limit default100 clamp250, offset, escaped search, total/has_more/next_offset, legacy count kept (f2b8a4a)
+- [done+verified] Memory API result limit/pagination — limit/offset both lists, total_memories/total_training (f2b8a4a); dashboard groups/memory/chatbot/tools/credentials bounded, message dropdown typeahead limit20, chat conversations offset+total, chat messages before_id cursor, Meta template real cursors (invalid=400); docs/PHASE4_RELIABILITY.md truncation table
+- [deferred] Pagination scheme consistency across APIs (or documented deferral) — schemes documented per surface in docs/PHASE4_RELIABILITY.md; unification still deferred until public API consumers beyond own CRM
+- [partial] Idempotency-Key required/documented for CRM integrators — documented must-send for CRM/new keys (docs/PHASE4_RELIABILITY.md); enforcement phased warn-only on send (warnings field), hard-enforce date is owner decision (de977f3)
+- [done+verified] Idempotency extended to other mutating APIs — canonical request hash, same-key/different-request 409, replay actual status/provider id (send+Meta), generic api_idempotency_keys claim for chat/send, training save, AI-key save; concurrent same-key + conflict + replay DB-verified (phase4-idempotency-db, de977f3, migration 055 0d29c56)
+- [done+verified] Dead-letter queue visibility/replay in dashboard — Queue page DLQ list, single + replay-all (max100) tenant-scoped, CSRF POST (cf0bc7d)
+- [done+verified] DLQ count shown in dashboard (quick win) — webhook dead_letter + failed message counts on Queue page and both health endpoints (cf0bc7d, 2565885)
+- [done+verified] Queue completion fencing — message+webhook completions require processing+locked_by, stale owner 0 rows/log/skip side effects, receipt race preserved without re-emit, release fallback fenced; stale-owner tests (phase4-queue-fencing, cf0bc7d)
+- [done+verified] Baileys lease fencing — lease_epoch migration, takeover bumps epoch, session-record + auth-sync writes fenced, heartbeat renew checked with 2-failure self-fence, destroySocket keeps active runner, missing row provisioned; two-worker takeover tests (phase4-baileys-fencing, d568a6e). Residual: auth check-then-write TOCTOU documented
+- [done+verified] Email rules claim-before-act — processing audit claim unique (user,rule,gmail), stale reclaim, in-process + DB eval claim, deterministic email-rule:{rule}:{gmail}:{action} keys, fair last_checked_at poll rotation; concurrent exactly-once + crash/stale tests (phase4-email-claims, 47b6670)
+- [done+verified] Graceful shutdown — server.close, all intervals cleared incl webhook, poller/dispatcher stop, drain runners+webhooks 10s deadline, debouncer flush bounded, auth sync before lease release, db.end, second signal force, uncaught/unhandled shutdown exit nonzero; SIGTERM fake-long-send test (phase4-shutdown-logging-health, 2565885)
+- [done+verified] Health/version — APP_VERSION/BUILD_SHA, schema_version, uptime (worker; PHP null honest), queue/DLQ counts cached 60s, required tables expanded to identical 20 both sides, missing names hidden in prod (2565885)
 - [blocked] Settings UI Customer Support card text decision (promises removed features) — blocker: owner choice pending (fix text vs leave as is)
 - [partial] Onboarding flow regression check (Personal+API only, 2 steps) — support-removal suites phase1/3 pass; phase4 fails (see Phase 3)
 - [pending] Custom Tools tester reliability / cleanup decision — open item from memory
@@ -164,9 +169,9 @@ hand-listed; after: discovery covers 95 node + 36 php offline + 4 db.
 ## Phase 7 — Observability & reliability
 
 - [pending] duration_ms column on api_request_logs + p95 percentile query — no duration column (schema.sql:146-162 verified); bot_activity_logs has duration_ms (045)
-- [pending] request_id propagation PHP -> worker logs — api_request_logs.request_id exists, does not propagate (audit)
-- [pending] pino redact config + request-id child logger in worker — redaction helpers exist in spots; no pino redact (spot-check)
-- [partial] console.* sweep in worker; PHP structured JSON log helper — worker pino ~87 calls; PHP error_log 13 sites (spot-check)
+- [done+verified] request_id propagation PHP -> worker logs — X-Request-Id validated/generated, always returned, stored on queue rows+payloads, api_request_logs same ID, worker child logger (de977f3, 2565885)
+- [done+verified] pino redact config + request-id child logger in worker — base service/worker/version/build, redact paths incl phone/body/secrets, req.log child; redaction test (2565885)
+- [done+verified] console.* sweep in worker; PHP structured JSON log helper — zero console.* in worker/*.mjs hot paths (structured JSON fallback), PHP log_json with redaction, all error_log sites migrated, SMTP recipient/response removed (2565885)
 - [done+verified] API timeouts: 4 Google curl sites bounded — CURLOPT_TIMEOUT 15 / CONNECTTIMEOUT 5 at all 4 sites (Phase 2, a82e0fc)
 - [done+verified] safeFetch default timeout signal — 15s default AbortSignal; user timeout_ms clamped 1-30s at tools-engine sites (Phase 2, a82e0fc)
 - [partial] Circuit breaker for WhatsApp reconnect storms / DB / tool HTTP assessed — LLM provider breaker strong; others timeouts only (audit)
@@ -177,7 +182,7 @@ hand-listed; after: discovery covers 95 node + 36 php offline + 4 db.
 
 - [deferred] Redis caching — DROPPED-BY-OWNER, do not reintroduce — owner decision 2026-12-25; MySQL source of truth; 5s in-process cache worker/inbound-config-cache.mjs
 - [deferred] Load balancing — trigger: second PHP instance / sustained CPU saturation — no LB/replicas; health endpoint ready as LB check
-- [deferred] Horizontal scale-out — trigger: demand; prerequisite per-user Baileys session lease/fencing — auth-state-sync cross-process overlap not fenced (audit)
+- [deferred] Horizontal scale-out — trigger: demand; prerequisite per-user Baileys session lease/fencing — lease_epoch fencing + heartbeat self-fence done Phase 4 (d568a6e), auth check-then-write TOCTOU residual documented; scale-out itself still deferred
 - [deferred] OpenTelemetry tracing — trigger: multi-user CRM traffic / cross-service debugging pain — none present; cheap 80% = Phase 7 request_id+duration
 - [deferred] Uploads to object storage — trigger: second instance or disk pressure — uploads on local disk; prod storage_driver unverified
 - [deferred] Compiled Tailwind build — trigger: visible FOUC/CLS complaints — Play CDN runtime generation today
