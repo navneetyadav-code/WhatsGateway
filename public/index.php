@@ -77,7 +77,9 @@ if ($path !== '') {
 } elseif (!empty($_GET['page'])) {
     $page = (string) $_GET['page'];
 } else {
-    $page = current_user() !== null ? 'dashboard' : 'home';
+    // Root is always the public homepage, even when signed in; the
+    // dashboard Overview lives at its own /dashboard route.
+    $page = 'home';
 }
 
 // 301 Permanent Redirect for legacy /index.php?page=foo to professional /foo
@@ -91,7 +93,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET'
     $queryParams = $_GET;
     unset($queryParams['page']);
     $queryString = http_build_query($queryParams);
-    $cleanTarget = ($targetPage === 'dashboard' ? '' : $targetPage) . ($queryString !== '' ? '?' . $queryString : '');
+    $cleanTarget = $targetPage . ($queryString !== '' ? '?' . $queryString : '');
     header('HTTP/1.1 301 Moved Permanently');
     redirect_to($cleanTarget);
 }
