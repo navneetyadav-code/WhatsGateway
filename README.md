@@ -1,14 +1,12 @@
 <p align="center">
-  <a href="https://whatsgateway.duckdns.org" target="_blank" rel="noopener noreferrer">
-    <img src="public/assets/logo_white.png" alt="WhatsGateway Logo" width="112" style="border-radius: 50%;">
+  <a href="https://whatsgateway.duckdns.org">
+    <img src="public/assets/social-preview.png" alt="WhatsGateway — Open-Source WhatsApp API and AI Agent Gateway" width="720">
   </a>
 </p>
 
-<h1 align="center">WhatsGateway</h1>
-
 <p align="center">
-  <strong>🚀 Your Self-Hosted WhatsApp REST API &amp; Web Dashboard</strong><br>
-  <em>Send OTPs, order alerts, PDFs, images, and automated replies via a simple HTTP API — zero per-message fees, zero template approvals, 100% under your control.</em>
+  <strong>Self-hosted WhatsApp API, dashboard, and personal assistant — on your own server.</strong><br>
+  Pair your number once, then send, automate, and track messages from your own stack. No per-message fees, no template approvals.
 </p>
 
 <p align="center">
@@ -21,119 +19,103 @@
 </p>
 
 <p align="center">
-  <a href="#quick-start">🚀 Quick Start</a> •
-  <a href="#api-reference">📖 API Reference</a> •
-  <a href="#webhooks--configuration">⚙️ Configuration</a> •
-  <a href="#anti-ban-engine">🛡️ Anti-Ban</a> •
-  <a href="https://whatsgateway.duckdns.org" target="_blank">⚡ Live Demo</a>
+  <a href="https://whatsgateway.duckdns.org"><strong>Live site</strong></a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#send-your-first-message">API example</a> ·
+  <a href="https://whatsgateway.duckdns.org/docs">API docs</a> ·
+  <a href="quickstart/">Quickstart scripts</a>
 </p>
 
 ---
 
-## 📌 1. Overview
+## What it looks like
 
-**WhatsGateway** turns any personal or Business WhatsApp number into a **self-hosted WhatsApp REST API**—complete with a web dashboard built on **PHP 8.4+**, **Node.js (Baileys)**, and **MySQL / MariaDB / TiDB**.
+<table>
+  <tr>
+    <td width="50%">
+      <img src="public/assets/home/shot-api-1200.webp" alt="Creating a scoped API key with rate limits in the WhatsGateway dashboard">
+      <br><sub><strong>Scoped API keys</strong> — send/read/contacts scopes with per-minute, per-hour, and per-day limits.</sub>
+    </td>
+    <td width="50%">
+      <img src="public/assets/home/shot-ai-1200.webp" alt="Personal AI assistant settings in the WhatsGateway dashboard">
+      <br><sub><strong>Personal AI assistant</strong> — instructions, model settings, and guest screening on your own number.</sub>
+    </td>
+  </tr>
+</table>
 
-Scan a QR code once and plug WhatsApp messaging into any app in minutes:
-- 🔐 **OTPs &amp; 2FA Verification** — Instant login codes without per-SMS or per-conversation charges
-- 🛒 **E-Commerce &amp; SaaS Alerts** — Order confirmations, shipping updates, and payment receipts
-- 📄 **Automated Document Delivery** — Send invoices (PDF), tickets, images, and voice notes via API
-- 🤖 **24/7 AI Assistant &amp; Webhooks** — Receive incoming messages in real time and reply via your personal AI assistant
+## What you can do with it
 
-### ⚖️ Why WhatsGateway?
+- **OTPs and alerts** — login codes, order confirmations, shipping updates, payment receipts, with no per-message invoice.
+- **Documents and media** — invoices (PDF), images, videos, and voice notes up to 20 MB, via URL, Base64, or file upload.
+- **Meta Cloud drop-in** — already using the official WhatsApp Cloud API payload? Point it here and keep the payload unchanged.
+- **AI assistant on your number** — replies with contact memory, keyword rules, and custom REST/webhook tools (Gemini, Groq, or OpenRouter).
+- **Webhooks** — HMAC-SHA256 signed callbacks for incoming messages and delivery status.
 
-| Feature | 🟢 WhatsGateway | 🔵 Meta Cloud / Twilio |
+## Why self-hosted?
+
+| | WhatsGateway | Meta Cloud / SaaS brokers |
 | :--- | :--- | :--- |
-| 💰 **Pricing** | **Free &amp; Open Source (MIT)** | Pay-per-conversation + markup |
-| 💳 **Credit Card Needed** | **❌ None** | ✅ Required |
-| ⏱️ **Setup Time** | **~2 minutes** (QR / pairing code, no templates) | Days/weeks (business verification &amp; template review) |
-| 🔒 **Data &amp; Privacy** | **100% Self-Hosted** (your server &amp; database) | Hosted on third-party cloud |
-| 🔌 **API Format** | **Flat JSON + Meta Drop-In** (`/v20.0/.../messages`) | Native / proprietary only |
-| 📬 **Queue &amp; Anti-Ban** | **Built-in FIFO Queue + Typing Delays** (`humanize`) | Manual rate-limit &amp; retry handling |
-| 🧰 **Admin Dashboard** | **Included** (Device, Contacts, Assistant, Logs, Webhooks) | API only / basic logs |
+| **Cost** | Free, MIT open source. Your only bill is your server | Per-conversation charges, plus broker markup |
+| **Setup** | Minutes — QR scan or pairing code | Business verification and template approval first |
+| **Your data** | Sessions, contacts, and keys stay on your server | Hosted on their platform |
+| **API format** | Flat JSON **and** Meta Cloud drop-in (`/v20.0/.../messages`) | Native / proprietary only |
+| **Dashboard** | Included — device, contacts, assistant, queue, webhooks | API only / basic logs |
 
----
+Honest note: this is an unofficial API built on WhatsApp Web multi-device (Baileys). There is no Meta Business verification and no official-API protection — it is your number, so run it responsibly and message people who opted in.
 
-## ✨ 2. Core Features
+## Features
 
-- ⚡ **1-Call WhatsApp REST API:** Send messages from **Python, Node.js, PHP, Go, Java, or cURL** using `X-API-Key` or `Authorization: Bearer`—supports both flat JSON and **Meta Cloud API (`/v20.0/.../messages`)** drop-in payloads.
-- 📨 **Rich Media &amp; Voice API:** Dispatch formatted text, emojis, images, videos, PDFs/documents, multi-file attachments, and push-to-talk voice notes (`ptt: true`) via URL, Base64, or `multipart/form-data` (up to 20MB).
-- 🔔 **Real-Time Inbound &amp; Delivery Webhooks:** Get instant HMAC-SHA256 signed HTTP callbacks for incoming messages and delivery status, plus a public `GET /api/health.php` probe.
-- 👥 **Contacts &amp; Groups:** Import contacts (CSV, vCard, Google Contacts) and message saved contacts, groups, or direct numbers from the dashboard.
-- 🤖 **AI Auto-Replies &amp; Custom Tools:** Connect Gemini, Groq, or OpenRouter for smart replies with contact memory, keyword rules, and custom REST/webhook tools.
-- 📬 **Smart Queue &amp; Anti-Ban Pacing:** Messages are queued safely in the database, survive temporary disconnects, retry automatically, and mimic human typing delays (`humanize: true`).
-- 🛡️ **Security &amp; Privacy Built In:** API keys are stored as SHA-256 hashes, phone numbers in URL query strings are blocked, webhook payloads are HMAC-signed, and media URLs are SSRF-filtered.
+- **One-call REST API** from Python, Node.js, PHP, Go, Java, or cURL — `X-API-Key` or `Authorization: Bearer` auth, flat JSON or Meta payload.
+- **Rich media and voice notes** — text, images, video, PDF/documents, multi-file, push-to-talk (`ptt: true`), up to 20 MB.
+- **Paced queue with anti-ban guardrails** — humanized typing presence, configurable send delays, per-key rate limits, opt-out checks, safe retries. See [Keeping your number safe](#keeping-your-number-safe).
+- **Contacts and groups** — CSV, vCard, and Google Contacts import/sync; message contacts, groups, or direct numbers.
+- **Security built in** — API keys stored as SHA-256 hashes, phone numbers blocked in URL query strings, HMAC-signed webhooks, SSRF-filtered media URLs.
 
 ---
 
 <a id="quick-start"></a>
-## 🚀 3. Quick Start
+## Quick start
 
-### 🐳 Option A: Docker Compose (Easiest)
+### Option A: Docker Compose (easiest)
 
-Runs PHP, Apache, the Node.js worker, and MySQL together in one command:
+Runs PHP, Apache, the Node.js worker, and MySQL together:
 
 ```bash
-# 1. Download the project
 git clone https://github.com/navneetyadav-code/WhatsGateway.git
 cd WhatsGateway
-
-# 2. Start all services in the background
 docker compose up -d
 ```
 
-Open **`http://localhost:8080`** in your browser.
+Open **http://localhost:8080**.
 
-> 💡 **First-Time Login Tip:** Public sign-up is off by default. Before running `docker compose up -d`, add `INITIAL_ADMIN_EMAIL` and `INITIAL_ADMIN_PASSWORD` (12+ chars) under `app.environment` in `docker-compose.yml` so your admin account is created automatically.
+> **First-time login:** public sign-up is off by default. Before `docker compose up -d`, add `INITIAL_ADMIN_EMAIL` and `INITIAL_ADMIN_PASSWORD` (12+ characters) under `app.environment` in `docker-compose.yml` so your admin account is created automatically.
 
----
+### Option B: Manual setup (VPS, XAMPP, etc.)
 
-### 💻 Option B: Local / Server Setup (XAMPP, VPS, etc.)
-
-**What you need:** PHP 8.4+ (`pdo_mysql`, `curl`, `mbstring`, `openssl`, `fileinfo`, `zip`), Node.js 18/20+, MySQL 8.0+ / MariaDB 10.4+ / TiDB, and Apache or Nginx.
+**You need:** PHP 8.4+ (`pdo_mysql`, `curl`, `mbstring`, `openssl`, `fileinfo`, `zip`), Node.js 18/20+, MySQL 8.0+ / MariaDB 10.4+ / TiDB, Apache or Nginx.
 
 ```bash
-# 1. Clone the repo
 git clone https://github.com/navneetyadav-code/WhatsGateway.git
 cd WhatsGateway
-
-# 2. Create your environment file
-cp .env.example .env
-```
-
-> ⚠️ **Local Setup Note:** `.env.example` is pre-filled for production/TiDB. For local MySQL (like XAMPP), open `.env` and update:
-> `APP_ENV=local`, `DB_HOST=127.0.0.1`, `DB_PORT=3306`, `DB_USER=root`, `DB_PASSWORD=`, `DB_SSL=false`, `APP_SECURE_COOKIES=false`, and set `APP_PUBLIC_URL` to your local URL.
-
-```bash
-# 3. Create the database tables
-php scripts/migrate.php
-
-# 4. Install & start the Node.js WhatsApp worker
+cp .env.example .env        # then edit .env for your setup
+php scripts/migrate.php     # create the database tables
 cd worker && npm install && cd ..
-
-# On Windows:
-start-worker.bat start
-
-# On Linux / macOS:
-cd worker && npm start
 ```
 
-### 📱 Connect Your WhatsApp Number
+> **Local setup note:** `.env.example` is pre-filled for production/TiDB. For local MySQL (XAMPP), set `APP_ENV=local`, `DB_HOST=127.0.0.1`, `DB_PORT=3306`, `DB_USER=root`, `DB_PASSWORD=`, `DB_SSL=false`, `APP_SECURE_COOKIES=false`, and `APP_PUBLIC_URL` to your local URL.
 
-1. Log into the dashboard and go to **Device** (`/device`).
-2. Click **Connect** and scan the QR code with **WhatsApp → Linked Devices** (or use **Pair with Phone Number**).
-3. Once it says **`connected`**, go to **API Keys** (`/api-keys`) and generate your key.
+Start the worker: `start-worker.bat start` on Windows, or `cd worker && npm start` on Linux/macOS.
+
+### Connect your WhatsApp number
+
+1. Log in and open **Device** (`/device`).
+2. Click **Connect** and scan the QR code (WhatsApp → Linked Devices), or use **Pair with Phone Number**.
+3. When it says **connected**, open **API Keys** (`/api-keys`) and generate a key.
 
 ---
 
-<a id="api-reference"></a>
-## 📖 4. API Reference
-
-- **Primary Endpoint:** `POST /api/send.php` *(aliases: `/api/messages`, `/messages`)*
-- **Meta Cloud Drop-In:** `POST /v20.0/{phone_number_id}/messages`
-- **Auth Header:** `X-API-Key: wa_live_...` or `Authorization: Bearer wa_live_...`
-
-### 🧪 Send Your First Message
+<a id="send-your-first-message"></a>
+## Send your first message
 
 ```bash
 curl -X POST "http://localhost:8080/api/send.php" \
@@ -141,12 +123,13 @@ curl -X POST "http://localhost:8080/api/send.php" \
   -H "X-API-Key: wa_live_YOUR_API_KEY_HERE" \
   -d '{
     "to": "919876543210",
-    "message": "Hello from WhatsGateway! 🚀",
+    "message": "Hello from WhatsGateway!",
     "humanize": true
   }'
 ```
 
-**Success Response (`200 OK`):**
+Response (`200 OK`) — the message is queued and tracked until delivered:
+
 ```json
 {
   "ok": true,
@@ -158,28 +141,34 @@ curl -X POST "http://localhost:8080/api/send.php" \
 }
 ```
 
-### 🔗 Useful Endpoints
+### Endpoints
 
-| Endpoint | Method | What It Does |
+| Endpoint | Method | What it does |
 | :--- | :---: | :--- |
-| 📤 `/api/send.php` | `POST` | Queue text, `media_url`, `base64`, or `multipart` file (`ptt`, `humanize`, `priority`) |
-| 🌐 `/v20.0/{phone_number_id}/messages` | `POST` | Meta Cloud API drop-in: text/media/template/interactive/location/contacts/reaction + mark-read |
-| 🌐 `/v20.0/{phone_number_id}` | `GET` | Meta number verify (display number, verified name, quality, tier) |
-| 🌐 `/v20.0/{phone_number_id}/media` + `/v20.0/{media_id}` | `POST` / `GET` | Meta media upload by ID, download info + owner-only file |
-| 🌐 `/v20.0/{waba_id}/message_templates` | `GET` / `POST` / `DELETE` | Meta templates (stored locally, auto-approved) |
-| 🌐 `/v20.0/{waba_id}/subscribed_apps` | `POST` / `GET` | Meta webhook subscription (enables Meta-format webhooks) |
-| 📇 `/api/contacts.php` | `GET` / `POST` / `DELETE` | List (`?id=` / `?search=`), single or batch upsert, or delete contacts *(phone in JSON body)* |
-| ❤️ `/api/health.php` | `GET` | Check if PHP, database tables, and Node worker are healthy (no auth needed) |
+| `/api/send.php` | `POST` | Queue text, `media_url`, Base64, or multipart file (`ptt`, `humanize`, `priority`) |
+| `/v20.0/{phone_number_id}/messages` | `POST` | Meta Cloud drop-in: text/media/template/interactive/location/contacts/reaction + mark-read |
+| `/v20.0/{phone_number_id}` | `GET` | Meta number verify (display number, verified name, quality, tier) |
+| `/v20.0/{phone_number_id}/media`, `/v20.0/{media_id}` | `POST` / `GET` | Meta media upload by ID, download info + owner-only file |
+| `/v20.0/{waba_id}/message_templates` | `GET` / `POST` / `DELETE` | Meta templates (stored locally, auto-approved) |
+| `/v20.0/{waba_id}/subscribed_apps` | `POST` / `GET` | Meta webhook subscription (Meta-format webhooks) |
+| `/api/contacts.php` | `GET` / `POST` / `DELETE` | List, upsert (single/batch), or delete contacts — phone in JSON body |
+| `/api/health.php` | `GET` | PHP, database, and worker health (no auth needed) |
 
-👉 Copy-paste starter scripts for **Python, Node.js, PHP, Go, and Java** are in [`quickstart/`](quickstart/). Full route list: [`docs/endpoints.txt`](docs/endpoints.txt).
+Copy-paste starters for **Python, Node.js, PHP, Go, and Java** are in [`quickstart/`](quickstart/). Full route list: [`docs/endpoints.txt`](docs/endpoints.txt). Live reference: [whatsgateway.duckdns.org/docs](https://whatsgateway.duckdns.org/docs).
 
----
+## How it works
 
-<a id="webhooks--configuration"></a>
-## ⚙️ 5. Webhooks &amp; Configuration
+```
+Your app ──POST /api/send.php──▶ PHP gateway ──queue (MySQL)──▶ Node worker (Baileys) ──▶ WhatsApp
+                                      │                              │
+                                      └──── HMAC-signed webhooks ◀───┘  delivery + inbound events
+```
 
-### 🔔 Outbound Webhooks (HMAC-SHA256)
-Add your webhook URL in **Webhooks** (`/webhooks`) to receive delivery updates and incoming messages. Verify requests using the `X-WA-Hub-Signature` header:
+The PHP side validates, rate-limits, and queues; the Node worker owns the WhatsApp session and paces delivery. A 1 vCPU / 1 GB VPS comfortably runs the dashboard, MySQL, and the worker for a connected number.
+
+## Webhooks and configuration
+
+Add your webhook URL under **Webhooks** (`/webhooks`) to receive delivery updates and incoming messages. Verify the `X-WA-Hub-Signature` header:
 
 ```php
 $payload  = file_get_contents('php://input');
@@ -191,56 +180,57 @@ if (!hash_equals($expected, $_SERVER['HTTP_X_WA_HUB_SIGNATURE'] ?? '')) {
 }
 ```
 
-### 🧩 Key `.env` Settings
+Key `.env` settings:
 
 | Setting | Purpose |
 | :--- | :--- |
-| `APP_ENV`, `APP_KEY`, `APP_PUBLIC_URL` | Mode (`local`/`production`), 32-char encryption key, and your site URL |
-| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_SSL` | MySQL / MariaDB / TiDB database credentials |
-| `WORKER_URL`, `WORKER_PORT`, `WORKER_TOKEN` | Worker address (`http://127.0.0.1:3107`) and 32+ char shared secret |
-| `SEND_DELAY_MS`, `QUEUE_POLL_MS`, `DEFAULT_COUNTRY_CODE` | Delay between sends (`2500` ms), queue poll rate (`3000` ms), default code (`91`) |
-| `ENABLE_REGISTRATION`, `ENABLE_TEST_PAGE`, `APP_SECURE_COOKIES` | Toggle public signup, test console, and HTTPS-only cookies |
+| `APP_ENV`, `APP_KEY`, `APP_PUBLIC_URL` | Mode (`local`/`production`), encryption key, your site URL |
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_SSL` | MySQL / MariaDB / TiDB credentials |
+| `WORKER_URL`, `WORKER_PORT`, `WORKER_TOKEN` | Worker address (default `http://127.0.0.1:3107`) and shared secret |
+| `SEND_DELAY_MS`, `QUEUE_POLL_MS`, `DEFAULT_COUNTRY_CODE` | Send pacing (`2500` ms), queue polling, default dial code |
+| `ENABLE_REGISTRATION`, `ENABLE_TEST_PAGE`, `APP_SECURE_COOKIES` | Public signup, test console, HTTPS-only cookies |
 
-> 💡 Run `php scripts/migrate.php` anytime after updating to safely apply new database changes.
+Run `php scripts/migrate.php` after updating to apply database changes safely.
 
----
+## Keeping your number safe
 
-<a id="anti-ban-engine"></a>
-## 🛡️ 6. Anti-Ban Engine V2
+No tool can promise your number will never be banned — distrust one that does. WhatsGateway lowers the risk the honest way:
 
-WhatsGateway includes a built-in pacing and delivery engine designed to reduce ban risks by behaving like a real user instead of a bursty bot:
+- **Paced dispatch** — `SEND_DELAY_MS` (default 2500 ms) between sends; queue polling adapts (1s active, 5s idle).
+- **Humanized presence** — with `"humanize": true`, typing/recording indicators show for a randomized 2–5 seconds before sending.
+- **Pre-send checks** — numbers are verified on WhatsApp (`onWhatsApp`); opted-out contacts are skipped.
+- **Per-key limits and safe retries** — minute/hour/day caps, exponential backoff with jitter, no duplicate sends after a receipt.
 
-- ⏱️ **Paced Dispatch &amp; Adaptive Polling:** Waits between outgoing messages (`SEND_DELAY_MS`, default `2500` ms) and adjusts queue polling automatically (`1s` when active, `5s` when idle).
-- 💬 **Humanized Typing &amp; Recording Presence:** When `"humanize": true` is enabled, it sends realistic `typing` (`composing`) or `recording` indicators with a randomized **2–5 second** pause before sending.
-- 🔍 **Pre-Send Number &amp; Opt-Out Checks:** Verifies numbers are registered on WhatsApp (`onWhatsApp`) and skips opted-out or suppressed contacts before dispatching.
-- 🚦 **Per-Key Rate Limits &amp; Safe Retries:** Enforces minute/hour/day limits per API key and uses exponential backoff with jitter on transient errors (avoiding duplicate sends if a receipt already arrived).
+Best practices: keep `humanize` on, use conservative key limits (15–25 messages/minute), warm up new numbers gradually (20–50 messages/day), message opted-in recipients only, and keep WhatsApp active on the paired phone.
 
-### 🧯 Best Practices
-- Keep `"humanize": true` enabled and configure conservative API key limits (e.g., 15–25 messages/minute).
-- Warm up new numbers gradually (20–50 messages/day) and only message opted-in recipients.
-- Keep WhatsApp active on your paired phone; if linked devices log out, re-pair in **Device** (`/device`).
-
----
-
-## ❓ 7. FAQ, Contributing &amp; License
+## FAQ
 
 <details>
-<summary><strong>💸 Is WhatsGateway free? Do I need Meta Business verification?</strong></summary>
+<summary><strong>Is it free? Do I need Meta Business verification?</strong></summary>
 
-Yes—100% free under the MIT License with zero per-message fees. Because it connects via WhatsApp Web multi-device (`@whiskeysockets/baileys`), you don't need a Meta Developer account, credit card, or template approvals.
+Yes — free under the MIT License, zero per-message fees. It connects via WhatsApp Web multi-device (`@whiskeysockets/baileys`), so no Meta Developer account, credit card, or template approvals. That also means no official-API protections.
 </details>
 
 <details>
-<summary><strong>🔄 Can I use it with existing Meta Cloud API code?</strong></summary>
+<summary><strong>Can I use my existing Meta Cloud API code?</strong></summary>
 
-Yes! Change one base URL (e.g. `WHATSAPP_GRAPH_BASE=https://your-gateway`) and use your WhatsGateway API key as the Bearer token. Messages, number verify, media upload/download by ID, templates, subscribed_apps and Meta-shaped errors are supported; set Webhooks → Payload Format to "Meta WhatsApp Cloud API" for `entry[].changes[]` webhooks signed with `X-Hub-Signature-256`. Honest limits (local auto-approved templates, no 24-hour window enforcement, native-flow buttons) are listed in [`docs/endpoints.txt`](docs/endpoints.txt).
+Yes. Change the base URL (e.g. `WHATSAPP_GRAPH_BASE=https://your-gateway`) and use your WhatsGateway key as the Bearer token. Messages, number verify, media by ID, templates, subscribed_apps, and Meta-shaped errors are supported; set Webhooks → Payload Format to "Meta WhatsApp Cloud API" for `entry[].changes[]` webhooks signed with `X-Hub-Signature-256`. Honest limits (local auto-approved templates, no 24-hour window enforcement, native-flow buttons) are listed in [`docs/endpoints.txt`](docs/endpoints.txt).
 </details>
 
-### 🤝 Contributing
-Contributions are welcome! Check [CONTRIBUTING.md](CONTRIBUTING.md) and run quick syntax checks before opening a PR:
+<details>
+<summary><strong>Where are my session keys and data stored?</strong></summary>
+
+On your server, nowhere else. Pairing sessions live under `whatsapp-api-data/sessions/`; keys, contacts, and the message log sit in your MySQL/TiDB database. There is no WhatsGateway cloud holding a copy.
+</details>
+
+## Contributing
+
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Quick syntax checks before a PR:
+
 ```bash
 php -l public/api/send.php && node --check worker/server.mjs
 ```
 
-### 📄 License &amp; Disclaimer
-Open-source under the [MIT License](LICENSE). **Unofficial API:** WhatsGateway is powered by `@whiskeysockets/baileys` and is not affiliated with, endorsed by, or connected to Meta Platforms, Inc. or WhatsApp LLC. Use responsibly in compliance with applicable laws and terms.
+## License
+
+[MIT](LICENSE). WhatsGateway is an unofficial API powered by `@whiskeysockets/baileys` and is not affiliated with, endorsed by, or connected to Meta Platforms, Inc. or WhatsApp LLC. Use responsibly, in compliance with applicable laws and terms.
