@@ -119,4 +119,16 @@ $huge = CrmFormat::renderBody("```\n" . implode("\n", array_fill(0, 20, 'line'))
 ui_assert(str_contains($huge, 'crm-code-copy') && str_contains($huge, 'crm-code-collapsed') && str_contains($huge, 'Show more'), 'huge code copy+collapse');
 ui_assert(str_contains(CrmFormat::renderBody("```\nx\n```"), 'crm-code-copy'), 'small code copy button');
 ui_assert(!str_contains($view, '#475569'), 'contrast: no slate-600 hex left in CRM view');
+
+// Last visual flaws: pagination disabled state, assigned CTA, id titles, specific type labels.
+ui_assert(str_contains($view, '.crm-page-disabled{color:#94a3b8;font-weight:400') && substr_count($view, 'aria-disabled="true"') === 2, 'disabled pagination grey non-bold aria-disabled');
+ui_assert(str_contains($view, 'margin-bottom:6px') && str_contains($view, 'scroll-snap-type:y proximity') && str_contains($view, 'min-height:68px'), 'pagination bottom margin, last row not cut mid-row');
+ui_assert(str_contains($view, '$crmTotalPages > 1'), 'pagination hidden when single page');
+ui_assert(str_contains($view, 'View all conversations to assign') && str_contains($view, 'Open any conversation and assign it to yourself'), 'assigned empty specific copy + CTA both panes');
+ui_assert(CrmFormat::displayName(['saved_name'=>'120207123456789012','phone'=>'120207123456789012']) === 'Unknown contact · ID •••9012', 'raw long id never title');
+ui_assert(CrmFormat::displayName(['contact_name'=>'919999999999@s.whatsapp.net','phone'=>'919999999999']) === '+919999999999', 'jid name becomes formatted phone');
+ui_assert(CrmFormat::displayName(['saved_name'=>'Asha Verma','phone'=>'919999999999']) === 'Asha Verma', 'real name kept');
+ui_assert(CrmFormat::displayName(['phone'=>'']) === 'Unknown contact', 'no identity unknown contact');
+ui_assert(CrmFormat::preview('', 'pollCreationMessage') === '📊 Poll' && CrmFormat::preview('', 'pollUpdateMessage') === '📊 Poll vote' && CrmFormat::preview('', 'protocolMessage') === 'System update' && CrmFormat::preview('', 'contactMessage') === 'Contact card' && CrmFormat::preview('', 'locationMessage') === '📍 Location' && CrmFormat::preview('', 'reactionMessage') === 'Reaction', 'raw baileys types specific preview labels');
+ui_assert(str_contains($read('worker/inbound-handler.mjs'), "messageType = 'poll_vote'") && str_contains($read('worker/inbound-handler.mjs'), 'Object.keys(content)[0]'), 'worker stores specific type for unsupported kinds');
 echo "CRM inbox UI contract OK\n";

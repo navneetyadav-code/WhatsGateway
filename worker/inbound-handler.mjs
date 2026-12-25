@@ -145,6 +145,45 @@ export function normalizeInboundMessage(userId, msg, session = {}, resolvedSende
       replyId = params.id || null;
       body = params.display_text || params.title || replyId || '';
     }
+  } else if (content.pollCreationMessage || content.pollCreationMessageV2 || content.pollCreationMessageV3) {
+    const poll = content.pollCreationMessage || content.pollCreationMessageV2 || content.pollCreationMessageV3;
+    messageType = 'poll';
+    body = poll.name || '';
+  } else if (content.pollUpdateMessage || content.pollUpdateMessageV2) {
+    messageType = 'poll_vote';
+  } else if (content.protocolMessage) {
+    messageType = content.protocolMessage.type === 0 || content.protocolMessage.type === 'REVOKE' ? 'revoke' : 'protocol';
+  } else if (content.editedMessage) {
+    messageType = 'edited';
+    body = content.editedMessage.message?.conversation || content.editedMessage.message?.extendedTextMessage?.text || '';
+  } else if (content.orderMessage) {
+    messageType = 'order';
+    body = content.orderMessage.orderTitle || '';
+  } else if (content.productMessage) {
+    messageType = 'product';
+    body = content.productMessage.product?.title || '';
+  } else if (content.groupInviteMessage) {
+    messageType = 'group_invite';
+    body = content.groupInviteMessage.groupName || '';
+  } else if (content.requestPhoneNumberMessage) {
+    messageType = 'phone_request';
+  } else if (content.callLogMessage || content.scheduledCallCreationMessage) {
+    messageType = 'call';
+  } else if (content.paymentMessage || content.requestPaymentMessage || content.sendPaymentMessage || content.invoiceMessage) {
+    messageType = 'payment';
+  } else if (content.eventMessage) {
+    messageType = 'event';
+    body = content.eventMessage.name || '';
+  } else if (content.albumMessage) {
+    messageType = 'media';
+  } else if (content.viewOnceMessage || content.viewOnceMessageV2 || content.viewOnceMessageV2Extension) {
+    messageType = 'media';
+  } else if (content.ptvMessage) {
+    messageType = 'video';
+  } else if (Object.keys(content).length > 0) {
+    // Keep the raw Baileys content key as the type so previews can
+    // label it specifically instead of generic unsupported/text.
+    messageType = String(Object.keys(content)[0]).slice(0, 40);
   }
 
   const quotedId = content.extendedTextMessage?.contextInfo?.stanzaId

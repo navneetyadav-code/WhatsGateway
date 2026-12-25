@@ -7,10 +7,10 @@ final class CrmFormat
     {
         $t = strtolower(trim((string)$type));
         // Raw Baileys content keys stored by older worker versions.
-        $raw = ['imagemessage'=>'image','videomessage'=>'video','audiomessage'=>'audio','documentmessage'=>'document','stickermessage'=>'sticker','contactmessage'=>'contact','contactsarraymessage'=>'contact','locationmessage'=>'location','livelocationmessage'=>'live_location','reactionmessage'=>'reaction','buttonsresponsemessage'=>'button_reply','templatebuttonreplymessage'=>'button_reply','listresponsemessage'=>'list_reply','interactiveresponsemessage'=>'interactive','pollcreationmessage'=>'poll','pollupdatemessage'=>'poll','protocolmessage'=>'protocol','editedmessage'=>'edited','viewoncemessage'=>'media','viewoncemessagev2'=>'media','ephemeralmessage'=>'text','extendedtextmessage'=>'text','ptv'=>'video','gif'=>'video','groupinvite'=>'group_invite','requestphone'=>'phone_request','newsletter'=>'channel'];
+        $raw = ['imagemessage'=>'image','videomessage'=>'video','audiomessage'=>'audio','documentmessage'=>'document','stickermessage'=>'sticker','contactmessage'=>'contact','contactsarraymessage'=>'contact','locationmessage'=>'location','livelocationmessage'=>'live_location','reactionmessage'=>'reaction','buttonsresponsemessage'=>'button_reply','templatebuttonreplymessage'=>'button_reply','listresponsemessage'=>'list_reply','interactiveresponsemessage'=>'interactive','pollcreationmessage'=>'poll','pollupdatemessage'=>'poll_vote','protocolmessage'=>'protocol','editedmessage'=>'edited','viewoncemessage'=>'media','viewoncemessagev2'=>'media','ephemeralmessage'=>'text','extendedtextmessage'=>'text','ptv'=>'video','gif'=>'video','groupinvite'=>'group_invite','requestphone'=>'phone_request','newsletter'=>'channel','pollcreationmessagev2'=>'poll','pollcreationmessagev3'=>'poll','pollupdatemessagev2'=>'poll_vote','keepinchatmessage'=>'system','pinmessage'=>'system','senderkeydistributionmessage'=>'system','messagehistorybundle'=>'system','ordermessage'=>'order','productmessage'=>'product','catalogmessage'=>'catalog','groupinvitemessage'=>'group_invite','requestphonenumbermessage'=>'phone_request','calllogmessage'=>'call','paymentmessage'=>'payment','requestpaymentmessage'=>'payment','sendpaymentmessage'=>'payment','invoicemessage'=>'payment','albummessage'=>'media','eventmessage'=>'event','newsletteradmininvitemessage'=>'channel','statusmentionmessage'=>'system','botinvokemessage'=>'system','scheduledcallcreationmessage'=>'call'];
         $squashed = str_replace(['_','-',' '], '', $t);
         if (isset($raw[$squashed])) $t = $raw[$squashed];
-        $labels = ['image'=>'🖼 Photo','video'=>'🎬 Video','audio'=>'🎤 Voice message','ptt'=>'🎤 Voice message','document'=>'📄 Document','sticker'=>'Sticker','location'=>'📍 Location','live_location'=>'📍 Live location','contact'=>'Contact card','contacts'=>'Contact card','media'=>'📎 Attachment','file'=>'📎 Attachment','reaction'=>'Reaction','button_reply'=>'Button reply','list_reply'=>'List reply','interactive'=>'Interactive reply','template'=>'Template message','poll'=>'📊 Poll','order'=>'🛒 Order','product'=>'Product','catalog'=>'Catalog','call'=>'📞 Call','group_invite'=>'Group invite','phone_request'=>'Phone number request','channel'=>'Channel update','unknown'=>'Unsupported message','system'=>'System update','protocol'=>'System update','revoke'=>'Message deleted','edited'=>'Edited message'];
+        $labels = ['image'=>'🖼 Photo','video'=>'🎬 Video','audio'=>'🎤 Voice message','ptt'=>'🎤 Voice message','document'=>'📄 Document','sticker'=>'Sticker','location'=>'📍 Location','live_location'=>'📍 Live location','contact'=>'Contact card','contacts'=>'Contact card','media'=>'📎 Attachment','file'=>'📎 Attachment','reaction'=>'Reaction','button_reply'=>'Button reply','list_reply'=>'List reply','interactive'=>'Interactive reply','template'=>'Template message','poll'=>'📊 Poll','order'=>'🛒 Order','product'=>'Product','catalog'=>'Catalog','call'=>'📞 Call','group_invite'=>'Group invite','phone_request'=>'Phone number request','channel'=>'Channel update','unknown'=>'Unsupported message','system'=>'System update','protocol'=>'System update','revoke'=>'Message deleted','edited'=>'Edited message','poll_vote'=>'📊 Poll vote','payment'=>'💳 Payment','event'=>'📅 Event','invite'=>'Invite','pin'=>'📌 Pinned message','keep_in_chat'=>'Kept in chat'];
         if (isset($labels[$t])) return $labels[$t];
         if ($t === '' || $t === 'text' || $t === 'conversation' || $t === 'extended_text' || $t === 'message') return null;
         return ucfirst(str_replace('_', ' ', $t));
@@ -235,6 +235,24 @@ final class CrmFormat
             'queued', 'pending', 'processing' => '◷', 'failed', 'error' => '!',
             default => '',
         };
+    }
+    /** Conversation title: real name, else formatted phone, else masked id. Never a raw long id. */
+    public static function displayName(array $row): string
+    {
+        foreach (['saved_name', 'contact_name'] as $k) {
+            $n = trim((string)($row[$k] ?? ''));
+            if ($n === '') continue;
+            $digits = preg_replace('/\D+/', '', $n) ?? '';
+            $isIdLike = str_contains($n, '@') || (bool)preg_match('/^[+\d\s().-]+$/', $n);
+            if (!$isIdLike) return $n;
+            if ($digits !== '' && strlen($digits) <= 15 && !str_contains($n, '@')) return '+' . $digits;
+            // id-like name: fall through to phone/id handling below
+            $row['phone'] = ($row['phone'] ?? '') !== '' ? $row['phone'] : $n;
+            break;
+        }
+        $phone = self::phoneDisplay((string)($row['phone'] ?? ''));
+        if ($phone === '') return 'Unknown contact';
+        return str_starts_with($phone, '+') ? $phone : 'Unknown contact · ' . $phone;
     }
     public static function phoneDisplay(?string $phone): string
     {

@@ -1,10 +1,7 @@
 <?php
 declare(strict_types=1);
 /** CRM Inbox: Epifive 3-pane layout in WhatsGateway style. */
-$crmName = static function (array $row): string {
-    $n = trim((string)($row['saved_name'] ?? '')) ?: trim((string)($row['contact_name'] ?? ''));
-    return $n !== '' ? $n : CrmFormat::phoneDisplay((string)($row['phone'] ?? ''));
-};
+$crmName = static fn(array $row): string => CrmFormat::displayName($row);
 $crmInitials = static fn(string $name): string => CrmFormat::initials($name);
 $crmQs = static function (array $extra) use ($crmSearch, $crmFilter): string {
     $q = ['page' => 'crm'];
@@ -19,8 +16,9 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
 <style>
 .crm-app{display:flex;height:100%;min-height:0;overflow:hidden;background:#fff;color:#0f172a}
 .crm-list{width:340px;flex:0 0 340px;border-right:1px solid #e2e8f0;display:flex;flex-direction:column;min-height:0;overflow:hidden}
-.crm-pagination{flex:0 0 auto;background:#fff;position:relative;z-index:2;padding-bottom:calc(10px + env(safe-area-inset-bottom,0px))}
-#crmConversationList{padding-bottom:8px;scroll-padding-bottom:8px}
+.crm-pagination{flex:0 0 auto;background:#fff;position:relative;z-index:2;margin-bottom:6px;padding-bottom:calc(12px + env(safe-area-inset-bottom,0px))}
+.crm-page-disabled{color:#94a3b8;font-weight:400;cursor:default}
+#crmConversationList{padding-bottom:16px;scroll-padding-bottom:16px;scroll-snap-type:y proximity}
 .crm-code-wrap{display:block;position:relative;margin:4px 0;max-width:100%}
 .crm-code-copy{position:absolute;top:6px;right:6px;z-index:2;padding:2px 8px;border-radius:6px;background:#1e293b;color:#e2e8f0;font-size:11px;font-weight:700;cursor:pointer;border:1px solid #334155;white-space:nowrap;min-width:52px;text-align:center}
 .crm-code-collapsed{max-height:220px;overflow:hidden}
@@ -31,7 +29,7 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
 .crm-chat{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;background:#f8fafc}
 .crm-details{width:300px;flex:0 0 300px;border-left:1px solid #e2e8f0;overflow-y:auto;min-height:0;background:#fff}
 .crm-scroll{overflow-y:auto;min-height:0;flex:1}
-.crm-row{display:flex;gap:10px;padding:10px 12px;border-bottom:1px solid #f1f5f9;text-decoration:none;color:inherit}
+.crm-row{display:flex;gap:10px;min-height:68px;scroll-snap-align:start;padding:10px 12px;border-bottom:1px solid #f1f5f9;text-decoration:none;color:inherit}
 .crm-row:hover{background:#f8fafc}.crm-row.active{background:#ecfdf5;box-shadow:inset 3px 0 0 #059669}
 .crm-av{width:40px;height:40px;border-radius:50%;flex:0 0 40px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;font-weight:700;object-fit:cover}
 .crm-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:#eef2ff;color:#4338ca;border:1px solid #e0e7ff}
@@ -81,7 +79,8 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
     <div class="crm-scroll" id="crmConversationList">
       <?php if ($crmConversations === []): ?>
         <div class="p-8 text-center"><p class="text-sm font-semibold text-slate-800"><?= $crmSearch!=='' ? 'No conversations match your search' : ($crmFilter==='assigned' ? 'Nothing is assigned to you yet' : ($crmFilter==='unread' ? 'No unread conversations' : 'No conversations yet')) ?></p>
-        <p class="text-xs text-slate-800 mt-1"><?= $crmSearch!=='' ? 'Try a different name or number.' : ($crmFilter==='assigned' ? 'Assign a conversation to yourself from its details panel and it will appear here.' : ($crmFilter==='unread' ? 'You are all caught up. New customer messages will appear here.' : 'When a customer messages your WhatsApp number, the chat will appear here.')) ?></p></div>
+        <p class="text-xs text-slate-800 mt-1"><?= $crmSearch!=='' ? 'Try a different name or number.' : ($crmFilter==='assigned' ? 'Assign a conversation to yourself from its details panel and it will appear here.' : ($crmFilter==='unread' ? 'You are all caught up. New customer messages will appear here.' : 'When a customer messages your WhatsApp number, the chat will appear here.')) ?></p>
+        <?php if ($crmFilter==='assigned' && $crmSearch===''): ?><a href="<?= e(base_url($crmQs(['f'=>'all']))) ?>" class="inline-block mt-3 px-3 py-1.5 text-xs font-bold text-white bg-emerald-700 rounded-full">View all conversations to assign</a><?php endif; ?></div>
       <?php endif; ?>
       <?php foreach ($crmConversations as $row): $name=$crmName($row); $active=(int)$row['id']===$crmSelectedId; ?>
         <a href="<?= e(base_url($crmQs(['c'=>(int)$row['id']] + ($crmPage>1 ? ['p'=>$crmPage] : [])))) ?>" class="crm-row <?= $active?'active':'' ?>" <?= $active?'aria-current="true"':'' ?>>
@@ -107,11 +106,11 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
         </a>
       <?php endforeach; ?>
     </div>
-    <?php if (true): ?>
+    <?php if ($crmTotalPages > 1): ?>
       <nav class="crm-pagination flex items-center justify-between px-3 py-2 border-t border-slate-200 text-xs font-semibold text-slate-800" aria-label="Conversation pages">
-        <?php if ($crmPage>1): ?><a href="<?= e(base_url($crmQs(['p'=>$crmPage-1]))) ?>">← Previous</a><?php else: ?><span class="text-slate-700">← Previous</span><?php endif; ?>
+        <?php if ($crmPage>1): ?><a href="<?= e(base_url($crmQs(['p'=>$crmPage-1]))) ?>">← Previous</a><?php else: ?><span class="crm-page-disabled" aria-disabled="true">← Previous</span><?php endif; ?>
         <span>Page <?= (int)$crmPage ?> of <?= (int)$crmTotalPages ?></span>
-        <?php if ($crmPage<$crmTotalPages): ?><a href="<?= e(base_url($crmQs(['p'=>$crmPage+1]))) ?>">Next →</a><?php else: ?><span class="text-slate-700">Next →</span><?php endif; ?>
+        <?php if ($crmPage<$crmTotalPages): ?><a href="<?= e(base_url($crmQs(['p'=>$crmPage+1]))) ?>">Next →</a><?php else: ?><span class="crm-page-disabled" aria-disabled="true">Next →</span><?php endif; ?>
       </nav>
     <?php endif; ?>
   </section>
@@ -120,8 +119,14 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
   <section class="crm-chat relative <?= $crmSelected === null ? 'crm-hide-m' : '' ?>" aria-label="Chat">
     <?php if ($crmSelected === null): ?>
       <div class="flex-1 flex items-center justify-center p-10 text-center"><div>
+        <?php if ($crmFilter==='assigned' && $crmConversations===[] && $crmSearch===''): ?>
+        <p class="text-sm font-semibold text-slate-800">Nothing is assigned to you yet</p>
+        <p class="text-xs text-slate-800 mt-1">Open any conversation and assign it to yourself from its details panel — it will appear here.</p>
+        <a href="<?= e(base_url($crmQs(['f'=>'all']))) ?>" class="inline-block mt-3 px-3 py-1.5 text-xs font-bold text-white bg-emerald-700 rounded-full">View all conversations</a>
+        <?php else: ?>
         <p class="text-sm font-semibold text-slate-800">Select a conversation</p>
-        <p class="text-xs text-slate-800 mt-1">Choose a chat from the list to read and reply.</p></div></div>
+        <p class="text-xs text-slate-800 mt-1">Choose a chat from the list to read and reply.</p>
+        <?php endif; ?></div></div>
     <?php else: ?>
       <div class="px-4 py-2.5 bg-white border-b border-slate-200 flex items-center gap-3 shrink-0">
         <a href="<?= e(base_url($crmQs([]))) ?>" class="md:hidden text-xs font-bold text-slate-800" aria-label="Back to conversations">← Back</a>
