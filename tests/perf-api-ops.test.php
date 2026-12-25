@@ -161,7 +161,15 @@ run_test("API-01: public/api/chat/send.php persists and reports status 'queued'"
     } else {
         $userStmt = $pdo->query("SELECT id FROM users LIMIT 1");
         $user = $userStmt->fetch(\PDO::FETCH_ASSOC);
-        $userId = $user ? (int) $user['id'] : 1;
+        if ($user) {
+            $userId = (int) $user['id'];
+        } else {
+            // Fresh disposable DB: seed the FK parent instead of
+            // assuming user id 1 exists.
+            $pdo->prepare("INSERT INTO users (name, email, phone, password_hash) VALUES ('perf', ?, '15550001111', ?)")
+                ->execute(['perf_' . bin2hex(random_bytes(4)) . '@example.com', password_hash('Secret123!', PASSWORD_BCRYPT)]);
+            $userId = (int) $pdo->lastInsertId();
+        }
         $pdo->prepare("INSERT INTO chat_conversations (user_id, phone, contact_name) VALUES (?, '1234567890', 'Test')")->execute([$userId]);
         $convId = (int) $pdo->lastInsertId();
         $cleanupConv = true;
