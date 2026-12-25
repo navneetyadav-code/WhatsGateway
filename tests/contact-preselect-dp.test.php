@@ -40,3 +40,7 @@ cp_assert(str_contains($index, 'at most 20 characters'), 'server enforces button
 cp_assert(str_contains($index, 'Button IDs must be unique'), 'server enforces unique button ids');
 cp_assert(str_contains($index, "'kind' => 'button'"), 'buttons reuse worker interactive payload');
 cp_assert(str_contains($index, 'cannot be sent with attachments'), 'buttons+attachment combination rejected clearly');
+
+cp_assert(str_contains($dashboardJs, "select.classList.add('hidden')") && str_contains($dashboardJs, "data-search-select-enhanced"), 'enhanced search-select hides underlying select (no duplicate recipient field)');
+cp_assert(str_contains($dashboardJs, 'const syncInput') && str_contains($dashboardJs, 'select.value = option.value;'), 'chosen recipient synced to submitted select and shown in search field');
+cp_assert(substr_count($messagePage, 'class="hidden w-full px-3 py-2 text-xs') === 2, 'search inputs hidden without JS, select remains no-JS fallback');
