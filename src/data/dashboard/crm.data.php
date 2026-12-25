@@ -59,8 +59,13 @@ $crmNotes = [];
 $crmActivity = [];
 if ($crmSelected !== null) {
     $crmSelectedId = (int) $crmSelected['id'];
-    $crmMessages = $crmRepo->messages($userId, $crmSelectedId);
     $crmFirstUnreadId = $crmRepo->firstUnreadId($userId, $crmSelectedId);
+    // Window from just before the first unread so the divider is
+    // present even when unread starts outside the latest 100;
+    // realtime polling appends the rest in order.
+    $crmMessages = $crmFirstUnreadId > 0
+        ? $crmRepo->messages($userId, $crmSelectedId, 100, max(0, $crmFirstUnreadId - 6), true)
+        : $crmRepo->messages($userId, $crmSelectedId);
     $crmTags = $crmRepo->tagsForPhone($userId, (string) $crmSelected['phone']);
     $crmNotes = $crmRepo->notesForPhone($userId, (string) $crmSelected['phone']);
     $crmActivity = $crmRepo->activity($userId, $crmSelectedId);

@@ -180,7 +180,7 @@ final class CrmRepository
     }
 
     /** Latest messages, oldest first for display. */
-    public function messages(int $userId, int $conversationId, int $limit = 100, int $afterId = 0): array
+    public function messages(int $userId, int $conversationId, int $limit = 100, int $afterId = 0, bool $ascending = false): array
     {
         $limit = max(1, min(200, $limit));
         // Media metadata: tenant-owned meta_media linked either by the
@@ -205,10 +205,11 @@ final class CrmRepository
                  NULLIF(JSON_UNQUOTE(JSON_EXTRACT(im.payload, '$.media.id')), 'null'),
                  CASE WHEN m.media_url LIKE 'meta-media:%' THEN SUBSTRING(m.media_url, 12) END)
              WHERE m.user_id = ? AND m.conversation_id = ? AND m.id > ?
-             ORDER BY m.id DESC LIMIT {$limit}"
+             ORDER BY m.id " . ($ascending ? 'ASC' : 'DESC') . " LIMIT {$limit}"
         );
         $stmt->execute([$userId, $conversationId, $afterId]);
-        return array_reverse($stmt->fetchAll() ?: []);
+        $rows = $stmt->fetchAll() ?: [];
+        return $ascending ? $rows : array_reverse($rows);
     }
 
     /** First unread inbound message id (for the Unread divider). */
@@ -223,19 +224,6 @@ final class CrmRepository
         return (int) ($stmt->fetchColumn() ?: 0);
     }
 
-    /** WhatsApp keys of unread inbound messages (for read receipts). */
-    public function unreadInboundKeys(int $userId, int $conversationId, int $limit = 50): array
-    {
-        $limit = max(1, min(100, $limit));
-        $stmt = $this->pdo->prepare(
-            "SELECT wa_message_id FROM chat_messages
-             WHERE user_id = ? AND conversation_id = ? AND sender_type = 'contact'
-               AND status = 'received' AND wa_message_id IS NOT NULL AND wa_message_id <> ''
-             ORDER BY id DESC LIMIT {$limit}"
-        );
-        $stmt->execute([$userId, $conversationId]);
-        return array_map(static fn ($r) => (string) $r['wa_message_id'], $stmt->fetchAll() ?: []);
-    }
 
     /** Recent delivery statuses for realtime tick updates. */
     public function messageStatuses(int $userId, int $conversationId, int $limit = 50): array

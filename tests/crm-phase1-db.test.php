@@ -85,6 +85,8 @@ try {
     crmdb_assert($repo->unreadTotal($userA) === 2, 'unread total own only');
     $repo->markRead($userA, $convA);
     crmdb_assert($repo->unreadTotal($userA) === 0, 'mark read clears unread');
+    $repo->markRead($userA, $convA);
+    crmdb_assert($repo->unreadTotal($userA) === 0, 'repeated local mark-read stays zero, no receipt side effect');
 
     // Saved contacts without a conversation appear as start-chat rows;
     // +91/91/10-digit variants of an existing conversation dedupe.
