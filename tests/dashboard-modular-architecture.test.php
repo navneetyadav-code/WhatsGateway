@@ -72,9 +72,11 @@ assert_true(strpos($messageHtml, 'id="messageAttachment"') !== false, 'Message v
 $deviceHtml = file_get_contents($baseDir . '/src/pages/dashboard/device.php');
 assert_true(strpos($deviceHtml, 'id="connectBtn"') !== false, 'Device view contains #connectBtn');
 assert_true(strpos($deviceHtml, 'id="qrImage"') !== false, 'Device view contains #qrImage');
-assert_true(strpos($deviceHtml, 'name="auto_sleep_enabled"') !== false, 'Device view contains auto_sleep_enabled toggle');
-assert_true(strpos($deviceHtml, 'name="auto_sleep_timeout_seconds"') !== false, 'Device view contains auto_sleep_timeout_seconds input');
-assert_true(strpos($deviceHtml, 'Operational Independence') !== false, 'Device view contains Operational Independence disclaimer');
+// Auto-sleep controls moved from the device view to the settings view.
+$settingsHtml = file_get_contents($baseDir . '/src/pages/dashboard/settings.php');
+assert_true(strpos($settingsHtml, 'name="auto_sleep_enabled"') !== false, 'Settings view contains auto_sleep_enabled toggle');
+assert_true(strpos($settingsHtml, 'name="auto_sleep_timeout_seconds"') !== false, 'Settings view contains auto_sleep_timeout_seconds input');
+assert_true(strpos($settingsHtml, 'Operational Independence') !== false, 'Settings view contains Operational Independence disclaimer');
 
 // Queue checks
 $queueHtml = file_get_contents($baseDir . '/src/pages/dashboard/queue.php');

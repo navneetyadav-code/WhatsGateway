@@ -143,8 +143,14 @@ foreach (['schema.sql', 'prod/schema_production.sql'] as $schemaFile) {
               'feedback_enabled', 'campaign_id'] as $gone) {
         phase4_assert(!str_contains($schema, $gone), "{$schemaFile} must not define {$gone}");
     }
-    phase4_assert(str_contains($schema, 'chat_conversations'), "{$schemaFile} must keep chat_conversations");
 }
+// schema.sql is the full fresh-install schema and must keep the shared
+// chat tables. prod/schema_production.sql is a legacy 13-table bootstrap
+// (no code path loads it; setup.php uses migrations/001 + migrate.php) and
+// never defined chat_conversations, so only the absence checks above apply.
+$fullSchema = $read('schema.sql');
+phase4_assert(str_contains($fullSchema, 'CREATE TABLE IF NOT EXISTS `chat_conversations`'), 'schema.sql must keep chat_conversations');
+phase4_assert(str_contains($fullSchema, 'CREATE TABLE IF NOT EXISTS `chat_messages`'), 'schema.sql must keep chat_messages');
 
 // 4. Health checks do not require dropped tables.
 foreach (['public/api/health.php', 'worker/http-routes.mjs'] as $healthFile) {

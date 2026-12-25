@@ -20,9 +20,15 @@ $migrationPath = dirname(__DIR__) . '/migrations/003_consent_and_message_store.s
 test_assert(file_exists($migrationPath), 'migrations/003_consent_and_message_store.sql must exist');
 $migrationSource = (string) file_get_contents($migrationPath);
 
-$workerPath = dirname(__DIR__) . '/worker/server.mjs';
-test_assert(file_exists($workerPath), 'worker/server.mjs must exist');
-$workerSource = (string) file_get_contents($workerPath);
+// Worker was modularized: suppression check lives in baileys-helpers.mjs,
+// dispatch-boundary abort in outbound-queue.mjs, opt-out commands in
+// opt-out.mjs / inbound-handler.mjs. server.mjs only wires them together.
+$workerSource = '';
+foreach (['server.mjs', 'baileys-helpers.mjs', 'outbound-queue.mjs', 'opt-out.mjs', 'inbound-handler.mjs'] as $workerFile) {
+    $workerPath = dirname(__DIR__) . '/worker/' . $workerFile;
+    test_assert(file_exists($workerPath), "worker/{$workerFile} must exist");
+    $workerSource .= (string) file_get_contents($workerPath);
+}
 
 // 1. Verify recipient_suppressions schema exists and enforces tenant isolation
 test_assert(
@@ -68,27 +74,28 @@ test_assert(
 // 5. Verify worker enforces suppression at the final dispatch boundary
 test_assert(
     str_contains($workerSource, 'isRecipientSuppressedInDb'),
-    'worker/server.mjs must define isRecipientSuppressedInDb helper'
+    'worker must define isRecipientSuppressedInDb helper (baileys-helpers.mjs)'
 );
 test_assert(
-    str_contains($workerSource, 'Recipient is suppressed or opted out; cancelling message'),
+    str_contains($workerSource, 'Recipient is suppressed or opted out; cancelling message.')
+    && str_contains($workerSource, 'await isRecipientSuppressedInDb(message.user_id, recipient.normalizedTo)'),
     'sendQueuedMessage must abort send when recipient is suppressed'
 );
 
 // 6. Verify worker processes inbound STOP keywords without chatbot recursion
 test_assert(
-    str_contains($workerSource, 'OPT_OUT_KEYWORDS'),
-    'worker/server.mjs must recognize standard opt-out keywords (STOP, UNSUBSCRIBE, OPT OUT)'
+    str_contains($workerSource, 'OPT_OUT_KEYWORDS') && str_contains($workerSource, "OPT_OUT_COMMANDS = ['/stop']"),
+    'worker must recognize opt-out command (/stop; plain STOP words deliberately have no suppression effect)'
 );
 test_assert(
     str_contains($workerSource, 'Processed inbound opt-out command'),
-    'worker/server.mjs must log inbound opt-out events'
+    'worker must log inbound opt-out events'
 );
 
 // 7. Verify resubscription workflow
 test_assert(
-    str_contains($workerSource, 'OPT_IN_KEYWORDS'),
-    'worker/server.mjs must recognize opt-in resubscription keywords (START, UNSTOP)'
+    str_contains($workerSource, 'OPT_IN_KEYWORDS') && str_contains($workerSource, "OPT_IN_COMMANDS = ['/start']"),
+    'worker must recognize opt-in resubscription command (/start)'
 );
 
 echo "All consent, suppression, and opt-out tests passed successfully!\n";
