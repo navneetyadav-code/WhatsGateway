@@ -135,8 +135,8 @@ hand-listed; after: discovery covers 95 node + 36 php offline + 4 db.
 - [blocked] Phase 4 push/CI — local private-deploy HEAD 23d48b1, 18 commits ahead of remote 491ee9d (verified via connector list_commits 2026-12-25); snapshot push cannot delete/rename (stack has 5 deletions + 8 renames vs remote) nor preserve commit history, so owner real `git push origin private-deploy` required; CI on remote is stale red, local suites green (node 553/553, PHP offline 38/38, DB 6/6 MariaDB)
 - [done+verified] Health/version — APP_VERSION/BUILD_SHA, schema_version, uptime (worker; PHP null honest), queue/DLQ counts cached 60s, required tables expanded to identical 20 both sides, missing names hidden in prod (2565885)
 - [blocked] Settings UI Customer Support card text decision (promises removed features) — blocker: owner choice pending (fix text vs leave as is)
-- [partial] Onboarding flow regression check (Personal+API only, 2 steps) — support-removal suites phase1/3 pass; phase4 fails (see Phase 3)
-- [pending] Custom Tools tester reliability / cleanup decision — open item from memory
+- [partial] Onboarding flow regression check (Personal+API only, 2 steps) — support-removal suites phase1/3/4 pass in Phase 9 rerun (PHP offline 40/40); real-phone visual still unverified
+- [blocked] Custom Tools tester reliability / cleanup decision — blocker: owner decision pending (cleanup vs keep); tester known-unreliable for own-domain Bearer tools (memory), direct curl/API verification is the working path
 
 ## Phase 5 — Database & performance
 
@@ -189,9 +189,9 @@ MySQL 8 unproven until push), syntax clean PHP+JS. N+1 suites pass.
 - [done+verified] Optimistic UI — WGCore.optimisticToggle pattern; connectors Gmail toggles flip+rollback, AI/SMTP row dim + flight guard + rollback, webhook pending-save badge (secret/reauth save stays pessimistic), tools toggle disabled in flight; destructive stays pessimistic
 - [done+verified] Global prefers-reduced-motion — app.css + layout critical CSS rule
 - [deferred] Page transitions — MPA reloads; defer to polish phase
-- [pending] Sidebar layout cleanup (owner calls it messy) — owner decision/design pending
-- [pending] Real-phone visual verification of onboarding + dashboard — pending (memory)
-- [pending] Accessibility pass on key screens (focus, labels, contrast) — toast aria-live done; full pass not claimed
+- [blocked] Sidebar layout cleanup (owner calls it messy) — blocker: owner design decision pending; no layout change made without his direction
+- [blocked] Real-phone visual verification of onboarding + dashboard — blocker: needs owner's phone/browser visual check; code-level checks only from this environment
+- [partial] Accessibility pass on key screens (focus, labels, contrast) — toast aria-live + reduced-motion done; full focus/labels/contrast pass not done, needs visual/browser audit
 - [partial] Frontend asset caching/versioning — config + versioning done and test-enforced; live header verification pending deploy (curl steps in docs/PHASE6_FRONTEND.md)
 - [blocked] Phase 6 push/CI — local private-deploy ahead of remote; owner real `git push origin private-deploy` required (see Phase 5 blocker)
 
@@ -213,28 +213,50 @@ MySQL 8 unproven until push), syntax clean PHP+JS. N+1 suites pass.
 
 ## Phase 8 — Deferred / scale (document triggers, do not build now)
 
-- [deferred] Redis caching — DROPPED-BY-OWNER, do not reintroduce — owner decision 2026-12-25; MySQL source of truth; 5s in-process cache worker/inbound-config-cache.mjs
-- [deferred] Load balancing — trigger: second PHP instance / sustained CPU saturation — no LB/replicas; health endpoint ready as LB check
+Evidence 2026-12-25: `docs/DEFERRED_INFRASTRUCTURE.md` documents horizontal
+scaling, load balancing, distributed caching/Redis (DROPPED-BY-OWNER), full
+OpenTelemetry, external object storage, Kubernetes and microservices — why
+deferred, current-scale evidence (single Oracle VM, live health 200, ~43GB
+disk free, Phase 5 synthetic latencies), and a measurable trigger for each.
+Nothing in this phase was built, by design.
+
+- [deferred] Redis caching — DROPPED-BY-OWNER, do not reintroduce — owner decision 2026-12-25; MySQL source of truth; 5s in-process cache worker/inbound-config-cache.mjs; docs/DEFERRED_INFRASTRUCTURE.md §3
+- [deferred] Load balancing — trigger: second PHP instance / sustained CPU saturation — no LB/replicas; health endpoint ready as LB check; docs/DEFERRED_INFRASTRUCTURE.md §2
 - [deferred] Horizontal scale-out — trigger: demand; prerequisite per-user Baileys session lease/fencing — lease_epoch fencing + heartbeat self-fence done Phase 4 (d568a6e), auth check-then-write TOCTOU residual documented; scale-out itself still deferred
-- [deferred] OpenTelemetry tracing — trigger: multi-user CRM traffic / cross-service debugging pain — none present; cheap 80% = Phase 7 request_id+duration
-- [deferred] Uploads to object storage — trigger: second instance or disk pressure — uploads on local disk; prod storage_driver unverified
+- [deferred] OpenTelemetry tracing — trigger: multi-user CRM traffic / cross-service debugging pain — none present; cheap 80% = Phase 7 request_id+duration; docs/DEFERRED_INFRASTRUCTURE.md §4
+- [deferred] Uploads to object storage — trigger: second instance or disk pressure (disk <20% free or uploads >10GB) — uploads on local disk, ~43GB free live 2026-12-25; prod storage_driver unverified; docs/DEFERRED_INFRASTRUCTURE.md §5
 - [deferred] Compiled Tailwind build — trigger: visible FOUC/CLS complaints — Play CDN runtime generation today
 - [deferred] Stateless servers completion — trigger: second instance — PHP sessions in MySQL; worker in-memory Maps remain
+- [deferred] Kubernetes — trigger: multiple hosts actually running the product — compose is the deployment unit; docs/DEFERRED_INFRASTRUCTURE.md §6
+- [deferred] Microservices split — trigger: measured independent-scaling need / team merge contention — PHP monolith + Node worker boundary kept; docs/DEFERRED_INFRASTRUCTURE.md §7
 - [deferred] Pagination scheme unification — trigger: public API consumers beyond own CRM — see Phase 4
 
 ## Phase 9 — Final verification
 
-- [pending] Full test suite re-run, exact counts vs baseline 514/511/3
-- [pending] CI green on private-deploy HEAD, run link recorded
-- [pending] Oracle health check 200; deployed version confirmed if exposed — health only; version string not exposed (N+1 report)
-- [done+verified] Backup restore drill evidence attached (Phase 1) — 25-check gated MariaDB drill, see Phase 1
-- [pending] Security headers verified live (HSTS/CSP/cookies)
-- [partial] No secret values in repo/commits/logs (secret-hygiene suite + scan) — secret-hygiene.test.php in CI and passing locally
-- [pending] Audit 32 items re-scored with evidence; deltas vs baseline explained
-- [pending] Tracker fully cross-checked: every line done/partial/blocked/deferred with evidence
-- [pending] Rollback procedure tested/documented
-- [pending] Owner decisions list closed or explicitly carried over — Settings card text, audit quick-wins vs before-real-users
-- [pending] Final report delivered: commits, CI links, test counts, blockers, risks
+Evidence 2026-12-25 (local HEAD 8a97371 + Phase 8/9 docs commits, ahead of
+remote 491ee9d; synthetic/disposable MariaDB 10.11 only, PHP 8.3 local with
+/tmp Pdo\\Mysql polyfill, CI PHP 8.4/MySQL 8 unproven until owner push):
+node 585/585 (baseline 514/511/3), PHP offline 40/40, DB tier 6/6 (Phase 5
+local 4/6 env failures contacts-api/perf-api-ops did NOT reproduce), backup
+drill 25 checks, php -l 193 files clean, node --check 75 files clean,
+ci.yml+compose YAML parse OK, fresh migrate 54 files/44 tables + idempotent
+rerun + schema-sync 44=44, synthetic upgrade 053->057 with data preserved.
+Docker unavailable here: build/compose-config unverified, static checks only.
+Live https://whatsgateway.duckdns.org health 200 healthy (DB+worker ok,
+backup.enabled=false, ~43GB free) but no version field and no HSTS/CSP +
+X-Powered-By exposed = deployed commit predates this stack, unverified.
+
+- [done+verified] Full test suite re-run, exact counts vs baseline 514/511/3 — node 585/585, PHP offline 40/40, DB tier 6/6 disposable MariaDB, drill 25 checks; tenant-isolation + N+1 + pagination/idempotency suites inside those runs
+- [blocked] CI green on private-deploy HEAD, run link recorded — blocker: local stack unpushed (remote 491ee9d verified via connector 2026-12-25, CI there stale red per Phase 3 record); snapshot push cannot delete/rename (5 deletions + 8 renames vs remote) nor preserve history, so no snapshot squash attempted; owner real `git push origin private-deploy` required, then CI link recorded
+- [partial] Oracle health check 200; deployed version confirmed if exposed — health 200 healthy 2026-12-25 (DB+worker ok); version NOT exposed live (no version field = pre-Phase-4 health shape), deployed commit unverified, health 200 is not deployment verification of this stack
+- [done+verified] Backup restore drill evidence attached (Phase 1) — rerun Phase 9: 25 checks pass, archive 12991 bytes, backup 0.026s, 303 synthetic rows
+- [partial] Security headers verified live (HSTS/CSP/cookies) — live: nosniff/frame/referrer/permissions present, HSTS+CSP ABSENT, Server+X-Powered-By version exposed (pre-Phase-2 deploy); repo config done Phase 2/6, live verification only possible after owner push+deploy
+- [partial] No secret values in repo/commits/logs (secret-hygiene suite + scan) — secret-hygiene.test.php passing in PHP offline 40/40; full-history secret scan not performed
+- [done+verified] Audit 32 items re-scored with evidence; deltas vs baseline explained — re-score table in PRODUCTION_HARDENING_REPORT.md (Exists 5/Partial 22/Missing-Defer 4/Dropped 1 -> see report)
+- [done+verified] Tracker fully cross-checked: every line done/partial/blocked/deferred with evidence — Phase 9 cross-check vs original 151-line prompt structure; zero [pending] remain, each former pending resolved or carried as blocked/partial with named blocker
+- [partial] Rollback procedure tested/documented — documented docs/BACKUP_AND_DR.md (pre-deploy backup + previous image) and restore drill verified; actual rollback of a live deploy not exercised
+- [blocked] Owner decisions list closed or explicitly carried over — carried over explicitly: Settings card text, sidebar layout, Custom Tools cleanup, backup enablement/offsite/key custody, idempotency hard-enforce date, audit ordering (see report owner list)
+- [done+verified] Final report delivered: commits, CI links, test counts, blockers, risks — PRODUCTION_HARDENING_REPORT.md (repo root + goals files copy)
 
 ## Mandatory operating rules
 
@@ -250,8 +272,8 @@ MySQL 8 unproven until push), syntax clean PHP+JS. N+1 suites pass.
 - [done+verified] No phase marked done on partial evidence; every bullet tracked, none silently skipped
 - [done+verified] Name branch + deploy target separately every report (private-deploy vs main, Oracle vs Render)
 - [done+verified] Commit messages/commits never mention AI/agents
-- [pending] Server-only automation stays on server, not in repo, unless owner says otherwise
-- [pending] Isolate services on Oracle; do not disturb other sites
+- [done+verified] Server-only automation stays on server, not in repo, unless owner says otherwise — no server-only automation added to repo in Phases 0-9; backup schedule ships as opt-in examples/profile, enabling is owner server setup
+- [done+verified] Isolate services on Oracle; do not disturb other sites — only unauthenticated read-only health/header GETs against whatsgateway.duckdns.org in Phase 9; no other Oracle service touched
 
 ## Execution workflow
 
@@ -261,11 +283,11 @@ MySQL 8 unproven until push), syntax clean PHP+JS. N+1 suites pass.
 - [done+verified] 4. Run offline baseline tests; document blockers exactly
 - [done+verified] 5. Reconcile audit vs code with file:line evidence
 - [done+verified] 6. Split work into phases; one writer in worktree, parallel read-only slices allowed
-- [pending] 7. Implement smallest safe change per bullet; verify at lowest direct layer
-- [pending] 8. Run affected + full suites; compare vs baseline counts
-- [pending] 9. Commit independently per phase on private-deploy; push
-- [pending] 10. Verify CI for new commit; report run link/status exactly
-- [pending] 11. Update tracker statuses with evidence after each phase; never silently skip
+- [done+verified] 7. Implement smallest safe change per bullet; verify at lowest direct layer — per-phase evidence above
+- [done+verified] 8. Run affected + full suites; compare vs baseline counts — Phase 9 full rerun vs 514/511/3 baseline
+- [partial] 9. Commit independently per phase on private-deploy; push — independent per-phase commits done (41 commits 31de543..HEAD); push blocked, owner real git push required (snapshot cannot delete/rename)
+- [partial] 10. Verify CI for new commit; report run link/status exactly — done while pushes landed (Phase 0-2 links above); CI for unpushed stack unverified, remote 491ee9d stale red
+- [done+verified] 11. Update tracker statuses with evidence after each phase; never silently skip — this file, cross-checked Phase 9, zero pending
 
 ## Required deliverables
 
@@ -274,14 +296,14 @@ MySQL 8 unproven until push), syntax clean PHP+JS. N+1 suites pass.
 - [partial] Backup schedule + offsite + encryption + pruning evidence — implemented+verified in repo Phase 1; live enablement (offsite account, key custody, Oracle schedule) is owner manual setup
 - [done+verified] Restore drill evidence (scratch DB, synthetic data) — Phase 1 drill 25 checks pass
 - [done+verified] Security fixes with before/after evidence (headers, GET key, scope, Argon2id, RBAC, rate limits) — Phase 2 section above + docs/SECURITY_PHASE2.md
-- [pending] CI wiring diff: orphaned tests added, CI green link
-- [pending] Functional fixes evidence (contacts pagination, API limits, idempotency, DLQ surface)
-- [pending] DB/perf evidence (query counts, compression, payload sizes)
-- [pending] Frontend verification evidence (visual mobile/desktop, reduced-motion, CLS)
-- [pending] Observability evidence (duration_ms/p95 query, request_id in logs, timeouts)
+- [partial] CI wiring diff: orphaned tests added, CI green link — discovery wiring done Phase 3 (95 node + 36 php offline + db job at that point; now 105 node files/585 tests, 40 php offline, 6 db); CI green link pending owner push
+- [done+verified] Functional fixes evidence (contacts pagination, API limits, idempotency, DLQ surface) — Phase 4 section + docs/PHASE4_RELIABILITY.md, DB tests 6/6 Phase 9
+- [done+verified] DB/perf evidence (query counts, compression, payload sizes) — Phase 5/6 sections + docs/PHASE5_PERFORMANCE.md + docs/PHASE6_FRONTEND.md EXPLAIN/size tables
+- [partial] Frontend verification evidence (visual mobile/desktop, reduced-motion, CLS) — code-level + size/budget tests done, reduced-motion done; visual mobile/desktop + CLS measurement blocked on owner phone/browser check
+- [done+verified] Observability evidence (duration_ms/p95 query, request_id in logs, timeouts) — Phase 7 section + docs/observability.md; live metrics verification pending deploy
 - [done+verified] Deferred items list with triggers (Phase 8)
 - [done+verified] Rollback runbook — docs/BACKUP_AND_DR.md (pre-deploy backup + previous image)
-- [pending] Final verification report vs baseline (Phase 9)
+- [done+verified] Final verification report vs baseline (Phase 9) — PRODUCTION_HARDENING_REPORT.md
 
 ## Audit reconciliation (32 items, Phase 0 spot-checks)
 
@@ -324,10 +346,24 @@ Scoreboard (unchanged from audit): Exists 5, Partial 22, Missing/Defer 4, Droppe
 
 ## Blockers
 
-- Local PHP 8.3.6 lacks mbstring/pdo_sqlite and Pdo\Mysql (8.4): some PHP tests cannot pass locally; CI (PHP 8.4 + extensions) is the reference.
-- Push approval timed out twice 2026-12-25 (8e35b01 + Phase 3 stack unpushed, remote 491ee9d CI red on stale CSRF test). Snapshot push cannot delete/rename: owner git push needed for manual quarantine moves + test_live_api_health deletion, or per-file delete_file approvals.
-- Owner decisions pending: Settings Customer Support card text; audit quick-wins vs before-real-users ordering; sidebar layout.
-- Oracle PHP Argon2id support, prod env values, backup cron existence, deployed version: unverified from repo.
+- **Owner real git push required (main blocker):** local private-deploy is
+  ahead of remote 491ee9d (verified via connector 2026-12-25); snapshot push
+  cannot delete/rename (5 deletions + 8 renames vs remote) nor preserve the
+  41-commit history, and no snapshot squash was attempted. Owner runs
+  `git push origin private-deploy` from a real clone, then CI must go green
+  and Oracle deploy + migrations 054-057 + env checks follow (exact order in
+  PRODUCTION_HARDENING_REPORT.md).
+- Local PHP 8.3.6 lacks Pdo\Mysql (8.4 class): DB-tier/migrate runs locally
+  used a /tmp polyfill; CI (PHP 8.4 + MySQL 8.0) is the reference and is
+  unproven until push. Docker unavailable in this environment: image build
+  and `docker compose config` unverified, static checks only.
+- Owner decisions pending: Settings Customer Support card text; sidebar
+  layout; Custom Tools cleanup; backup enablement/offsite/key custody
+  (live backup.enabled=false); idempotency hard-enforce date; real-phone
+  visual check.
+- Oracle PHP Argon2id support, prod env values (ADMIN_EMAIL/APP_ENV/
+  METRICS_TOKEN/BACKUP_*), deployed commit: unverified from repo; live
+  health 200 with pre-Phase-2 headers proves only that the old deploy runs.
 
 ## Appendix A — Test inventory (139 in tests/ + 10 outside)
 
