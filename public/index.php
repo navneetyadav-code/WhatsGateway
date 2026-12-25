@@ -1451,6 +1451,23 @@ if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-
         json_response(['ok' => true, 'q' => $q, 'filter' => $f, 'total' => $result['total'], 'rows' => $rows]);
     }
 
+    $formatCrmMessage = static function (array $msg) use ($userId): ?array {
+        if (CrmFormat::isEmptyMessage($msg['body'] ?? null, $msg['message_type'] ?? null, $msg['media_url'] ?? null)) {
+            return null;
+        }
+        $secureUrl = null;
+        $mediaPath = trim((string) ($msg['media_file_path'] ?? ''));
+        $expired = !empty($msg['media_expires_at']) && strtotime((string) $msg['media_expires_at']) < time();
+        if ($mediaPath !== '' && !$expired && is_file($mediaPath)) {
+            try { $secureUrl = media_secure_url($mediaPath, $userId); } catch (Throwable) { $secureUrl = null; }
+        }
+        return [
+            'id' => (int) $msg['id'],
+            'day' => CrmFormat::dayLabel($msg['created_at'] ?? null),
+            'html' => CrmFormat::renderBubble($msg, $secureUrl, (string) $msg['sender_type'] === 'bot'),
+        ];
+    };
+
     if ($page === 'crm-live') {
         // Bounded polling realtime (SSE would pin an Apache/PHP worker
         // per inbox): tenant-scoped, customers only via repository.
@@ -1485,18 +1502,10 @@ if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-
         $statuses = [];
         if ($convId > 0 && $crmRepo->conversation($userId, $convId) !== null) {
             foreach ($crmRepo->messages($userId, $convId, 100, $afterId) as $msg) {
-                if (CrmFormat::isEmptyMessage($msg['body'] ?? null, $msg['message_type'] ?? null, $msg['media_url'] ?? null)) continue;
-                $secureUrl = null;
-                $mediaPath = trim((string) ($msg['media_file_path'] ?? ''));
-                $expired = !empty($msg['media_expires_at']) && strtotime((string) $msg['media_expires_at']) < time();
-                if ($mediaPath !== '' && !$expired && is_file($mediaPath)) {
-                    try { $secureUrl = media_secure_url($mediaPath, $userId); } catch (Throwable) { $secureUrl = null; }
+                $formatted = $formatCrmMessage($msg);
+                if ($formatted !== null) {
+                    $newMessages[] = $formatted;
                 }
-                $newMessages[] = [
-                    'id' => (int) $msg['id'],
-                    'day' => CrmFormat::dayLabel($msg['created_at'] ?? null),
-                    'html' => CrmFormat::renderBubble($msg, $secureUrl, (string) $msg['sender_type'] === 'bot'),
-                ];
             }
             foreach ($crmRepo->messageStatuses($userId, $convId) as $st) {
                 $statuses[] = ['id' => (int) $st['id'], 'status' => (string) $st['status'], 'ticks' => CrmFormat::ticks($st['status'] ?? null)];
@@ -1509,15 +1518,30 @@ if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-
         ]);
     }
 
+    $isCrmAjax = index_is_ajax(false);
     verify_csrf();
     $conversationId = (int) ($_POST['conversation_id'] ?? 0);
     $conv = $crmRepo->conversation($userId, $conversationId);
     if ($conv === null) {
+        if ($isCrmAjax) {
+            json_response(['ok' => false, 'error' => 'Conversation not found.'], 404);
+        }
         flash('error', 'Conversation not found.');
         redirect_to('index.php?page=crm');
     }
     $phone = (string) $conv['phone'];
     $back = 'index.php?page=crm&c=' . $conversationId;
+
+    $formatCrmTags = static fn(array $tags): array => array_map(static fn(array $t): array => [
+        'id' => (int) $t['id'],
+        'name' => (string) $t['name'],
+        'color' => $t['color'] ?? null,
+    ], $tags);
+    $formatCrmNotes = static fn(array $notes): array => array_map(static fn(array $n): array => [
+        'id' => (int) $n['id'],
+        'body' => (string) $n['body'],
+        'time' => CrmFormat::relativeTime($n['created_at'] ?? null),
+    ], $notes);
 
     try {
         if ($page === 'crm-send') {
@@ -1525,32 +1549,133 @@ if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-
             if (!empty($_FILES['attachment']) && ($_FILES['attachment']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
                 $attachment = save_uploaded_media($_FILES['attachment']);
             }
-            CrmService::make($pdo)->sendReply($userId, $conversationId, trim((string) ($_POST['message'] ?? '')), $attachment);
+            $queueId = CrmService::make($pdo)->sendReply($userId, $conversationId, trim((string) ($_POST['message'] ?? '')), $attachment);
+            if ($isCrmAjax) {
+                $hasAfterId = isset($_POST['after_id']) && is_numeric($_POST['after_id']);
+                $afterId = $hasAfterId ? max(0, (int) $_POST['after_id']) : 0;
+                $rawMessages = $hasAfterId && $afterId > 0
+                    ? $crmRepo->messages($userId, $conversationId, 50, $afterId)
+                    : $crmRepo->messages($userId, $conversationId, 1, 0);
+                $newMessages = [];
+                foreach ($rawMessages as $msg) {
+                    $formatted = $formatCrmMessage($msg);
+                    if ($formatted !== null) {
+                        $newMessages[] = $formatted;
+                    }
+                }
+                $act = $crmRepo->activity($userId, $conversationId);
+                json_response([
+                    'ok' => true,
+                    'action' => 'crm-send',
+                    'message' => 'Reply queued.',
+                    'queue_id' => $queueId,
+                    'conversation_id' => $conversationId,
+                    'bot_paused' => 1,
+                    'unread_total' => $crmRepo->unreadTotal($userId),
+                    'messages' => $newMessages,
+                    'activity' => [
+                        'total_messages' => (int) ($act['total_messages'] ?? 0),
+                        'inbound_count' => (int) ($act['inbound_count'] ?? 0),
+                        'outbound_count' => (int) ($act['outbound_count'] ?? 0),
+                        'first_at' => CrmFormat::activityTime($act['first_at'] ?? null) ?: '—',
+                        'last_inbound_at' => CrmFormat::activityTime($act['last_inbound_at'] ?? ($conv['last_inbound_at'] ?? null)) ?: '—',
+                        'last_outbound_at' => CrmFormat::activityTime($act['last_outbound_at'] ?? null) ?: '—',
+                    ],
+                ]);
+            }
             flash('success', 'Reply queued.');
         } elseif ($page === 'crm-note') {
-            if ($crmRepo->addNote($userId, $phone, (string) ($_POST['body'] ?? '')) === null) {
+            $noteId = $crmRepo->addNote($userId, $phone, (string) ($_POST['body'] ?? ''));
+            if ($noteId === null) {
                 throw new InvalidArgumentException('Write a note first.');
+            }
+            if ($isCrmAjax) {
+                $notes = $formatCrmNotes($crmRepo->notesForPhone($userId, $phone));
+                json_response([
+                    'ok' => true,
+                    'action' => 'crm-note',
+                    'message' => 'Note saved.',
+                    'conversation_id' => $conversationId,
+                    'note_id' => $noteId,
+                    'notes' => $notes,
+                    'notes_count' => count($notes),
+                ]);
             }
             flash('success', 'Note saved.');
         } elseif ($page === 'crm-note-delete') {
-            $crmRepo->deleteNote($userId, (int) ($_POST['note_id'] ?? 0));
+            $noteId = (int) ($_POST['note_id'] ?? 0);
+            $crmRepo->deleteNote($userId, $noteId);
+            if ($isCrmAjax) {
+                $notes = $formatCrmNotes($crmRepo->notesForPhone($userId, $phone));
+                json_response([
+                    'ok' => true,
+                    'action' => 'crm-note-delete',
+                    'message' => 'Note deleted.',
+                    'conversation_id' => $conversationId,
+                    'note_id' => $noteId,
+                    'notes' => $notes,
+                    'notes_count' => count($notes),
+                ]);
+            }
             flash('success', 'Note deleted.');
         } elseif ($page === 'crm-tag') {
-            if ($crmRepo->addTag($userId, $phone, (string) ($_POST['tag'] ?? '')) === null) {
+            $tag = $crmRepo->addTag($userId, $phone, (string) ($_POST['tag'] ?? ''));
+            if ($tag === null) {
                 throw new InvalidArgumentException('Enter a tag name.');
+            }
+            if ($isCrmAjax) {
+                $tags = $formatCrmTags($crmRepo->tagsForPhone($userId, $phone));
+                json_response([
+                    'ok' => true,
+                    'action' => 'crm-tag',
+                    'message' => 'Tag added.',
+                    'conversation_id' => $conversationId,
+                    'tag' => $tag,
+                    'tags' => $tags,
+                    'tags_count' => count($tags),
+                ]);
             }
             flash('success', 'Tag added.');
         } elseif ($page === 'crm-tag-remove') {
-            $crmRepo->removeTag($userId, $phone, (int) ($_POST['tag_id'] ?? 0));
+            $tagId = (int) ($_POST['tag_id'] ?? 0);
+            $crmRepo->removeTag($userId, $phone, $tagId);
+            if ($isCrmAjax) {
+                $tags = $formatCrmTags($crmRepo->tagsForPhone($userId, $phone));
+                json_response([
+                    'ok' => true,
+                    'action' => 'crm-tag-remove',
+                    'message' => 'Tag removed.',
+                    'conversation_id' => $conversationId,
+                    'tag_id' => $tagId,
+                    'tags' => $tags,
+                    'tags_count' => count($tags),
+                ]);
+            }
             flash('success', 'Tag removed.');
         } elseif ($page === 'crm-assign') {
             $assignee = (int) ($_POST['assignee'] ?? 0);
             if (!$crmRepo->assign($userId, $conversationId, $assignee > 0 ? $assignee : null)) {
                 throw new InvalidArgumentException('That assignee is not available.');
             }
+            if ($isCrmAjax) {
+                json_response([
+                    'ok' => true,
+                    'action' => 'crm-assign',
+                    'message' => 'Assignment saved.',
+                    'conversation_id' => $conversationId,
+                    'assignee' => $assignee > 0 ? $assignee : null,
+                ]);
+            }
             flash('success', 'Assignment saved.');
         }
     } catch (Throwable $e) {
+        if ($isCrmAjax) {
+            if ($e instanceof InvalidArgumentException || ($e instanceof RuntimeException && !($e instanceof PDOException))) {
+                json_response(['ok' => false, 'error' => $e->getMessage()], 422);
+            }
+            error_log('[crm] ' . $page . ' failed: ' . $e->getMessage());
+            json_response(['ok' => false, 'error' => 'Could not complete that action. Please try again.'], 500);
+        }
         flash('error', $e->getMessage());
     }
     redirect_to($back);

@@ -139,7 +139,7 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
         <?php else: ?><span class="crm-av" style="width:36px;height:36px;flex-basis:36px;background:<?= e(CrmFormat::avatarColor((string)$crmSelected['phone'])) ?>"><?= e($crmInitials($selName)) ?></span><?php endif; ?>
         <div class="min-w-0 flex-1">
           <h2 class="text-sm font-bold truncate"><?= e($selName) ?></h2>
-          <p class="text-[11.5px] text-slate-800 truncate"><?= e(CrmFormat::phoneDisplay((string)$crmSelected['phone'])) ?><?= !empty($crmSelected['bot_paused']) ? ' · Bot paused' : '' ?><?= !empty($crmSelected['last_inbound_at']) ? ' · Last inbound ' . e(CrmFormat::relativeTime($crmSelected['last_inbound_at'])) : '' ?></p>
+          <p id="crmChatSubtitle" class="text-[11.5px] text-slate-800 truncate" data-phone-display="<?= e(CrmFormat::phoneDisplay((string)$crmSelected['phone'])) ?>" data-last-inbound="<?= !empty($crmSelected['last_inbound_at']) ? e(CrmFormat::relativeTime($crmSelected['last_inbound_at'])) : '' ?>"><?= e(CrmFormat::phoneDisplay((string)$crmSelected['phone'])) ?><?= !empty($crmSelected['bot_paused']) ? ' · Bot paused' : '' ?><?= !empty($crmSelected['last_inbound_at']) ? ' · Last inbound ' . e(CrmFormat::relativeTime($crmSelected['last_inbound_at'])) : '' ?></p>
         </div>
         <a href="<?= e(base_url('index.php?page=contacts')) ?>" class="text-xs font-semibold text-slate-800 hover:text-slate-900 shrink-0">Contact</a>
       </div>
@@ -182,6 +182,7 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
             <textarea id="crmReply" name="message" rows="1" placeholder="Write a reply..."
               class="block w-full px-3 py-1.5 text-[13.5px] leading-5 border border-slate-300 rounded-2xl focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600 resize-none overflow-y-auto placeholder:text-slate-800" style="height:36px;max-height:128px"></textarea>
             <p class="text-[11px] text-slate-800 mt-1"><span id="crmAttachName">15 MB max</span> · Enter to send · Shift+Enter for new line</p>
+            <p id="crmComposerStatus" class="text-[11.5px] font-semibold mt-1" role="status" aria-live="polite" hidden></p>
           </div>
           <button type="submit" id="crmSend" disabled class="shrink-0 px-4 py-2 mb-5 text-[13px] font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-full cursor-pointer">Send</button>
         </div>
@@ -194,25 +195,26 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
     <?php if ($crmSelected === null): ?>
       <div class="p-6 text-center text-xs text-slate-800">Contact details will appear here.</div>
     <?php else: ?>
-      <div class="p-4">
+      <div id="crmDetailsPanel" class="p-4" data-conversation-id="<?= (int)$crmSelected['id'] ?>" data-csrf="<?= e(csrf_token()) ?>" data-tag-remove-url="<?= e(base_url('index.php?page=crm-tag-remove')) ?>" data-note-delete-url="<?= e(base_url('index.php?page=crm-note-delete')) ?>">
         <h2 class="text-[13px] font-bold text-slate-900 pb-1">Contact details</h2>
+        <p id="crmDetailsStatus" class="text-[11.5px] font-semibold pb-2" role="status" aria-live="polite" hidden></p>
         <dl class="grid grid-cols-2 gap-2 pb-3 text-[11.5px]">
-          <div class="bg-slate-50 border border-slate-100 rounded-lg px-2.5 py-2"><dt class="text-slate-800 font-semibold">Messages shown</dt><dd class="font-bold text-slate-900"><?= count($crmMessages) ?><?= (int)($crmActivity['total_messages'] ?? 0) > count($crmMessages) ? ' of ' . (int)$crmActivity['total_messages'] : '' ?></dd></div>
-          <div class="bg-slate-50 border border-slate-100 rounded-lg px-2.5 py-2"><dt class="text-slate-800 font-semibold">Last reply</dt><dd class="font-bold text-slate-900"><?= e(CrmFormat::activityTime($crmActivity['last_outbound_at'] ?? null) ?: '—') ?></dd></div>
+          <div class="bg-slate-50 border border-slate-100 rounded-lg px-2.5 py-2"><dt class="text-slate-800 font-semibold">Messages shown</dt><dd id="crmStatShown" class="font-bold text-slate-900"><?= count($crmMessages) ?><?= (int)($crmActivity['total_messages'] ?? 0) > count($crmMessages) ? ' of ' . (int)$crmActivity['total_messages'] : '' ?></dd></div>
+          <div class="bg-slate-50 border border-slate-100 rounded-lg px-2.5 py-2"><dt class="text-slate-800 font-semibold">Last reply</dt><dd id="crmStatLastReply" class="font-bold text-slate-900"><?= e(CrmFormat::activityTime($crmActivity['last_outbound_at'] ?? null) ?: '—') ?></dd></div>
         </dl>
-        <div class="flex flex-wrap gap-1.5 pb-2">
+        <div id="crmDetailChips" class="flex flex-wrap gap-1.5 pb-2">
           <?php if (($crmSelected['opt_in'] ?? null) === null): ?><span class="crm-chip" style="background:#f1f5f9;color:#334155;border-color:#e2e8f0">Not in contacts</span>
           <?php elseif ((int)$crmSelected['opt_in']===1): ?><span class="crm-chip" style="background:#ecfdf5;color:#047857;border-color:#a7f3d0">Opted in</span>
           <?php else: ?><span class="crm-chip" style="background:#fff1f2;color:#be123c;border-color:#fecdd3">Not opted in</span><?php endif; ?>
-          <?php if (!empty($crmSelected['bot_paused'])): ?><span class="crm-chip" style="background:#fffbeb;color:#b45309;border-color:#fde68a">Bot paused</span><?php endif; ?>
-          <?php foreach ($crmTags as $tag): ?><span class="crm-chip"><?= e((string)$tag['name']) ?>
-            <form method="post" action="<?= e(base_url('index.php?page=crm-tag-remove')) ?>" class="inline">
+          <?php if (!empty($crmSelected['bot_paused'])): ?><span id="crmBotPausedChip" class="crm-chip" style="background:#fffbeb;color:#b45309;border-color:#fde68a">Bot paused</span><?php endif; ?>
+          <?php foreach ($crmTags as $tag): ?><span class="crm-chip" data-crm-tag-chip="<?= (int)$tag['id'] ?>"><?= e((string)$tag['name']) ?>
+            <form method="post" action="<?= e(base_url('index.php?page=crm-tag-remove')) ?>" class="inline" data-crm-action="tag-remove">
               <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="conversation_id" value="<?= (int)$crmSelected['id'] ?>"><input type="hidden" name="tag_id" value="<?= (int)$tag['id'] ?>">
               <button type="submit" aria-label="Remove tag <?= e((string)$tag['name']) ?>" class="cursor-pointer font-bold">×</button></form></span><?php endforeach; ?>
         </div>
         <details open>
           <summary aria-label="Assigned to"><span>Assigned to</span><span class="crm-chev" aria-hidden="true">▾</span></summary>
-          <form method="post" action="<?= e(base_url('index.php?page=crm-assign')) ?>" class="flex gap-2 mt-2">
+          <form method="post" action="<?= e(base_url('index.php?page=crm-assign')) ?>" class="flex gap-2 mt-2" data-crm-action="assign">
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="conversation_id" value="<?= (int)$crmSelected['id'] ?>">
             <select name="assignee" class="flex-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white placeholder:text-slate-800" aria-label="Assigned to">
               <option value="0" <?= empty($crmSelected['crm_assignee_user_id'])?'selected':'' ?>>Unassigned</option>
@@ -221,10 +223,10 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
             <button type="submit" class="px-3 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer placeholder:text-slate-800">Save</button>
           </form>
         </details>
-        <details <?= $crmTags===[]?'':'open' ?>>
+        <details id="crmTagsDetails" <?= $crmTags===[]?'':'open' ?>>
           <summary aria-label="Tags"><span>Tags</span><span class="crm-chev" aria-hidden="true">▾</span></summary>
-          <?php if ($crmTags===[]): ?><p class="text-xs text-slate-800 mt-1.5">No tags yet. Add one to segment this customer.</p><?php endif; ?>
-          <form method="post" action="<?= e(base_url('index.php?page=crm-tag')) ?>" class="flex gap-2 mt-2">
+          <p id="crmTagsEmpty" class="text-xs text-slate-800 mt-1.5" <?= $crmTags===[]?'':'hidden' ?>>No tags yet. Add one to segment this customer.</p>
+          <form method="post" action="<?= e(base_url('index.php?page=crm-tag')) ?>" class="flex gap-2 mt-2" data-crm-action="tag">
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="conversation_id" value="<?= (int)$crmSelected['id'] ?>">
             <label class="sr-only" for="crmTagName">New tag</label>
             <input id="crmTagName" name="tag" type="text" maxlength="60" placeholder="Add tag, e.g. Hot lead" class="flex-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg placeholder:text-slate-800">
@@ -233,19 +235,19 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
         </details>
         <details open>
           <summary aria-label="Notes"><span>Notes</span><span class="crm-chev" aria-hidden="true">▾</span></summary>
-          <ul class="space-y-2 mt-2">
+          <ul id="crmNotesList" class="space-y-2 mt-2">
             <?php foreach ($crmNotes as $note): ?>
-              <li class="text-xs bg-amber-50 border border-amber-100 rounded-lg px-2.5 py-2">
+              <li class="text-xs bg-amber-50 border border-amber-100 rounded-lg px-2.5 py-2" data-note-id="<?= (int)$note['id'] ?>">
                 <span class="whitespace-pre-wrap break-words text-slate-800"><?= e((string)$note['body']) ?></span>
                 <span class="flex items-center justify-between mt-1 text-[10.5px] text-slate-800"><?= e(CrmFormat::relativeTime($note['created_at'] ?? null)) ?>
-                  <form method="post" action="<?= e(base_url('index.php?page=crm-note-delete')) ?>" class="inline">
+                  <form method="post" action="<?= e(base_url('index.php?page=crm-note-delete')) ?>" class="inline" data-crm-action="note-delete">
                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="conversation_id" value="<?= (int)$crmSelected['id'] ?>"><input type="hidden" name="note_id" value="<?= (int)$note['id'] ?>">
                     <button type="submit" class="text-rose-600 font-semibold cursor-pointer">Delete</button></form></span>
               </li>
             <?php endforeach; ?>
             <?php if ($crmNotes===[]): ?><li class="text-xs text-slate-800">No notes yet. Private notes stay in your workspace.</li><?php endif; ?>
           </ul>
-          <form method="post" action="<?= e(base_url('index.php?page=crm-note')) ?>" class="space-y-2 mt-2">
+          <form method="post" action="<?= e(base_url('index.php?page=crm-note')) ?>" class="space-y-2 mt-2" data-crm-action="note">
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="conversation_id" value="<?= (int)$crmSelected['id'] ?>">
             <label class="sr-only" for="crmNoteBody">New note</label>
             <textarea id="crmNoteBody" name="body" rows="1" maxlength="2000" placeholder="Add a private note..." class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg placeholder:text-slate-800"></textarea>
@@ -255,13 +257,13 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
         <section aria-label="Activity" class="border-t border-slate-100 pt-3 mt-1">
           <h3 class="text-xs font-bold text-slate-900 pb-2">Activity</h3>
           <dl class="space-y-1.5 text-[11.5px]">
-            <div class="flex justify-between"><dt class="text-slate-800">Total messages</dt><dd class="font-bold text-slate-900"><?= (int)($crmActivity['total_messages'] ?? count($crmMessages)) ?></dd></div>
-            <div class="flex justify-between"><dt class="text-slate-800">Received</dt><dd class="font-bold text-slate-900"><?= (int)($crmActivity['inbound_count'] ?? 0) ?></dd></div>
-            <div class="flex justify-between"><dt class="text-slate-800">Sent</dt><dd class="font-bold text-slate-900"><?= (int)($crmActivity['outbound_count'] ?? 0) ?></dd></div>
-            <div class="flex justify-between"><dt class="text-slate-800">First message</dt><dd class="font-bold text-slate-900"><?= e(CrmFormat::activityTime($crmActivity['first_at'] ?? null) ?: '—') ?></dd></div>
-            <div class="flex justify-between"><dt class="text-slate-800">Last inbound</dt><dd class="font-bold text-slate-900"><?= e(CrmFormat::activityTime($crmActivity['last_inbound_at'] ?? ($crmSelected['last_inbound_at'] ?? null)) ?: '—') ?></dd></div>
-            <div class="flex justify-between"><dt class="text-slate-800">Last reply</dt><dd class="font-bold text-slate-900"><?= e(CrmFormat::activityTime($crmActivity['last_outbound_at'] ?? null) ?: '—') ?></dd></div>
-            <div class="flex justify-between"><dt class="text-slate-800">Tags / Notes</dt><dd class="font-bold text-slate-900"><?= count($crmTags) ?> / <?= count($crmNotes) ?></dd></div>
+            <div class="flex justify-between"><dt class="text-slate-800">Total messages</dt><dd id="crmActTotal" class="font-bold text-slate-900"><?= (int)($crmActivity['total_messages'] ?? count($crmMessages)) ?></dd></div>
+            <div class="flex justify-between"><dt class="text-slate-800">Received</dt><dd id="crmActInbound" class="font-bold text-slate-900"><?= (int)($crmActivity['inbound_count'] ?? 0) ?></dd></div>
+            <div class="flex justify-between"><dt class="text-slate-800">Sent</dt><dd id="crmActOutbound" class="font-bold text-slate-900"><?= (int)($crmActivity['outbound_count'] ?? 0) ?></dd></div>
+            <div class="flex justify-between"><dt class="text-slate-800">First message</dt><dd id="crmActFirst" class="font-bold text-slate-900"><?= e(CrmFormat::activityTime($crmActivity['first_at'] ?? null) ?: '—') ?></dd></div>
+            <div class="flex justify-between"><dt class="text-slate-800">Last inbound</dt><dd id="crmActLastInbound" class="font-bold text-slate-900"><?= e(CrmFormat::activityTime($crmActivity['last_inbound_at'] ?? ($crmSelected['last_inbound_at'] ?? null)) ?: '—') ?></dd></div>
+            <div class="flex justify-between"><dt class="text-slate-800">Last reply</dt><dd id="crmActLastOutbound" class="font-bold text-slate-900"><?= e(CrmFormat::activityTime($crmActivity['last_outbound_at'] ?? null) ?: '—') ?></dd></div>
+            <div class="flex justify-between"><dt class="text-slate-800">Tags / Notes</dt><dd id="crmActTagsNotes" class="font-bold text-slate-900"><?= count($crmTags) ?> / <?= count($crmNotes) ?></dd></div>
             <div class="flex justify-between"><dt class="text-slate-800">Opt-in</dt><dd class="font-bold text-slate-900"><?= ($crmSelected['opt_in'] ?? null) === null ? 'Not in contacts' : ((int)$crmSelected['opt_in'] === 1 ? 'Opted in' : 'Not opted in') ?></dd></div>
           </dl>
         </section>
@@ -344,7 +346,131 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
   }
 
   // Chat pane bindings (rebound after AJAX open swaps the pane).
-  let liveTimer=null, liveDelay=5000, lastMsgId=0, lastDay='';
+  let liveTimer=null, liveDelay=5000, lastMsgId=0, lastDay='', composerSending=false;
+  const statusTimers=new WeakMap();
+  const showStatus=(node,msg,isErr=false)=>{
+    if(!node)return;
+    clearTimeout(statusTimers.get(node));
+    node.textContent=msg;
+    node.className='text-[11.5px] font-semibold '+(node.id==='crmComposerStatus'?'mt-1 ':'pb-2 ')+(isErr?'text-rose-700':'text-emerald-700');
+    node.hidden=!msg;
+    if(msg&&!isErr)statusTimers.set(node,setTimeout(()=>{node.hidden=true;},3000));
+  };
+  const ajaxHeaders={'X-Requested-With':'XMLHttpRequest','Accept':'application/json'};
+  const postAjax=async(url,body)=>{
+    const res=await fetch(url,{method:'POST',headers:ajaxHeaders,body,credentials:'same-origin'});
+    let d=null;
+    try{d=await res.json();}catch(_){d=null;}
+    if(!res.ok||!d||!d.ok){
+      const err=(d&&d.error)?String(d.error):(res.status===401||res.status===419?'Session expired. Refresh the page and try again.':'Request failed. Please try again.');
+      throw new Error(err);
+    }
+    return d;
+  };
+  const appendMessages=(box,messages,forceBottom=false)=>{
+    if(!box||!messages||!messages.length)return false;
+    const near=forceBottom||box.scrollHeight-box.scrollTop-box.clientHeight<160;
+    let appended=false;
+    for(const m of messages){
+      if(m.id<=lastMsgId||box.querySelector('[data-msg-id="'+m.id+'"]'))continue;
+      if(!appended){
+        box.querySelectorAll('p').forEach(p=>{if(p.textContent==='No messages in this conversation yet.')p.remove();});
+      }
+      if(m.day&&m.day!==lastDay){
+        const day=el('div','crm-day');day.append(el('span','',m.day));box.append(day);lastDay=m.day;
+      }
+      const tpl=document.createElement('template');tpl.innerHTML=m.html.trim();
+      const prev=box.querySelector('[data-msg-id]:last-of-type');
+      if(prev&&prev.dataset.sender==='bot'&&tpl.content.firstElementChild?.dataset.sender==='bot'){
+        tpl.content.querySelector('.crm-sender-label')?.remove();
+      }
+      box.append(tpl.content);lastMsgId=Math.max(lastMsgId,m.id);appended=true;
+    }
+    if(appended){
+      const jump=document.getElementById('crmJumpLatest');
+      if(near){box.scrollTop=box.scrollHeight;if(jump)jump.hidden=true;}
+      else if(jump){jump.hidden=false;jump.textContent='↓ New messages';}
+    }
+    return appended;
+  };
+  const updateTagsNotesCount=()=>{
+    const node=document.getElementById('crmActTagsNotes');
+    if(!node)return;
+    const tags=document.querySelectorAll('#crmDetailChips [data-crm-tag-chip]').length;
+    const notes=document.querySelectorAll('#crmNotesList [data-note-id]').length;
+    node.textContent=tags+' / '+notes;
+  };
+  const buildHidden=(name,value)=>{const i=document.createElement('input');i.type='hidden';i.name=name;i.value=String(value);return i;};
+  const renderTags=tags=>{
+    const chips=document.getElementById('crmDetailChips'), panel=document.getElementById('crmDetailsPanel');
+    if(!chips||!panel)return;
+    chips.querySelectorAll('[data-crm-tag-chip]').forEach(n=>n.remove());
+    const csrf=panel.dataset.csrf||'', convId=panel.dataset.conversationId||'', action=panel.dataset.tagRemoveUrl||'';
+    for(const t of (tags||[])){
+      const chip=el('span','crm-chip',t.name+' ');
+      chip.dataset.crmTagChip=String(t.id);
+      const f=el('form','inline');f.method='post';f.action=action;f.dataset.crmAction='tag-remove';
+      f.append(buildHidden('csrf_token',csrf),buildHidden('conversation_id',convId),buildHidden('tag_id',t.id));
+      const b=el('button','cursor-pointer font-bold','×');b.type='submit';b.setAttribute('aria-label','Remove tag '+t.name);
+      f.append(b);chip.append(f);chips.append(chip);
+    }
+    const empty=document.getElementById('crmTagsEmpty');
+    if(empty)empty.hidden=Boolean(tags&&tags.length);
+    updateTagsNotesCount();
+  };
+  const renderNotes=notes=>{
+    const list=document.getElementById('crmNotesList'), panel=document.getElementById('crmDetailsPanel');
+    if(!list||!panel)return;
+    list.replaceChildren();
+    if(!notes||!notes.length){
+      list.append(el('li','text-xs text-slate-800','No notes yet. Private notes stay in your workspace.'));
+      updateTagsNotesCount();return;
+    }
+    const csrf=panel.dataset.csrf||'', convId=panel.dataset.conversationId||'', action=panel.dataset.noteDeleteUrl||'';
+    for(const n of notes){
+      const li=el('li','text-xs bg-amber-50 border border-amber-100 rounded-lg px-2.5 py-2');
+      li.dataset.noteId=String(n.id);
+      const body=el('span','whitespace-pre-wrap break-words text-slate-800',n.body);
+      const meta=el('span','flex items-center justify-between mt-1 text-[10.5px] text-slate-800',n.time||'');
+      const f=el('form','inline');f.method='post';f.action=action;f.dataset.crmAction='note-delete';
+      f.append(buildHidden('csrf_token',csrf),buildHidden('conversation_id',convId),buildHidden('note_id',n.id));
+      const b=el('button','text-rose-600 font-semibold cursor-pointer','Delete');b.type='submit';
+      f.append(b);meta.append(f);li.append(body,meta);list.append(li);
+    }
+    updateTagsNotesCount();
+  };
+  const markBotPaused=()=>{
+    const chips=document.getElementById('crmDetailChips');
+    if(chips&&!document.getElementById('crmBotPausedChip')){
+      const c=el('span','crm-chip','Bot paused');c.id='crmBotPausedChip';
+      c.style.cssText='background:#fffbeb;color:#b45309;border-color:#fde68a';
+      chips.append(c);
+    }
+    const sub=document.getElementById('crmChatSubtitle');
+    if(sub){
+      const parts=[sub.dataset.phoneDisplay||'','Bot paused'];
+      if(sub.dataset.lastInbound)parts.push('Last inbound '+sub.dataset.lastInbound);
+      sub.textContent=parts.filter(Boolean).join(' · ');
+    }
+  };
+  const updateActivity=act=>{
+    if(!act)return;
+    const set=(id,v)=>{const n=document.getElementById(id);if(n&&v!==undefined)n.textContent=String(v);};
+    const shownCount=document.querySelectorAll('#crmMessages [data-msg-id]').length;
+    set('crmStatShown',act.total_messages>shownCount?shownCount+' of '+act.total_messages:shownCount);
+    set('crmStatLastReply',act.last_outbound_at||'—');
+    set('crmActTotal',act.total_messages);
+    set('crmActInbound',act.inbound_count);
+    set('crmActOutbound',act.outbound_count);
+    set('crmActFirst',act.first_at);
+    set('crmActLastInbound',act.last_inbound_at);
+    set('crmActLastOutbound',act.last_outbound_at);
+  };
+  const triggerLivePoll=()=>{clearTimeout(liveTimer);liveTimer=setTimeout(livePoll,50);};
+  const syncComposerSend=()=>{
+    const ta=document.getElementById('crmReply'), send=document.getElementById('crmSend'), att=document.getElementById('crmAttach');
+    if(send)send.disabled=composerSending||(!(ta&&ta.value.trim())&&!(att&&att.files&&att.files[0]));
+  };
   const bindChat=()=>{
     const box=document.getElementById('crmMessages'), jump=document.getElementById('crmJumpLatest');
     currentConvId=box?Number(box.dataset.conversationId||0):0;
@@ -363,9 +489,9 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
     }
     const ta=document.getElementById('crmReply'), form=document.getElementById('crmComposer'), send=document.getElementById('crmSend');
     const att=document.getElementById('crmAttach'), name=document.getElementById('crmAttachName');
-    const syncSend=()=>{if(send)send.disabled=!(ta&&ta.value.trim())&&!(att&&att.files&&att.files[0]);};
+    const syncSend=syncComposerSend;
     if(ta&&form){
-      ta.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();syncSend();if(send&&!send.disabled)form.requestSubmit();}});
+      ta.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();syncSend();if(!composerSending&&send&&!send.disabled)form.requestSubmit();}});
       ta.addEventListener('input',()=>{ta.style.height='36px';ta.style.height=Math.min(Math.max(ta.scrollHeight,36),128)+'px';syncSend();});
     }
     if(att&&name)att.addEventListener('change',()=>{name.textContent=att.files&&att.files[0]?att.files[0].name+' · 15 MB max':'15 MB max';syncSend();});
@@ -391,25 +517,7 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
       if(badge)badge.textContent=d.unread_total+' unread message'+(d.unread_total===1?'':'s');
       if(document.activeElement!==sInput||q)renderRows(d.rows||[]);
       if(box&&d.messages&&d.messages.length){
-        const near=box.scrollHeight-box.scrollTop-box.clientHeight<160;
-        let appended=false;
-        for(const m of d.messages){
-          if(m.id<=lastMsgId||box.querySelector('[data-msg-id="'+m.id+'"]'))continue;
-          if(m.day&&m.day!==lastDay){
-            const day=el('div','crm-day');day.append(el('span','',m.day));box.append(day);lastDay=m.day;
-          }
-          const tpl=document.createElement('template');tpl.innerHTML=m.html.trim();
-          const prev=box.querySelector('[data-msg-id]:last-of-type');
-          if(prev&&prev.dataset.sender==='bot'&&tpl.content.firstElementChild?.dataset.sender==='bot'){
-            tpl.content.querySelector('.crm-sender-label')?.remove();
-          }
-          box.append(tpl.content);lastMsgId=Math.max(lastMsgId,m.id);appended=true;
-        }
-        if(appended){
-          const jump=document.getElementById('crmJumpLatest');
-          if(near)box.scrollTop=box.scrollHeight;
-          else if(jump){jump.hidden=false;jump.textContent='↓ New messages';}
-        }
+        appendMessages(box,d.messages,false);
       }
       if(box&&d.statuses)for(const st of d.statuses){
         const row=box.querySelector('[data-msg-id="'+st.id+'"] .crm-ticks');
@@ -418,6 +526,91 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
     }catch(e){ liveDelay=Math.min(liveDelay*2,30000); }
     liveTimer=setTimeout(livePoll,document.hidden?15000:liveDelay);
   };
+
+  // AJAX submit for crm-send, crm-tag, crm-tag-remove, crm-note,
+  // crm-note-delete, crm-assign. Non-JS POST+redirect stays intact.
+  document.addEventListener('submit',async e=>{
+    const form=e.target;
+    if(!(form instanceof HTMLFormElement))return;
+    if(form.id==='crmComposer'){
+      e.preventDefault();
+      if(composerSending)return;
+      const ta=document.getElementById('crmReply'), att=document.getElementById('crmAttach'),
+            name=document.getElementById('crmAttachName'), send=document.getElementById('crmSend'),
+            st=document.getElementById('crmComposerStatus');
+      const submittedText=ta?ta.value:'', submittedFile=(att&&att.files&&att.files[0])||null;
+      if(!submittedText.trim()&&!submittedFile){showStatus(st,'Write a message or attach a file.',true);return;}
+      const fd=new FormData(form);
+      fd.set('after_id',String(lastMsgId));
+      composerSending=true;
+      form.setAttribute('aria-busy','true');
+      if(send){send.disabled=true;send.textContent='Sending…';}
+      showStatus(st,'',false);
+      try{
+        const d=await postAjax(form.action,fd);
+        const curBox=document.getElementById('crmMessages');
+        const sameConv=curBox&&Number(curBox.dataset.conversationId||0)===Number(d.conversation_id||0);
+        if(sameConv){
+          appendMessages(curBox,d.messages||[],true);
+          if(d.bot_paused)markBotPaused();
+          updateActivity(d.activity);
+          if(ta&&ta.isConnected&&ta.value===submittedText){ta.value='';ta.style.height='36px';}
+          if(att&&att.isConnected&&(!att.files||att.files[0]===submittedFile)){att.value='';if(name&&name.isConnected)name.textContent='15 MB max';}
+          showStatus(st,d.message||'Reply queued.',false);
+        }
+        if(badge&&d.unread_total!==undefined)badge.textContent=d.unread_total+' unread message'+(d.unread_total===1?'':'s');
+        triggerLivePoll();
+      }catch(err){
+        if(st&&st.isConnected)showStatus(st,err.message||'Could not send reply. Your draft was kept.',true);
+      }finally{
+        composerSending=false;
+        form.removeAttribute('aria-busy');
+        if(send)send.textContent='Send';
+        syncComposerSend();
+      }
+      return;
+    }
+    const kind=form.dataset.crmAction;
+    if(!kind)return;
+    e.preventDefault();
+    if(form.dataset.busy==='1')return;
+    const btn=form.querySelector('button[type="submit"]'),
+          st=document.getElementById('crmDetailsStatus'),
+          origLabel=btn?btn.textContent:'';
+    const inputEl=kind==='tag'?form.querySelector('[name="tag"]'):(kind==='note'?form.querySelector('[name="body"]'):null);
+    const submittedVal=inputEl?inputEl.value:'';
+    const fd=new FormData(form);
+    const convId=Number(fd.get('conversation_id')||0);
+    form.dataset.busy='1';
+    if(btn)btn.disabled=true;
+    showStatus(st,'',false);
+    try{
+      const d=await postAjax(form.action,fd);
+      const panel=document.getElementById('crmDetailsPanel');
+      if(panel&&Number(panel.dataset.conversationId||0)===convId){
+        if(kind==='tag'||kind==='tag-remove'){
+          renderTags(d.tags||[]);
+          if(kind==='tag'){
+            const det=document.getElementById('crmTagsDetails');if(det)det.open=true;
+            if(inputEl&&inputEl.value===submittedVal)inputEl.value='';
+          }
+        }else if(kind==='note'||kind==='note-delete'){
+          renderNotes(d.notes||[]);
+          if(kind==='note'&&inputEl&&inputEl.value===submittedVal)inputEl.value='';
+        }else if(kind==='assign'){
+          const sel=form.querySelector('select[name="assignee"]');
+          if(sel)sel.value=String(d.assignee||0);
+        }
+        showStatus(st,d.message||'Saved.',false);
+      }
+      if(kind==='tag'||kind==='tag-remove'||kind==='assign')triggerLivePoll();
+    }catch(err){
+      showStatus(st,err.message||'Could not save change.',true);
+    }finally{
+      delete form.dataset.busy;
+      if(btn){btn.disabled=false;if(origLabel)btn.textContent=origLabel;}
+    }
+  });
 
   // AJAX chat opening: swap chat+details only; list/scroll/search stay.
   const openChat=async(url,push=true)=>{
