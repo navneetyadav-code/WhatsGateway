@@ -27,10 +27,22 @@ if ($crmPage > $crmTotalPages) {
     $crmConversations = $crmList['rows'];
 }
 
+// Only an explicit conversation click (c=...) opens a chat. Filter,
+// pagination and search navigation never auto-open one, so merely
+// browsing the list can never mark anything read.
 $crmSelectedId = (int) ($_GET['c'] ?? 0);
 $crmSelected = $crmSelectedId > 0 ? $crmRepo->conversation($userId, $crmSelectedId) : null;
-if ($crmSelected === null && $crmConversations !== [] && !isset($_GET['c'])) {
-    $crmSelected = $crmRepo->conversation($userId, (int) $crmConversations[0]['id']);
+if ($crmSelected !== null && $crmFilter !== 'all') {
+    // A filtered view must not retain an open chat that is not in its
+    // list (e.g. a stale Unread link to an already-read conversation).
+    $inList = false;
+    foreach ($crmConversations as $row) {
+        if ((int) $row['id'] === $crmSelectedId) { $inList = true; break; }
+    }
+    if (!$inList) {
+        $crmSelected = null;
+        $crmSelectedId = 0;
+    }
 }
 $crmMessages = [];
 $crmTags = [];
@@ -43,14 +55,18 @@ if ($crmSelected !== null) {
     $crmNotes = $crmRepo->notesForPhone($userId, (string) $crmSelected['phone']);
     $crmActivity = $crmRepo->activity($userId, $crmSelectedId);
     if ((int) ($crmSelected['unread_count'] ?? 0) > 0) {
-        // Opening a conversation marks it read; refetch the list so row
-        // badges, the unread filter and the header total all agree.
+        // Explicitly opening a conversation marks it read. Keep its row
+        // in the current list (badge cleared in place) instead of
+        // refetching, which would drop the just-opened chat out of the
+        // Unread list while it is on screen. The header total below is
+        // queried after this, so it already reflects the change.
         $crmRepo->markRead($userId, $crmSelectedId);
         $crmSelected['unread_count'] = 0;
-        $crmList = $crmRepo->conversations($userId, $crmSearch, $crmPage, $crmFilter);
-        $crmConversations = $crmList['rows'];
-        $crmTotal = $crmList['total'];
-        $crmTotalPages = max(1, (int) ceil($crmTotal / CrmRepository::PAGE_SIZE));
+        foreach ($crmConversations as $i => $row) {
+            if ((int) $row['id'] === $crmSelectedId) {
+                $crmConversations[$i]['unread_count'] = 0;
+            }
+        }
     }
 }
 $crmUnreadTotal = $crmRepo->unreadTotal($userId);

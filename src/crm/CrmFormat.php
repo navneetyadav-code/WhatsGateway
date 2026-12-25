@@ -76,7 +76,7 @@ final class CrmFormat
     {
         if (!$ts || ($t = strtotime($ts)) === false) return '';
         $now ??= time();
-        if (date('Y-m-d', $t) === date('Y-m-d', $now)) return date('g:i A', $t);
+        if (date('Y-m-d', $t) === date('Y-m-d', $now)) return 'Today ' . date('g:i A', $t);
         if (date('Y-m-d', $t) === date('Y-m-d', $now - 86400)) return 'Yesterday ' . date('g:i A', $t);
         return date('j M Y, g:i A', $t);
     }
@@ -90,6 +90,11 @@ final class CrmFormat
     public static function isEmptyMessage(?string $body, ?string $type, ?string $url): bool
     {
         return trim((string)$body) === '' && self::mediaLabel($type, $url) === null && self::typeLabel($type) === null;
+    }
+    /** Bubble text for a message with no renderable body/media. */
+    public static function placeholderLabel(?string $type): string
+    {
+        return self::typeLabel($type) ?? 'Unsupported message';
     }
     public static function relativeTime(?string $ts, ?int $now = null): string
     {
@@ -233,7 +238,16 @@ final class CrmFormat
     }
     public static function phoneDisplay(?string $phone): string
     {
-        $p = preg_replace('/\D+/', '', (string)$phone) ?? '';
-        return $p === '' ? '' : '+' . $p;
+        $raw = trim((string)$phone);
+        $p = preg_replace('/\D+/', '', $raw) ?? '';
+        if ($p === '') return '';
+        // Internal WhatsApp ids (group/LID jids, long numeric ids) are
+        // not phone numbers: never dress them up with a '+'. Show a
+        // short labelled tail so rows stay distinguishable.
+        $isInternalJid = (bool)preg_match('/@(?:g\.us|lid|broadcast|newsletter)\b/i', $raw);
+        if ($isInternalJid || strlen($p) > 15 || strlen($p) < 7) {
+            return 'ID •••' . substr($p, -4);
+        }
+        return '+' . $p;
     }
 }

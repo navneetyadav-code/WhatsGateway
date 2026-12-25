@@ -544,7 +544,7 @@ $isApiOnly = $ctx['isApiOnly'];
         <!-- Scrollable Workspace -->
         <?php $isCrmPage = ($currentPage ?? '') === 'crm'; ?>
         <div id="workspaceContent" class="flex-1 <?= $isCrmPage ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden custom-scrollbar p-4 md:p-6 lg:p-7 overscroll-contain' ?> bg-[#FBFBFC]">
-            <div class="<?= $isCrmPage ? 'h-full' : 'max-w-6xl mx-auto space-y-6' ?>">
+            <div class="<?= $isCrmPage ? 'h-full flex flex-col min-h-0' : 'max-w-6xl mx-auto space-y-6' ?>">
                 <?php foreach (flashes() as $flash): ?>
                     <?php $flashStyles = [
                         'success' => ['bg-emerald-50/80 border-emerald-200/80 text-emerald-800', 'bg-emerald-500', 'status'],

@@ -92,8 +92,24 @@ ui_assert(CrmFormat::conversationPreview(['latest_type'=>null,'latest_body'=>nul
 ui_assert(str_contains($repo, 'AS message_count'), 'repo message_count for preview fallback');
 ui_assert(CrmFormat::activityTime('2026-12-20 16:40:00', $now) === '20 Dec 2026, 4:40 PM', 'activity old date full');
 ui_assert(CrmFormat::activityTime('2026-12-24 16:40:00', $now) === 'Yesterday 4:40 PM', 'activity yesterday');
-ui_assert(CrmFormat::activityTime('2026-12-25 16:40:00', $now) === '4:40 PM', 'activity today clock');
-ui_assert(str_contains($view, 'unread messages') && str_contains($data, 'markRead') && substr_count($data, 'conversations($userId, $crmSearch, $crmPage, $crmFilter)') >= 2, 'unread header labeled + list refetched after mark-read');
+ui_assert(CrmFormat::activityTime('2026-12-25 16:40:00', $now) === 'Today 4:40 PM', 'activity today labeled');
+ui_assert(str_contains($view, 'unread messages') && str_contains($data, 'markRead'), 'unread header labeled');
+// Navigation must never auto-open/mark-read: only explicit c= opens.
+ui_assert(!str_contains($data, '$crmConversations[0]'), 'no auto-open first conversation on filter/page navigation');
+ui_assert(str_contains($data, "Only an explicit conversation click"), 'explicit-click-only open contract');
+ui_assert(str_contains($data, 'must not retain an open chat'), 'filtered view drops open chat not in list');
+ui_assert(str_contains($view, "['c'=>(int)\$row['id']] + (\$crmPage>1"), 'row click preserves page so chat stays in list');
+ui_assert(str_contains($view, "activityTime(\$crmActivity['last_outbound_at']") && substr_count($view, '>Last reply<') >= 2, 'activity + card last reply from last_outbound_at');
+ui_assert(CrmFormat::placeholderLabel('unknown') === 'Unsupported message' && CrmFormat::placeholderLabel('reaction') === 'Reaction' && CrmFormat::placeholderLabel('text') === 'Unsupported message', 'unsupported placeholder labels');
+ui_assert(str_contains($view, 'crmRendered') && str_contains($view, "can't be displayed here"), 'unsupported-only chat pane placeholder bubble');
+ui_assert(CrmFormat::phoneDisplay('120207123456789012') === 'ID •••9012', 'long internal id not phone-like');
+ui_assert(CrmFormat::phoneDisplay('123456789012345@lid') === 'ID •••2345', 'lid jid labelled id');
+ui_assert(CrmFormat::phoneDisplay('120207123456@g.us') === 'ID •••3456', 'group jid labelled id');
+ui_assert(CrmFormat::phoneDisplay('12345') === 'ID •••2345', 'short internal id labelled');
+ui_assert(str_contains($view, 'safe-area-inset-bottom') && str_contains($view, '#crmConversationList{padding-bottom'), 'pagination padding, rows not under footer');
+ui_assert(str_contains($read('src/pages/layout.php'), 'h-full flex flex-col min-h-0') && str_contains($read('src/pages/dashboard.php'), 'flex-1 min-h-0'), 'crm height chain flex so footer not clipped by flash');
+ui_assert(str_contains($view, '#crmSend:disabled{background:#e2e8f0') && !str_contains($view, 'disabled:opacity-50'), 'disabled send visually grey');
+ui_assert(str_contains($view, 'Copied ✓') && str_contains($view, 'white-space:nowrap') && str_contains($view, 'position:sticky;bottom:8px') && str_contains($view, 'scroller.scrollTop+=after-before'), 'copy confirmation fits, toggle sticky + scroll anchor preserved');
 ui_assert(str_contains($repo, 'SUM(unread_count)'), 'unread total sums message badges tenant-scoped');
 ui_assert(str_contains($view, 'crm-pagination') && str_contains($view, 'flex:0 0 auto'), 'pagination pinned footer');
 ui_assert(str_contains($view, 'id="crmSend" disabled') && str_contains($view, 'syncSend') && str_contains($view, 'aria-label="Attach a file"'), 'send disabled empty + attach label');
