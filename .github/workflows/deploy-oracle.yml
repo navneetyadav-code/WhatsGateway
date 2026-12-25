@@ -1,0 +1,86 @@
+name: Deploy to Oracle
+
+# Deploys private-deploy to the Oracle server after CI succeeds.
+# Replaces the old 2-minute polling script on the server: GitHub pushes the
+# deploy over SSH as soon as CI is green, migrations included.
+#
+# Required repository secrets (Settings > Secrets and variables > Actions):
+#   ORACLE_HOST        Oracle server host/IP
+#   ORACLE_USER        SSH user on the Oracle server
+#   ORACLE_SSH_KEY     private key of the dedicated deploy keypair
+#   ORACLE_KNOWN_HOSTS known_hosts line(s) for the Oracle host key
+# Until the secrets exist the job skips cleanly instead of failing.
+
+on:
+  workflow_run:
+    workflows: ["CI Quality, Security & Build"]
+    types: [completed]
+    branches: [private-deploy]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Commit SHA to deploy (defaults to private-deploy head)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-oracle
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy private-deploy to Oracle
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+      ORACLE_USER: ${{ secrets.ORACLE_USER }}
+      ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+      ORACLE_KNOWN_HOSTS: ${{ secrets.ORACLE_KNOWN_HOSTS }}
+      TARGET_SHA: ${{ inputs.sha || github.event.workflow_run.head_sha }}
+    steps:
+      - name: Check deploy secrets are configured
+        id: secrets
+        run: |
+          if [ -z "$ORACLE_HOST" ] || [ -z "$ORACLE_USER" ] || [ -z "$ORACLE_SSH_KEY" ]; then
+            echo "Deploy secrets not configured yet; skipping deploy."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Resolve target SHA
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          if [ -z "$TARGET_SHA" ]; then
+            TARGET_SHA="$(git ls-remote "https://github.com/${{ github.repository }}.git" refs/heads/private-deploy | cut -f1)"
+            echo "TARGET_SHA=$TARGET_SHA" >> "$GITHUB_ENV"
+          fi
+          echo "Deploying $TARGET_SHA"
+
+      - name: Set up SSH
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$ORACLE_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          if [ -n "$ORACLE_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$ORACLE_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            ssh-keyscan -T 15 "$ORACLE_HOST" > ~/.ssh/known_hosts 2>/dev/null
+          fi
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Deploy over SSH (build, migrate, health check, rollback on failure)
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o ConnectTimeout=20 \
+            "$ORACLE_USER@$ORACLE_HOST" \
+            "cd ~/whatsgateway-oracle && git fetch --quiet origin private-deploy && git show $TARGET_SHA:scripts/deploy-oracle.sh > /tmp/deploy-oracle.sh && bash /tmp/deploy-oracle.sh $TARGET_SHA"
