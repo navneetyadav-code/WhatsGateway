@@ -80,7 +80,7 @@ Now your WhatsApp API will run 24/7 without ever going to sleep!
 
 ## Step 4: Connect WhatsApp Device
 
-1. Open your live app: `https://<YOUR-RENDER-APP>.onrender.com/public/index.php?page=device`
+1. Open your live app: `https://<YOUR-RENDER-APP>.onrender.com/device`
 2. Log in using your credentials.
 3. Click **Connect**.
 4. Scan the QR code using your WhatsApp app (**Linked Devices** > **Link a device**).

@@ -34,7 +34,7 @@ Welcome! Thank you for your interest in contributing to **WhatsGateway** (`navne
 
 - **What it is:** A self-hosted WhatsApp gateway, web dashboard, and AI assistant built with **PHP 8.4+** (`public/`, `src/`), a **Node.js 20** worker powered by **Baileys** (`worker/`), and **MySQL 8 / MariaDB / TiDB**.
 - **What it is not:** It is **not** Meta's official WhatsApp Cloud API. It uses WhatsApp Web linked-device automation via Baileys.
-- **Product scope:** AI assistant features are **personal-assistant first** (owner-centric workflows such as reminders, memory, contacts, and owner-approved messaging), while existing **support** mode features remain strictly isolated.
+- **Product scope:** AI assistant features are **personal-assistant first** (owner-centric workflows such as reminders, memory, contacts, and owner-approved messaging), customer-support features were removed; support/sales belongs in a separate CRM layer on top of the API.
 - **Consent, opt-in & anti-spam:** Contributions must respect recipient consent, opt-in contact management, session rate limiting, and transparent sender behavior. Do not add features designed for unsolicited bulk messaging or anti-bot/platform-policy evasion.
 
 ---
@@ -42,7 +42,7 @@ Welcome! Thank you for your interest in contributing to **WhatsGateway** (`navne
 ## Ways to Contribute
 
 - **Bug fixes:** Reproduce the issue, add a regression test, and submit a focused fix.
-- **Features & enhancements:** Propose significant changes in an issue first so maintainers can align on scope and mode isolation.
+- **Features & enhancements:** Propose significant changes in an issue first so maintainers can align on scope.
 - **Tests:** Improve coverage across PHP security/behavioral tests (`tests/*.php`) or Node worker/UI tests (`tests/*.mjs`).
 - **Documentation:** Clarify setup steps, API docs, or architecture notes.
 - **UI, UX & accessibility:** Improve keyboard navigation, contrast, responsive layouts, and clear in-page feedback in `src/pages/` and `public/assets/`.
@@ -55,7 +55,7 @@ Welcome! Thank you for your interest in contributing to **WhatsGateway** (`navne
 1. **Search existing issues and PRs** in [navneetyadav-code/WhatsGateway](https://github.com/navneetyadav-code/WhatsGateway/issues) to avoid duplicate work.
 2. **Look for beginner-friendly issues:** Check the [`good first issue`](https://github.com/navneetyadav-code/WhatsGateway/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) label. If none are currently open, feel free to open an issue proposing a documentation fix, test addition, or small bug fix first.
 3. **Claim an issue before starting:** Comment on the issue to express interest and wait for maintainer acknowledgement/assignment before investing major effort.
-4. **Propose large features first:** Open a feature proposal issue describing the use case, affected mode (`personal` vs `support`), and any schema/API changes before writing code.
+4. **Propose large features first:** Open a feature proposal issue describing the use case, affected area, and any schema/API changes before writing code.
 5. **Keep PRs focused:** One logical fix or feature per PR makes review faster and safer.
 
 ---
@@ -167,7 +167,7 @@ Welcome! Thank you for your interest in contributing to **WhatsGateway** (`navne
 ## Development Rules & Invariants
 
 1. **Focused diffs & existing patterns:** Reuse existing helpers (`src/lib/`, `worker/server-utils.mjs`, etc.) instead of duplicating logic.
-2. **Mode isolation (`personal` vs `support`):** Tools and prompts must strictly respect `agent_mode`. Personal tools must never be visible or executable in support mode, and vice versa.
+2. **Assistant scope:** The AI assistant is a personal assistant for the account owner. Tools and prompts must respect the account's mode/ACL checks, and owner-only tools must never be exposed to other senders.
 3. **No hardcoded tool-name lists in production:** Tool availability must come from the registry, database configuration, and mode/ACL checks rather than hardcoded allowlists in prompt/runtime logic.
 4. **Tool confidentiality:** Never disclose, list, confirm, or deny internal tool names/slugs to any user (including admin/owner); separate disclosure rules from task execution.
 5. **Confirmation before mutating/send actions:** Actions like sending WhatsApp messages, sending emails, or creating/cancelling/rescheduling reminders stage a draft in `ai_pending_actions` for explicit owner confirmation (`Yes` / `Cancel`) and must never auto-send silently.
