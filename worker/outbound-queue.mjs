@@ -515,9 +515,14 @@ export function createOutboundQueue(deps) {
     let hasPending = false;
     try {
       const [rows] = await db.execute(
-        `SELECT DISTINCT user_id FROM message_queue
+        // GROUP BY + MIN(available_at) is semantically identical to
+        // DISTINCT user_id ... available_at <= NOW() and walks the
+        // (status,user_id,available_at) index per user group instead
+        // of scanning every due row into a temporary (Phase 5).
+        `SELECT user_id FROM message_queue
          WHERE status = 'queued'
-           AND available_at <= NOW()`
+         GROUP BY user_id
+         HAVING MIN(available_at) <= NOW()`
       );
 
       if (rows && rows.length > 0) {

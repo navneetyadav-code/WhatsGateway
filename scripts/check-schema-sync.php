@@ -52,7 +52,7 @@ if (preg_match_all('/CREATE TABLE(?: IF NOT EXISTS)?\s+`([a-z0-9_]+)`\s*\((.*?)\
             );
             // Strip prefix lengths e.g. file_path(191) -> file_path; the
             // migrated side reports the bare column name.
-            $cols = array_map(static fn (string $c): string => preg_replace('/\(.*\)$/', '', $c) ?? $c, $cols);
+            $cols = array_map(static fn (string $c): string => preg_replace('/(\(.*\))?\s+(DESC|ASC)$/i', '', preg_replace('/\(.*\)$/', '', $c) ?? $c) ?? $c, $cols);
             $schemaIndexes[$table][$name] = $nonUnique . ':' . implode(',', $cols);
         }
         ksort($schemaIndexes[$table]);

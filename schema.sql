@@ -119,8 +119,7 @@ CREATE TABLE IF NOT EXISTS `ai_email_digest_items` (
   `category` varchar(32) NOT NULL DEFAULT 'updates',
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_digest_user_num` (`user_id`,`item_number`),
-  KEY `idx_digest_items_user` (`user_id`,`item_number`)
+  UNIQUE KEY `uq_digest_user_num` (`user_id`,`item_number`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS `ai_email_digest_jobs` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -365,6 +364,7 @@ CREATE TABLE IF NOT EXISTS `api_request_logs` (
   PRIMARY KEY (`id`),
   KEY `idx_api_request_logs_user_created` (`user_id`,`created_at`),
   KEY `idx_api_request_logs_key_created` (`api_key_id`,`created_at`),
+  KEY `idx_api_request_logs_user_status_created` (`user_id`,`status_code`,`created_at`),
   CONSTRAINT `fk_api_request_logs_api_key` FOREIGN KEY (`api_key_id`) REFERENCES `api_keys` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_api_request_logs_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -396,7 +396,8 @@ CREATE TABLE IF NOT EXISTS `bot_activity_logs` (
   PRIMARY KEY (`id`),
   KEY `idx_bot_activity_user_time` (`user_id`,`created_at`),
   KEY `idx_bot_activity_type_time` (`event_type`,`created_at`),
-  KEY `idx_bot_activity_conv` (`conversation_id`,`created_at`)
+  KEY `idx_bot_activity_conv` (`conversation_id`,`created_at`),
+  KEY `idx_bot_activity_user_event_status_id` (`user_id`,`event_type`,`status`,`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 CREATE TABLE IF NOT EXISTS `chat_conversations` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -421,6 +422,7 @@ CREATE TABLE IF NOT EXISTS `chat_conversations` (
   UNIQUE KEY `uq_chat_conv_user_phone` (`user_id`,`phone`),
   KEY `idx_chat_conv_user_last_msg` (`user_id`,`last_message_at`),
   KEY `idx_conv_session_uuid` (`session_uuid`),
+  KEY `idx_chat_conv_list` (`user_id`,`status`,`is_pinned`,`last_message_at`,`id`),
   CONSTRAINT `fk_chat_conv_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS `chat_messages` (
@@ -442,6 +444,7 @@ CREATE TABLE IF NOT EXISTS `chat_messages` (
   KEY `idx_chat_messages_user_created` (`user_id`,`created_at`),
   KEY `idx_chat_messages_wa_id` (`wa_message_id`),
   KEY `idx_msg_session_uuid` (`session_uuid`),
+  KEY `idx_chat_messages_conv_id` (`conversation_id`,`id`),
   CONSTRAINT `fk_chat_messages_conv` FOREIGN KEY (`conversation_id`) REFERENCES `chat_conversations` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_chat_messages_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -457,7 +460,8 @@ CREATE TABLE IF NOT EXISTS `contacts` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_contacts_user_phone` (`user_id`,`phone`),
-  KEY `idx_contacts_user` (`user_id`),
+  KEY `idx_contacts_user_normalized` (`user_id`,`normalized_phone`),
+  KEY `idx_contacts_user_optin_id` (`user_id`,`opt_in`,`id`),
   CONSTRAINT `fk_contacts_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS `inbound_messages` (
@@ -483,7 +487,8 @@ CREATE TABLE IF NOT EXISTS `login_attempts` (
   `ip_address` varchar(64) NOT NULL,
   `attempted_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
-  KEY `idx_login_attempts_email_ip_time` (`email`,`ip_address`,`attempted_at`)
+  KEY `idx_login_attempts_email_ip_time` (`email`,`ip_address`,`attempted_at`),
+  KEY `idx_login_attempts_ip_time` (`ip_address`,`attempted_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS `media_assets` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -548,13 +553,13 @@ CREATE TABLE IF NOT EXISTS `message_queue` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_message_queue_idempotency` (`user_id`,`idempotency_key`),
-  KEY `idx_message_queue_worker` (`status`,`available_at`,`locked_at`),
-  KEY `idx_message_queue_worker_priority` (`status`,`priority`,`available_at`,`locked_at`),
   KEY `idx_message_queue_user_created` (`user_id`,`created_at`),
   KEY `idx_message_queue_api_key_created` (`api_key_id`,`created_at`),
   KEY `idx_message_queue_provider_msg` (`provider_message_id`),
-  KEY `idx_queue_priority_tenant` (`status`,`user_id`,`priority`,`available_at`,`id`),
   KEY `idx_message_queue_request_id` (`request_id`),
+  KEY `idx_queue_claim` (`user_id`,`status`,`priority` DESC,`available_at`,`id`),
+  KEY `idx_queue_user_id` (`user_id`,`id`),
+  KEY `idx_queue_status_user_available` (`status`,`user_id`,`available_at`),
   CONSTRAINT `fk_message_queue_api_key` FOREIGN KEY (`api_key_id`) REFERENCES `api_keys` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_message_queue_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -585,7 +590,6 @@ CREATE TABLE IF NOT EXISTS `meta_templates` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_meta_templates_user_name_lang` (`user_id`,`name`(191),`language`),
-  KEY `idx_meta_templates_user` (`user_id`),
   CONSTRAINT `fk_meta_templates_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS `password_resets` (
@@ -625,8 +629,7 @@ CREATE TABLE IF NOT EXISTS `user_oauth_connectors` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_user_oauth_provider` (`user_id`,`provider`),
-  KEY `idx_user_oauth_status` (`user_id`,`provider`,`status`)
+  UNIQUE KEY `uq_user_oauth_provider` (`user_id`,`provider`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS `user_security` (
   `user_id` bigint(20) unsigned NOT NULL,
@@ -761,7 +764,6 @@ CREATE TABLE IF NOT EXISTS `whatsapp_auth_keys` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uniq_user_key` (`user_id`,`key_id`),
-  KEY `idx_auth_keys_user` (`user_id`),
   CONSTRAINT `fk_whatsapp_auth_keys_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS `whatsapp_groups` (
@@ -778,7 +780,7 @@ CREATE TABLE IF NOT EXISTS `whatsapp_groups` (
   `last_synced_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uniq_user_group` (`user_id`,`group_jid`),
-  KEY `idx_groups_user` (`user_id`),
+  KEY `idx_groups_user_subject` (`user_id`,`subject`,`group_jid`),
   CONSTRAINT `fk_whatsapp_groups_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS `whatsapp_sessions` (

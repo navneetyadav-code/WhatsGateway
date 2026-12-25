@@ -57,7 +57,9 @@ export function createBaileysHelpers({ db, logger, sessionDir, defaultCountryCod
         const oldestKey = memoryMessageStore.keys().next().value;
         memoryMessageStore.delete(oldestKey);
       }
-      memoryMessageStore.set(messageId, messageProto);
+      // Tenant-scoped key: message ids are not globally unique across
+      // tenants, so user+remote+id prevents cross-tenant collisions.
+      memoryMessageStore.set(`${userId}:${remoteJid}:${messageId}`, messageProto);
 
       const dataStr = JSON.stringify(messageProto);
       await db.execute(
@@ -71,24 +73,28 @@ export function createBaileysHelpers({ db, logger, sessionDir, defaultCountryCod
     }
   }
 
-  async function getBaileysMessage(key) {
-    if (!key?.id) return undefined;
-    if (memoryMessageStore.has(key.id)) {
-      return memoryMessageStore.get(key.id);
+  async function getBaileysMessage(userId, key) {
+    if (!key?.id || userId === null || userId === undefined) return undefined;
+    const memoryKey = `${userId}:${key.remoteJid || ''}:${key.id}`;
+    if (memoryMessageStore.has(memoryKey)) {
+      return memoryMessageStore.get(memoryKey);
     }
 
     try {
+      // Tenant-scoped: uses unique (user_id, remote_jid, message_id).
+      // The old message_id+remote_jid lookup full-scanned the store
+      // and could return another tenant's message on id collision.
       const [rows] = await db.execute(
-        'SELECT message_data FROM baileys_message_store WHERE message_id = ? AND remote_jid = ? LIMIT 1',
-        [key.id, key.remoteJid || '']
+        'SELECT message_data FROM baileys_message_store WHERE user_id = ? AND remote_jid = ? AND message_id = ? LIMIT 1',
+        [userId, key.remoteJid || '', key.id]
       );
       if (rows && rows[0]?.message_data) {
         return typeof rows[0].message_data === 'string' ? JSON.parse(rows[0].message_data) : rows[0].message_data;
       }
 
       const [queueRows] = await db.execute(
-        'SELECT body FROM message_queue WHERE provider_message_id = ? LIMIT 1',
-        [key.id]
+        'SELECT body FROM message_queue WHERE user_id = ? AND provider_message_id = ? LIMIT 1',
+        [userId, key.id]
       );
       if (queueRows && queueRows[0]?.body) {
         return { conversation: String(queueRows[0].body) };

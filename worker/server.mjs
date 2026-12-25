@@ -362,7 +362,7 @@ async function startSession(userId, forceOrOptions = false, waitForReady = true)
       connectTimeoutMs: 60000,
       defaultQueryTimeoutMs: 60000,
       keepAliveIntervalMs: 25000,
-      getMessage: async (key) => await getBaileysMessage(key),
+      getMessage: async (key) => await getBaileysMessage(userId, key),
       msgRetryCounterCache,
       ...(version ? { version } : {})
     });

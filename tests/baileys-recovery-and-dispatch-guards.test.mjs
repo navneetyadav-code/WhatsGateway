@@ -94,7 +94,10 @@ test('Phase 3 & 4: Baileys message store, bounded memory cache, and recipient lo
   });
 
   await helpers.storeBaileysMessage(1, '15550001111@s.whatsapp.net', 'm1', true, null, { conversation: 'Saved' });
-  const got = await helpers.getBaileysMessage({ id: 'm1', remoteJid: '15550001111@s.whatsapp.net' });
+  const got = await helpers.getBaileysMessage(1, { id: 'm1', remoteJid: '15550001111@s.whatsapp.net' });
+  // Tenant isolation: same message id under another user must miss.
+  const crossTenant = await helpers.getBaileysMessage(2, { id: 'm1', remoteJid: '15550001111@s.whatsapp.net' });
+  assert.equal(crossTenant, undefined);
   assert.deepEqual(got, { conversation: 'Saved' });
   assert.equal(dbRows.length, 1);
 

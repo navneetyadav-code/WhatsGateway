@@ -6,7 +6,7 @@ declare(strict_types=1);
  * Database Performance, Indexing & Storage Verification Suite (DB-01 through DB-06)
  *
  * Validates remediation of:
- * - DB-01: Priority Queue Composite Indexing (idx_queue_priority_tenant)
+ * - DB-01: Priority Queue Composite Indexing (idx_queue_claim, Phase 5 migration 056)
  * - DB-02: campaign_id column and indexes dropped in Phase 4 (migration 053)
  * - DB-03: Media Direct Column Lookups & Indexes on media_assets
  * - DB-04: Campaign batch-insert code removed (Phase 3)
@@ -70,13 +70,23 @@ $pdo = Database::pdo();
 // -----------------------------------------------------------------------------
 // DB-01: Priority Queue Composite Index
 // -----------------------------------------------------------------------------
-run_test('DB-01: message_queue has composite index idx_queue_priority_tenant', function() use ($pdo) {
-    $stmt = $pdo->query("SHOW INDEX FROM message_queue WHERE Key_name = 'idx_queue_priority_tenant'");
+run_test('DB-01: message_queue has composite index idx_queue_claim (056)', function() use ($pdo) {
+    $stmt = $pdo->query("SHOW INDEX FROM message_queue WHERE Key_name = 'idx_queue_claim'");
     $indexes = $stmt->fetchAll();
-    assert_true(count($indexes) >= 4, 'idx_queue_priority_tenant must cover at least 4 composite columns');
+    assert_true(count($indexes) >= 4, 'idx_queue_claim must cover at least 4 composite columns');
 
     $cols = array_column($indexes, 'Column_name');
-    assert_equals(['status', 'user_id', 'priority', 'available_at', 'id'], $cols, 'Index columns must match priority queue claiming pattern');
+    assert_equals(['user_id', 'status', 'priority', 'available_at', 'id'], $cols, 'Index columns must match priority queue claiming pattern');
+
+    // Phase 5 redundant batch: superseded queue indexes stay dropped.
+    foreach (['idx_queue_priority_tenant', 'idx_message_queue_worker', 'idx_message_queue_worker_priority'] as $dropped) {
+        $gone = $pdo->query("SHOW INDEX FROM message_queue WHERE Key_name = '{$dropped}'")->fetchAll();
+        assert_true(empty($gone), "message_queue must not resurrect {$dropped} after migration 056");
+    }
+    foreach (['idx_queue_user_id', 'idx_queue_status_user_available'] as $kept) {
+        $present = $pdo->query("SHOW INDEX FROM message_queue WHERE Key_name = '{$kept}'")->fetchAll();
+        assert_true(!empty($present), "message_queue must have {$kept} after migration 056");
+    }
 });
 
 run_test('DB-01: Tenant priority queue claiming query uses index without filesort', function() use ($pdo) {
@@ -90,8 +100,12 @@ run_test('DB-01: Tenant priority queue claiming query uses index without filesor
     assert_true(!empty($explain), 'Explain query must return execution plan');
     $possibleKeys = (string) ($explain['possible_keys'] ?? '');
     assert_true(
-        str_contains($possibleKeys, 'idx_queue_priority_tenant') || str_contains((string) $explain['key'], 'idx_queue_priority_tenant') || str_contains((string) $explain['key'], 'idx_message_queue'),
-        'Query plan must utilize indexed key for queue claiming'
+        str_contains((string) $explain['key'], 'idx_queue_claim'),
+        'Query plan must utilize idx_queue_claim for queue claiming'
+    );
+    assert_true(
+        !str_contains((string) ($explain['Extra'] ?? ''), 'filesort'),
+        'Queue claiming must not filesort with idx_queue_claim'
     );
 });
 
