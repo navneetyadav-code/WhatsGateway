@@ -17,6 +17,7 @@ import { validateToolAcl } from './ai-security.mjs';
 import { loadAvailableSystemTools, SYSTEM_TOOL_SLUGS, fetchUserToolsConfigRaw, isSystemToolEnabled } from './system-tools/index.mjs';
 import { getPendingActionExpiresAt } from './pending-actions.mjs';
 import { structuredConsole } from './structured-log.mjs';
+import { createBoundedCache } from './bounded-cache.mjs';
 
 /** User-configured tool timeouts are clamped to 1-30s; invalid -> fallback. */
 export function clampToolTimeoutMs(value, fallback = 15000) {
@@ -110,7 +111,8 @@ export function interpolateVariables(template, variables = {}, isUrl = false) {
 const BROWSER_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
 
 // Anti-bot / reverse-proxy AES challenge solver cache for production endpoints
-const sharedCookieJar = new Map();
+// Bounded (Phase 5): at most 500 domains, 20h TTL matching cookie life.
+const sharedCookieJar = createBoundedCache({ maxEntries: 500, ttlMs: 20 * 3600 * 1000 });
 
 /**
  * Detects if a response body is an anti-bot challenge (InfinityFree / ByetHost aes.js)

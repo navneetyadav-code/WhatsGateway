@@ -2,32 +2,16 @@ import crypto from 'crypto';
 import { readFile, readdir } from 'fs/promises';
 import { join } from 'path';
 import { generateMessageID } from '@whiskeysockets/baileys';
+import { createBoundedCache } from './bounded-cache.mjs';
 
 export function createMemoryCache(maxEntries = 2000, ttlMs = 15 * 60 * 1000) {
-  const store = new Map();
+  const store = createBoundedCache({ maxEntries, ttlMs });
   return {
-    get(key) {
-      const item = store.get(key);
-      if (!item) return undefined;
-      if (Date.now() > item.expiresAt) {
-        store.delete(key);
-        return undefined;
-      }
-      return item.value;
-    },
-    set(key, value) {
-      if (store.size >= maxEntries) {
-        const oldestKey = store.keys().next().value;
-        store.delete(oldestKey);
-      }
-      store.set(key, { value, expiresAt: Date.now() + ttlMs });
-    },
-    del(key) {
-      store.delete(key);
-    },
-    flushAll() {
-      store.clear();
-    }
+    get(key) { return store.get(key); },
+    set(key, value) { store.set(key, value); },
+    del(key) { store.delete(key); },
+    flushAll() { store.clear(); },
+    get size() { return store.size; },
   };
 }
 
@@ -44,19 +28,15 @@ export function generateDeterministicMessageId(queueId) {
 
 export function createBaileysHelpers({ db, logger, sessionDir, defaultCountryCode = '1' }) {
   const msgRetryCounterCache = createMemoryCache(2000, 15 * 60 * 1000);
-  const memoryMessageStore = new Map();
-  const MAX_MEMORY_MESSAGE_STORE = 2000;
-  const recipientLookupCache = new Map();
-  const recipientLookupInFlight = new Map();
-  const MAX_LOOKUP_CACHE_SIZE = 5000;
+  // Bounded TTL/LRU (Phase 5). Recipient cache: 5000 entries, per-entry
+  // expiry in the value (24h exists / 15min not-exists) inside a 24h cap.
+  const memoryMessageStore = createBoundedCache({ maxEntries: 2000, ttlMs: 15 * 60 * 1000 });
+  const recipientLookupCache = createBoundedCache({ maxEntries: 5000, ttlMs: 24 * 3600 * 1000 });
+  const recipientLookupInFlight = createBoundedCache({ maxEntries: 5000, ttlMs: 60 * 1000 });
 
   async function storeBaileysMessage(userId, remoteJid, messageId, fromMe, participant, messageProto) {
     if (!messageId || !messageProto) return;
     try {
-      if (memoryMessageStore.size >= MAX_MEMORY_MESSAGE_STORE) {
-        const oldestKey = memoryMessageStore.keys().next().value;
-        memoryMessageStore.delete(oldestKey);
-      }
       // Tenant-scoped key: message ids are not globally unique across
       // tenants, so user+remote+id prevents cross-tenant collisions.
       memoryMessageStore.set(`${userId}:${remoteJid}:${messageId}`, messageProto);
@@ -127,10 +107,6 @@ export function createBaileysHelpers({ db, logger, sessionDir, defaultCountryCod
           expiresAt: Date.now() + (match ? 24 * 3600 * 1000 : 15 * 60 * 1000)
         };
 
-        if (recipientLookupCache.size >= MAX_LOOKUP_CACHE_SIZE) {
-          const oldest = recipientLookupCache.keys().next().value;
-          recipientLookupCache.delete(oldest);
-        }
         recipientLookupCache.set(cacheKey, result);
         return result;
       } catch (err) {
@@ -267,6 +243,7 @@ export function createBaileysHelpers({ db, logger, sessionDir, defaultCountryCod
     msgRetryCounterCache,
     storeBaileysMessage,
     getBaileysMessage,
+    _cacheSizes: () => ({ memoryMessageStore: memoryMessageStore.size, recipientLookupCache: recipientLookupCache.size }),
     verifyRecipientLookup,
     isRecipientSuppressedInDb,
     generateDeterministicMessageId,

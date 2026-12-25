@@ -22,6 +22,11 @@ final class Database
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES => false,
+            // Bounded connect (Phase 5): a hung DB host must fail the
+            // request fast instead of tying up a PHP worker. No
+            // persistent connections: session/transaction state would
+            // leak across requests under FPM without proof of safety.
+            PDO::ATTR_TIMEOUT => max(1, min(30, (int) (self::$config['connect_timeout'] ?? 5))),
             Pdo\Mysql::ATTR_INIT_COMMAND => 'SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci, time_zone = \'+00:00\'',
         ];
         $isSsl = !empty(self::$config['ssl']) || str_contains((string) (self::$config['dsn'] ?? ''), 'tidbcloud.com');

@@ -354,7 +354,14 @@ function authenticate_api_request(): ?array
     }
 
     try {
-        Database::pdo()->prepare('UPDATE api_keys SET last_used_at = NOW() WHERE id = ?')->execute([$apiKey['id']]);
+        // Throttled bookkeeping (Phase 5): auth runs on every API
+        // request, but last_used_at only needs ~5-minute resolution.
+        // The conditional UPDATE is a no-op (0 rows, no row lock held
+        // beyond the check) when the stamp is already fresh.
+        Database::pdo()->prepare(
+            'UPDATE api_keys SET last_used_at = NOW()
+             WHERE id = ? AND (last_used_at IS NULL OR last_used_at < DATE_SUB(NOW(), INTERVAL 5 MINUTE))'
+        )->execute([$apiKey['id']]);
     } catch (Throwable) {
         // last_used_at bookkeeping must not fail an otherwise valid request.
     }

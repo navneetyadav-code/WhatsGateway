@@ -97,6 +97,7 @@ return [
         'password' => config_env('DB_PASSWORD', ''),
         'ssl' => str_contains(strtolower($dsnHost), 'tidbcloud.com') || $dsnPort === '4000' || config_bool('DB_SSL'),
         'ssl_ca' => config_env('DB_SSL_CA', ''),
+        'connect_timeout' => max(1, min(30, (int) (config_env('DB_CONNECT_TIMEOUT') ?: 5))),
     ],
     'app' => [
         'env' => $appEnv,

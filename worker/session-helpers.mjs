@@ -50,6 +50,35 @@ export function getSessionFromMap(sessions, userId) {
   return sessions.get(userId);
 }
 
+/**
+ * Evict idle, disconnected session shells (Phase 5). getSessionFromMap
+ * lazily creates an entry for any user id ever polled, so without
+ * eviction the Map grows for the life of the process. Only shells
+ * with no socket, no in-flight start, no active runner/operations and
+ * no activity for maxIdleMs are removed; a later request recreates
+ * the shell lazily. Connected/sleeping sessions are never evicted.
+ * Returns the number evicted.
+ */
+export function evictIdleSessions(sessions, {
+  now = Date.now(),
+  maxIdleMs = 30 * 60 * 1000,
+  activeUserRunners = null,
+} = {}) {
+  let evicted = 0;
+  for (const [userId, session] of sessions) {
+    if (!session || session.sock || session.starting || session.sleeping) continue;
+    if (!['idle', 'disconnected', 'error'].includes(session.state)) continue;
+    if ((session.activeOperations || 0) > 0) continue;
+    if (activeUserRunners?.has(String(userId))) continue;
+    if (now - (session.lastActivityAt || 0) < maxIdleMs) continue;
+    if (session.reconnectTimer) clearTimeout(session.reconnectTimer);
+    if (session.leaseHeartbeat) clearInterval(session.leaseHeartbeat);
+    sessions.delete(userId);
+    evicted += 1;
+  }
+  return evicted;
+}
+
 export async function updateSessionRecordWithDeps(
   { db, logger, getSupportsSleepingColumn, setSupportsSleepingColumn, workerId = null },
   userId,

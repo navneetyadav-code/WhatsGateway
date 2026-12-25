@@ -57,6 +57,7 @@ import { ProviderFallbackTracker } from './provider-fallback.mjs';
 import { pruneOldOperationalRecords } from './pending-actions.mjs';
 import { createWorkerLogger, requestIdMiddleware } from './logging.mjs';
 import { createShutdownHandler } from './shutdown.mjs';
+import { resolveDbPoolConfig, attachPoolWaitLogging } from './db-pool.mjs';
 import { globalDebouncer } from './chat-debouncer.mjs';
 
 const providerFallbackTracker = new ProviderFallbackTracker();
@@ -160,9 +161,9 @@ const db = mysql.createPool({
   password: process.env.DB_PASSWORD || '',
   database: database.database,
   ssl: dbSslOptions,
-  waitForConnections: true,
-  connectionLimit: Number(process.env.DB_POOL_LIMIT || 5)
+  ...resolveDbPoolConfig(process.env)
 });
+attachPoolWaitLogging(db, logger);
 initActivityLog(db);
 const {
   enqueueWebhookEvent,

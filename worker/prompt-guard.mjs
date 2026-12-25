@@ -1,3 +1,5 @@
+import { createBoundedCache } from './bounded-cache.mjs';
+
 /**
  * Prompt Injection Defense, Tool Output Bounding & Per-User AI Budgets
  */
@@ -93,8 +95,10 @@ export function createUserBudgetTracker({
 } = {}) {
   const safeAiLimit = parsePositiveInt(maxAiCallsPerHour, 200);
   const safeToolLimit = parsePositiveInt(maxToolCallsPerMinute, 20);
-  const aiTimestamps = new Map();
-  const toolTimestamps = new Map();
+  // Bounded (Phase 5): distinct user ids cannot grow these without
+  // limit; entries also expire with their window via consume().
+  const aiTimestamps = createBoundedCache({ maxEntries: 10000, ttlMs: 60 * 60 * 1000 });
+  const toolTimestamps = createBoundedCache({ maxEntries: 10000, ttlMs: 60 * 1000 });
 
   function consume(store, userId, windowMs, limit) {
     const key = String(userId ?? 'anon');

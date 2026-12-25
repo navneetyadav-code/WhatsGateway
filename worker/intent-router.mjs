@@ -11,6 +11,7 @@
 
 import { tokenize } from './lib/vector-search.mjs';
 import { fenceUntrustedData } from './prompt-guard.mjs';
+import { createBoundedCache } from './bounded-cache.mjs';
 
 const ROUTER_STOP_WORDS = new Set([
   'a', 'an', 'the', 'is', 'are', 'was', 'were', 'am', 'and', 'or', 'to', 'in', 'on', 'at', 'by',
@@ -59,7 +60,15 @@ export function scoreToolRelevance(messageTokens, tool) {
   return matches / Math.sqrt(toolTokens.size + 1);
 }
 
-const trainingExamplesCache = new Map();
+// Bounded (Phase 5): at most 500 tenants' example sets, 5-minute TTL
+// (freshness bound documented in docs/PHASE5_PERFORMANCE.md).
+const trainingExamplesCache = createBoundedCache({ maxEntries: 500, ttlMs: 5 * 60 * 1000 });
+
+/** Drop one tenant's cached training examples (e.g. after a save). */
+export function invalidateTrainingExamples(userId) {
+  trainingExamplesCache.delete(userId);
+  trainingExamplesCache.delete(String(userId));
+}
 
 /**
  * Dynamically retrieves relevant few-shot training examples using BM25 token overlap.

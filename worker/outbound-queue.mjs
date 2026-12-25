@@ -2,7 +2,7 @@ import { buildMetaContent } from './meta-content.mjs';
 import { existsSync, statSync } from 'fs';
 import { shouldSkipQueuePacing } from './inbound-context.mjs';
 import { isMissingSleepingColumnError } from './server-utils.mjs';
-import { waitForSessionConnection } from './session-helpers.mjs';
+import { waitForSessionConnection, evictIdleSessions } from './session-helpers.mjs';
 
 export function createOutboundQueue(deps) {
   const {
@@ -549,6 +549,8 @@ export function createOutboundQueue(deps) {
 
   async function processQueueOnce() {
     await cleanupExpiredLeases();
+    // Bound the sessions Map: drop idle disconnected shells (Phase 5).
+    evictIdleSessions(sessions, { activeUserRunners });
 
     let hasPending = false;
     try {

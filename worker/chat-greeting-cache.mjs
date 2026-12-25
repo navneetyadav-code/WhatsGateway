@@ -6,15 +6,18 @@
  * Responds with lightweight, context-aware local prompts when appropriate.
  */
 
+import { createBoundedCache } from './bounded-cache.mjs';
+
 export class GreetingCache {
   /**
    * @param {Object} [options]
    * @param {number} [options.cooldownMs=300000] - 5-minute cooldown for repeated greetings
    */
-  constructor({ cooldownMs = 300000 } = {}) {
+  constructor({ cooldownMs = 300000, maxEntries = 5000, ttlMs = 30 * 60 * 1000 } = {}) {
     this.cooldownMs = cooldownMs;
-    /** @type {Map<string, { lastGreetingAt: number, greetingCount: number, greetedSessions: Set<string> }>} */
-    this.cache = new Map();
+    // Bounded TTL/LRU (Phase 5): distinct senders cannot grow this
+    // without limit; idle records expire after ttlMs.
+    this.cache = createBoundedCache({ maxEntries, ttlMs });
 
     // Standard low-entropy greeting pattern (supports "hi", "hello there", "namaste ji", etc.)
     this.greetingRegex = /^(h+i+|h+e+y+|h+e+l+l+o+|namaste+|hola+|s+u+p+|yo+|kem\s*cho|salaam|pranam|good\s*(morning|afternoon|evening|day))(\s+(there|sir|madam|ji|bhai|dear|friend|buddy|bro|team))?[\s\.\!\?\:\)\-\_]*$/i;
@@ -67,6 +70,10 @@ export class GreetingCache {
 
     if (sessionUuid) {
       record.greetedSessions.add(sessionUuid);
+      // Cap per-sender session set (FIFO) so one sender cannot grow it.
+      while (record.greetedSessions.size > 20) {
+        record.greetedSessions.delete(record.greetedSessions.values().next().value);
+      }
     }
 
     const isPersonal = options.isPersonalMode === true;
@@ -99,6 +106,10 @@ export class GreetingCache {
    */
   reset(userId, senderPhone) {
     this.cache.delete(`${userId}:${senderPhone}`);
+  }
+
+  get size() {
+    return this.cache.size;
   }
 }
 
