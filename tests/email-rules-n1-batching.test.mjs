@@ -14,14 +14,14 @@ import {
 } from '../worker/email-rules.mjs';
 
 // Fake db implementing the real SQL semantics the batched code relies on:
-// audit-log unique key (rule_id, gmail_message_id) with its ON DUPLICATE KEY
+// audit-log unique key (user_id, rule_id, gmail_message_id) with its ON DUPLICATE KEY
 // behaviours, user-scoped IN-list seen preload excluding 'failed', multi-row
 // skipped inserts, aggregated matched_count increments, and IN-list
 // settings/provider-key loads. Every query is recorded for count assertions.
 function createBatchingMockDb({ rules = [], auditRows = [], settings = {}, providerKeys = [], pollUsers = null, modifyScope = true } = {}) {
   const state = {
     rules: rules.map((r) => ({ ...r })),
-    audit: new Map(auditRows.map((a) => [`${a.rule_id}:${a.gmail_message_id}`, { ...a }])),
+    audit: new Map(auditRows.map((a) => [`${a.user_id}:${a.rule_id}:${a.gmail_message_id}`, { ...a }])),
     settings,
     providerKeys,
     queries: [],
@@ -65,8 +65,36 @@ function createBatchingMockDb({ rules = [], auditRows = [], settings = {}, provi
         const msgIds = new Set(params.slice(1 + nRules, 1 + nRules + nMsgs).map(String));
         return [[...state.audit.values()].filter((a) =>
           a.user_id === params[0] && ruleIds.has(String(a.rule_id)) &&
-          msgIds.has(String(a.gmail_message_id)) && a.status !== 'failed')
+          msgIds.has(String(a.gmail_message_id)) && a.status !== 'failed'
+          && !(a.status === 'processing' && a.claimed_at_ms < Date.now() - 10 * 60 * 1000))
           .map((a) => ({ rule_id: a.rule_id, gmail_message_id: a.gmail_message_id }))];
+      }
+      if (q.startsWith('INSERT INTO ai_email_rule_audit_log') && q.includes("'processing'")) {
+        // Claim-before-act: fresh insert or reclaim of failed/stale
+        // processing wins; a live claim or final row blocks (0 rows).
+        const [userId, ruleId, msgId, sender, subject, actionType, claimToken] = params;
+        const key = `${userId}:${ruleId}:${msgId}`;
+        const existing = state.audit.get(key);
+        const stale = existing?.status === 'processing'
+          && existing.claimed_at_ms < Date.now() - 10 * 60 * 1000;
+        if (existing && existing.status !== 'failed' && !stale) {
+          return [{ affectedRows: 0 }];
+        }
+        state.audit.set(key, {
+          user_id: userId, rule_id: ruleId, gmail_message_id: msgId, sender, subject,
+          action_type: actionType, status: 'processing', detail: 'claimed',
+          claim_token: claimToken, claimed_at_ms: Date.now(),
+        });
+        return [{ affectedRows: existing ? 2 : 1 }];
+      }
+      if (q.startsWith('UPDATE ai_email_rule_audit_log')) {
+        const [status, detail, userId, ruleId, msgId, claimToken] = params;
+        const row = state.audit.get(`${userId}:${ruleId}:${msgId}`);
+        if (!row || row.status !== 'processing' || row.claim_token !== claimToken) {
+          return [{ affectedRows: 0 }];
+        }
+        row.status = status; row.detail = detail; row.claim_token = null;
+        return [{ affectedRows: 1 }];
       }
       if (q.startsWith('INSERT INTO ai_email_rule_audit_log')) {
         const skippedLiteral = q.includes("'skipped'");
@@ -79,7 +107,7 @@ function createBatchingMockDb({ rules = [], auditRows = [], settings = {}, provi
           const [userId, ruleId, msgId, sender, subject, actionType] = rowParams;
           const status = skippedLiteral ? 'skipped' : failedLiteral ? 'failed' : rowParams[6];
           const detail = skippedLiteral ? 'no_match' : failedLiteral ? rowParams[6] : rowParams[7];
-          const key = `${ruleId}:${msgId}`;
+          const key = `${userId}:${ruleId}:${msgId}`;
           const existing = state.audit.get(key);
           if (existing) {
             if (!skippedLiteral) { existing.status = status; existing.detail = detail; }
@@ -100,7 +128,9 @@ function createBatchingMockDb({ rules = [], auditRows = [], settings = {}, provi
         if (r) r.matched_count += inc;
         return [{ affectedRows: r ? 1 : 0 }];
       }
-      if (q.startsWith('INSERT INTO ai_email_rule_eval_state') || q.startsWith('UPDATE ai_email_rule_eval_state')) {
+      if (q.startsWith('INSERT IGNORE INTO ai_email_rule_eval_state')
+        || q.startsWith('INSERT INTO ai_email_rule_eval_state')
+        || q.startsWith('UPDATE ai_email_rule_eval_state')) {
         return [{ affectedRows: 1 }];
       }
       if (q.startsWith('SELECT recipient_jid FROM ai_email_rule_eval_state')) return [[]];
@@ -276,7 +306,7 @@ test('N+1 batching: pre-existing failed audit row retries, applied row dedups', 
   assert.equal(res.success, true);
   assert.equal(res.matched, 1, 'only the previously failed m1 is retried');
   assert.equal(sent, 1);
-  assert.equal(db.state.audit.get('1:m1').status, 'notified');
+  assert.equal(db.state.audit.get('1:1:m1').status, 'notified');
 });
 
 test("N+1 batching: another tenant's audit row does not mark this user's pair as seen", async () => {

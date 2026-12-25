@@ -74,7 +74,14 @@ function normalizeRecipient(recipient) {
   return s.replace(/@s\.whatsapp\.net$/i, '').replace(/[^\d]/g, '') || s;
 }
 
-async function queueOwnerMessage(db, userId, recipient, bodyText, { sendReplyFn = null, triggerQueue = null } = {}) {
+export function emailRuleIdempotencyKey(ruleId, gmailMessageId, action) {
+  const key = `email-rule:${ruleId}:${gmailMessageId}:${action}`;
+  if (key.length <= 128) return key;
+  const digest = crypto.createHash('sha256').update(key).digest('hex');
+  return `email-rule:${ruleId}:${digest}:${action}`.slice(0, 128);
+}
+
+async function queueOwnerMessage(db, userId, recipient, bodyText, { sendReplyFn = null, triggerQueue = null, idempotencyKey = null } = {}) {
   if (!recipient || !bodyText) return;
   if (typeof sendReplyFn === 'function') {
     await sendReplyFn({ recipientJid: recipient, body: bodyText });
@@ -84,9 +91,10 @@ async function queueOwnerMessage(db, userId, recipient, bodyText, { sendReplyFn 
   const payload = JSON.stringify({ source: 'email_rule', type: 'text' });
   await db.execute(
     `INSERT INTO message_queue
-     (user_id, api_key_id, recipient, normalized_recipient, message_type, body, payload, priority, status, available_at)
-     VALUES (?, NULL, ?, ?, 'text', ?, ?, ?, 'queued', NOW())`,
-    [userId, recipient, normalized, bodyText, payload, BOT_SUPERIOR_PRIORITY]
+     (user_id, api_key_id, idempotency_key, recipient, normalized_recipient, message_type, body, payload, priority, status, available_at)
+     VALUES (?, NULL, ?, ?, ?, 'text', ?, ?, ?, 'queued', NOW())
+     ON DUPLICATE KEY UPDATE id = id`,
+    [userId, idempotencyKey, recipient, normalized, bodyText, payload, BOT_SUPERIOR_PRIORITY]
   );
   if (typeof triggerQueue === 'function') {
     try { triggerQueue(userId); } catch { /* ignore */ }
@@ -500,14 +508,28 @@ async function preloadSeenAuditPairs(db, userId, ruleIds, gmailMessageIds) {
   if (uniqueRuleIds.length === 0 || uniqueMessageIds.length === 0) return seen;
   for (const ruleChunk of chunkArray(uniqueRuleIds, AUDIT_SEEN_PRELOAD_CHUNK)) {
     for (const messageChunk of chunkArray(uniqueMessageIds, AUDIT_SEEN_PRELOAD_CHUNK)) {
-      const [rows] = await db.execute(
-        `SELECT rule_id, gmail_message_id FROM ai_email_rule_audit_log
-         WHERE user_id = ?
-           AND rule_id IN (${placeholders(ruleChunk.length)})
-           AND gmail_message_id IN (${placeholders(messageChunk.length)})
-           AND status != 'failed'`,
-        [userId, ...ruleChunk, ...messageChunk]
-      );
+      let rows;
+      try {
+        [rows] = await db.execute(
+          `SELECT rule_id, gmail_message_id FROM ai_email_rule_audit_log
+           WHERE user_id = ?
+             AND rule_id IN (${placeholders(ruleChunk.length)})
+             AND gmail_message_id IN (${placeholders(messageChunk.length)})
+             AND status != 'failed'
+             AND NOT (status = 'processing' AND claimed_at < DATE_SUB(NOW(), INTERVAL 10 MINUTE))`,
+          [userId, ...ruleChunk, ...messageChunk]
+        );
+      } catch (err) {
+        if (err?.code !== 'ER_BAD_FIELD_ERROR' && err?.errno !== 1054) throw err;
+        [rows] = await db.execute(
+          `SELECT rule_id, gmail_message_id FROM ai_email_rule_audit_log
+           WHERE user_id = ?
+             AND rule_id IN (${placeholders(ruleChunk.length)})
+             AND gmail_message_id IN (${placeholders(messageChunk.length)})
+             AND status != 'failed'`,
+          [userId, ...ruleChunk, ...messageChunk]
+        );
+      }
       for (const row of rows || []) {
         seen.add(auditPairKey(row.rule_id, row.gmail_message_id));
       }
@@ -516,11 +538,69 @@ async function preloadSeenAuditPairs(db, userId, ruleIds, gmailMessageIds) {
   return seen;
 }
 
+const EMAIL_RULE_CLAIM_TTL_MINUTES = 10;
+const runningEmailRuleUsers = new Set();
+
+function isLegacyClaimSchemaError(err) {
+  return err?.code === 'ER_BAD_FIELD_ERROR' || err?.errno === 1054
+    || err?.code === 'ER_TRUNCATED_WRONG_VALUE_FOR_FIELD' || err?.errno === 1265
+    || err?.code === 'WARN_DATA_TRUNCATED' || err?.errno === 1265;
+}
+
+/**
+ * Claim-before-act for one (rule, gmail message) pair. Inserts a
+ * 'processing' audit row, or reclaims a 'failed'/stale-'processing'
+ * row, atomically via the unique key. Returns { claimed, legacy }:
+ * claimed=false means another evaluator owns it or it already applied.
+ * On a pre-055 schema this degrades to legacy act-then-audit.
+ */
+export async function claimEmailRuleAudit(db, { userId, ruleId, gmailMessageId, sender, subject, actionType, claimToken }) {
+  try {
+    const [result] = await db.execute(
+      `INSERT INTO ai_email_rule_audit_log
+       (user_id, rule_id, gmail_message_id, sender, subject, action_type, status, detail, claim_token, claimed_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'processing', 'claimed', ?, NOW())
+       ON DUPLICATE KEY UPDATE
+         claim_token = IF(status = 'failed' OR (status = 'processing' AND claimed_at < DATE_SUB(NOW(), INTERVAL ${EMAIL_RULE_CLAIM_TTL_MINUTES} MINUTE)), VALUES(claim_token), claim_token),
+         claimed_at = IF(status = 'failed' OR (status = 'processing' AND claimed_at < DATE_SUB(NOW(), INTERVAL ${EMAIL_RULE_CLAIM_TTL_MINUTES} MINUTE)), NOW(), claimed_at),
+         detail = IF(status = 'failed' OR (status = 'processing' AND claimed_at < DATE_SUB(NOW(), INTERVAL ${EMAIL_RULE_CLAIM_TTL_MINUTES} MINUTE)), 'claimed', detail),
+         status = IF(status = 'failed' OR (status = 'processing' AND claimed_at < DATE_SUB(NOW(), INTERVAL ${EMAIL_RULE_CLAIM_TTL_MINUTES} MINUTE)), 'processing', status)`,
+      [userId, ruleId, gmailMessageId, sender, subject, actionType, claimToken]
+    );
+    // MySQL: 1 = inserted, 2 = reclaimed (row changed), 0 = untouched.
+    return { claimed: Number(result?.affectedRows || 0) > 0, legacy: false };
+  } catch (err) {
+    if (isLegacyClaimSchemaError(err)) return { claimed: true, legacy: true };
+    throw err;
+  }
+}
+
+/** Fenced audit completion: only the claim owner may finalize. */
+export async function completeEmailRuleAudit(db, { userId, ruleId, gmailMessageId, sender, subject, actionType, status, detail, claimToken, legacy }) {
+  if (legacy) {
+    await db.execute(
+      `INSERT INTO ai_email_rule_audit_log
+       (user_id, rule_id, gmail_message_id, sender, subject, action_type, status, detail)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE status = VALUES(status), detail = VALUES(detail)`,
+      [userId, ruleId, gmailMessageId, sender, subject, actionType, status, detail]
+    );
+    return true;
+  }
+  const [result] = await db.execute(
+    `UPDATE ai_email_rule_audit_log
+     SET status = ?, detail = ?, claim_token = NULL
+     WHERE user_id = ? AND rule_id = ? AND gmail_message_id = ? AND claim_token = ? AND status = 'processing'`,
+    [status, detail, userId, ruleId, gmailMessageId, claimToken]
+  );
+  return Boolean(result?.affectedRows);
+}
+
 /**
  * Evaluates all active AI email rules for a user against recent inbox messages.
  * Deduplicates per (rule_id, gmail_message_id) via ai_email_rule_audit_log.
  */
-export async function evaluateEmailRulesForUser(db, userId, {
+async function evaluateEmailRulesForUserInternal(db, userId, {
   fetchImpl = fetch,
   aiSettings = null,
   evalConditionFn = null,
@@ -549,12 +629,39 @@ export async function evaluateEmailRulesForUser(db, userId, {
   const hasModify = await hasActiveGoogleGmailModifyConnector(db, userId);
   const recipient = await resolveOwnerRecipient(db, userId, ownerRecipient, aiSettings);
 
-  await db.execute(
-    `INSERT INTO ai_email_rule_eval_state (user_id, recipient_jid, last_status, last_checked_at)
-     VALUES (?, ?, 'running', NOW())
-     ON DUPLICATE KEY UPDATE recipient_jid = COALESCE(?, recipient_jid), last_status = 'running', last_checked_at = NOW(), last_error = NULL, updated_at = NOW()`,
-    [userId, recipient, recipient]
-  );
+  // DB eval claim: one evaluator per user across processes. A live
+  // claim blocks; an expired claim (crashed evaluator) is reclaimed.
+  const evalClaimToken = crypto.randomBytes(16).toString('hex');
+  let evalClaimed = true;
+  let evalLegacy = false;
+  try {
+    await db.execute(
+      `INSERT IGNORE INTO ai_email_rule_eval_state (user_id, recipient_jid, last_status) VALUES (?, ?, 'idle')`,
+      [userId, recipient]
+    );
+    const [claimResult] = await db.execute(
+      `UPDATE ai_email_rule_eval_state
+       SET recipient_jid = COALESCE(?, recipient_jid), last_status = 'running',
+           last_checked_at = NOW(), last_error = NULL, updated_at = NOW(),
+           claim_token = ?, claim_expires_at = DATE_ADD(NOW(), INTERVAL ${EMAIL_RULE_CLAIM_TTL_MINUTES} MINUTE)
+       WHERE user_id = ?
+         AND (claim_token IS NULL OR claim_expires_at IS NULL OR claim_expires_at < NOW())`,
+      [recipient, evalClaimToken, userId]
+    );
+    evalClaimed = Boolean(claimResult?.affectedRows);
+  } catch (err) {
+    if (!isLegacyClaimSchemaError(err)) throw err;
+    evalLegacy = true;
+    await db.execute(
+      `INSERT INTO ai_email_rule_eval_state (user_id, recipient_jid, last_status, last_checked_at)
+       VALUES (?, ?, 'running', NOW())
+       ON DUPLICATE KEY UPDATE recipient_jid = COALESCE(?, recipient_jid), last_status = 'running', last_checked_at = NOW(), last_error = NULL, updated_at = NOW()`,
+      [userId, recipient, recipient]
+    );
+  }
+  if (!evalClaimed) {
+    return { success: true, processed: 0, matched: 0, applied: 0, skipped: true, reason: 'already_running' };
+  }
 
   let processed = 0;
   let matched = 0;
@@ -676,6 +783,21 @@ export async function evaluateEmailRulesForUser(db, userId, {
           continue;
         }
 
+        // Claim-before-act: the processing audit row is the mutex for
+        // this (rule, message) pair. A fresh claim or an already-final
+        // row means another evaluator owns/owned it — skip without
+        // acting. Failed/stale-processing rows are reclaimed.
+        const auditClaimToken = crypto.randomBytes(16).toString('hex');
+        const auditClaim = await claimEmailRuleAudit(db, {
+          userId, ruleId: rule.id, gmailMessageId: msgId,
+          sender: emailMeta.from.slice(0, 255), subject: emailMeta.subject.slice(0, 255),
+          actionType: rule.action_type, claimToken: auditClaimToken,
+        });
+        if (!auditClaim.claimed) {
+          seenPairs.add(auditPairKey(rule.id, msgId));
+          continue;
+        }
+
         matched += 1;
         const actionsList = String(rule.action_type || '').split(',').map((s) => s.trim()).filter(Boolean);
         let auditStatus = 'applied';
@@ -704,13 +826,14 @@ export async function evaluateEmailRulesForUser(db, userId, {
               if (!toAddr) throw new Error('Could not determine sender email for draft reply.');
               const draftBody = rule.action_value || `Thank you for your email regarding "${emailMeta.subject}".`;
               const draftSubject = deriveEmailSubject(draftBody, `Re: ${emailMeta.subject}`);
-              const actionCode = `ACT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+              const actionCode = `ACT-${crypto.createHash('sha256').update(emailRuleIdempotencyKey(rule.id, msgId, 'draft_reply')).digest('hex').slice(0, 10).toUpperCase()}`;
               const expiresAt = getPendingActionExpiresAt(nowMs);
               const previewSummary = `Send Gmail to ${toAddr}\nSubject: "${draftSubject}"\nMessage: "${draftBody.slice(0, 200)}"`;
               await db.execute(
                 `INSERT INTO ai_pending_actions
                  (user_id, conversation_id, action_code, tool_slug, tool_arguments, preview_summary, status, expires_at)
-                 VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)`,
+                 VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)
+                 ON DUPLICATE KEY UPDATE id = id`,
                 [userId, conversationId || 0, actionCode, 'gmail_send', JSON.stringify({ to: toAddr, subject: draftSubject, body: draftBody }), previewSummary, expiresAt]
               );
               auditStatus = 'drafted';
@@ -721,7 +844,7 @@ export async function evaluateEmailRulesForUser(db, userId, {
                   userId,
                   recipient,
                   `✉️ *Rule Draft Ready* ("${rule.name}")\n${previewSummary}\n\nReply *Yes* to send, or *Cancel* to discard.`,
-                  { sendReplyFn, triggerQueue }
+                  { sendReplyFn, triggerQueue, idempotencyKey: emailRuleIdempotencyKey(rule.id, msgId, 'draft_reply') }
                 );
               }
             } else if (act === 'notify_owner') {
@@ -732,30 +855,29 @@ export async function evaluateEmailRulesForUser(db, userId, {
                   userId,
                   recipient,
                   `🔔 *Email Rule Alert* ("${rule.name}")\nFrom: ${emailMeta.from}\nSubject: ${emailMeta.subject}`,
-                  { sendReplyFn, triggerQueue }
+                  { sendReplyFn, triggerQueue, idempotencyKey: emailRuleIdempotencyKey(rule.id, msgId, 'notify_owner') }
                 );
               }
             }
           }
 
           appliedActions += 1;
-          await db.execute(
-            `INSERT INTO ai_email_rule_audit_log
-             (user_id, rule_id, gmail_message_id, sender, subject, action_type, status, detail)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-             ON DUPLICATE KEY UPDATE status = VALUES(status), detail = VALUES(detail)`,
-            [userId, rule.id, msgId, emailMeta.from.slice(0, 255), emailMeta.subject.slice(0, 255), rule.action_type, auditStatus, detail.slice(0, 490)]
-          );
+          await completeEmailRuleAudit(db, {
+            userId, ruleId: rule.id, gmailMessageId: msgId,
+            sender: emailMeta.from.slice(0, 255), subject: emailMeta.subject.slice(0, 255),
+            actionType: rule.action_type, status: auditStatus, detail: detail.slice(0, 490),
+            claimToken: auditClaimToken, legacy: auditClaim.legacy,
+          });
           seenPairs.add(auditPairKey(rule.id, msgId));
           matchedCountByRuleId.set(rule.id, (matchedCountByRuleId.get(rule.id) || 0) + 1);
         } catch (actErr) {
-          await db.execute(
-            `INSERT INTO ai_email_rule_audit_log
-             (user_id, rule_id, gmail_message_id, sender, subject, action_type, status, detail)
-             VALUES (?, ?, ?, ?, ?, ?, 'failed', ?)
-             ON DUPLICATE KEY UPDATE status = 'failed', detail = VALUES(detail)`,
-            [userId, rule.id, msgId, emailMeta.from.slice(0, 255), emailMeta.subject.slice(0, 255), rule.action_type, String(actErr?.message || 'Failed').slice(0, 490)]
-          );
+          await completeEmailRuleAudit(db, {
+            userId, ruleId: rule.id, gmailMessageId: msgId,
+            sender: emailMeta.from.slice(0, 255), subject: emailMeta.subject.slice(0, 255),
+            actionType: rule.action_type, status: 'failed',
+            detail: String(actErr?.message || 'Failed').slice(0, 490),
+            claimToken: auditClaimToken, legacy: auditClaim.legacy,
+          });
         }
       }
     }
@@ -764,10 +886,15 @@ export async function evaluateEmailRulesForUser(db, userId, {
     await flushMatchedCounts();
 
     await db.execute(
-      `UPDATE ai_email_rule_eval_state
-       SET last_status = 'completed', last_processed = ?, last_matched = ?, last_error = NULL, updated_at = NOW()
-       WHERE user_id = ?`,
-      [processed, matched, userId]
+      evalLegacy
+        ? `UPDATE ai_email_rule_eval_state
+           SET last_status = 'completed', last_processed = ?, last_matched = ?, last_error = NULL, updated_at = NOW()
+           WHERE user_id = ?`
+        : `UPDATE ai_email_rule_eval_state
+           SET last_status = 'completed', last_processed = ?, last_matched = ?, last_error = NULL, updated_at = NOW(),
+               claim_token = NULL, claim_expires_at = NULL
+           WHERE user_id = ? AND claim_token = ?`,
+      evalLegacy ? [processed, matched, userId] : [processed, matched, userId, evalClaimToken]
     );
     return { success: true, processed, matched, applied: appliedActions };
   } catch (err) {
@@ -777,12 +904,30 @@ export async function evaluateEmailRulesForUser(db, userId, {
     try { await flushMatchedCounts(); } catch { /* keep original error */ }
     const errMsg = String(err?.message || 'Rule evaluation failed').slice(0, 490);
     await db.execute(
-      `UPDATE ai_email_rule_eval_state
-       SET last_status = 'failed', last_processed = ?, last_matched = ?, last_error = ?, updated_at = NOW()
-       WHERE user_id = ?`,
-      [processed, matched, errMsg, userId]
+      evalLegacy
+        ? `UPDATE ai_email_rule_eval_state
+           SET last_status = 'failed', last_processed = ?, last_matched = ?, last_error = ?, updated_at = NOW()
+           WHERE user_id = ?`
+        : `UPDATE ai_email_rule_eval_state
+           SET last_status = 'failed', last_processed = ?, last_matched = ?, last_error = ?, updated_at = NOW(),
+               claim_token = NULL, claim_expires_at = NULL
+           WHERE user_id = ? AND claim_token = ?`,
+      evalLegacy ? [processed, matched, errMsg, userId] : [processed, matched, errMsg, userId, evalClaimToken]
     );
     return { error: errMsg };
+  }
+}
+
+export async function evaluateEmailRulesForUser(db, userId, options = {}) {
+  if (!db || !userId) return { error: 'Database and user context are required.' };
+  if (runningEmailRuleUsers.has(userId)) {
+    return { success: true, processed: 0, matched: 0, applied: 0, skipped: true, reason: 'already_running' };
+  }
+  runningEmailRuleUsers.add(userId);
+  try {
+    return await evaluateEmailRulesForUserInternal(db, userId, options);
+  } finally {
+    runningEmailRuleUsers.delete(userId);
   }
 }
 
@@ -918,11 +1063,12 @@ export async function pollEmailRulesForAllUsers(db, {
   let rows = [];
   try {
     [rows] = await db.execute(
-      `SELECT DISTINCT r.user_id, c.recipient_jid
+      `SELECT DISTINCT r.user_id, c.recipient_jid, c.last_checked_at
        FROM ai_email_rules r
        JOIN user_oauth_connectors uo ON uo.user_id = r.user_id AND uo.provider = 'google' AND uo.status = 'connected'
        LEFT JOIN ai_email_rule_eval_state c ON c.user_id = r.user_id
        WHERE r.is_active = 1
+       ORDER BY c.last_checked_at IS NOT NULL, c.last_checked_at ASC, r.user_id ASC
        LIMIT 20`
     );
   } catch {

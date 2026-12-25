@@ -37,6 +37,14 @@ ALTER TABLE `ai_email_rule_audit_log`
 ALTER TABLE `ai_email_rule_audit_log`
   ADD KEY `idx_email_rule_audit_claim` (`status`, `claimed_at`);
 
+-- Tenant-scope the audit dedup key: (rule_id, gmail_message_id) alone
+-- let one tenant's row block another tenant's claim for the same pair.
+ALTER TABLE `ai_email_rule_audit_log`
+  DROP INDEX `uq_email_rule_msg`;
+
+ALTER TABLE `ai_email_rule_audit_log`
+  ADD UNIQUE KEY `uq_email_rule_user_msg` (`user_id`, `rule_id`, `gmail_message_id`);
+
 ALTER TABLE `ai_email_rule_eval_state`
   ADD COLUMN `claim_token` varchar(64) DEFAULT NULL AFTER `last_error`;
 

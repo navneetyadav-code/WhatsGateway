@@ -676,7 +676,7 @@ CREATE TABLE IF NOT EXISTS `ai_email_rule_audit_log` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_email_rule_msg` (`rule_id`, `gmail_message_id`),
+  UNIQUE KEY `uq_email_rule_user_msg` (`user_id`, `rule_id`, `gmail_message_id`),
   KEY `idx_email_rule_audit_user` (`user_id`, `created_at`),
   KEY `idx_email_rule_audit_claim` (`status`, `claimed_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
