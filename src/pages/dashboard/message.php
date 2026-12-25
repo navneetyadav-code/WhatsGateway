@@ -48,16 +48,20 @@
                                             <a href="<?= e(base_url('index.php?page=message')) ?>" class="shrink-0 text-meta font-semibold text-emerald-800 hover:text-emerald-900 underline" aria-label="Clear selected recipient">Change</a>
                                         </div>
                                     <?php endif; ?>
+                                    <div class="relative" data-search-select data-api-url="<?= e(base_url('api/contacts.php')) ?>">
+                                    <input type="search" id="contactTypeahead" role="combobox" aria-expanded="false" aria-controls="contactResults" aria-autocomplete="list" autocomplete="off" data-lpignore="true" placeholder="Search contacts..." aria-label="Search contacts" class="block w-full px-3 py-2 mb-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white transition-colors shadow-subtle text-slate-700">
                                     <div class="relative">
-                                        <select name="contact_id" class="block w-full pl-3 pr-8 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white appearance-none transition-colors shadow-subtle text-slate-700 font-medium cursor-pointer">
+                                        <select name="contact_id" id="contactSelect" class="block w-full pl-3 pr-8 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white appearance-none transition-colors shadow-subtle text-slate-700 font-medium cursor-pointer">
                                             <option value="">Choose a recipient</option>
                                             <?php foreach ($contactOptions as $contact): ?>
-                                                <option value="<?= (int) $contact['id'] ?>" <?= (int) $contact['id'] === (int) ($selectedContactId ?? 0) ? 'selected' : '' ?>><?= e($contact['name']) ?> &middot; <?= e($contact['phone']) ?></option>
+                                                <?php $optDp = trim((string) ($contact['profile_picture_url'] ?? '')); ?><option value="<?= (int) $contact['id'] ?>" data-name="<?= e($contact['name']) ?>" data-sub="<?= e($contact['phone']) ?>" data-dp="<?= e(preg_match('#^https://[^/]+\.whatsapp\.net/#', $optDp) === 1 ? $optDp : '') ?>" <?= (int) $contact['id'] === (int) ($selectedContactId ?? 0) ? 'selected' : '' ?>><?= e($contact['name']) ?> &middot; <?= e($contact['phone']) ?></option>
                                             <?php endforeach; ?>
                                         </select>
                                         <div class="absolute inset-y-0 right-0 flex items-center px-2.5 pointer-events-none text-slate-500">
                                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 9l4-4 4 4m0 6l-4 4-4-4"></path></svg>
                                         </div>
+                                    </div>
+                                    <ul id="contactResults" role="listbox" aria-label="Contact results" class="hidden absolute z-20 left-0 right-0 mt-1 max-h-64 overflow-auto bg-white border border-slate-200 rounded-lg shadow-card divide-y divide-slate-100"></ul>
                                     </div>
                                 </div>
 
@@ -78,20 +82,26 @@
 
                                 <!-- WhatsApp Group -->
                                 <div data-message-panel="group" <?= (!isset($_GET['group']) ? 'hidden' : '') ?>>
+                                    <div class="relative" data-search-select>
+                                    <input type="search" id="groupTypeahead" role="combobox" aria-expanded="false" aria-controls="groupResults" aria-autocomplete="list" autocomplete="off" data-lpignore="true" placeholder="Search groups..." aria-label="Search groups" class="block w-full px-3 py-2 mb-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white transition-colors shadow-subtle text-slate-700">
                                     <div class="relative">
                                         <select name="group_id" id="composerGroupSelect" class="block w-full pl-3 pr-8 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white appearance-none transition-colors shadow-subtle text-slate-700 font-medium cursor-pointer">
                                             <option value="">Choose a WhatsApp group</option>
                                             <?php foreach ($groups as $grp):
                                                 $gJid = (string) ($grp['group_jid'] ?? $grp['id']);
-                                                $gName = (string) ($grp['subject'] ?? 'Unnamed Group');
+                                                $gName = trim((string) ($grp['subject'] ?? '')) ?: 'Unnamed group';
+                                                $gMembers = (int) ($grp['participants_count'] ?? 0);
+                                                $gSub = $gMembers > 0 ? $gMembers . ($gMembers === 1 ? ' member' : ' members') : 'WhatsApp group';
                                                 $isSelected = isset($_GET['group']) && $_GET['group'] === $gJid;
                                             ?>
-                                                <option value="<?= e($gJid) ?>" <?= $isSelected ? 'selected' : '' ?>><?= e($gName) ?> &middot; <?= e($gJid) ?></option>
+                                                <option value="<?= e($gJid) ?>" data-name="<?= e($gName) ?>" data-sub="<?= e($gSub) ?>" <?= $isSelected ? 'selected' : '' ?>><?= e($gName) ?></option>
                                             <?php endforeach; ?>
                                         </select>
                                         <div class="absolute inset-y-0 right-0 flex items-center px-2.5 pointer-events-none text-slate-500">
                                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 9l4-4 4 4m0 6l-4 4-4-4"></path></svg>
                                         </div>
+                                    </div>
+                                    <ul id="groupResults" role="listbox" aria-label="Group results" class="hidden absolute z-20 left-0 right-0 mt-1 max-h-64 overflow-auto bg-white border border-slate-200 rounded-lg shadow-card divide-y divide-slate-100"></ul>
                                     </div>
                                 </div>
 
@@ -131,6 +141,18 @@
                     <textarea id="messageBodyInput" name="message" data-presets='["{name}", "{phone}"]' rows="5" class="wa-editor block w-full px-3.5 py-3 min-h-[130px] text-sm sm:text-[15px] border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white transition-colors shadow-subtle placeholder:text-slate-500 font-sans leading-relaxed" placeholder="Write your message... Use *bold*, _italic_, or {name} / {phone}"></textarea>
                 </div>
 
+
+                <!-- Reply Buttons Builder -->
+                <div class="pt-4 border-t border-slate-100">
+                    <div class="flex items-center justify-between gap-2 mb-2">
+                        <span class="block text-xs font-semibold text-slate-700">Reply buttons <span class="text-slate-500 font-normal">(Optional, up to 3)</span></span>
+                        <button type="button" id="addButtonBtn" class="px-2.5 py-1.5 text-meta font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 transition-colors cursor-pointer">Add button</button>
+                    </div>
+                    <div id="buttonRows" class="space-y-2"></div>
+                    <div id="buttonPreview" class="hidden mt-3 flex flex-wrap gap-2" aria-live="polite" aria-label="Button preview"></div>
+                    <p class="text-meta text-slate-500 mt-2">Labels up to 20 characters. Button ID is optional and auto-generated when empty. Buttons need a message and cannot be sent with attachments.</p>
+                </div>
+
                 <!-- Footer Actions -->
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-4 border-t border-slate-100">
                     <label class="flex items-center gap-2.5 cursor-pointer group">
@@ -165,5 +187,41 @@
                 input.form.addEventListener('reset', () => setTimeout(updateCount, 0));
             }
             updateCount();
+        })();
+    </script>
+
+    <script>
+        (function () {
+            const rows = document.getElementById('buttonRows');
+            const addBtn = document.getElementById('addButtonBtn');
+            const preview = document.getElementById('buttonPreview');
+            if (!rows || !addBtn || !preview) return;
+            const refresh = () => {
+                const labels = Array.from(rows.querySelectorAll('input[name="button_label[]"]')).map((i) => i.value.trim()).filter(Boolean);
+                preview.innerHTML = '';
+                preview.classList.toggle('hidden', labels.length === 0);
+                preview.classList.toggle('flex', labels.length > 0);
+                labels.forEach((label) => {
+                    const chip = document.createElement('span');
+                    chip.className = 'px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-white border border-emerald-300 rounded-full shadow-subtle';
+                    chip.textContent = label;
+                    preview.appendChild(chip);
+                });
+                addBtn.disabled = rows.children.length >= 3;
+                addBtn.classList.toggle('opacity-50', addBtn.disabled);
+            };
+            addBtn.addEventListener('click', () => {
+                if (rows.children.length >= 3) return;
+                const row = document.createElement('div');
+                row.className = 'flex flex-col sm:flex-row gap-2';
+                row.innerHTML = '<input name="button_label[]" type="text" maxlength="20" placeholder="Button label, e.g. Yes" aria-label="Button label" class="flex-1 px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white shadow-subtle text-slate-700">'
+                    + '<input name="button_id[]" type="text" maxlength="64" placeholder="Button ID (optional)" aria-label="Button ID (optional)" class="sm:w-44 px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white shadow-subtle text-slate-700 font-mono">'
+                    + '<button type="button" class="px-2.5 py-2 text-meta font-semibold text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer" aria-label="Remove button">Remove</button>';
+                row.querySelector('button').addEventListener('click', () => { row.remove(); refresh(); });
+                row.querySelectorAll('input').forEach((i) => i.addEventListener('input', refresh));
+                rows.appendChild(row);
+                row.querySelector('input').focus();
+                refresh();
+            });
         })();
     </script>

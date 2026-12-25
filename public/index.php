@@ -255,9 +255,31 @@ if ($page === 'message-send' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $isHumanize = !empty($_POST['humanize']);
 
     try {
+        // Optional reply buttons from the composer builder. Reuses the
+        // existing worker interactive-button path (max 3, label <= 20).
+        $buttons = [];
+        $rawLabels = (array) ($_POST['button_label'] ?? []);
+        $rawIds = (array) ($_POST['button_id'] ?? []);
+        foreach ($rawLabels as $i => $rawLabel) {
+            $label = trim((string) $rawLabel);
+            if ($label === '') continue;
+            if (mb_strlen($label) > 20) throw new Exception('Button labels can be at most 20 characters.');
+            $btnId = trim((string) ($rawIds[$i] ?? ''));
+            if ($btnId === '') {
+                $btnId = 'btn_' . (count($buttons) + 1) . '_' . preg_replace('/[^a-z0-9]+/', '_', mb_strtolower($label));
+                $btnId = trim(mb_substr($btnId, 0, 64), '_');
+            }
+            if (preg_match('/^[A-Za-z0-9_-]{1,64}$/', $btnId) !== 1) throw new Exception('Button IDs can use letters, numbers, dashes and underscores (max 64).');
+            if (in_array($btnId, array_column($buttons, 'id'), true)) throw new Exception('Button IDs must be unique.');
+            $buttons[] = ['id' => $btnId, 'text' => $label];
+        }
+        if (count($buttons) > 3) throw new Exception('You can add at most 3 buttons.');
+        if ($buttons !== [] && $message === '') throw new Exception('Write a message before adding buttons.');
+        if ($buttons !== [] && !empty($savedAttachments)) throw new Exception('Buttons cannot be sent with attachments. Remove the attachment or the buttons.');
+
         $queuedCount = 0;
 
-        $enqueueForRecipient = static function (string $recipientPhone, string $recipientMessage) use ($user, $savedAttachments, $isHumanize, &$queuedCount) {
+        $enqueueForRecipient = static function (string $recipientPhone, string $recipientMessage) use ($user, $savedAttachments, $isHumanize, $buttons, &$queuedCount) {
             if (!empty($savedAttachments)) {
                 $isFirst = true;
                 foreach ($savedAttachments as $att) {
@@ -274,6 +296,9 @@ if ($page === 'message-send' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 $payload = [];
                 if ($isHumanize) {
                     $payload['humanize'] = true;
+                }
+                if ($buttons !== []) {
+                    $payload['interactive'] = ['kind' => 'button', 'body' => $recipientMessage, 'buttons' => $buttons];
                 }
                 enqueue_message((int) $user['id'], null, $recipientPhone, $recipientMessage, $payload);
                 $queuedCount++;
@@ -296,8 +321,10 @@ if ($page === 'message-send' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $enqueueForRecipient($contact['phone'], $formattedMsg);
         } elseif ($type === 'group') {
             $groupId = trim((string) ($_POST['group_id'] ?? ''));
-            if (!$groupId) throw new Exception('Group selection or Group JID required');
-            $groupId = normalize_phone($groupId);
+            if (!$groupId) throw new Exception('Group selection required');
+            $groupStmt = Database::pdo()->prepare('SELECT group_jid FROM whatsapp_groups WHERE user_id = ? AND group_jid = ? LIMIT 1');
+            $groupStmt->execute([$user['id'], $groupId]);
+            if (!$groupStmt->fetch()) throw new Exception('Group not found');
             $enqueueForRecipient($groupId, $message);
         } elseif ($type === 'campaign') {
             $campaignId = (int) ($_POST['campaign_id'] ?? 0);

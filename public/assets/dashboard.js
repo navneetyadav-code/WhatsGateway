@@ -1109,10 +1109,132 @@ const initQueueLivePolling = () => {
     setInterval(updateQueue, 3000);
 };
 
+
+// Shared search-and-select (recipient pickers): realtime debounced search,
+// keyboard-accessible listbox, DP/initials results. The underlying <select>
+// stays the submitted field (no-JS fallback); contacts search server-side
+// (tenant-scoped, bounded limit), groups filter their bounded option list.
+const initSearchSelects = () => {
+    document.querySelectorAll('[data-search-select]').forEach((wrap) => {
+        const input = wrap.querySelector('input[type="search"]');
+        const select = wrap.querySelector('select');
+        const list = wrap.querySelector('[role="listbox"]');
+        if (!input || !select || !list) return;
+        const apiUrl = wrap.getAttribute('data-api-url') || '';
+        let activeIndex = -1;
+        let timer = null;
+        let seq = 0;
+
+        const initials = (name) => (name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase() || '?';
+        const options = () => Array.from(select.options).filter((o) => o.value !== '');
+        const close = () => { list.classList.add('hidden'); input.setAttribute('aria-expanded', 'false'); activeIndex = -1; };
+        const choose = (option) => {
+            select.value = option.value;
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+            input.value = '';
+            close();
+        };
+        const render = (items) => {
+            list.innerHTML = '';
+            activeIndex = -1;
+            if (!items.length) {
+                const li = document.createElement('li');
+                li.className = 'px-3 py-2.5 text-xs text-slate-500';
+                li.textContent = 'No matches found';
+                list.appendChild(li);
+            }
+            items.slice(0, 20).forEach((option) => {
+                const name = option.dataset.name || option.textContent;
+                const sub = option.dataset.sub || '';
+                const dp = option.dataset.dp || '';
+                const li = document.createElement('li');
+                li.setAttribute('role', 'option');
+                li.setAttribute('aria-selected', option.value === select.value ? 'true' : 'false');
+                li.className = 'flex items-center gap-2.5 px-3 py-2 cursor-pointer hover:bg-emerald-50' + (option.value === select.value ? ' bg-emerald-50' : '');
+                const avatar = document.createElement('span');
+                avatar.className = 'relative w-7 h-7 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center justify-center font-bold text-meta shrink-0 overflow-hidden';
+                avatar.textContent = initials(name);
+                if (/^https:\/\/[^/]+\.whatsapp\.net\//.test(dp)) {
+                    const img = document.createElement('img');
+                    img.src = dp; img.alt = ''; img.width = 28; img.height = 28;
+                    img.loading = 'lazy'; img.decoding = 'async'; img.referrerPolicy = 'no-referrer';
+                    img.className = 'absolute inset-0 w-full h-full object-cover';
+                    img.onerror = () => img.remove();
+                    avatar.appendChild(img);
+                }
+                const text = document.createElement('span');
+                text.className = 'min-w-0 flex-1';
+                const nameEl = document.createElement('span');
+                nameEl.className = 'block text-xs font-semibold text-slate-900 truncate';
+                nameEl.textContent = name;
+                const subEl = document.createElement('span');
+                subEl.className = 'block text-meta font-mono text-slate-500 truncate';
+                subEl.textContent = sub;
+                text.append(nameEl, subEl);
+                li.append(avatar, text);
+                li.addEventListener('mousedown', (e) => { e.preventDefault(); choose(option); });
+                list.appendChild(li);
+            });
+            list.classList.remove('hidden');
+            input.setAttribute('aria-expanded', 'true');
+        };
+        const localFilter = () => {
+            const q = input.value.trim().toLowerCase();
+            render(options().filter((o) => !q || (o.dataset.name || '').toLowerCase().includes(q) || (o.dataset.sub || '').toLowerCase().includes(q)));
+        };
+        const serverSearch = async () => {
+            const mySeq = ++seq;
+            try {
+                const res = await fetch(apiUrl + '?limit=20&q=' + encodeURIComponent(input.value.trim()), { headers: { 'Accept': 'application/json' } });
+                const data = await res.json();
+                if (mySeq !== seq || !data || !Array.isArray(data.contacts)) return;
+                const keepValue = select.value;
+                const keepOption = options().find((o) => o.value === keepValue);
+                select.innerHTML = '<option value="">Choose a recipient</option>';
+                data.contacts.forEach((c) => {
+                    const o = document.createElement('option');
+                    o.value = String(c.id);
+                    o.dataset.name = c.name || '';
+                    o.dataset.sub = c.phone || '';
+                    o.dataset.dp = c.profile_picture_url || '';
+                    o.textContent = (c.name || '') + ' · ' + (c.phone || '');
+                    select.appendChild(o);
+                });
+                if (keepValue && !options().some((o) => o.value === keepValue) && keepOption) select.appendChild(keepOption);
+                select.value = keepValue;
+                render(options());
+            } catch (e) { localFilter(); }
+        };
+        input.addEventListener('input', () => {
+            clearTimeout(timer);
+            timer = setTimeout(apiUrl ? serverSearch : localFilter, 250);
+        });
+        input.addEventListener('focus', localFilter);
+        input.addEventListener('blur', () => setTimeout(close, 150));
+        input.addEventListener('keydown', (e) => {
+            const items = Array.from(list.querySelectorAll('[role="option"]'));
+            if (e.key === 'Escape') { close(); return; }
+            if (!items.length) return;
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                activeIndex = e.key === 'ArrowDown'
+                    ? Math.min(activeIndex + 1, items.length - 1)
+                    : Math.max(activeIndex - 1, 0);
+                items.forEach((li, i) => li.classList.toggle('bg-emerald-50', i === activeIndex));
+                items[activeIndex]?.scrollIntoView({ block: 'nearest' });
+            } else if (e.key === 'Enter' && activeIndex >= 0) {
+                e.preventDefault();
+                items[activeIndex].dispatchEvent(new Event('mousedown'));
+            }
+        });
+    });
+};
+
 const runInits = () => {
     if (typeof initMobileViewportKeyboardHandler === 'function') initMobileViewportKeyboardHandler();
     if (typeof initAttachmentUI === 'function') initAttachmentUI();
     if (typeof initUIToggles === 'function') initUIToggles();
+    if (typeof initSearchSelects === 'function') initSearchSelects();
     if (typeof initPhoneInputs === 'function') initPhoneInputs();
     if (typeof initRichTextEditor === 'function') initRichTextEditor();
     if (typeof initQueueLivePolling === 'function') initQueueLivePolling();
