@@ -78,5 +78,10 @@ export function createTtlCache({ ttlMs = INBOUND_CONFIG_CACHE_TTL_MS, now = Date
 /** Per-user bundle: { settings, providerKeyRows, userPhone } raw DB rows. */
 export const inboundConfigCache = createTtlCache();
 
-/** Per user_id+sender-digits caller role: 'customer' | 'guest'. */
-export const inboundCallerRoleCache = createTtlCache();
+/** Per user_id+sender-digits caller role: 'customer' | 'guest'.
+ * Authorization-adjacent, so its TTL is hard-capped at 10s (Phase 5)
+ * even if INBOUND_CONFIG_CACHE_TTL_MS is raised: a contact removed
+ * from the allowlist loses caller role within 10 seconds. API-key
+ * authentication itself is never cached (revoked keys fail on the
+ * very next request; see ApiCredentials.php). */
+export const inboundCallerRoleCache = createTtlCache({ ttlMs: Math.min(INBOUND_CONFIG_CACHE_TTL_MS, 10000) });

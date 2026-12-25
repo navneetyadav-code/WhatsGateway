@@ -30,15 +30,26 @@ $sessionStmt->execute([$userId]);
 $waSession = $sessionStmt->fetch() ?: ['status' => 'idle'];
 $deviceConnected = ($waSession['status'] ?? 'idle') === 'connected' || (!empty($waSession['sleeping']) && !empty($waSession['phone']));
 
-// Check existing cached groups count in database
-$countStmt = $pdo->prepare('SELECT COUNT(*) FROM whatsapp_groups WHERE user_id = ?');
+// Check existing cached groups count + freshness in database.
+// Phase 5 freshness contract: cached groups are served with an
+// explicit stale flag once the newest last_synced_at is older than
+// GROUPS_MAX_AGE_SECONDS (default 3600); a stale cache with a
+// connected device triggers one live re-sync, falling back to the
+// stale cache (flagged) if the worker is unreachable.
+$groupsMaxAgeSeconds = max(60, min(86400, (int) (getenv('GROUPS_MAX_AGE_SECONDS') ?: 3600)));
+$countStmt = $pdo->prepare('SELECT COUNT(*) AS c, MAX(last_synced_at) AS last_synced_at FROM whatsapp_groups WHERE user_id = ?');
 $countStmt->execute([$userId]);
-$cachedCount = (int) $countStmt->fetchColumn();
+$cacheRow = $countStmt->fetch() ?: ['c' => 0, 'last_synced_at' => null];
+$cachedCount = (int) $cacheRow['c'];
+$lastSyncedAt = $cacheRow['last_synced_at'] ?? null;
+$cacheAgeSeconds = $lastSyncedAt !== null ? max(0, time() - (int) strtotime((string) $lastSyncedAt)) : null;
+$groupsStale = $cachedCount > 0 && ($cacheAgeSeconds === null || $cacheAgeSeconds > $groupsMaxAgeSeconds);
 
-// If force refresh requested OR no cached groups exist but device is connected, fetch live from worker
+// If force refresh requested, no cached groups, or cache is stale
+// while the device is connected, fetch live from worker.
 $isLiveSync = false;
 $syncNotice = null;
-if ($forceRefresh || ($cachedCount === 0 && $deviceConnected)) {
+if ($forceRefresh || (($cachedCount === 0 || $groupsStale) && $deviceConnected)) {
     try {
         $workerRes = worker_request('GET', 'sessions/' . $userId . '/groups', [], 25);
         if (!empty($workerRes['ok']) && isset($workerRes['groups'])) {
@@ -48,6 +59,10 @@ if ($forceRefresh || ($cachedCount === 0 && $deviceConnected)) {
             }
         } elseif (!empty($workerRes['error'])) {
             $syncNotice = (string) $workerRes['error'];
+        }
+        if ($isLiveSync) {
+            $groupsStale = false;
+            $cacheAgeSeconds = 0;
         }
     } catch (\Throwable $e) {
         // Fall back gracefully to database cache if worker probe fails
@@ -101,6 +116,9 @@ json_response(array_merge([
     'count' => count($formatted),
     'device_connected' => $deviceConnected,
     'cached' => !$isLiveSync,
+    'stale' => $groupsStale,
+    'cache_age_seconds' => $cacheAgeSeconds,
+    'max_age_seconds' => $groupsMaxAgeSeconds,
     'notice' => $syncNotice,
     'groups' => $formatted,
 ], pagination_meta($totalGroups, $limit, $offset)), 200);

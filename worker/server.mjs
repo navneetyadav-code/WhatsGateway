@@ -713,6 +713,7 @@ const {
   cleanupExpiredLeases,
   claimNextMessage,
   sendDelayMs: SEND_DELAY_MS,
+  maxConcurrentRunners: Number(process.env.QUEUE_MAX_RUNNERS || 50),
   queuePollActiveMs: QUEUE_POLL_ACTIVE_MS,
   queuePollIdleMs: QUEUE_POLL_IDLE_MS,
   getSupportsSleepingColumn: () => supportsSleepingColumn,

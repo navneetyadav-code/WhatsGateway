@@ -1042,7 +1042,11 @@ export async function processDueReminders({
   triggerQueue = () => {},
   nowMs = Date.now(),
   logger = console,
-  instanceId = null
+  instanceId = null,
+  // Phase 5: 20 -> 100 due reminders per poll (15s cadence). Each is
+  // still claimed atomically per row, so a bigger batch only reduces
+  // poll lag after downtime; it does not weaken exactly-once.
+  batchSize = 100
 } = {}) {
   if (!db) return { claimed: 0, sent: 0, expired: 0, recovered: 0 };
 
@@ -1064,11 +1068,12 @@ export async function processDueReminders({
   }
 
   // 2. Fetch candidate due reminders
+  const dueLimit = Math.max(1, Math.min(500, Math.floor(Number(batchSize) || 100)));
   const [dueRows] = await db.execute(
     `SELECT * FROM ai_reminders
      WHERE status = 'pending' AND remind_at <= ?
      ORDER BY remind_at ASC
-     LIMIT 20`,
+     LIMIT ${dueLimit}`,
     [nowUtc]
   );
 

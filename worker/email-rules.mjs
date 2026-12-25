@@ -1058,6 +1058,11 @@ export async function pollEmailRulesForAllUsers(db, {
   triggerQueue = null,
   loadAiSettingsFn = null,
   evalConditionFn = null,
+  // Phase 5: bounded concurrency (default 4). Rows arrive in fair
+  // last_checked_at order and workers pull in that order, so the
+  // longest-unchecked users still start first; Phase 4 DB claims
+  // keep evaluation exactly-once across concurrent pollers.
+  concurrency = 4,
 } = {}) {
   if (!db) return { usersChecked: 0 };
   let rows = [];
@@ -1080,19 +1085,25 @@ export async function pollEmailRulesForAllUsers(db, {
   const aiSettingsByUser = typeof loadAiSettingsFn === 'function'
     ? null
     : await loadUserAiSettingsForRulesBatch(db, (rows || []).map((row) => row.user_id));
+  const queue = [...(rows || [])];
   let checked = 0;
-  for (const row of rows || []) {
-    checked += 1;
-    const aiSettings = typeof loadAiSettingsFn === 'function'
-      ? await loadAiSettingsFn(db, row.user_id)
-      : (aiSettingsByUser.get(String(row.user_id)) ?? null);
-    await evaluateEmailRulesForUser(db, row.user_id, {
-      fetchImpl,
-      aiSettings,
-      evalConditionFn,
-      triggerQueue,
-      ownerRecipient: row.recipient_jid || null,
-    }).catch(() => {});
+  const workerCount = Math.max(1, Math.min(5, Math.floor(Number(concurrency) || 4), queue.length || 1));
+  async function pollWorker() {
+    while (queue.length > 0) {
+      const row = queue.shift();
+      checked += 1;
+      const aiSettings = typeof loadAiSettingsFn === 'function'
+        ? await loadAiSettingsFn(db, row.user_id)
+        : (aiSettingsByUser.get(String(row.user_id)) ?? null);
+      await evaluateEmailRulesForUser(db, row.user_id, {
+        fetchImpl,
+        aiSettings,
+        evalConditionFn,
+        triggerQueue,
+        ownerRecipient: row.recipient_jid || null,
+      }).catch(() => {});
+    }
   }
+  await Promise.all(Array.from({ length: workerCount }, () => pollWorker()));
   return { usersChecked: checked };
 }

@@ -30,7 +30,31 @@ export function createOutboundQueue(deps) {
     queuePollIdleMs = 5000,
     getSupportsSleepingColumn = () => true,
     setSupportsSleepingColumn = () => {},
+    // Global runner cap (Phase 5): per-user runners are unbounded
+    // today, so 100 tenants with due work spawn 100 concurrent
+    // claim/send loops against a 10-connection pool. FIFO semaphore
+    // bounds concurrency; per-user pacing (sendDelayMs) is unchanged
+    // and remains the anti-ban ceiling per tenant.
+    maxConcurrentRunners = 50,
   } = deps;
+  const runnerCap = Math.max(1, Math.min(200, Math.floor(Number(maxConcurrentRunners) || 50)));
+  let runnersActive = 0;
+  const runnerWaiters = [];
+  function acquireRunnerSlot() {
+    if (runnersActive < runnerCap) {
+      runnersActive += 1;
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => runnerWaiters.push(resolve));
+  }
+  function releaseRunnerSlot() {
+    const next = runnerWaiters.shift();
+    if (next) {
+      next(); // hand the slot directly to the oldest waiter (FIFO)
+    } else {
+      runnersActive = Math.max(0, runnersActive - 1);
+    }
+  }
 
   let currentQueuePollMs = queuePollIdleMs;
   let queuePollTimer = null;
@@ -507,11 +531,13 @@ export function createOutboundQueue(deps) {
     }
 
     const runnerPromise = (async () => {
+      await acquireRunnerSlot();
       try {
         await runUserQueue(uid);
       } catch (err) {
         logger.error({ err: err.message, userId: uid }, 'User queue runner encountered an error');
       } finally {
+        releaseRunnerSlot();
         activeUserRunners.delete(uid);
       }
     })();
@@ -711,6 +737,7 @@ export function createOutboundQueue(deps) {
     stopQueuePoller,
     drainQueueRunners,
     activeRunnerCount: () => activeUserRunners.size,
+    runnerStats: () => ({ cap: runnerCap, active: runnersActive, waiting: runnerWaiters.length }),
     wakeQueuePoller,
     sendQueuedMessage,
     markMessageSent,
