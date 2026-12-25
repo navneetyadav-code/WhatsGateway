@@ -15,13 +15,14 @@ if (!CrmSettings::gateAllows(CrmSettings::isEnabled($pdo, $userId))) {
 $crmRepo = new CrmRepository($pdo);
 $crmSearch = trim((string) ($_GET['q'] ?? ''));
 $crmPage = max(1, (int) ($_GET['p'] ?? 1));
-$crmList = $crmRepo->conversations($userId, $crmSearch, $crmPage);
+$crmFilter = in_array(($_GET['f'] ?? 'all'), ['all','unread','assigned'], true) ? (string) $_GET['f'] : 'all';
+$crmList = $crmRepo->conversations($userId, $crmSearch, $crmPage, $crmFilter);
 $crmConversations = $crmList['rows'];
 $crmTotal = $crmList['total'];
 $crmTotalPages = max(1, (int) ceil($crmTotal / CrmRepository::PAGE_SIZE));
 if ($crmPage > $crmTotalPages) {
     $crmPage = $crmTotalPages;
-    $crmList = $crmRepo->conversations($userId, $crmSearch, $crmPage);
+    $crmList = $crmRepo->conversations($userId, $crmSearch, $crmPage, $crmFilter);
     $crmConversations = $crmList['rows'];
 }
 

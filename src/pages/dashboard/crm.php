@@ -1,255 +1,241 @@
 <?php
-
 declare(strict_types=1);
-
-/**
- * CRM Inbox (Phase 1). Three-pane layout adapted from the Epifive
- * whatsapp-crm inbox design (MIT), rendered in WhatsGateway dashboard
- * style. Server-rendered; a light poll refreshes unread counts.
- */
-
+/** CRM Inbox: Epifive 3-pane layout in WhatsGateway style. */
 $crmName = static function (array $row): string {
-    $name = trim((string) ($row['saved_name'] ?? ''));
-    if ($name === '') {
-        $name = trim((string) ($row['contact_name'] ?? ''));
-    }
-    return $name !== '' ? $name : (string) ($row['phone'] ?? '');
+    $n = trim((string)($row['saved_name'] ?? '')) ?: trim((string)($row['contact_name'] ?? ''));
+    return $n !== '' ? $n : CrmFormat::phoneDisplay((string)($row['phone'] ?? ''));
 };
 $crmInitials = static function (string $name): string {
-    $parts = preg_split('/\s+/', trim($name)) ?: [];
-    $out = '';
-    foreach (array_slice($parts, 0, 2) as $part) {
-        $out .= mb_strtoupper(mb_substr($part, 0, 1));
-    }
+    $parts = preg_split('/\s+/', trim($name)) ?: []; $out = '';
+    foreach (array_slice($parts, 0, 2) as $p) $out .= mb_strtoupper(mb_substr($p, 0, 1));
     return $out !== '' ? $out : '?';
 };
+$crmQs = static function (array $extra) use ($crmSearch, $crmFilter): string {
+    $q = array_merge(['page' => 'crm'], $extra);
+    if ($crmSearch !== '') $q['q'] = $crmSearch;
+    if ($crmFilter !== 'all') $q['f'] = $crmFilter;
+    return 'index.php?' . http_build_query($q);
+};
+$selName = $crmSelected !== null ? $crmName($crmSelected) : '';
 ?>
-<div class="space-y-4">
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
-        <div>
-            <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">CRM Inbox</h1>
-            <p class="text-body-sm text-slate-500 mt-0.5 font-medium">Customer conversations, tags and notes in one place.</p>
+<style>
+.crm-app{display:flex;height:100%;min-height:0;background:#fff;color:#0f172a}
+.crm-list{width:340px;flex:0 0 340px;border-right:1px solid #e2e8f0;display:flex;flex-direction:column;min-height:0}
+.crm-chat{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;background:#f8fafc}
+.crm-details{width:300px;flex:0 0 300px;border-left:1px solid #e2e8f0;overflow-y:auto;min-height:0;background:#fff}
+.crm-scroll{overflow-y:auto;min-height:0;flex:1}
+.crm-row{display:flex;gap:10px;padding:10px 12px;border-bottom:1px solid #f1f5f9;text-decoration:none;color:inherit}
+.crm-row:hover{background:#f8fafc}.crm-row.active{background:#ecfdf5;box-shadow:inset 3px 0 0 #059669}
+.crm-av{width:40px;height:40px;border-radius:50%;flex:0 0 40px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;font-weight:700;object-fit:cover}
+.crm-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:#eef2ff;color:#4338ca;border:1px solid #e0e7ff}
+.crm-filter{padding:5px 12px;border-radius:999px;font-size:12px;font-weight:600;color:#475569;text-decoration:none;border:1px solid #e2e8f0}
+.crm-filter.on{background:#0f172a;color:#fff;border-color:#0f172a}
+.crm-bubble{max-width:min(72%,560px);padding:7px 10px 5px;border-radius:14px;font-size:13.5px;line-height:1.45;word-break:break-word}
+.crm-mine{background:#d9fdd3;color:#111b21;border-bottom-right-radius:4px}
+.crm-theirs{background:#fff;color:#111b21;border:1px solid #e2e8f0;border-bottom-left-radius:4px}
+.crm-meta{float:right;margin:8px 0 0 10px;font-size:10.5px;color:#64748b;white-space:nowrap}
+.crm-day{text-align:center;margin:14px 0 8px}.crm-day span{background:#fff;border:1px solid #e2e8f0;color:#475569;font-size:11px;font-weight:600;padding:3px 10px;border-radius:999px}
+.crm-details details{border-top:1px solid #f1f5f9;padding:10px 0}
+.crm-details summary{cursor:pointer;font-size:12px;font-weight:700;color:#334155;list-style:none}
+@media(max-width:1100px){.crm-details{display:none}}
+@media(max-width:767px){.crm-list,.crm-chat{width:100%;flex:1 1 auto}.crm-hide-m{display:none!important}}
+</style>
+<div class="crm-app" aria-label="CRM Inbox">
+  <!-- List -->
+  <section class="crm-list <?= $crmSelected !== null ? 'crm-hide-m' : '' ?>" aria-label="Conversations">
+    <div class="p-3 border-b border-slate-200 space-y-2.5">
+      <div class="flex items-center justify-between">
+        <h1 class="text-[15px] font-bold">CRM Inbox</h1>
+        <span id="crmUnreadBadge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white"><?= (int)$crmUnreadTotal ?> unread</span>
+      </div>
+      <form method="get" action="<?= e(base_url('index.php')) ?>">
+        <input type="hidden" name="page" value="crm"><?php if ($crmFilter !== 'all'): ?><input type="hidden" name="f" value="<?= e($crmFilter) ?>"><?php endif; ?>
+        <label class="sr-only" for="crmSearch">Search conversations</label>
+        <input id="crmSearch" name="q" type="search" value="<?= e($crmSearch) ?>" placeholder="Search name or number..."
+          class="w-full px-3 py-2 text-[13px] border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600">
+      </form>
+      <nav class="flex gap-1.5" aria-label="Filter conversations">
+        <?php foreach (['all'=>'All','unread'=>'Unread','assigned'=>'Assigned to me'] as $k=>$label): ?>
+          <a class="crm-filter <?= $crmFilter===$k?'on':'' ?>" href="<?= e(base_url($crmQs(['f'=>$k]))) ?>"><?= $label ?></a>
+        <?php endforeach; ?>
+      </nav>
+    </div>
+    <div id="crmSkeleton" class="p-3 space-y-2" aria-busy="true"><div class="wg-skeleton h-12 rounded-lg"></div><div class="wg-skeleton h-12 rounded-lg"></div><div class="wg-skeleton h-12 rounded-lg"></div></div>
+    <div class="crm-scroll" id="crmConversationList">
+      <?php if ($crmConversations === []): ?>
+        <div class="p-8 text-center"><p class="text-sm font-semibold text-slate-700">No conversations<?= $crmFilter!=='all'?' in this filter':'' ?></p>
+        <p class="text-xs text-slate-500 mt-1">When a customer messages your WhatsApp number, the chat will appear here.</p></div>
+      <?php endif; ?>
+      <?php foreach ($crmConversations as $row): $name=$crmName($row); $active=(int)$row['id']===$crmSelectedId; ?>
+        <a href="<?= e(base_url($crmQs(['c'=>(int)$row['id']]))) ?>" class="crm-row <?= $active?'active':'' ?>" <?= $active?'aria-current="true"':'' ?>>
+          <?php if (!empty($row['profile_picture_url'])): ?>
+            <img src="<?= e((string)$row['profile_picture_url']) ?>" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML='<span class=crm-av style=background:<?= e(CrmFormat::avatarColor((string)$row['phone'])) ?>><?= e($crmInitials($name)) ?></span>'" class="crm-av">
+          <?php else: ?><span class="crm-av" style="background:<?= e(CrmFormat::avatarColor((string)$row['phone'])) ?>" aria-hidden="true"><?= e($crmInitials($name)) ?></span><?php endif; ?>
+          <span class="flex-1 min-w-0">
+            <span class="flex items-baseline justify-between gap-2">
+              <span class="text-[13.5px] font-semibold truncate"><?= e($name) ?></span>
+              <span class="text-[11px] <?= (int)$row['unread_count']>0?'text-emerald-700 font-bold':'text-slate-500' ?> shrink-0"><?= e(CrmFormat::relativeTime($row['last_message_at'] ?? null)) ?></span>
+            </span>
+            <span class="flex items-center justify-between gap-2 mt-0.5">
+              <span class="text-xs text-slate-600 truncate"><?= e(CrmFormat::preview($row['last_message'] ?? null)) ?></span>
+              <?php if ((int)$row['unread_count']>0): ?><span class="px-1.5 py-px text-[10px] font-bold rounded-full bg-emerald-600 text-white shrink-0"><?= (int)$row['unread_count'] ?></span><?php endif; ?>
+            </span>
+            <?php if (!empty($row['tag_names']) || !empty($row['crm_assignee_user_id'])): ?>
+              <span class="flex flex-wrap gap-1 mt-1.5">
+                <?php foreach (array_slice(explode(', ', (string)$row['tag_names']),0,3) as $t): if($t!==''): ?><span class="crm-chip"><?= e($t) ?></span><?php endif; endforeach; ?>
+                <?php if (!empty($row['crm_assignee_user_id'])): ?><span class="crm-chip" style="background:#f1f5f9;color:#475569;border-color:#e2e8f0">Assigned</span><?php endif; ?>
+              </span>
+            <?php endif; ?>
+          </span>
+        </a>
+      <?php endforeach; ?>
+    </div>
+    <?php if ($crmTotalPages > 1): ?>
+      <nav class="flex items-center justify-between px-3 py-2 border-t border-slate-200 text-xs font-semibold text-slate-600" aria-label="Conversation pages">
+        <?php if ($crmPage>1): ?><a href="<?= e(base_url($crmQs(['p'=>$crmPage-1]))) ?>">← Previous</a><?php else: ?><span class="text-slate-300">← Previous</span><?php endif; ?>
+        <span>Page <?= (int)$crmPage ?> of <?= (int)$crmTotalPages ?></span>
+        <?php if ($crmPage<$crmTotalPages): ?><a href="<?= e(base_url($crmQs(['p'=>$crmPage+1]))) ?>">Next →</a><?php else: ?><span class="text-slate-300">Next →</span><?php endif; ?>
+      </nav>
+    <?php endif; ?>
+  </section>
+
+  <!-- Chat -->
+  <section class="crm-chat <?= $crmSelected === null ? 'crm-hide-m' : '' ?>" aria-label="Chat">
+    <?php if ($crmSelected === null): ?>
+      <div class="flex-1 flex items-center justify-center p-10 text-center"><div>
+        <p class="text-sm font-semibold text-slate-700">Select a conversation</p>
+        <p class="text-xs text-slate-500 mt-1">Choose a chat from the list to read and reply.</p></div></div>
+    <?php else: ?>
+      <div class="px-4 py-2.5 bg-white border-b border-slate-200 flex items-center gap-3 shrink-0">
+        <a href="<?= e(base_url($crmQs([]))) ?>" class="md:hidden text-xs font-bold text-slate-700" aria-label="Back to conversations">← Back</a>
+        <?php if (!empty($crmSelected['profile_picture_url'])): ?><img src="<?= e((string)$crmSelected['profile_picture_url']) ?>" alt="" referrerpolicy="no-referrer" onerror="this.remove()" class="crm-av" style="width:36px;height:36px;flex-basis:36px">
+        <?php else: ?><span class="crm-av" style="width:36px;height:36px;flex-basis:36px;background:<?= e(CrmFormat::avatarColor((string)$crmSelected['phone'])) ?>"><?= e($crmInitials($selName)) ?></span><?php endif; ?>
+        <div class="min-w-0 flex-1">
+          <h2 class="text-sm font-bold truncate"><?= e($selName) ?></h2>
+          <p class="text-[11.5px] text-slate-500 truncate"><?= e(CrmFormat::phoneDisplay((string)$crmSelected['phone'])) ?><?= !empty($crmSelected['bot_paused']) ? ' · Bot paused' : '' ?><?= !empty($crmSelected['last_inbound_at']) ? ' · Last reply ' . e(CrmFormat::relativeTime($crmSelected['last_inbound_at'])) : '' ?></p>
         </div>
-        <span id="crmUnreadBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-meta font-semibold bg-white text-slate-700 border border-slate-200 shadow-subtle">
-            <?= (int) $crmUnreadTotal ?> unread
-        </span>
-    </div>
-
-    <div class="grid grid-cols-1 lg:grid-cols-[320px_1fr_280px] gap-4 items-start">
-        <!-- Conversation list -->
-        <section class="bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden <?= $crmSelected !== null ? 'hidden lg:block' : '' ?>" aria-label="Conversations">
-            <form method="get" action="<?= e(base_url('index.php')) ?>" class="p-3 border-b border-slate-100">
-                <input type="hidden" name="page" value="crm">
-                <label class="sr-only" for="crmSearch">Search conversations</label>
-                <input id="crmSearch" name="q" type="search" value="<?= e($crmSearch) ?>" placeholder="Search name or number..."
-                    class="w-full px-3 py-2 text-body-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white">
-            </form>
-            <div id="crmSkeleton" class="p-3 space-y-2" aria-busy="true"><div class="wg-skeleton h-10 rounded-lg"></div><div class="wg-skeleton h-10 rounded-lg"></div></div>
-            <div id="crmConversationList">
-            <?php if ($crmConversations === []): ?>
-                <div class="p-6 text-center">
-                    <p class="text-body-sm font-semibold text-slate-700">No conversations yet</p>
-                    <p class="text-meta text-slate-500 mt-1">When a customer messages your WhatsApp number, the chat will appear here.</p>
-                </div>
-            <?php endif; ?>
-            <?php foreach ($crmConversations as $row): ?>
-                <?php $name = $crmName($row); $active = (int) $row['id'] === $crmSelectedId; ?>
-                <a href="<?= e(base_url('index.php?page=crm&c=' . (int) $row['id'] . ($crmSearch !== '' ? '&q=' . urlencode($crmSearch) : ''))) ?>"
-                   class="flex items-center gap-3 px-3 py-2.5 border-b border-slate-50 hover:bg-slate-50 <?= $active ? 'bg-emerald-50/60' : '' ?>">
-                    <?php if (!empty($row['profile_picture_url'])): ?>
-                        <img src="<?= e((string) $row['profile_picture_url']) ?>" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"
-                             class="w-10 h-10 rounded-full object-cover border border-slate-200 shrink-0">
-                    <?php else: ?>
-                        <span class="w-10 h-10 rounded-full bg-slate-900 text-white flex items-center justify-center text-xs font-bold shrink-0" aria-hidden="true"><?= e($crmInitials($name)) ?></span>
-                    <?php endif; ?>
-                    <span class="flex-1 min-w-0">
-                        <span class="flex items-center justify-between gap-2">
-                            <span class="text-body-sm font-semibold text-slate-900 truncate"><?= e($name) ?></span>
-                            <?php if ((int) $row['unread_count'] > 0): ?>
-                                <span class="px-1.5 py-0.5 text-meta font-bold rounded-full bg-emerald-600 text-white shrink-0"><?= (int) $row['unread_count'] ?></span>
-                            <?php endif; ?>
-                        </span>
-                        <span class="block text-meta text-slate-500 truncate"><?= e((string) ($row['last_message'] ?? '')) ?></span>
-                    </span>
-                </a>
-            <?php endforeach; ?>
+        <a href="<?= e(base_url('index.php?page=contacts')) ?>" class="text-xs font-semibold text-slate-600 hover:text-slate-900 shrink-0">Contact</a>
+      </div>
+      <div id="crmMessages" class="crm-scroll px-4 py-3" aria-live="polite">
+        <?php if ($crmMessages === []): ?><p class="text-xs text-slate-500 text-center py-8">No messages in this conversation yet.</p><?php endif; ?>
+        <?php $lastDay=''; $lastSender=''; foreach ($crmMessages as $msg):
+          if (CrmFormat::isEmptyMessage($msg['body'] ?? null, $msg['message_type'] ?? null, $msg['media_url'] ?? null)) continue;
+          $day = CrmFormat::dayLabel($msg['created_at'] ?? null);
+          if ($day !== $lastDay) { echo '<div class="crm-day"><span>' . e($day) . '</span></div>'; $lastDay=$day; $lastSender=''; }
+          $mine = in_array((string)$msg['sender_type'], ['agent','bot'], true);
+          $media = CrmFormat::mediaLabel($msg['message_type'] ?? null, $msg['media_url'] ?? null);
+          $body = trim((string)($msg['body'] ?? ''));
+          if ($media !== null && ($body==='' || preg_match('/^\[.*\]$/',$body))) $body = '';
+          $showLabel = (string)$msg['sender_type']==='bot' && $lastSender!=='bot';
+          $lastSender = (string)$msg['sender_type']; ?>
+          <div class="flex <?= $mine?'justify-end':'justify-start' ?> mb-1.5">
+            <div class="crm-bubble <?= $mine?'crm-mine':'crm-theirs' ?>">
+              <?php if ($showLabel): ?><span class="block text-[10.5px] font-bold text-teal-800">Assistant</span><?php endif; ?>
+              <?php if ($media !== null): ?><span class="block font-semibold">📎 <?= e($media) ?></span><?php endif; ?>
+              <?php if ($body !== ''): ?><span class="whitespace-pre-wrap"><?= CrmFormat::renderBody($body) ?></span><?php endif; ?>
+              <span class="crm-meta"><?= e(CrmFormat::clockTime($msg['created_at'] ?? null)) ?><?= $mine && CrmFormat::ticks($msg['status'] ?? null)!=='' ? ' <span title="'.e((string)$msg['status']).'">'.CrmFormat::ticks($msg['status'] ?? null).'</span>' : '' ?></span>
             </div>
-            <?php if ($crmTotalPages > 1): ?>
-            <nav class="flex items-center justify-between px-3 py-2.5 text-xs font-semibold text-slate-600" aria-label="Conversation pages">
-                <?php if ($crmPage > 1): ?>
-                    <a class="hover:text-slate-900" href="<?= e(base_url('index.php?page=crm&p=' . ($crmPage - 1) . ($crmSearch !== '' ? '&q=' . urlencode($crmSearch) : ''))) ?>">Previous</a>
-                <?php else: ?><span class="text-slate-300">Previous</span><?php endif; ?>
-                <span>Page <?= (int) $crmPage ?> of <?= (int) $crmTotalPages ?></span>
-                <?php if ($crmPage < $crmTotalPages): ?>
-                    <a class="hover:text-slate-900" href="<?= e(base_url('index.php?page=crm&p=' . ($crmPage + 1) . ($crmSearch !== '' ? '&q=' . urlencode($crmSearch) : ''))) ?>">Next</a>
-                <?php else: ?><span class="text-slate-300">Next</span><?php endif; ?>
-            </nav>
-            <?php endif; ?>
-        </section>
+          </div>
+        <?php endforeach; ?>
+      </div>
+      <form id="crmComposer" method="post" enctype="multipart/form-data" action="<?= e(base_url('index.php?page=crm-send')) ?>" class="bg-white border-t border-slate-200 px-3 py-2.5 shrink-0">
+        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+        <input type="hidden" name="conversation_id" value="<?= (int)$crmSelected['id'] ?>">
+        <div class="flex items-end gap-2">
+          <label class="shrink-0 cursor-pointer p-2.5 rounded-full hover:bg-slate-100 text-slate-600" title="Attach a file (15 MB max)">
+            <span class="sr-only">Attach a file</span>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12.5l-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8L13 5a3.7 3.7 0 0 1 5.2 5.2l-8.2 8.2a1.85 1.85 0 0 1-2.6-2.6L14 9"/></svg>
+            <input id="crmAttach" type="file" name="attachment" class="hidden">
+          </label>
+          <div class="flex-1 min-w-0">
+            <label class="sr-only" for="crmReply">Reply</label>
+            <textarea id="crmReply" name="message" rows="1" placeholder="Write a reply..."
+              class="w-full px-3 py-2.5 text-[13.5px] border border-slate-300 rounded-2xl focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600 resize-none max-h-32"></textarea>
+            <p class="text-[10.5px] text-slate-400 mt-1"><span id="crmAttachName">15 MB max</span> · Enter to send · Shift+Enter for new line</p>
+          </div>
+          <button type="submit" class="shrink-0 px-4 py-2.5 text-[13px] font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-full cursor-pointer">Send</button>
+        </div>
+      </form>
+    <?php endif; ?>
+  </section>
 
-        <!-- Chat window -->
-        <section class="bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden <?= $crmSelected === null ? 'hidden lg:block' : '' ?>" aria-label="Chat">
-            <?php if ($crmSelected === null): ?>
-                <div class="p-10 text-center">
-                    <p class="text-body-sm font-semibold text-slate-700">Select a conversation</p>
-                    <p class="text-meta text-slate-500 mt-1">Choose a chat from the list to read and reply.</p>
-                </div>
-            <?php else: ?>
-                <?php $selName = $crmName($crmSelected); ?>
-                <div class="px-4 py-3 border-b border-slate-100 bg-slate-50/50 flex items-center gap-3">
-                    <a href="<?= e(base_url('index.php?page=crm')) ?>" class="lg:hidden text-xs font-semibold text-slate-600">Back</a>
-                    <div class="min-w-0">
-                        <h2 class="text-body-sm font-bold text-slate-900 truncate"><?= e($selName) ?></h2>
-                        <p class="text-meta text-slate-500 truncate"><?= e((string) $crmSelected['phone']) ?><?= !empty($crmSelected['bot_paused']) ? ' · Bot paused' : '' ?></p>
-                    </div>
-                </div>
-                <div id="crmMessages" class="p-4 space-y-2 max-h-[55vh] overflow-y-auto bg-slate-50/40" aria-live="polite">
-                    <?php if ($crmMessages === []): ?>
-                        <p class="text-meta text-slate-500 text-center py-6">No messages in this conversation yet.</p>
-                    <?php endif; ?>
-                    <?php foreach ($crmMessages as $msg): ?>
-                        <?php $mine = in_array((string) $msg['sender_type'], ['agent', 'bot'], true); ?>
-                        <div class="flex <?= $mine ? 'justify-end' : 'justify-start' ?>">
-                            <div class="max-w-[80%] px-3 py-2 rounded-2xl text-body-sm <?= $mine ? 'bg-emerald-600 text-white rounded-br-sm' : 'bg-white border border-slate-200 text-slate-800 rounded-bl-sm' ?>">
-                                <?php if ((string) $msg['sender_type'] === 'bot'): ?>
-                                    <span class="block text-meta font-semibold opacity-80">Assistant</span>
-                                <?php endif; ?>
-                                <span class="whitespace-pre-wrap break-words"><?= e((string) ($msg['body'] ?? '')) ?></span>
-                                <span class="block text-meta mt-1 <?= $mine ? 'text-emerald-100' : 'text-slate-400' ?>">
-                                    <?= e((string) $msg['created_at']) ?><?= $mine ? ' · ' . e((string) $msg['status']) : '' ?>
-                                </span>
-                            </div>
-                        </div>
-                    <?php endforeach; ?>
-                </div>
-                <form method="post" enctype="multipart/form-data" action="<?= e(base_url('index.php?page=crm-send')) ?>" class="p-3 border-t border-slate-100 space-y-2">
-                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                    <input type="hidden" name="conversation_id" value="<?= (int) $crmSelected['id'] ?>">
-                    <label class="sr-only" for="crmReply">Reply</label>
-                    <textarea id="crmReply" name="message" rows="2" placeholder="Write a reply..."
-                        class="w-full px-3 py-2 text-body-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white"></textarea>
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                        <label class="text-xs text-slate-600">
-                            <span class="sr-only">Attach a file</span>
-                            <input type="file" name="attachment" class="text-xs file:mr-2 file:px-2.5 file:py-1.5 file:rounded-lg file:border file:border-slate-200 file:bg-slate-50 file:text-xs file:font-semibold cursor-pointer">
-                            <span class="text-meta text-slate-400">15 MB max</span>
-                        </label>
-                        <button type="submit" class="px-4 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-subtle cursor-pointer">Send reply</button>
-                    </div>
-                </form>
-            <?php endif; ?>
-        </section>
-
-        <!-- Contact panel -->
-        <aside class="bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden <?= $crmSelected === null ? 'hidden lg:block' : '' ?>" aria-label="Contact details">
-            <?php if ($crmSelected === null): ?>
-                <div class="p-6 text-center text-meta text-slate-500">Contact details will appear here.</div>
-            <?php else: ?>
-                <div class="p-4 space-y-4">
-                    <div>
-                        <h2 class="text-body-sm font-bold text-slate-900"><?= e($crmName($crmSelected)) ?></h2>
-                        <p class="text-meta text-slate-500"><?= e((string) $crmSelected['phone']) ?></p>
-                        <p class="text-meta mt-1">
-                            <?php if (($crmSelected['opt_in'] ?? null) === null): ?>
-                                <span class="text-slate-400">Not in contacts</span>
-                            <?php elseif ((int) $crmSelected['opt_in'] === 1): ?>
-                                <span class="text-emerald-700 font-semibold">Opted in</span>
-                            <?php else: ?>
-                                <span class="text-rose-600 font-semibold">Not opted in</span>
-                            <?php endif; ?>
-                        </p>
-                        <?php if (!empty($crmSelected['last_inbound_at'])): ?>
-                            <p class="text-meta text-slate-400 mt-1">Last message from customer: <?= e((string) $crmSelected['last_inbound_at']) ?></p>
-                        <?php endif; ?>
-                    </div>
-
-                    <div>
-                        <h3 class="text-xs font-bold text-slate-700 mb-1.5">Assigned to</h3>
-                        <form method="post" action="<?= e(base_url('index.php?page=crm-assign')) ?>" class="flex gap-2">
-                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                            <input type="hidden" name="conversation_id" value="<?= (int) $crmSelected['id'] ?>">
-                            <select name="assignee" class="flex-1 px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white" aria-label="Assigned to">
-                                <option value="0" <?= empty($crmSelected['crm_assignee_user_id']) ? 'selected' : '' ?>>Unassigned</option>
-                                <option value="<?= (int) $userId ?>" <?= (int) ($crmSelected['crm_assignee_user_id'] ?? 0) === (int) $userId ? 'selected' : '' ?>>Me</option>
-                            </select>
-                            <button type="submit" class="px-3 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer">Save</button>
-                        </form>
-                    </div>
-
-                    <div>
-                        <h3 class="text-xs font-bold text-slate-700 mb-1.5">Tags</h3>
-                        <div class="flex flex-wrap gap-1.5 mb-2">
-                            <?php foreach ($crmTags as $tag): ?>
-                                <span class="inline-flex items-center gap-1 px-2 py-0.5 text-meta font-semibold rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
-                                    <?= e((string) $tag['name']) ?>
-                                    <form method="post" action="<?= e(base_url('index.php?page=crm-tag-remove')) ?>" class="inline">
-                                        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                                        <input type="hidden" name="conversation_id" value="<?= (int) $crmSelected['id'] ?>">
-                                        <input type="hidden" name="tag_id" value="<?= (int) $tag['id'] ?>">
-                                        <button type="submit" aria-label="Remove tag <?= e((string) $tag['name']) ?>" class="cursor-pointer">×</button>
-                                    </form>
-                                </span>
-                            <?php endforeach; ?>
-                            <?php if ($crmTags === []): ?><span class="text-meta text-slate-400">No tags yet.</span><?php endif; ?>
-                        </div>
-                        <form method="post" action="<?= e(base_url('index.php?page=crm-tag')) ?>" class="flex gap-2">
-                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                            <input type="hidden" name="conversation_id" value="<?= (int) $crmSelected['id'] ?>">
-                            <label class="sr-only" for="crmTagName">New tag</label>
-                            <input id="crmTagName" name="tag" type="text" maxlength="60" placeholder="Add tag, e.g. Hot lead"
-                                class="flex-1 px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white">
-                            <button type="submit" class="px-3 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer">Add</button>
-                        </form>
-                    </div>
-
-                    <div>
-                        <h3 class="text-xs font-bold text-slate-700 mb-1.5">Notes</h3>
-                        <form method="post" action="<?= e(base_url('index.php?page=crm-note')) ?>" class="space-y-2 mb-3">
-                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                            <input type="hidden" name="conversation_id" value="<?= (int) $crmSelected['id'] ?>">
-                            <label class="sr-only" for="crmNoteBody">New note</label>
-                            <textarea id="crmNoteBody" name="body" rows="2" maxlength="2000" placeholder="Add a private note..."
-                                class="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"></textarea>
-                            <button type="submit" class="px-3 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer">Save note</button>
-                        </form>
-                        <ul class="space-y-2">
-                            <?php foreach ($crmNotes as $note): ?>
-                                <li class="text-xs bg-slate-50 border border-slate-100 rounded-lg px-2.5 py-2">
-                                    <span class="whitespace-pre-wrap break-words text-slate-700"><?= e((string) $note['body']) ?></span>
-                                    <span class="flex items-center justify-between mt-1 text-meta text-slate-400">
-                                        <?= e((string) $note['created_at']) ?>
-                                        <form method="post" action="<?= e(base_url('index.php?page=crm-note-delete')) ?>" class="inline">
-                                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                                            <input type="hidden" name="conversation_id" value="<?= (int) $crmSelected['id'] ?>">
-                                            <input type="hidden" name="note_id" value="<?= (int) $note['id'] ?>">
-                                            <button type="submit" class="text-rose-600 font-semibold cursor-pointer">Delete</button>
-                                        </form>
-                                    </span>
-                                </li>
-                            <?php endforeach; ?>
-                            <?php if ($crmNotes === []): ?><li class="text-meta text-slate-400">No notes yet.</li><?php endif; ?>
-                        </ul>
-                    </div>
-                </div>
-            <?php endif; ?>
-        </aside>
-    </div>
+  <!-- Details -->
+  <aside class="crm-details" aria-label="Contact details">
+    <?php if ($crmSelected === null): ?>
+      <div class="p-6 text-center text-xs text-slate-500">Contact details will appear here.</div>
+    <?php else: ?>
+      <div class="p-4">
+        <div class="flex items-center gap-3 pb-3">
+          <span class="crm-av" style="background:<?= e(CrmFormat::avatarColor((string)$crmSelected['phone'])) ?>"><?= e($crmInitials($selName)) ?></span>
+          <div class="min-w-0"><h2 class="text-sm font-bold truncate"><?= e($selName) ?></h2>
+          <p class="text-xs text-slate-500"><?= e(CrmFormat::phoneDisplay((string)$crmSelected['phone'])) ?></p></div>
+        </div>
+        <div class="flex flex-wrap gap-1.5 pb-2">
+          <?php if (($crmSelected['opt_in'] ?? null) === null): ?><span class="crm-chip" style="background:#f1f5f9;color:#475569;border-color:#e2e8f0">Not in contacts</span>
+          <?php elseif ((int)$crmSelected['opt_in']===1): ?><span class="crm-chip" style="background:#ecfdf5;color:#047857;border-color:#a7f3d0">Opted in</span>
+          <?php else: ?><span class="crm-chip" style="background:#fff1f2;color:#be123c;border-color:#fecdd3">Not opted in</span><?php endif; ?>
+          <?php if (!empty($crmSelected['bot_paused'])): ?><span class="crm-chip" style="background:#fffbeb;color:#b45309;border-color:#fde68a">Bot paused</span><?php endif; ?>
+          <?php foreach ($crmTags as $tag): ?><span class="crm-chip"><?= e((string)$tag['name']) ?>
+            <form method="post" action="<?= e(base_url('index.php?page=crm-tag-remove')) ?>" class="inline">
+              <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="conversation_id" value="<?= (int)$crmSelected['id'] ?>"><input type="hidden" name="tag_id" value="<?= (int)$tag['id'] ?>">
+              <button type="submit" aria-label="Remove tag <?= e((string)$tag['name']) ?>" class="cursor-pointer font-bold">×</button></form></span><?php endforeach; ?>
+        </div>
+        <details open>
+          <summary>Assigned to</summary>
+          <form method="post" action="<?= e(base_url('index.php?page=crm-assign')) ?>" class="flex gap-2 mt-2">
+            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="conversation_id" value="<?= (int)$crmSelected['id'] ?>">
+            <select name="assignee" class="flex-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white" aria-label="Assigned to">
+              <option value="0" <?= empty($crmSelected['crm_assignee_user_id'])?'selected':'' ?>>Unassigned</option>
+              <option value="<?= (int)$userId ?>" <?= (int)($crmSelected['crm_assignee_user_id']??0)===(int)$userId?'selected':'' ?>>Me</option>
+            </select>
+            <button type="submit" class="px-3 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer">Save</button>
+          </form>
+        </details>
+        <details <?= $crmTags===[]?'':'open' ?>>
+          <summary>Tags</summary>
+          <?php if ($crmTags===[]): ?><p class="text-xs text-slate-500 mt-1.5">No tags yet. Add one to segment this customer.</p><?php endif; ?>
+          <form method="post" action="<?= e(base_url('index.php?page=crm-tag')) ?>" class="flex gap-2 mt-2">
+            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="conversation_id" value="<?= (int)$crmSelected['id'] ?>">
+            <label class="sr-only" for="crmTagName">New tag</label>
+            <input id="crmTagName" name="tag" type="text" maxlength="60" placeholder="Add tag, e.g. Hot lead" class="flex-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg">
+            <button type="submit" class="px-3 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer">Add</button>
+          </form>
+        </details>
+        <details open>
+          <summary>Notes</summary>
+          <ul class="space-y-2 mt-2">
+            <?php foreach ($crmNotes as $note): ?>
+              <li class="text-xs bg-amber-50 border border-amber-100 rounded-lg px-2.5 py-2">
+                <span class="whitespace-pre-wrap break-words text-slate-800"><?= e((string)$note['body']) ?></span>
+                <span class="flex items-center justify-between mt-1 text-[10.5px] text-slate-500"><?= e(CrmFormat::relativeTime($note['created_at'] ?? null)) ?>
+                  <form method="post" action="<?= e(base_url('index.php?page=crm-note-delete')) ?>" class="inline">
+                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="conversation_id" value="<?= (int)$crmSelected['id'] ?>"><input type="hidden" name="note_id" value="<?= (int)$note['id'] ?>">
+                    <button type="submit" class="text-rose-600 font-semibold cursor-pointer">Delete</button></form></span>
+              </li>
+            <?php endforeach; ?>
+            <?php if ($crmNotes===[]): ?><li class="text-xs text-slate-500">No notes yet. Private notes stay in your workspace.</li><?php endif; ?>
+          </ul>
+          <form method="post" action="<?= e(base_url('index.php?page=crm-note')) ?>" class="space-y-2 mt-2">
+            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="conversation_id" value="<?= (int)$crmSelected['id'] ?>">
+            <label class="sr-only" for="crmNoteBody">New note</label>
+            <textarea id="crmNoteBody" name="body" rows="2" maxlength="2000" placeholder="Add a private note..." class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg"></textarea>
+            <button type="submit" class="px-3 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer">Save note</button>
+          </form>
+        </details>
+      </div>
+    <?php endif; ?>
+  </aside>
 </div>
 <script>
 (() => {
-    document.getElementById('crmSkeleton')?.remove();
-    const badge = document.getElementById('crmUnreadBadge');
-    if (!badge) return;
-    const poll = async () => {
-        try {
-            const res = await fetch('<?= e(base_url('index.php?page=crm-poll')) ?>', { headers: { 'Accept': 'application/json' } });
-            if (!res.ok) return;
-            const data = await res.json();
-            if (data && data.ok) badge.textContent = data.unread_total + ' unread';
-        } catch (e) { /* next poll retries */ }
-    };
-    setInterval(poll, 15000);
-    const box = document.getElementById('crmMessages');
-    if (box) box.scrollTop = box.scrollHeight;
+  document.getElementById('crmSkeleton')?.remove();
+  const badge=document.getElementById('crmUnreadBadge');
+  if(badge){const poll=async()=>{try{const r=await fetch('<?= e(base_url('index.php?page=crm-poll')) ?>',{headers:{'Accept':'application/json'}});if(!r.ok)return;const d=await r.json();if(d&&d.ok)badge.textContent=d.unread_total+' unread';}catch(e){}};setInterval(poll,15000);}
+  const box=document.getElementById('crmMessages'); if(box)box.scrollTop=box.scrollHeight;
+  const ta=document.getElementById('crmReply'), form=document.getElementById('crmComposer');
+  if(ta&&form){ta.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();form.requestSubmit();}});
+    ta.addEventListener('input',()=>{ta.style.height='auto';ta.style.height=Math.min(ta.scrollHeight,128)+'px';});}
+  const att=document.getElementById('crmAttach'), name=document.getElementById('crmAttachName');
+  if(att&&name)att.addEventListener('change',()=>{name.textContent=att.files&&att.files[0]?att.files[0].name+' · 15 MB max':'15 MB max';});
 })();
 </script>

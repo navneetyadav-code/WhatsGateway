@@ -68,6 +68,7 @@ require_once __DIR__ . '/lib/BackupRestore.php';
 require_once __DIR__ . '/lib/ApiHelper.php';
 require_once __DIR__ . '/lib/AiProviderClient.php';
 require_once __DIR__ . '/lib/DashboardContext.php';
+require_once __DIR__ . '/crm/CrmFormat.php';
 require_once __DIR__ . '/crm/CrmSettings.php';
 require_once __DIR__ . '/crm/CrmRepository.php';
 require_once __DIR__ . '/crm/CrmService.php';

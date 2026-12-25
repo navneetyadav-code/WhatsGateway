@@ -23,11 +23,17 @@ final class CrmRepository
     }
 
     /** @return array{rows: array<int,array>, total: int} */
-    public function conversations(int $userId, string $search, int $page): array
+    public function conversations(int $userId, string $search, int $page, string $filter = 'all'): array
     {
         $page = max(1, $page);
         $where = 'c.user_id = ?';
         $params = [$userId];
+        if ($filter === 'unread') {
+            $where .= ' AND c.unread_count > 0';
+        } elseif ($filter === 'assigned') {
+            $where .= ' AND c.crm_assignee_user_id = ?';
+            $params[] = $userId;
+        }
         if ($search !== '') {
             $where .= ' AND (c.contact_name LIKE ? OR c.phone LIKE ? OR ct.name LIKE ?)';
             $like = '%' . $search . '%';
@@ -46,7 +52,10 @@ final class CrmRepository
             "SELECT c.id, c.phone, c.contact_name, c.last_message, c.last_message_at,
                     c.last_inbound_at, c.unread_count, c.status, c.bot_paused,
                     c.crm_assignee_user_id,
-                    ct.name AS saved_name, ct.opt_in, ct.profile_picture_url
+                    ct.name AS saved_name, ct.opt_in, ct.profile_picture_url,
+                    (SELECT GROUP_CONCAT(t.name ORDER BY t.name SEPARATOR ', ')
+                     FROM crm_contact_tags x JOIN crm_tags t ON t.id = x.tag_id AND t.user_id = x.user_id
+                     WHERE x.user_id = c.user_id AND x.phone = c.phone) AS tag_names
              FROM chat_conversations c
              LEFT JOIN contacts ct ON ct.user_id = c.user_id AND ct.phone = c.phone
              WHERE {$where}

@@ -1,0 +1,85 @@
+<?php
+declare(strict_types=1);
+/** CRM presentation helpers: previews, times, avatars, safe markdown. */
+final class CrmFormat
+{
+    public static function preview(?string $body, ?string $type = null): string
+    {
+        $t = strtolower(trim((string)$type));
+        $labels = ['image'=>'Photo','video'=>'Video','audio'=>'Voice message','document'=>'Document','sticker'=>'Sticker','location'=>'Location','contact'=>'Contact card'];
+        $b = trim((string)$body);
+        if ($b === '' || preg_match('/^\[(image|video|audio|document|sticker|media|file)\]$/i', $b, $m)) {
+            return $labels[strtolower($m[1] ?? '')] ?? $labels[$t] ?? 'Message';
+        }
+        // Strip URLs, raw ids and markdown markers from previews.
+        $b = preg_replace('#https?://\S+#', '', $b) ?? $b;
+        $b = preg_replace('/\b\d{12,}(@\S+)?\b/', '', $b) ?? $b;
+        $b = str_replace(['*','_','~','`'], '', $b);
+        $b = trim(preg_replace('/\s+/', ' ', $b) ?? '');
+        if ($b === '') return $labels[$t] ?? 'Message';
+        return mb_strlen($b) > 90 ? mb_substr($b, 0, 90) . '…' : $b;
+    }
+    public static function mediaLabel(?string $type, ?string $url): ?string
+    {
+        $t = strtolower(trim((string)$type));
+        $labels = ['image'=>'Photo','video'=>'Video','audio'=>'Voice message','document'=>'Document','sticker'=>'Sticker'];
+        if (isset($labels[$t])) return $labels[$t];
+        if ($url) return 'Attachment';
+        return null;
+    }
+    public static function isEmptyMessage(?string $body, ?string $type, ?string $url): bool
+    {
+        return trim((string)$body) === '' && self::mediaLabel($type, $url) === null;
+    }
+    public static function relativeTime(?string $ts, ?int $now = null): string
+    {
+        if (!$ts) return '';
+        $t = strtotime($ts); if ($t === false) return '';
+        $now ??= time();
+        if (date('Y-m-d', $t) === date('Y-m-d', $now)) return date('g:i A', $t);
+        if (date('Y-m-d', $t) === date('Y-m-d', $now - 86400)) return 'Yesterday';
+        if ($now - $t < 7 * 86400) return date('D', $t);
+        return date('j M Y', $t);
+    }
+    public static function clockTime(?string $ts): string
+    {
+        $t = $ts ? strtotime($ts) : false;
+        return $t === false ? '' : date('g:i A', $t);
+    }
+    public static function dayLabel(?string $ts, ?int $now = null): string
+    {
+        if (!$ts || ($t = strtotime($ts)) === false) return '';
+        $now ??= time();
+        if (date('Y-m-d', $t) === date('Y-m-d', $now)) return 'Today';
+        if (date('Y-m-d', $t) === date('Y-m-d', $now - 86400)) return 'Yesterday';
+        return date('j M Y', $t);
+    }
+    public static function avatarColor(string $seed): string
+    {
+        $palette = ['#0f766e','#1d4ed8','#7c3aed','#be185d','#b45309','#0369a1','#15803d','#a21caf'];
+        return $palette[abs(crc32($seed)) % count($palette)];
+    }
+    /** Escape first, then render WhatsApp-style *bold* _italic_ ~strike~ `code`. XSS-safe. */
+    public static function renderBody(string $body): string
+    {
+        $h = htmlspecialchars($body, ENT_QUOTES, 'UTF-8');
+        $h = preg_replace('/\*([^*\n]{1,200})\*/', '<strong>$1</strong>', $h) ?? $h;
+        $h = preg_replace('/(?<![\w])_([^_\n]{1,200})_(?![\w])/', '<em>$1</em>', $h) ?? $h;
+        $h = preg_replace('/~([^~\n]{1,200})~/', '<s>$1</s>', $h) ?? $h;
+        $h = preg_replace('/`([^`\n]{1,200})`/', '<code>$1</code>', $h) ?? $h;
+        return $h;
+    }
+    public static function ticks(?string $status): string
+    {
+        return match (strtolower(trim((string)$status))) {
+            'read', 'seen' => '✓✓', 'delivered' => '✓✓', 'sent' => '✓',
+            'queued', 'pending', 'processing' => '◷', 'failed', 'error' => '!',
+            default => '',
+        };
+    }
+    public static function phoneDisplay(?string $phone): string
+    {
+        $p = preg_replace('/\D+/', '', (string)$phone) ?? '';
+        return $p === '' ? '' : '+' . $p;
+    }
+}

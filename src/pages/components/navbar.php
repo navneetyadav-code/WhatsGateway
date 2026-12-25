@@ -22,6 +22,7 @@ $pageLabels = [
     'memory'         => 'Memory & Training',
     'training'       => 'Memory & Training',
     'settings'       => 'Settings',
+    'crm'            => 'CRM Inbox',
     'personal-assistant' => 'Personal Assistant',
     'docs'           => 'API Docs',
     'onboarding'     => 'Setup',
