@@ -43,6 +43,8 @@
   </tr>
 </table>
 
+> **Try the interactive simulation** — the [live homepage](https://whatsgateway.duckdns.org) runs a looping code-to-phone simulation: an API call goes out, the message lands in a WhatsApp chat, and the AI assistant drafts, waits for approval, and confirms — all animated in your browser, no sign-up needed.
+
 ## What you can do with it
 
 - **OTPs and alerts** — login codes, order confirmations, shipping updates, payment receipts, with no per-message invoice.
