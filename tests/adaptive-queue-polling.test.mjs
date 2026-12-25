@@ -92,7 +92,7 @@ test('Behavioral: POST /queue/notify route wakes queue poller to active (1s) imm
   assert.ok(handler, 'POST /queue/notify route must be registered');
   let jsonBody = null;
   handler({ body: {} }, { json(b) { jsonBody = b; } });
-  assert.deepEqual(jsonBody, { ok: true });
+  assert.deepEqual(jsonBody, { ok: true, request_id: null });
   assert.equal(queue.getCurrentQueuePollMs(), 1000);
 });
 

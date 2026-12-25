@@ -64,9 +64,14 @@ test('Safeguard Behavioral: per-user runner deduplicates, runs tenants concurren
   assert.deepEqual(claimedFor, ['1']);
   assert.equal(activeUserRunners.has('1'), false);
 
-  activeUserRunners.set('1', Promise.resolve());
+  // Phase 4 fencing: destroySocket must NOT delete the active runner —
+  // the runner removes itself when it finishes, otherwise a second
+  // runner could start while the first is still sending.
+  let finishRunner;
+  activeUserRunners.set('1', new Promise((resolve) => { finishRunner = resolve; }));
   destroySocketWithDeps({ activeUserRunners, releaseLease: async () => {}, workerId: 'w-1' }, sessions.get('1'));
-  assert.equal(activeUserRunners.has('1'), false);
+  assert.equal(activeUserRunners.has('1'), true);
+  finishRunner();
 });
 
 // ============================================================================

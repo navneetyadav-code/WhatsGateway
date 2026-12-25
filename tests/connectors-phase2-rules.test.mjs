@@ -107,6 +107,25 @@ function createRulesMockDb({ toolsConfig = null, connected = true } = {}) {
           a.user_id === params[0] && ruleIds.has(String(a.rule_id)) &&
           msgIds.has(String(a.gmail_message_id)) && a.status !== 'failed')];
       }
+      if (q.startsWith('INSERT INTO ai_email_rule_audit_log') && q.includes("'processing'")) {
+        const [userId, ruleId, msgId, sender, subject, actionType, claimToken] = params;
+        const existing = state.auditLog.find(a => a.user_id === userId && a.rule_id === ruleId && a.gmail_message_id === msgId);
+        const stale = existing?.status === 'processing' && existing.claimed_at_ms < Date.now() - 10 * 60 * 1000;
+        if (existing && existing.status !== 'failed' && !stale) return [{ affectedRows: 0 }];
+        if (existing) {
+          Object.assign(existing, { status: 'processing', detail: 'claimed', claim_token: claimToken, claimed_at_ms: Date.now() });
+          return [{ affectedRows: 2 }];
+        }
+        state.auditLog.push({ user_id: userId, rule_id: ruleId, gmail_message_id: msgId, sender, subject, action_type: actionType, status: 'processing', detail: 'claimed', claim_token: claimToken, claimed_at_ms: Date.now() });
+        return [{ affectedRows: 1 }];
+      }
+      if (q.startsWith('UPDATE ai_email_rule_audit_log')) {
+        const [status, detail, userId, ruleId, msgId, claimToken] = params;
+        const row = state.auditLog.find(a => a.user_id === userId && a.rule_id === ruleId && a.gmail_message_id === msgId);
+        if (!row || row.status !== 'processing' || row.claim_token !== claimToken) return [{ affectedRows: 0 }];
+        row.status = status; row.detail = detail; row.claim_token = null;
+        return [{ affectedRows: 1 }];
+      }
       if (q.startsWith('INSERT INTO ai_email_rule_audit_log')) {
         // Multi-row capable; unique key is (rule_id, gmail_message_id).
         // 'skipped' rows carry status/detail as SQL literals (6 params/row)
@@ -138,12 +157,26 @@ function createRulesMockDb({ toolsConfig = null, connected = true } = {}) {
         return [{ insertId: state.auditLog.length }];
       }
 
+      if (q.startsWith('INSERT IGNORE INTO ai_email_rule_eval_state')) {
+        if (!state.evalState) {
+          state.evalState = { user_id: params[0], recipient_jid: params[1], last_status: 'idle', last_processed: 0, last_matched: 0, last_error: null, claim_token: null };
+        }
+        return [{ affectedRows: 1 }];
+      }
+      if (q.startsWith('UPDATE ai_email_rule_eval_state') && q.includes('claim_token = ?')) {
+        if (state.evalState?.claim_token && state.evalState.claim_expires_at_ms > Date.now()) {
+          return [{ affectedRows: 0 }];
+        }
+        state.evalState = { ...(state.evalState || {}), user_id: params[2], recipient_jid: params[0] || state.evalState?.recipient_jid, last_status: 'running', claim_token: params[1], claim_expires_at_ms: Date.now() + 10 * 60 * 1000 };
+        return [{ affectedRows: 1 }];
+      }
       if (q.startsWith('INSERT INTO ai_email_rule_eval_state')) {
         state.evalState = { user_id: params[0], recipient_jid: params[1], last_status: 'running', last_processed: 0, last_matched: 0, last_error: null };
         return [{ affectedRows: 1 }];
       }
       if (q.startsWith('UPDATE ai_email_rule_eval_state SET last_status =')) {
         if (state.evalState) {
+          state.evalState.claim_token = null;
           state.evalState.last_status = q.includes("'completed'") ? 'completed' : 'failed';
           state.evalState.last_processed = params[0];
           state.evalState.last_matched = params[1];
@@ -178,8 +211,11 @@ function createRulesMockDb({ toolsConfig = null, connected = true } = {}) {
 
       if (q.startsWith('INSERT INTO message_queue')) {
         if (!q.includes("'queued'")) throw new Error('Invalid status ENUM');
-        const [userId, recipient, normalized, body, payload, priority] = params;
-        state.queuedMessages.push({ user_id: userId, recipient, normalized, body, payload, priority, status: 'queued' });
+        const [userId, idempotencyKey, recipient, normalized, body, payload, priority] = params;
+        if (idempotencyKey && state.queuedMessages.some(m => m.user_id === userId && m.idempotency_key === idempotencyKey)) {
+          return [{ affectedRows: 0 }];
+        }
+        state.queuedMessages.push({ user_id: userId, idempotency_key: idempotencyKey, recipient, normalized, body, payload, priority, status: 'queued' });
         return [{ insertId: state.queuedMessages.length }];
       }
       if (q.startsWith('INSERT INTO ai_tool_invocations')) return [{ affectedRows: 1 }];

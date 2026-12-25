@@ -178,10 +178,10 @@ $cleanTo = preg_replace('/\D/', '', $to);
 $responsePayload = [
     // Standard Gateway API fields
     'ok' => true,
-    'status' => $wasReplay ? ($replayInfo['status'] ?? 'queued') : 'queued',
+    'status' => 'queued',
     'message_id' => $messageId,
     'idempotent_replay' => $wasReplay,
-    'provider_message_id' => $wasReplay ? ($replayInfo['provider_message_id'] ?? null) : null,
+    'provider_message_id' => null,
     'request_id' => $requestId,
     'recipient' => $cleanTo,
     'type' => $payloadType,
@@ -202,6 +202,11 @@ $responsePayload = [
         ],
     ],
 ];
+if ($wasReplay) {
+    // Replay reports the actual lifecycle state, not a fresh 'queued'.
+    $responsePayload['status'] = $replayInfo['status'] ?? 'queued';
+    $responsePayload['provider_message_id'] = $replayInfo['provider_message_id'] ?? null;
+}
 if ($idempotencyKey === null) {
     // Phased requirement: warn now, enforce for CRM/new keys later.
     $responsePayload['warnings'] = ['Idempotency-Key header recommended: retries without it may send duplicates.'];

@@ -177,7 +177,7 @@ export function registerWorkerHttpRoutes(app, deps) {
 
   app.post('/queue/notify', (req, res) => {
     const userId = req.body?.user_id;
-    (req.log || logger).debug({ user_id: userId ?? null }, 'Queue notify received');
+    (req.log || logger).debug?.({ user_id: userId ?? null }, 'Queue notify received');
     wakeQueuePoller(userId ? String(userId) : null);
     res.json({ ok: true, request_id: req.requestId ?? null });
   });
