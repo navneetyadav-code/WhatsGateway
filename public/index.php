@@ -325,8 +325,10 @@ if ($page === 'message-send' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $enqueueForRecipient($contact['phone'], $formattedMsg);
         } elseif ($type === 'group') {
             $groupId = trim((string) ($_POST['group_id'] ?? ''));
-            if (!$groupId) throw new Exception('Group selection or Group JID required');
-            $groupId = normalize_phone($groupId);
+            if (!$groupId) throw new Exception('Group selection required');
+            $groupStmt = Database::pdo()->prepare('SELECT group_jid FROM whatsapp_groups WHERE user_id = ? AND group_jid = ? LIMIT 1');
+            $groupStmt->execute([$user['id'], $groupId]);
+            if (!$groupStmt->fetch()) throw new Exception('Group not found');
             $enqueueForRecipient($groupId, $message);
         } else {
             throw new Exception('Invalid recipient mode');

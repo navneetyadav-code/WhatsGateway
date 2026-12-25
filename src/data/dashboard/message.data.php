@@ -47,7 +47,7 @@ if ($selectedContactId > 0) {
 }
 
 $groupsStmt = $pdo->prepare(
-    'SELECT group_jid, subject FROM whatsapp_groups WHERE user_id = ? ORDER BY subject ASC, group_jid ASC LIMIT 100'
+    'SELECT group_jid, subject, participants_count FROM whatsapp_groups WHERE user_id = ? ORDER BY subject ASC, group_jid ASC LIMIT 100'
 );
 $groupsStmt->execute([$user['id']]);
 $groups = $groupsStmt->fetchAll();

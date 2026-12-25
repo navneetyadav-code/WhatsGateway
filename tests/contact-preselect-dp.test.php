@@ -23,3 +23,14 @@ cp_assert(str_contains($overview, 'analyticsSkeleton') && str_contains($overview
 cp_assert(str_contains($overview, 'finally') && str_contains($overview, "analyticsSkeleton?.classList.add('hidden')"), 'skeleton removed on success and error');
 cp_assert(str_contains($css, 'prefers-reduced-motion') && str_contains($css, '.wg-skeleton::after{animation:none}'), 'skeleton respects reduced motion');
 cp_assert(is_file($root . '/migrations/058_contact_profile_picture_cache.sql'), 'DP cache migration exists');
+$messagePage = (string) file_get_contents($root . '/src/pages/dashboard/message.php');
+$dashboardJs = (string) file_get_contents($root . '/public/assets/dashboard.js');
+$index = (string) file_get_contents($root . '/public/index.php');
+cp_assert(str_contains($messagePage, 'data-search-select'), 'shared search-select component used');
+cp_assert(str_contains($messagePage, 'id="groupTypeahead"'), 'group field has search');
+cp_assert(str_contains($dashboardJs, 'initSearchSelects') && str_contains($dashboardJs, 'ArrowDown'), 'keyboard-accessible search-select logic');
+cp_assert(str_contains($dashboardJs, "apiUrl + '?limit=20&q='"), 'contact search server-side bounded');
+cp_assert(!str_contains($messagePage, 'data-sub="<?= e($gJid) ?>"'), 'group search results do not show group id');
+cp_assert(!str_contains($messagePage, '&middot; <?= e($gJid) ?>'), 'group dropdown does not show group id');
+cp_assert(str_contains($messagePage, "'Unnamed group'"), 'unnamed group fallback without id');
+cp_assert(str_contains($index, 'FROM whatsapp_groups WHERE user_id = ? AND group_jid = ?'), 'group send validated tenant-scoped');

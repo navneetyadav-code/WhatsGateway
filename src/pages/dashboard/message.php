@@ -47,36 +47,45 @@
                                             <a href="<?= e(base_url('index.php?page=message')) ?>" class="shrink-0 text-meta font-semibold text-emerald-800 hover:text-emerald-900 underline" aria-label="Clear selected recipient">Change</a>
                                         </div>
                                     <?php endif; ?>
-                                    <input type="search" id="contactTypeahead" autocomplete="off" data-lpignore="true" placeholder="Search contacts..." aria-label="Search contacts" class="block w-full px-3 py-2 mb-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white transition-colors shadow-subtle text-slate-700">
+                                    <div class="relative" data-search-select data-api-url="<?= e(base_url('api/contacts.php')) ?>">
+                                    <input type="search" id="contactTypeahead" role="combobox" aria-expanded="false" aria-controls="contactResults" aria-autocomplete="list" autocomplete="off" data-lpignore="true" placeholder="Search contacts..." aria-label="Search contacts" class="block w-full px-3 py-2 mb-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white transition-colors shadow-subtle text-slate-700">
                                     <div class="relative">
                                         <select name="contact_id" id="contactSelect" class="block w-full pl-3 pr-8 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white appearance-none transition-colors shadow-subtle text-slate-700 font-medium cursor-pointer">
                                             <option value="">Choose a recipient</option>
                                             <?php foreach ($contactOptions as $contact): ?>
-                                                <option value="<?= (int) $contact['id'] ?>" <?= (int) $contact['id'] === (int) $selectedContactId ? 'selected' : '' ?>><?= e($contact['name']) ?> &middot; <?= e($contact['phone']) ?></option>
+                                                <?php $optDp = trim((string) ($contact['profile_picture_url'] ?? '')); ?><option value="<?= (int) $contact['id'] ?>" data-name="<?= e($contact['name']) ?>" data-sub="<?= e($contact['phone']) ?>" data-dp="<?= e(preg_match('#^https://[^/]+\.whatsapp\.net/#', $optDp) === 1 ? $optDp : '') ?>" <?= (int) $contact['id'] === (int) $selectedContactId ? 'selected' : '' ?>><?= e($contact['name']) ?> &middot; <?= e($contact['phone']) ?></option>
                                             <?php endforeach; ?>
                                         </select>
                                         <div class="absolute inset-y-0 right-0 flex items-center px-2.5 pointer-events-none text-slate-500">
                                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 9l4-4 4 4m0 6l-4 4-4-4"></path></svg>
                                         </div>
                                     </div>
+                                    <ul id="contactResults" role="listbox" aria-label="Contact results" class="hidden absolute z-20 left-0 right-0 mt-1 max-h-64 overflow-auto bg-white border border-slate-200 rounded-lg shadow-card divide-y divide-slate-100"></ul>
+                                    </div>
                                 </div>
 
                                 <!-- WhatsApp Group -->
                                 <div data-message-panel="group" <?= (!isset($_GET['group']) ? 'hidden' : '') ?>>
+                                    <div class="relative" data-search-select>
+                                    <input type="search" id="groupTypeahead" role="combobox" aria-expanded="false" aria-controls="groupResults" aria-autocomplete="list" autocomplete="off" data-lpignore="true" placeholder="Search groups..." aria-label="Search groups" class="block w-full px-3 py-2 mb-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white transition-colors shadow-subtle text-slate-700">
                                     <div class="relative">
                                         <select name="group_id" id="composerGroupSelect" class="block w-full pl-3 pr-8 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white appearance-none transition-colors shadow-subtle text-slate-700 font-medium cursor-pointer">
                                             <option value="">Choose a WhatsApp group</option>
                                             <?php foreach ($groups as $grp):
                                                 $gJid = (string) ($grp['group_jid'] ?? $grp['id']);
-                                                $gName = (string) ($grp['subject'] ?? 'Unnamed Group');
+                                                $gName = trim((string) ($grp['subject'] ?? '')) ?: 'Unnamed group';
+                                                $gMembers = (int) ($grp['participants_count'] ?? 0);
+                                                $gSub = $gMembers > 0 ? $gMembers . ($gMembers === 1 ? ' member' : ' members') : 'WhatsApp group';
                                                 $isSelected = isset($_GET['group']) && $_GET['group'] === $gJid;
                                             ?>
-                                                <option value="<?= e($gJid) ?>" <?= $isSelected ? 'selected' : '' ?>><?= e($gName) ?> &middot; <?= e($gJid) ?></option>
+                                                <option value="<?= e($gJid) ?>" data-name="<?= e($gName) ?>" data-sub="<?= e($gSub) ?>" <?= $isSelected ? 'selected' : '' ?>><?= e($gName) ?></option>
                                             <?php endforeach; ?>
                                         </select>
                                         <div class="absolute inset-y-0 right-0 flex items-center px-2.5 pointer-events-none text-slate-500">
                                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 9l4-4 4 4m0 6l-4 4-4-4"></path></svg>
                                         </div>
+                                    </div>
+                                    <ul id="groupResults" role="listbox" aria-label="Group results" class="hidden absolute z-20 left-0 right-0 mt-1 max-h-64 overflow-auto bg-white border border-slate-200 rounded-lg shadow-card divide-y divide-slate-100"></ul>
                                     </div>
                                 </div>
 
@@ -150,49 +159,5 @@
                 input.form.addEventListener('reset', () => setTimeout(updateCount, 0));
             }
             updateCount();
-        })();
-    </script>
-    <script>
-        (function () {
-            const input = document.getElementById('contactTypeahead');
-            const select = document.getElementById('contactSelect');
-            if (!input || !select) return;
-            const contactsApiUrl = '<?= e(base_url('api/contacts.php')) ?>';
-            let timer = null;
-            let requestSeq = 0;
-            input.addEventListener('input', () => {
-                clearTimeout(timer);
-                timer = setTimeout(async () => {
-                    const q = input.value.trim();
-                    const seq = ++requestSeq;
-                    try {
-                        const res = await fetch(contactsApiUrl + '?limit=20&q=' + encodeURIComponent(q), { headers: { 'Accept': 'application/json' } });
-                        const data = await res.json();
-                        if (seq !== requestSeq || !data || !Array.isArray(data.contacts)) return;
-                        const selectedValue = select.value;
-                        const selectedLabel = select.selectedOptions[0] ? select.selectedOptions[0].textContent : '';
-                        select.innerHTML = '';
-                        const placeholder = document.createElement('option');
-                        placeholder.value = '';
-                        placeholder.textContent = data.contacts.length ? 'Choose a recipient' : 'No contacts match';
-                        select.appendChild(placeholder);
-                        let selectedPresent = false;
-                        data.contacts.forEach((contact) => {
-                            const option = document.createElement('option');
-                            option.value = String(contact.id);
-                            option.textContent = contact.name + ' \u00b7 ' + contact.phone;
-                            if (String(contact.id) === selectedValue) selectedPresent = true;
-                            select.appendChild(option);
-                        });
-                        if (selectedValue && !selectedPresent) {
-                            const keep = document.createElement('option');
-                            keep.value = selectedValue;
-                            keep.textContent = selectedLabel;
-                            select.appendChild(keep);
-                        }
-                        select.value = selectedValue;
-                    } catch (e) { /* keep current options on network error */ }
-                }, 250);
-            });
         })();
     </script>
