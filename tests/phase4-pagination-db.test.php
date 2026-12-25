@@ -55,7 +55,7 @@ try {
     $_GET = ['p' => '2'];
     include dirname(__DIR__) . '/src/data/dashboard/contacts.data.php';
     p4db_assert($contactsTotal === 120, 'badge total is 120, not page size');
-    p4db_assert(count($contacts) === 50 && $contactsPage === 2 && $contactsTotalPages === 3, 'page 2 of 3 with 50 rows');
+    p4db_assert(count($contacts) === 10 && $contactsPage === 2 && $contactsTotalPages === 12, 'page 2 of 12 with 10 rows');
     $page2Ids = array_map(static fn ($c) => (int) $c['id'], $contacts);
 
     $_GET = ['p' => '1'];
@@ -77,7 +77,7 @@ try {
     // Page past the end clamps to the last page.
     $_GET = ['p' => '99'];
     include dirname(__DIR__) . '/src/data/dashboard/contacts.data.php';
-    p4db_assert($contactsPage === 3 && count($contacts) === 20, 'page 99 clamps to last page (20 rows)');
+    p4db_assert($contactsPage === 12 && count($contacts) === 10, 'page 99 clamps to last page (10 rows)');
 
     // Tenant isolation.
     $user = ['id' => $userB];
