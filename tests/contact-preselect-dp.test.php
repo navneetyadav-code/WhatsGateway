@@ -1,0 +1,25 @@
+<?php
+declare(strict_types=1);
+// Contract: /contacts Send message preselects the tenant's own contact on
+// /message; other-tenant/unknown ids fall back empty; DP shown from cache
+// with initials fallback; /dashboard skeleton present + removed on settle.
+function cp_assert(bool $c, string $m): void { if (!$c) { fwrite(STDERR, "FAIL: {$m}\n"); exit(1); } echo "PASS: {$m}\n"; }
+$root = dirname(__DIR__);
+$contacts = (string) file_get_contents($root . '/src/pages/dashboard/contacts.php');
+$data = (string) file_get_contents($root . '/src/data/dashboard/message.data.php');
+$message = (string) file_get_contents($root . '/src/pages/dashboard/message.php');
+$overview = (string) file_get_contents($root . '/src/pages/dashboard/overview.php');
+$css = (string) file_get_contents($root . '/public/assets/app.css');
+
+cp_assert(str_contains($contacts, "page=message&contact_id=' . (int) \$contact['id']"), 'contacts Send message passes contact id');
+cp_assert(str_contains($data, 'WHERE user_id = ? AND id = ?'), 'preselected contact resolved tenant-scoped');
+cp_assert(str_contains($data, '$selectedContactId = 0;'), 'unknown/other-tenant id falls back to empty recipient');
+cp_assert(!str_contains($data, "\$_GET['phone']"), 'raw phone from URL never trusted');
+cp_assert(str_contains($message, 'aria-live="polite"') && str_contains($message, 'Clear selected recipient'), 'preselected recipient chip with change action');
+cp_assert(str_contains($contacts, 'profile_picture_url') && str_contains($contacts, 'onerror="this.remove()"'), 'contacts DP from cache with initials fallback');
+cp_assert(str_contains($contacts, 'loading="lazy"'), 'DP images lazy-loaded');
+cp_assert(str_contains($overview, 'id="chartSkeleton"'), 'dashboard chart skeleton on load');
+cp_assert(str_contains($overview, 'analyticsSkeleton') && str_contains($overview, "setAttribute('aria-busy', 'true')"), 'period switch shows skeleton with aria-busy');
+cp_assert(str_contains($overview, 'finally') && str_contains($overview, "analyticsSkeleton?.classList.add('hidden')"), 'skeleton removed on success and error');
+cp_assert(str_contains($css, 'prefers-reduced-motion') && str_contains($css, '.wg-skeleton::after{animation:none}'), 'skeleton respects reduced motion');
+cp_assert(is_file($root . '/migrations/058_contact_profile_picture_cache.sql'), 'DP cache migration exists');

@@ -20,7 +20,7 @@
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                             <div class="relative">
                                 <select name="recipient_mode" id="recipientMode" data-message-mode-select class="block w-full pl-3 pr-8 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white appearance-none transition-colors shadow-subtle font-medium text-slate-700 cursor-pointer">
-                                    <?php $defaultRecipientMode = isset($_GET['group']) ? 'group' : (empty($contactOptions) ? 'number' : 'contact'); ?>
+                                    <?php $defaultRecipientMode = !empty($selectedContact) ? 'contact' : (isset($_GET['group']) ? 'group' : (empty($contactOptions) ? 'number' : 'contact')); ?>
                                     <option value="contact" <?= $defaultRecipientMode === 'contact' ? 'selected' : '' ?>>Saved Contact</option>
                                     <option value="number" <?= $defaultRecipientMode === 'number' ? 'selected' : '' ?>>Direct Number</option>
                                     <option value="group" <?= (isset($_GET['group']) ? 'selected' : '') ?>>WhatsApp Group</option>
@@ -32,7 +32,21 @@
 
                             <div>
                                 <!-- Contact -->
-                                <div data-message-panel="contact" <?= (isset($_GET['group']) ? 'hidden' : '') ?>>
+                                <div data-message-panel="contact" <?= ($defaultRecipientMode !== 'contact' ? 'hidden' : '') ?>>
+                                    <?php if (!empty($selectedContact)): ?>
+                                        <?php $selDp = trim((string) ($selectedContact['profile_picture_url'] ?? '')); $selHasDp = $selDp !== '' && preg_match('#^https://[^/]+\.whatsapp\.net/#', $selDp) === 1; $selParts = explode(' ', trim((string) $selectedContact['name'])); $selInitials = strtoupper(mb_substr($selParts[0] ?? '', 0, 1) . (isset($selParts[1]) ? mb_substr($selParts[1], 0, 1) : '')) ?: 'C'; ?>
+                                        <div class="flex items-center gap-2.5 mb-2 px-2.5 py-2 rounded-lg bg-emerald-50 border border-emerald-200/80" aria-live="polite">
+                                            <span class="relative w-7 h-7 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center justify-center font-bold text-meta shrink-0 overflow-hidden">
+                                                <?php if ($selHasDp): ?><img src="<?= e($selDp) ?>" alt="" width="28" height="28" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="absolute inset-0 w-full h-full object-cover" onerror="this.remove()"><?php endif; ?>
+                                                <span aria-hidden="true"><?= e($selInitials) ?></span>
+                                            </span>
+                                            <span class="min-w-0 flex-1">
+                                                <span class="block text-xs font-semibold text-slate-900 truncate"><?= e($selectedContact['name']) ?></span>
+                                                <span class="block text-meta font-mono text-slate-500 truncate"><?= e($selectedContact['phone']) ?></span>
+                                            </span>
+                                            <a href="<?= e(base_url('index.php?page=message')) ?>" class="shrink-0 text-meta font-semibold text-emerald-800 hover:text-emerald-900 underline" aria-label="Clear selected recipient">Change</a>
+                                        </div>
+                                    <?php endif; ?>
                                     <input type="search" id="contactTypeahead" autocomplete="off" data-lpignore="true" placeholder="Search contacts..." aria-label="Search contacts" class="block w-full px-3 py-2 mb-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white transition-colors shadow-subtle text-slate-700">
                                     <div class="relative">
                                         <select name="contact_id" id="contactSelect" class="block w-full pl-3 pr-8 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white appearance-none transition-colors shadow-subtle text-slate-700 font-medium cursor-pointer">

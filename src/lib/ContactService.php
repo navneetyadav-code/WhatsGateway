@@ -185,6 +185,24 @@ class ContactService
      * @param int $offset Records offset
      * @return array{total: int, opted_in_count: int, limit: int, offset: int, contacts: array<int, array>}
      */
+    /** Cached DP columns, or NULL placeholders on a pre-058 schema. */
+    private static function profilePictureColumns(PDO $pdo): string
+    {
+        static $cols = null;
+        if ($cols === null) {
+            try {
+                $check = $pdo->prepare("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'contacts' AND COLUMN_NAME = 'profile_picture_url'");
+                $check->execute();
+                $cols = ((int) $check->fetchColumn() > 0)
+                    ? 'profile_picture_url'
+                    : 'NULL AS profile_picture_url';
+            } catch (Throwable) {
+                $cols = 'NULL AS profile_picture_url';
+            }
+        }
+        return $cols;
+    }
+
     public static function list(
         int $userId,
         string $search = '',
@@ -241,7 +259,8 @@ class ContactService
         $optedStmt->execute([$userId]);
         $optedTotal = (int) $optedStmt->fetchColumn();
 
-        $selectSql = "SELECT id, user_id, name, phone, normalized_phone, opt_in, notes, created_at, updated_at 
+        $dpCols = self::profilePictureColumns($pdo);
+        $selectSql = "SELECT id, user_id, name, phone, normalized_phone, opt_in, notes, {$dpCols}, created_at, updated_at 
                       FROM contacts 
                       WHERE {$whereSql} 
                       ORDER BY id DESC 
@@ -282,7 +301,7 @@ class ContactService
 
         $pdo = Database::pdo();
         $stmt = $pdo->prepare(
-            'SELECT id, user_id, name, phone, normalized_phone, opt_in, notes, created_at, updated_at 
+            'SELECT id, user_id, name, phone, normalized_phone, opt_in, notes, ' . self::profilePictureColumns($pdo) . ', created_at, updated_at 
              FROM contacts 
              WHERE id = ? AND user_id = ? 
              LIMIT 1'

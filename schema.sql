@@ -459,6 +459,8 @@ CREATE TABLE IF NOT EXISTS `contacts` (
   `normalized_phone` varchar(80) DEFAULT NULL,
   `opt_in` tinyint(1) NOT NULL DEFAULT 1,
   `notes` text DEFAULT NULL,
+  `profile_picture_url` text DEFAULT NULL,
+  `profile_picture_checked_at` datetime DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),

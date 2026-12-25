@@ -148,8 +148,12 @@
                         <tr class="contact-row hover:bg-slate-50/70 transition-colors" data-name="<?= strtolower(e($name)) ?>" data-phone="<?= e($phone) ?>" data-search="<?= e(strtolower($name . ' ' . $phone)) ?>" data-optin="<?= $isOptedIn ? '1' : '0' ?>">
                             <td class="px-4 sm:px-5 py-3">
                                 <div class="flex items-center gap-3">
-                                    <div class="w-8 h-8 rounded-full border flex items-center justify-center font-bold text-meta shrink-0 <?= $colorClass ?>">
-                                        <?= e($initials) ?>
+                                    <?php $dpUrl = trim((string) ($contact['profile_picture_url'] ?? '')); $hasDp = $dpUrl !== '' && preg_match('#^https://[^/]+\.whatsapp\.net/#', $dpUrl) === 1; ?>
+                                    <div class="w-8 h-8 rounded-full border flex items-center justify-center font-bold text-meta shrink-0 overflow-hidden relative <?= $colorClass ?>">
+                                        <?php if ($hasDp): ?>
+                                            <img src="<?= e($dpUrl) ?>" alt="" width="32" height="32" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="absolute inset-0 w-full h-full object-cover" onerror="this.remove()">
+                                        <?php endif; ?>
+                                        <span aria-hidden="true"><?= e($initials) ?></span>
                                     </div>
                                     <div class="min-w-0">
                                         <div class="text-body-sm font-semibold text-slate-900 truncate max-w-[180px] sm:max-w-xs"><?= e($name) ?></div>

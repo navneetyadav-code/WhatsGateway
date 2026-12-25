@@ -55,6 +55,7 @@ import { pollEmailRulesForAllUsers } from './email-rules.mjs';
 import { mapBaileysStatus, processStatusUpdateBatch } from './status-update.mjs';
 import { ProviderFallbackTracker } from './provider-fallback.mjs';
 import { pruneOldOperationalRecords } from './pending-actions.mjs';
+import { refreshContactAvatars } from './contact-avatars.mjs';
 import { createWorkerLogger, requestIdMiddleware } from './logging.mjs';
 import { createShutdownHandler } from './shutdown.mjs';
 import { resolveDbPoolConfig, attachPoolWaitLogging } from './db-pool.mjs';
@@ -886,6 +887,13 @@ async function startWorker() {
     }, 6 * 60 * 60 * 1000);
     retentionPruneTimer.unref?.();
     shutdownState.timers.push(retentionPruneTimer);
+    // Contact DP cache: background refresh only (never on page load).
+    const avatarInitialTimer = setTimeout(() => { refreshContactAvatars({ db, sessions, logger }).catch(() => {}); }, 60_000);
+    avatarInitialTimer.unref?.();
+    shutdownState.timers.push(avatarInitialTimer);
+    const avatarTimer = setInterval(() => { refreshContactAvatars({ db, sessions, logger }).catch(() => {}); }, 30 * 60 * 1000);
+    avatarTimer.unref?.();
+    shutdownState.timers.push(avatarTimer);
   });
   shutdownState.server = server;
   attachClientErrorDiagnostics(server, logger);
