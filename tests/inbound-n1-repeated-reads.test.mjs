@@ -28,7 +28,7 @@ function makeDb(state = {}) {
   const convFor = (userId, phone) => {
     const k = `${userId}:${phone}`;
     if (!convs.has(k)) {
-      convs.set(k, { id: nextConv++, user_id: userId, phone, session_uuid: 'SES-TEST', status: 'open', bot_paused: 0, consecutive_bot_replies: 0, ...(state.convSeed || {}) });
+      convs.set(k, { id: nextConv++, user_id: userId, phone, session_uuid: 'SES-TEST', status: 'open', crm_status: 'open', bot_paused: 0, consecutive_bot_replies: 0, ...(state.convSeed || {}) });
     }
     return convs.get(k);
   };
@@ -62,7 +62,7 @@ function makeDb(state = {}) {
         const has = state.contactsByUser ? Boolean(state.contactsByUser[params[0]]) : !state.contactMissing;
         return [has ? [{ id: 55 }] : []];
       }
-      if (q.startsWith('SELECT id, session_uuid, status, bot_paused, consecutive_bot_replies FROM chat_conversations')) {
+      if (q.startsWith('SELECT id, session_uuid, status, bot_paused, consecutive_bot_replies, crm_status FROM chat_conversations')) {
         counts.convResolve++;
         if (state.failResolve) throw new Error('resolve boom');
         return [[{ ...convFor(params[0], params[1]) }]];
