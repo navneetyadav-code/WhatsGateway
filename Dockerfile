@@ -35,6 +35,7 @@ WORKDIR /var/www/html
 
 # Copy repository files
 COPY . /var/www/html
+COPY docker/php-uploads.ini $PHP_INI_DIR/conf.d/php-uploads.ini
 COPY docker/apache-performance.conf /etc/apache2/conf-available/whatsgateway-performance.conf
 RUN a2enconf whatsgateway-performance
 
