@@ -14,7 +14,6 @@ $seoTitle = 'Terms of Service | WhatsGateway';
     <meta name="description" content="Terms of Service for WhatsGateway. Read our acceptable use policy, anti-spam guidelines, Google integration rules, API limits, and user agreement.">
     <link rel="canonical" href="<?= e(public_url('terms')) ?>">
     <link rel="icon" type="image/png" sizes="32x32" href="<?= e(base_url('assets/favicon-32x32.png')) ?>">
-    <link rel="icon" type="image/png" sizes="512x512" href="<?= e(base_url('assets/favicon.png')) ?>">
     <link rel="apple-touch-icon" sizes="180x180" href="<?= e(base_url('assets/apple-touch-icon.png')) ?>">
     <link rel="shortcut icon" href="<?= e(base_url('favicon.ico')) ?>">
     <link rel="preconnect" href="https://fonts.googleapis.com">

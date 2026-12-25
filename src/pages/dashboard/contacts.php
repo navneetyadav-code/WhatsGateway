@@ -145,7 +145,7 @@
                         $phone = (string) $contact['phone'];
                         $isOptedIn = !empty($contact['opt_in']);
                     ?>
-                        <tr class="contact-row hover:bg-slate-50/70 transition-colors" data-name="<?= strtolower(e($name)) ?>" data-phone="<?= e($phone) ?>" data-optin="<?= $isOptedIn ? '1' : '0' ?>">
+                        <tr class="contact-row hover:bg-slate-50/70 transition-colors" data-name="<?= strtolower(e($name)) ?>" data-phone="<?= e($phone) ?>" data-search="<?= e(strtolower($name . ' ' . $phone)) ?>" data-optin="<?= $isOptedIn ? '1' : '0' ?>">
                             <td class="px-4 sm:px-5 py-3">
                                 <div class="flex items-center gap-3">
                                     <div class="w-8 h-8 rounded-full border flex items-center justify-center font-bold text-meta shrink-0 <?= $colorClass ?>">
@@ -267,6 +267,17 @@
     }
 
     document.addEventListener('DOMContentLoaded', function() {
+        // Instant debounced filter of the visible page; Search submit
+        // remains the authoritative server-side query across all pages.
+        const contactSearch = document.getElementById('contactSearchInput');
+        if (contactSearch && window.WGCore?.debounce) {
+            contactSearch.addEventListener('input', window.WGCore.debounce(function () {
+                const q = contactSearch.value.toLowerCase().trim();
+                document.querySelectorAll('.contact-row').forEach(row => {
+                    row.classList.toggle('hidden', !!q && !(row.dataset.search || '').includes(q));
+                });
+            }, 110));
+        }
         // Search / opt-in filter / pagination are server-side (URL params);
         // this only restores the Add Contact / CSV tab state.
         try {

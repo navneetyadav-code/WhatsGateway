@@ -26,7 +26,6 @@ $isApiOnly = $ctx['isApiOnly'];
     <meta name="robots" content="<?= e($seo['robots']) ?>">
     <link rel="canonical" href="<?= e($seo['canonical']) ?>">
     <link rel="icon" type="image/png" sizes="32x32" href="<?= e(base_url('assets/favicon-32x32.png')) ?>">
-    <link rel="icon" type="image/png" sizes="512x512" href="<?= e(base_url('assets/favicon.png')) ?>">
     <link rel="apple-touch-icon" sizes="180x180" href="<?= e(base_url('assets/apple-touch-icon.png')) ?>">
     <link rel="shortcut icon" href="<?= e(base_url('favicon.ico')) ?>">
 
@@ -69,6 +68,18 @@ $isApiOnly = $ctx['isApiOnly'];
     }
     </script>
     
+    <!-- Critical first-paint CSS: reserves shell geometry before the
+         Tailwind Play CDN generates utilities, so the sidebar/main do
+         not jump (CLS). Compiled Tailwind stays deferred until FOUC/CLS
+         complaints justify a build step; this is the contained fix. -->
+    <style>
+        body{margin:0;background:#FBFBFC;color:#0F172A;font-family:'Plus Jakarta Sans',system-ui,-apple-system,'Segoe UI',sans-serif}
+        #sidebar{width:280px;flex-shrink:0;background:#F8FAFC}
+        @media (min-width:1024px){#sidebar{width:288px}}
+        @media (max-width:767px){#sidebar{position:fixed;inset:0 auto 0 0;transform:translateX(-100%)}}
+        img{max-width:100%}
+        @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.01ms !important;transition-duration:.01ms !important;scroll-behavior:auto !important}}
+    </style>
     <!-- Old CSS for backward compatibility of non-dashboard pages -->
     <link rel="stylesheet" href="<?= e(base_url('assets/app.css')) ?>?v=<?= @filemtime(dirname(__DIR__, 2) . '/public/assets/app.css') ?: 1 ?>">
     
@@ -80,8 +91,10 @@ $isApiOnly = $ctx['isApiOnly'];
     
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
+    <?php if (in_array($currentPage, ['contacts', 'message'], true)): ?>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/intl-tel-input@23.0.10/build/css/intlTelInput.css">
     <script src="https://cdn.jsdelivr.net/npm/intl-tel-input@23.0.10/build/js/intlTelInput.min.js"></script>
+    <?php endif; ?>
     <script>
         tailwind.config = {
             theme: {
@@ -646,8 +659,10 @@ $isApiOnly = $ctx['isApiOnly'];
             }
         });
     </script>
-    <script src="<?= e(base_url('assets/chart.min.js')) ?>"></script>
-    <script src="<?= e(base_url('assets/vendor/lucide.min.js')) ?>"></script>
+    <?php if ($currentPage === 'dashboard'): ?>
+    <script src="<?= e(base_url('assets/chart.min.js')) ?>?v=<?= @filemtime(dirname(__DIR__, 2) . '/public/assets/chart.min.js') ?: 1 ?>"></script>
+    <?php endif; ?>
+    <script src="<?= e(base_url('assets/vendor/lucide.min.js')) ?>?v=<?= @filemtime(dirname(__DIR__, 2) . '/public/assets/vendor/lucide.min.js') ?: 1 ?>"></script>
     <script>
         window.refreshLucideIcons = function (root) {
             if (window.lucide && typeof window.lucide.createIcons === 'function') {

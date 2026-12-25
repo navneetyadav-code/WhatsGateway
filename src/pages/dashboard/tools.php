@@ -295,7 +295,7 @@
     </div>
 
     <!-- Toast Notification Container (Bottom Right) -->
-    <div id="toastContainer" class="fixed bottom-5 right-5 z-[9999] flex flex-col gap-2.5 pointer-events-none max-w-sm w-full"></div>
+    <div id="toastContainer" role="status" aria-live="polite" class="fixed bottom-5 right-5 z-[9999] flex flex-col gap-2.5 pointer-events-none max-w-sm w-full"></div>
 
     <!-- VIEW 2: EXECUTION LOG TABLE -->
     <div id="viewInvocationsSection" class="hidden space-y-3">

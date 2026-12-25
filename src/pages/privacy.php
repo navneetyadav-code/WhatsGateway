@@ -14,7 +14,6 @@ $seoTitle = 'Privacy Policy | WhatsGateway';
     <meta name="description" content="Public Privacy Policy for WhatsGateway. Explains how data, Google OAuth accounts, and contacts are collected, protected, and used in accordance with Google API User Data Policies.">
     <link rel="canonical" href="<?= e(public_url('privacy')) ?>">
     <link rel="icon" type="image/png" sizes="32x32" href="<?= e(base_url('assets/favicon-32x32.png')) ?>">
-    <link rel="icon" type="image/png" sizes="512x512" href="<?= e(base_url('assets/favicon.png')) ?>">
     <link rel="apple-touch-icon" sizes="180x180" href="<?= e(base_url('assets/apple-touch-icon.png')) ?>">
     <link rel="shortcut icon" href="<?= e(base_url('favicon.ico')) ?>">
     <link rel="preconnect" href="https://fonts.googleapis.com">

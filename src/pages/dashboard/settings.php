@@ -75,7 +75,7 @@ declare(strict_types=1);
                 <div class="flex flex-col sm:flex-row sm:items-center gap-4">
                     <?php $profileAvatar = Profile::avatarDataUri($userRecord ?? []); ?>
                     <?php if ($profileAvatar !== ''): ?>
-                        <img id="profileAvatarPreview" src="<?= e($profileAvatar) ?>" alt="Your profile photo" class="w-16 h-16 rounded-xl object-cover border border-slate-200 shrink-0">
+                        <img id="profileAvatarPreview" width="64" height="64" src="<?= e($profileAvatar) ?>" alt="Your profile photo" class="w-16 h-16 rounded-xl object-cover border border-slate-200 shrink-0">
                     <?php else: ?>
                         <div id="profileAvatarPreview" class="w-16 h-16 rounded-xl bg-slate-900 text-white flex items-center justify-center text-lg font-bold font-mono shrink-0" aria-hidden="true"><?= e($initials ?? 'AD') ?></div>
                     <?php endif; ?>
@@ -545,7 +545,7 @@ function toggleElement(id) {
     sel.form.addEventListener('submit',function(){ try{localStorage.setItem('wg_tz_chosen','1');}catch(e){} });
   }catch(e){}
   var search=document.getElementById('tzSearch');
-  if(search){ search.addEventListener('input',function(){
+  if(search){ var wgDebounce=(window.WGCore&&window.WGCore.debounce)||function(fn,w){var t;return function(){clearTimeout(t);t=setTimeout(fn,w||110);};}; var onTzSearch=wgDebounce(function(){
     var q=search.value.toLowerCase();
     sel.querySelectorAll('optgroup').forEach(function(g){
       var any=false;
@@ -555,6 +555,6 @@ function toggleElement(id) {
       });
       g.hidden=!any;
     });
-  });}
+  },110); search.addEventListener('input',onTzSearch);}
 })();
 </script>

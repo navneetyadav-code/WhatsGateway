@@ -2429,3 +2429,16 @@ code {
     #liveChatShell.chat-open #chatPane { display: flex; }
     #liveChatShell.chat-open #chatListPanel { display: none; }
 }
+
+/* Phase 6: skeletons, reserved async space, reduced motion (global). */
+.wg-skeleton{position:relative;overflow:hidden;background:#e2e8f0;border-radius:8px;min-height:1rem}
+.wg-skeleton::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);transform:translateX(-100%);animation:wg-shimmer 1.4s infinite}
+@keyframes wg-shimmer{to{transform:translateX(100%)}}
+.wg-chart-reserved{min-height:260px}
+.wg-queue-reserved{min-height:220px}
+.wg-groups-reserved{min-height:180px}
+.wg-stale{opacity:.65}
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important;scroll-behavior:auto !important}
+  .wg-skeleton::after{animation:none}
+}

@@ -51,7 +51,7 @@ $title = $pageLabels[$page ?? ($_GET['page'] ?? 'dashboard')] ?? 'Overview';
         <!-- User Identity Ribbon Mini -->
         <div class="flex items-center gap-2 pl-2 border-l border-slate-200">
             <?php if (!empty($avatar)): ?>
-            <img src="<?= e($avatar) ?>" alt="" class="w-7 h-7 rounded-lg object-cover shadow-subtle">
+            <img src="<?= e($avatar) ?>" alt="" width="28" height="28" class="w-7 h-7 rounded-lg object-cover shadow-subtle">
             <?php else: ?>
             <div class="w-7 h-7 rounded-lg bg-slate-900 text-white flex items-center justify-center text-meta font-bold font-mono shadow-subtle">
                 <?= e($initials ?? 'AD') ?>

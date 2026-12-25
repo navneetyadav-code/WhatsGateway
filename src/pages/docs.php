@@ -25,7 +25,6 @@ $memoryEndpoint = public_url('api/memory.php');
     
     <!-- Favicon Suite -->
     <link rel="icon" type="image/png" sizes="32x32" href="<?= e(base_url('assets/favicon-32x32.png')) ?>">
-    <link rel="icon" type="image/png" sizes="512x512" href="<?= e(base_url('assets/favicon.png')) ?>">
     <link rel="apple-touch-icon" sizes="180x180" href="<?= e(base_url('assets/apple-touch-icon.png')) ?>">
     <link rel="shortcut icon" href="<?= e(base_url('favicon.ico')) ?>">
     <meta name="theme-color" content="#ffffff">
@@ -35,12 +34,12 @@ $memoryEndpoint = public_url('api/memory.php');
     <meta property="og:url" content="<?= e(public_url('docs')) ?>">
     <meta property="og:title" content="<?= e($seoTitle) ?>">
     <meta property="og:description" content="<?= e($seoDesc) ?>">
-    <meta property="og:image" content="<?= e(public_url('assets/favicon.png')) ?>">
+    <meta property="og:image" content="<?= e(public_url('assets/social-preview.png')) ?>">
     <meta property="og:site_name" content="WhatsGateway">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="<?= e($seoTitle) ?>">
     <meta name="twitter:description" content="<?= e($seoDesc) ?>">
-    <meta name="twitter:image" content="<?= e(public_url('assets/favicon.png')) ?>">
+    <meta name="twitter:image" content="<?= e(public_url('assets/social-preview.png')) ?>">
 
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1481,7 +1480,7 @@ func main() {
             // 4. Quick Filter for Sidebar Navigation Links
             const searchInput = document.getElementById('doc-search');
             if (searchInput) {
-                searchInput.addEventListener('input', function () {
+                const debouncedDocSearch = (window.WGCore?.debounce || ((fn, wait) => { let t; return function (...a) { clearTimeout(t); t = setTimeout(() => fn.apply(this, a), wait || 110); }; }))(function () {
                     const query = this.value.toLowerCase().trim();
                     const navLinks = document.querySelectorAll('.doc-link');
 
@@ -1496,7 +1495,8 @@ func main() {
                             li.style.display = 'none';
                         }
                     });
-                });
+                }, 110);
+                searchInput.addEventListener('input', debouncedDocSearch);
             }
 
         });

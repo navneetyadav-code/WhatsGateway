@@ -168,25 +168,32 @@ MySQL 8 unproven until push), syntax clean PHP+JS. N+1 suites pass.
 - [done+verified] Group stale-delete NOT IN bound — replaced with fetch-diff + chunked IN delete (<=401 params at any group count)
 - [partial] Compression config committed (deflate+brotli, IfModule-guarded) + asset expiry in public/.htaccess — live effect depends on server modules, unverified live
 - [done+verified] Logo/favicon payload swap — small <img> slots use locked Bubble Click SVG 743B vs 651KB/114KB PNGs; raster favicon/og unchanged
-- [deferred] Homepage base64 images externalized (home.php ~1.24MB) — visual-change risk, frontend phase
+- [done+verified] Homepage base64 images externalized — done Phase 6 (175,160B, see Phase 6)
 - [partial] WebP conversion for uploads/avatars with fallback — uploads accept WebP; avatars re-encode JPEG (audit)
 - [partial] Lazy-load chat/media images verified — groups/homepage lazy present; chat/media unverified
-- [pending] Search debounce/throttle for DOM filters over large lists — no debounce in app code (spot-check); client-side filters only
+- [done+verified] Search debounce/throttle for DOM filters — WGCore.debounce Phase 6
 - [blocked] Phase 5 push/CI — local private-deploy ahead of remote 491ee9d; snapshot push cannot delete/rename, owner real `git push origin private-deploy` required; CI on remote stale
 
 ## Phase 6 — Frontend / UX
 
-- [deferred] Skeleton loaders for async swaps (queue poll, overview) or documented deferral — missing; defer to CRM/multi-user (audit item 08)
-- [partial] Optimistic UI extended beyond tools toggle (rollback+toast pattern) — tools.js exemplary; rest pessimistic (audit)
-- [partial] Layout-shift prevention: CLS measured, Tailwind CDN FOUC risk assessed — fixed sizes present; no CLS measurement; compiled Tailwind deferred
-- [partial] Responsive layouts visually verified mobile/tablet/desktop — code-level exists; visual/device unverified
-- [partial] Empty states polish (plain-text empties get next actions) — broad coverage exists (audit item 12)
-- [pending] Global prefers-reduced-motion rule in dashboard layout — homepage + 2 dashboard pages have it; layout.php does not (spot-check)
-- [deferred] Page transitions (lightweight, reduced-motion aware) or deferral — MPA reloads; defer to polish phase
+- [done+verified] Compression persistent repo config — docker/apache-performance.conf (Brotli q5 + Deflate6 text-only, Vary, immutable ?v= assets, expires) + Dockerfile a2enmod deflate/headers/expires, brotli guarded (no Docker here to verify package; IfModule guards + gzip fallback); public/.htaccess extended from Phase 5 block, not duplicated; size matrix in docs/PHASE6_FRONTEND.md (home gzip 781,516→42,827B est.)
+- [done+verified] Homepage base64 externalized — 24 data URIs / 11 unique extracted byte-identical to public/assets/home/*.webp (+lossless logo-128.webp); home.php 1,240,401→175,160B (<250KB budget test, no data:image>2KB); hero preload media queries + fetchpriority kept, srcset/sizes kept, screenshots lazy, brand eager; visual equivalence code-level only (no browser here)
+- [done+verified] Images — Phase 5 logo SVG slots verified not duplicated; 512 favicon link dropped everywhere (32+apple kept); home/docs og → social-preview.png; unreferenced logo-options/architecture/logo.jpg/favicon.png excluded via .dockerignore (grep-verified, kept in git); asset-audit test no <64px image >50KB; width/height added to logo/avatar/QR/group slots
+- [done+verified] Lazy loading below-fold/JS media — home screenshots + group/profile lazy, hero eager; chart.js only overview, intl-tel only contacts/message, chart/lucide versioned ?v=filemtime
+- [done+verified] Search debounce — shared WGCore.debounce 110ms wired tools/app-store/docs/timezone/contacts; data-search precomputed tools/app-store/contacts (queue already had it); connectors double-fetch verified as two distinct forms, no duplicate load fetch
+- [done+verified] Duplicate requests / polling — status/queue/overview polls: sequence + in-flight guards, hidden-tab pause, failure backoff (queue 3→24s, overview 4→32s), stale/reconnecting indicator; overview stats+telemetry already one merged response
+- [partial] Layout-shift prevention — critical first-paint CSS reserves sidebar geometry, fixed media sizes, reserved chart/queue/groups heights; CLS not measured (no browser tool), compiled Tailwind deferred with trigger (FOUC/CLS complaints)
+- [partial] Responsive layouts — code-level fixes only; screenshot matrix / real-phone visual unverified (no browser available to this agent)
+- [partial] Empty states polish — existing broad coverage kept; no new empties added this phase
+- [done+verified] Skeleton loaders — overview chart skeleton + reserved heights queue/groups; toast aria-live polite/assertive
+- [done+verified] Optimistic UI — WGCore.optimisticToggle pattern; connectors Gmail toggles flip+rollback, AI/SMTP row dim + flight guard + rollback, webhook pending-save badge (secret/reauth save stays pessimistic), tools toggle disabled in flight; destructive stays pessimistic
+- [done+verified] Global prefers-reduced-motion — app.css + layout critical CSS rule
+- [deferred] Page transitions — MPA reloads; defer to polish phase
 - [pending] Sidebar layout cleanup (owner calls it messy) — owner decision/design pending
 - [pending] Real-phone visual verification of onboarding + dashboard — pending (memory)
-- [pending] Accessibility pass on key screens (focus, labels, contrast) — not in audit; verify before claiming
-- [pending] Frontend asset caching/versioning verified
+- [pending] Accessibility pass on key screens (focus, labels, contrast) — toast aria-live done; full pass not claimed
+- [partial] Frontend asset caching/versioning — config + versioning done and test-enforced; live header verification pending deploy (curl steps in docs/PHASE6_FRONTEND.md)
+- [blocked] Phase 6 push/CI — local private-deploy ahead of remote; owner real `git push origin private-deploy` required (see Phase 5 blocker)
 
 ## Phase 7 — Observability & reliability
 

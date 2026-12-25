@@ -84,11 +84,11 @@
         applyToolFilters();
     }
 
-    // Search Tools
-    function handleSearchTools(query) {
+    // Search Tools (debounced via shared WGCore.debounce, 110ms)
+    const handleSearchTools = (window.WGCore?.debounce || ((fn) => fn))(function (query) {
         currentSearchQuery = (query || '').toLowerCase().trim();
         applyToolFilters();
-    }
+    }, 110);
 
     function applyToolFilters() {
         const cards = document.querySelectorAll('.tool-card');
@@ -101,8 +101,9 @@
             
             let searchMatch = true;
             if (currentSearchQuery) {
-                const text = card.textContent.toLowerCase();
-                searchMatch = text.includes(currentSearchQuery);
+                // Precomputed once per card instead of textContent per keystroke.
+                if (!card.dataset.search) card.dataset.search = card.textContent.toLowerCase();
+                searchMatch = card.dataset.search.includes(currentSearchQuery);
             }
 
             if (categoryMatch && searchMatch) {
@@ -1804,6 +1805,8 @@
             event.preventDefault();
             event.stopPropagation();
         }
+        if (btnEl.disabled) return;
+        btnEl.disabled = true;
         const currentActive = btnEl.dataset.active === '1';
         const newActive = !currentActive;
 
@@ -1845,10 +1848,12 @@
             if (dot) dot.className = `w-1.5 h-1.5 rounded-full ${currentActive ? 'bg-emerald-500' : 'bg-slate-400'}`;
             if (textSpan) textSpan.textContent = currentActive ? 'Active' : 'Off';
             showToast(err.message || 'Failed to update tool status', 'error');
+        } finally {
+            btnEl.disabled = false;
         }
     }
 
-    // Single Tool Delete via AJAX
+    // Single Tool Delete via AJAX (destructive: stays pessimistic)
     async function handleSingleToolDelete(toolId, toolName, btnEl, event) {
         if (event) {
             event.preventDefault();

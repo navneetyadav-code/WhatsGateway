@@ -227,15 +227,24 @@ function renderStatus(data) {
     }
 }
 
+let statusPollSeq = 0;
+let statusPollInFlight = false;
 async function refreshStatus() {
+    if (statusPollInFlight || document.hidden) return;
+    statusPollInFlight = true;
+    const seq = ++statusPollSeq;
     try {
-        renderStatus(await callSession('status'));
+        const data = await callSession('status');
+        if (seq !== statusPollSeq) return;
+        renderStatus(data);
     } catch (error) {
         if (statusBadge) {
             statusBadge.textContent = 'worker off';
             statusBadge.className = 'device-state-badge error';
         }
         setDeviceActionMessage(error.message || 'Worker is not reachable.', 'error');
+    } finally {
+        statusPollInFlight = false;
     }
 }
 
@@ -566,7 +575,7 @@ if (copyPairCodeBtn) {
 
 if (statusBadge || document.getElementById('deviceActions') || document.getElementById('qrImage')) {
     refreshStatus();
-    setInterval(refreshStatus, 3000);
+    setInterval(() => { if (!document.hidden) refreshStatus(); }, 3000);
 }
 
 
@@ -974,15 +983,25 @@ const initQueueLivePolling = () => {
     };
 
     let isPolling = false;
+    let queuePollSeq = 0;
+    let queuePollFailures = 0;
+    const staleEl = document.getElementById('queueStaleIndicator');
+    const setQueueStale = (stale) => {
+        if (staleEl) {
+            staleEl.classList.toggle('hidden', !stale);
+            staleEl.textContent = stale ? 'Reconnecting…' : '';
+        }
+        (tableBody || recentBody)?.classList.toggle('wg-stale', stale);
+    };
 
     const esc = (window.WGCore && window.WGCore.escapeHtml) || (s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;'));
 
     const updateQueue = async () => {
-        if (isPolling) return;
+        if (isPolling || document.hidden) return;
         isPolling = true;
+        const seq = ++queuePollSeq;
 
         try {
-            if (document.hidden) return;
             const urlParams = new URLSearchParams(window.location.search);
             const currentPage = urlParams.get('p') || '1';
             const statusParam = urlParams.get('status') || 'all';
@@ -998,10 +1017,14 @@ const initQueueLivePolling = () => {
                     'X-Requested-With': 'XMLHttpRequest'
                 }
             });
-            if (!res.ok) return;
+            if (seq !== queuePollSeq) return;
+            if (!res.ok) throw new Error('queue poll failed');
 
             const data = await parseJsonSafe(res);
-            if (!data.ok) return;
+            if (seq !== queuePollSeq) return;
+            if (!data.ok) throw new Error('queue poll failed');
+            queuePollFailures = 0;
+            setQueueStale(false);
 
             // Update counter badges
             if (queuedBadge && data.stats) queuedBadge.textContent = data.stats.queued;
@@ -1100,13 +1123,17 @@ const initQueueLivePolling = () => {
                 }
             }
         } catch (err) {
-            // network hiccup silent ignore
+            queuePollFailures += 1;
+            if (queuePollFailures >= 2) setQueueStale(true);
         } finally {
             isPolling = false;
+            // Backoff on failure (3s -> 6s -> 12s -> 24s cap), pause hidden.
+            const delay = Math.min(24000, 3000 * (2 ** Math.min(queuePollFailures, 3)));
+            setTimeout(updateQueue, delay);
         }
     };
 
-    setInterval(updateQueue, 3000);
+    setTimeout(updateQueue, 3000);
 };
 
 const runInits = () => {

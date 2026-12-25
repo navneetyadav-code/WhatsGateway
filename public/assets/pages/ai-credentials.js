@@ -175,16 +175,28 @@
         }
     }
 
+    const toggleInFlight = new Set();
     async function toggleRecordActive(url, id, newActive) {
+        const flightKey = url + ':' + id;
+        if (toggleInFlight.has(flightKey)) return;
+        toggleInFlight.add(flightKey);
+        // Optimistic: reflect the new state in the row immediately;
+        // refreshPanelsInPlace reconciles, failure rolls back via refresh.
+        const rows = document.querySelectorAll('[data-key-id="' + id + '"], [data-smtp-id="' + id + '"]');
+        rows.forEach((row) => row.classList.toggle('opacity-60', !newActive));
         try {
             const { data } = await postJson(url, { id, is_active: newActive });
             if (data.ok) {
                 await refreshPanelsInPlace(data.message || 'Status updated.', 'success');
             } else {
+                rows.forEach((row) => row.classList.toggle('opacity-60', !!newActive));
                 notify(data.error || 'Failed to toggle status', 'error');
             }
         } catch (err) {
+            rows.forEach((row) => row.classList.toggle('opacity-60', !!newActive));
             notify('Network error: ' + err.message, 'error');
+        } finally {
+            toggleInFlight.delete(flightKey);
         }
     }
 

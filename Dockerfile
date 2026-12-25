@@ -15,7 +15,9 @@ RUN apt-get update && apt-get install -y \
     && apt-get install -y nodejs \
     && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
     && docker-php-ext-install pdo pdo_mysql zip gd exif \
-    && a2enmod rewrite \
+    && (apt-get install -y libapache2-mod-brotli || true) \
+    && a2enmod rewrite deflate headers expires \
+    && (a2enmod brotli || true) \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 # Point Apache DocumentRoot to /var/www/html/public with .htaccess overrides enabled
@@ -33,6 +35,8 @@ WORKDIR /var/www/html
 
 # Copy repository files
 COPY . /var/www/html
+COPY docker/apache-performance.conf /etc/apache2/conf-available/whatsgateway-performance.conf
+RUN a2enconf whatsgateway-performance
 
 # Create writable volume mount points, dummy .env, and set read-only code permissions (root:www-data)
 RUN mkdir -p /var/www/html/whatsapp-api-data/sessions /var/www/html/public/uploads /var/www/html/storage/backups /var/log/supervisor \

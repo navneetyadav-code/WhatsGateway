@@ -428,7 +428,7 @@ $presetsJson = json_encode(array_map(function ($preset) use ($installedMap, $too
             if (activeTab === 'installed' && !installed) return false;
             if (activeTab === 'all' && !isPreset) return false;
             if (currentCategory !== 'all' && cat !== currentCategory) return false;
-            if (query && !title.includes(query) && !slug.includes(query) && !desc.includes(query)) return false;
+            if (query && !(card.dataset.search || (title + ' ' + slug + ' ' + desc)).includes(query)) return false;
             return true;
         });
 
@@ -558,11 +558,14 @@ $presetsJson = json_encode(array_map(function ($preset) use ($installedMap, $too
         }
     }
 
-    document.getElementById('appSearchInput').addEventListener('input', function (e) {
+    cards.forEach(card => {
+        card.dataset.search = [card.getAttribute('data-title') || '', card.getAttribute('data-slug') || '', card.getAttribute('data-desc') || ''].join(' ');
+    });
+    document.getElementById('appSearchInput').addEventListener('input', (window.WGCore?.debounce || ((fn) => fn))(function (e) {
         searchQuery = e.target.value;
         currentPage = 1;
         applyFilters();
-    });
+    }, 110));
 
     const modal = document.getElementById('appModal');
 

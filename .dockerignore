@@ -20,3 +20,11 @@ reports
 examples
 quickstart
 AI-Prod Traning
+
+# Phase 6: unreferenced heavyweight assets stay in git, out of image
+public/assets/logo-option-1.jpg
+public/assets/logo-option-2.jpg
+public/assets/architecture.png
+public/assets/architecture-dark.png
+public/assets/logo.jpg
+public/assets/favicon.png

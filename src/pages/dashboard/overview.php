@@ -197,7 +197,8 @@
                 </div>
             </div>
 
-            <div class="relative w-full h-64 sm:h-72">
+            <div class="relative w-full h-64 sm:h-72 wg-chart-reserved">
+                <div id="chartSkeleton" class="wg-skeleton absolute inset-0" aria-hidden="true"></div>
                 <canvas id="chartTimeSeries" role="img" aria-label="Messages Over Time Chart"></canvas>
                 <div id="timeSeriesEmpty" class="hidden absolute inset-0 bg-white/90 backdrop-blur-sm flex flex-col items-center justify-center text-center p-4">
                     <div class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center mb-1.5">
@@ -287,7 +288,7 @@
                         <th class="px-3.5 sm:px-5 py-3 text-right">Dispatch Time</th>
                     </tr>
                 </thead>
-                <tbody id="recentQueueTable" class="text-xs divide-y divide-slate-100/90 font-sans">
+                <tbody id="recentQueueTable" class="text-xs divide-y divide-slate-100/90 font-sans wg-queue-reserved">
                     <?php foreach (array_slice($messages, 0, 8) as $message): ?>
                         <tr class="hover:bg-slate-50/70 transition-colors group cursor-default">
                             <td class="px-3.5 sm:px-5 py-2.5">
@@ -710,6 +711,7 @@
         document.addEventListener('DOMContentLoaded', function () {
             // Charts are optional: if Chart.js failed to load, the
             // quickstart tabs and copy button below must still work.
+            document.getElementById('chartSkeleton')?.remove();
             if (typeof Chart !== 'undefined') {
                 initTimeSeriesChart(initialStats);
                 initByTypeChart(initialStats);
@@ -908,22 +910,40 @@
             }
         }
 
+        let livePollSeq = 0;
+        let livePollInFlight = false;
+        let livePollFailures = 0;
         async function refreshLiveDashboard() {
-            if (document.visibilityState !== 'visible') return;
+            if (document.visibilityState !== 'visible' || livePollInFlight) {
+                setTimeout(refreshLiveDashboard, 4000);
+                return;
+            }
+            livePollInFlight = true;
+            const seq = ++livePollSeq;
             try {
                 const response = await fetch(`${statsApiUrl}?period=${encodeURIComponent(currentPeriod || '7d')}`, {
                     credentials: 'same-origin',
                     headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
                 });
-                if (!response.ok) return;
+                if (seq !== livePollSeq) return;
+                if (!response.ok) throw new Error('stats poll failed');
                 const json = await response.json();
-                if (!json || !json.ok) return;
+                if (seq !== livePollSeq) return;
+                if (!json || !json.ok) throw new Error('stats poll failed');
+                livePollFailures = 0;
                 if (json.telemetry) updateTelemetryRail(json.telemetry);
                 updateCharts(json);
                 setAnalyticsStatus('Live data', false);
-            } catch (_) {}
+            } catch (_) {
+                livePollFailures += 1;
+                if (livePollFailures >= 2) setAnalyticsStatus('Reconnecting… showing last data', true);
+            } finally {
+                livePollInFlight = false;
+                const delay = Math.min(32000, 4000 * (2 ** Math.min(livePollFailures, 3)));
+                setTimeout(refreshLiveDashboard, delay);
+            }
         }
 
-        setInterval(refreshLiveDashboard, 4000);
+        setTimeout(refreshLiveDashboard, 4000);
     })();
     </script>

@@ -3,7 +3,7 @@
         <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Webhooks</h1>
         <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-meta font-semibold bg-white border border-slate-200/80 text-slate-700 shadow-subtle">
             <span class="w-1.5 h-1.5 rounded-full <?= $webhookEnabled ? 'bg-emerald-500' : 'bg-slate-400' ?>"></span>
-            <span><?= $webhookEnabled ? 'Active' : 'Disabled' ?></span>
+            <span id="webhookEnabledBadge"><?= $webhookEnabled ? 'Active' : 'Disabled' ?></span>
         </span>
     </div>
 
@@ -20,7 +20,7 @@
                 </div>
             <?php endif; ?>
 
-            <form method="post" action="<?= e(base_url('index.php?page=webhook')) ?>" autocomplete="off" class="space-y-4">
+            <form id="webhookSettingsForm" method="post" action="<?= e(base_url('index.php?page=webhook')) ?>" autocomplete="off" class="space-y-4">
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
 
                 <div>
@@ -48,7 +48,7 @@
                         <span class="text-xs font-medium text-slate-700">Rotate signing secret on save</span>
                     </label>
                     <label class="flex items-center gap-2 cursor-pointer select-none">
-                        <input name="enabled" type="checkbox" <?= !empty($webhook['enabled']) ? 'checked' : '' ?> class="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-500 cursor-pointer">
+                        <input id="webhookEnabledToggle" name="enabled" type="checkbox" <?= !empty($webhook['enabled']) ? 'checked' : '' ?> class="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-500 cursor-pointer">
                         <span class="text-xs font-medium text-slate-700">Enable webhook delivery</span>
                     </label>
                 </div>
@@ -84,3 +84,20 @@
             <p class="text-meta text-slate-500 mt-2.5 font-mono truncate">Header: X-WhatsGateway-Signature</p>
         </section>
     </div>
+
+<script>
+// Optimistic pending state only: the save itself (secret rotation +
+// re-auth) stays pessimistic and the server response is authoritative.
+(() => {
+    const toggle = document.getElementById('webhookEnabledToggle');
+    const badge = document.getElementById('webhookEnabledBadge');
+    const form = document.getElementById('webhookSettingsForm');
+    toggle?.addEventListener('change', () => {
+        if (badge) badge.textContent = (toggle.checked ? 'Active' : 'Disabled') + ' (pending save)';
+    });
+    form?.addEventListener('submit', () => {
+        const btn = form.querySelector('button[type="submit"]');
+        if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+    });
+})();
+</script>

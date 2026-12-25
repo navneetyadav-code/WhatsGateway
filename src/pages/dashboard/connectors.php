@@ -403,6 +403,16 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
             const slug = btn.getAttribute('data-tool-toggle');
             const wasEnabled = btn.getAttribute('aria-checked') === 'true';
             const nextEnabled = !wasEnabled;
+            const applyState = (enabled) => {
+                btn.setAttribute('aria-checked', enabled ? 'true' : 'false');
+                btn.classList.toggle('bg-emerald-700', enabled);
+                btn.classList.toggle('bg-slate-300', !enabled);
+                const knob = btn.querySelector('span');
+                knob?.classList.toggle('translate-x-5', enabled);
+                knob?.classList.toggle('translate-x-0', !enabled);
+            };
+            // Optimistic: flip now, disable in flight, roll back on failure.
+            applyState(nextEnabled);
             try {
                 const res = await fetch(apiUrl('api/tools/system-toggle.php'), {
                     method: 'POST',
@@ -411,17 +421,13 @@ $badge = $badgeMap[$status] ?? $badgeMap['not_configured'];
                 });
                 const data = await res.json();
                 if (!res.ok || !data.ok) {
+                    applyState(wasEnabled);
                     showFeedback(false, data.error || 'Could not update tool state.');
                     return;
                 }
-                btn.setAttribute('aria-checked', nextEnabled ? 'true' : 'false');
-                btn.classList.toggle('bg-emerald-700', nextEnabled);
-                btn.classList.toggle('bg-slate-300', !nextEnabled);
-                const knob = btn.querySelector('span');
-                knob?.classList.toggle('translate-x-5', nextEnabled);
-                knob?.classList.toggle('translate-x-0', !nextEnabled);
                 showFeedback(true, 'Tool setting updated.');
             } catch {
+                applyState(wasEnabled);
                 showFeedback(false, 'Network error while updating tool setting.');
             } finally {
                 btn.disabled = false;

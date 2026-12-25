@@ -180,7 +180,7 @@
         <section class="device-pair-card bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden flex flex-col items-center justify-center p-6 text-center h-full">
             <div id="profileContainer" class="<?= $deviceConnected ? '' : 'hidden' ?> flex flex-col items-center">
                 <div class="relative mb-4">
-                    <img id="profileImage" alt="" onerror="this.style.visibility='hidden'" class="w-28 h-28 rounded-full border-2 border-emerald-500/20 shadow-card object-cover bg-slate-100">
+                    <img id="profileImage" alt="" width="112" height="112" loading="lazy" onerror="this.style.visibility='hidden'" class="w-28 h-28 rounded-full border-2 border-emerald-500/20 shadow-card object-cover bg-slate-100">
                     <div class="absolute bottom-1 right-1 w-5 h-5 bg-emerald-500 border-2 border-white rounded-full"></div>
                 </div>
                 <h3 class="text-lg font-bold text-slate-900 tracking-tight" id="profileName"><?= e($session['push_name'] ?? 'Connected') ?></h3>
@@ -222,7 +222,7 @@
                             <svg class="w-8 h-8 mb-2 text-slate-500 opacity-60" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"></path></svg>
                             <span class="text-meta font-medium text-slate-500 max-w-[160px] leading-relaxed">Click Connect to generate QR code</span>
                         </div>
-                        <img id="qrImage" alt="WhatsApp QR code" class="w-full h-full rounded-lg object-contain block mx-auto hidden shadow-subtle" style="aspect-ratio: 1/1;">
+                        <img id="qrImage" alt="WhatsApp QR code" width="256" height="256" class="w-full h-full rounded-lg object-contain block mx-auto hidden shadow-subtle" style="aspect-ratio: 1/1;">
                     </div>
                 </div>
 

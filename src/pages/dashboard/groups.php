@@ -44,7 +44,7 @@ declare(strict_types=1);
 </div>
 
 <!-- Groups Grid -->
-<div id="groupsListContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 mb-6">
+<div id="groupsListContainer" class="wg-groups-reserved grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 mb-6">
     <?php if (empty($groups)): ?>
         <div class="col-span-full bg-white rounded-xl border border-dashed border-slate-300 p-8 text-center" id="emptyGroupsPlaceholder">
             <p class="text-body-sm font-semibold text-slate-900">No groups yet</p>
@@ -68,7 +68,7 @@ declare(strict_types=1);
                     <div class="flex items-start gap-3 mb-3">
                         <?php if ($hasProfilePic): ?>
                             <div class="w-9 h-9 rounded-lg bg-emerald-700 text-white font-bold text-body-sm flex items-center justify-center shrink-0 overflow-hidden relative">
-                                <img src="<?= e($profilePic) ?>" alt="<?= e($subject) ?>" referrerpolicy="no-referrer" loading="lazy" class="w-full h-full object-cover" onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');">
+                                <img src="<?= e($profilePic) ?>" alt="<?= e($subject) ?>" referrerpolicy="no-referrer" loading="lazy" width="36" height="36" class="w-full h-full object-cover" onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');">
                                 <span class="hidden"><?= e($initial ?: 'G') ?></span>
                             </div>
                         <?php else: ?>
@@ -335,7 +335,7 @@ function renderGroupsDOM(groups, total) {
         const safePic = /^https?:\/\//i.test(profilePic) ? escapeHtml(profilePic) : '';
         const avatarHtml = safePic
             ? `<div class="w-9 h-9 rounded-lg bg-emerald-700 text-white font-bold text-body-sm flex items-center justify-center shrink-0 overflow-hidden relative">
-                   <img src="${safePic}" alt="${safeSubject}" referrerpolicy="no-referrer" loading="lazy" class="w-full h-full object-cover" onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');">
+                   <img src="${safePic}" alt="${safeSubject}" referrerpolicy="no-referrer" loading="lazy" width="36" height="36" class="w-full h-full object-cover" onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');">
                    <span class="hidden">${escapeHtml(initial)}</span>
                </div>`
             : `<div class="w-9 h-9 rounded-lg bg-emerald-700 text-white font-bold text-body-sm flex items-center justify-center shrink-0">

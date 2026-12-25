@@ -20,6 +20,7 @@
                 <span class="px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200">
                     Failed <strong id="liveQueueFailedCount" class="tabular-nums font-mono"><?= $failedCount ?></strong>
                 </span>
+                <span id="queueStaleIndicator" role="status" aria-live="polite" class="hidden px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200"></span>
             </div>
         </div>
 
@@ -57,7 +58,7 @@
                         <th class="px-4 py-2.5 w-24 text-right">Actions</th>
                     </tr>
                 </thead>
-                <tbody id="liveQueueTable" class="divide-y divide-slate-100">
+                <tbody id="liveQueueTable" class="divide-y divide-slate-100 wg-queue-reserved">
                     <?php foreach ($queueMessages as $idx => $message): ?>
                         <?php
                             $statusColors = [

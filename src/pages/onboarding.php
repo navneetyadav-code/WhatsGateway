@@ -28,7 +28,6 @@ $isPreview = !empty($_GET['preview']) && (int) ($user['onboarding_completed'] ??
     <meta name="csrf-token" content="<?= e(csrf_token()) ?>">
     <title>Workspace Setup - WhatsGateway</title>
     <link rel="icon" type="image/png" sizes="32x32" href="<?= e(base_url('assets/favicon-32x32.png')) ?>">
-    <link rel="icon" type="image/png" sizes="512x512" href="<?= e(base_url('assets/favicon.png')) ?>">
     <link rel="apple-touch-icon" sizes="180x180" href="<?= e(base_url('assets/apple-touch-icon.png')) ?>">
     <link rel="shortcut icon" href="<?= e(base_url('favicon.ico')) ?>">
     <style>

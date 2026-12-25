@@ -20,8 +20,43 @@
       .replace(/'/g, '&#039;');
   }
 
+  function debounce(fn, wait = 110) {
+    let timer = null;
+    const debounced = function (...args) {
+      clearTimeout(timer);
+      timer = setTimeout(() => { timer = null; fn.apply(this, args); }, wait);
+    };
+    debounced.cancel = () => { clearTimeout(timer); timer = null; };
+    return debounced;
+  }
+
+  // Optimistic toggle pattern: apply the new state immediately, disable
+  // the control while the request is in flight, and roll back + toast on
+  // failure. Destructive actions must NOT use this (keep them pessimistic).
+  async function optimisticToggle({ control, apply, request, onError }) {
+    if (control?.disabled) return false;
+    if (control) control.disabled = true;
+    apply(true);
+    try {
+      const result = await request();
+      if (result === false) throw new Error('Request failed');
+      return true;
+    } catch (err) {
+      apply(false);
+      if (typeof onError === 'function') onError(err);
+      else showToast(err?.message || 'Could not update. Change reverted.', 'error');
+      return false;
+    } finally {
+      if (control) control.disabled = false;
+    }
+  }
+
   function showToast(message, type = 'info') {
     const existing = document.getElementById('toastContainer');
+    if (existing && !existing.hasAttribute('aria-live')) {
+      existing.setAttribute('aria-live', 'polite');
+      existing.setAttribute('role', 'status');
+    }
     if (existing) {
       const el = document.createElement('div');
       const colors = {
@@ -47,6 +82,8 @@
       ? '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>'
       : '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>';
 
+    toast.setAttribute('role', isError ? 'alert' : 'status');
+    toast.setAttribute('aria-live', isError ? 'assertive' : 'polite');
     toast.className = 'fixed top-4 right-4 z-50 flex items-center w-full max-w-sm p-3.5 mb-3 text-slate-800 bg-white rounded-xl shadow-elevated border border-slate-200/90 transition duration-200 transform translate-y-[-8px] opacity-0';
     toast.innerHTML = `<div class="inline-flex items-center justify-center flex-shrink-0 w-8 h-8 rounded-lg ${iconColor}">${svgIcon}</div><div class="ml-3 text-body-sm font-medium text-slate-800">${escapeHtml(message)}</div>`;
 
@@ -168,6 +205,8 @@
   }
 
   window.WGCore = {
+    debounce,
+    optimisticToggle,
     csrfToken,
     escapeHtml,
     showToast,
