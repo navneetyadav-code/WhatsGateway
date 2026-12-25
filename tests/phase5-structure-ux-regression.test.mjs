@@ -133,8 +133,58 @@ test('Flaw 43, 45, 46, 48, 49: localized fallback + request store, ai_pending_ac
   assert.equal(existsSync(new URL('../migrations/046_ai_pending_actions.sql', import.meta.url)), true);
   const schema = readFileSync(new URL('../schema.sql', import.meta.url), 'utf8');
   assert.match(schema, /CREATE TABLE IF NOT EXISTS `ai_pending_actions`/i);
-  const tableMatches = schema.match(/CREATE TABLE(?: IF NOT EXISTS)?\s+`[a-z0-9_]+`/gi) || [];
-  assert.ok(tableMatches.length >= 44, `Expected >=44 tables in schema.sql, got ${tableMatches.length}`);
+  // Exact table set (42): support-removal migration 053 dropped
+  // chat_escalations/chat_feedback/ai_knowledge_chunks/campaigns, so the
+  // old >=44 count is obsolete. Exact-set + absence is stronger: any
+  // added, removed, or resurrected table fails here until reviewed.
+  const schemaTables = [...schema.matchAll(/CREATE TABLE(?: IF NOT EXISTS)?\s+`([a-z0-9_]+)`/gi)].map((m) => m[1]);
+  assert.deepEqual([...schemaTables].sort(), [
+    'users',
+    'api_keys',
+    'webhooks',
+    'contacts',
+    'login_attempts',
+    'message_logs',
+    'password_resets',
+    'whatsapp_sessions',
+    'whatsapp_auth_keys',
+    'api_request_logs',
+    'webhook_deliveries',
+    'message_queue',
+    'user_security',
+    'media_assets',
+    'inbound_messages',
+    'webhook_queue',
+    'recipient_suppressions',
+    'baileys_message_store',
+    'chat_conversations',
+    'chat_messages',
+    'ai_agent_settings',
+    'ai_tool_invocations',
+    'ai_custom_tools',
+    'ai_action_drafts',
+    'ai_user_memory',
+    'ai_provider_keys',
+    'user_smtp_credentials',
+    'ai_training_examples',
+    'ai_action_audit_log',
+    'whatsapp_groups',
+    'web_sessions',
+    'ai_reminders',
+    'user_oauth_connectors',
+    'ai_email_digest_jobs',
+    'ai_email_rules',
+    'ai_email_rule_audit_log',
+    'ai_email_rule_eval_state',
+    'ai_email_digest_items',
+    'ai_email_digest_cache',
+    'ai_pending_actions',
+    'meta_media',
+    'meta_templates',
+  ].sort(), 'schema.sql table set changed; review migrations and update this exact set deliberately');
+  for (const dropped of ['chat_escalations', 'chat_feedback', 'ai_knowledge_chunks', 'campaigns']) {
+    assert.ok(!schemaTables.includes(dropped), `dropped support table ${dropped} must stay out of schema.sql`);
+  }
 
   const migratePhp = readFileSync(new URL('../scripts/migrate.php', import.meta.url), 'utf8');
   assert.match(migratePhp, /checksum/);

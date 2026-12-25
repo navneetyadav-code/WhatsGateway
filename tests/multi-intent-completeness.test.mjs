@@ -54,7 +54,8 @@ test('completed direct reply gets completeness continuation for remaining reques
   const settings = { provider_priority: 'gemini', gemini_api_key: 'test-key', gemini_model: 'gemini-3.5-flash' };
   const reply = await dispatchLlmCascade(settings, 'sys', 'reminder laga do aur ek joke sunao', [], {
     userId: 1, db, callerRole: 'admin', agentMode: 'personal', conversationId: 9,
-    callerPhone: '15550001111', scopedTools: [remindersTool], fetchImpl
+    callerPhone: '15550001111', scopedTools: [remindersTool], fetchImpl,
+    nowMs: Date.parse('2026-12-15T09:00:00+05:30')
   });
   assert.equal(calls, 2, 'completeness continuation must run');
   assert.match(reply, /Reminder Set/);
@@ -83,7 +84,8 @@ test('completeness continuation NONE keeps direct reply untouched', async () => 
   const settings = { provider_priority: 'gemini', gemini_api_key: 'test-key', gemini_model: 'gemini-3.5-flash' };
   const reply = await dispatchLlmCascade(settings, 'sys', 'reminder laga do', [], {
     userId: 1, db, callerRole: 'admin', agentMode: 'personal', conversationId: 9,
-    callerPhone: '15550001111', scopedTools: [remindersTool], fetchImpl
+    callerPhone: '15550001111', scopedTools: [remindersTool], fetchImpl,
+    nowMs: Date.parse('2026-12-15T09:00:00+05:30')
   });
   assert.match(reply, /Reminder Set/);
   assert.doesNotMatch(reply, /NONE/);
