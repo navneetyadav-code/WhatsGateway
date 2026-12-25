@@ -163,12 +163,12 @@ foreach (['public/api/health.php', 'worker/http-routes.mjs'] as $healthFile) {
 // 5. HARD CONSTRAINTS kept: Settings card, support->api_only mapping,
 //    bot_paused personal pause, shared chat tables, Support.php helper.
 $settings = $read('src/pages/dashboard/settings.php');
-phase4_assert(str_contains($settings, 'Option 3: Customer Support Agent'), 'Settings Customer Support card must remain');
-phase4_assert(str_contains($settings, 'name="workspace_mode" value="support"'), 'Settings Customer Support radio must remain');
+phase4_assert(str_contains($settings, 'Option 3: CRM'), 'Settings CRM card replaces Customer Support');
+phase4_assert(str_contains($settings, 'name="workspace_mode" value="crm"'), 'Settings CRM radio present');
 
 $index = $read('public/index.php');
 phase4_assert(
-    str_contains($index, "if (!in_array(\$rawMode, ['personal', 'api_only'], true)) {\n        \$rawMode = 'api_only';"),
+    str_contains($index, 'WorkspaceMode::normalize'),
     'workspace_mode=support must still map to api_only'
 );
 

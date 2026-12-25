@@ -40,6 +40,7 @@ if (PHP_SAPI !== 'cli' && session_status() !== PHP_SESSION_ACTIVE) {
     session_start();
 }
 
+require_once __DIR__ . '/lib/WorkspaceMode.php';
 require_once __DIR__ . '/lib/Onboarding.php';
 require_once __DIR__ . '/lib/PromptDefaults.php';
 require_once __DIR__ . '/lib/Auth.php';

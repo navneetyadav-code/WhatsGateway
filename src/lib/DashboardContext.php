@@ -29,6 +29,7 @@ final class DashboardContext
                 'isPersonalMode' => false,
                 'isApiOnly' => true,
                 'isSupportMode' => false,
+                'isCrmMode' => false,
             ];
         }
 
@@ -55,11 +56,9 @@ final class DashboardContext
         } catch (\Throwable) {
         }
 
-        // Customer Support mode is removed: a stored 'support' value (or any
-        // missing/invalid value) resolves to api_only, never to support.
-        if (!in_array($workspaceMode, ['personal', 'api_only'], true)) {
-            $workspaceMode = 'api_only';
-        }
+        // Modes: personal / crm / api_only. Legacy 'support' or any
+        // missing/invalid value resolves to api_only.
+        $workspaceMode = WorkspaceMode::normalize($workspaceMode);
         if ($agentMode !== 'personal') {
             $agentMode = 'personal';
         }
@@ -73,6 +72,7 @@ final class DashboardContext
             'isPersonalMode' => ($workspaceMode === 'personal'),
             'isApiOnly' => ($workspaceMode === 'api_only'),
             'isSupportMode' => false,
+            'isCrmMode' => ($workspaceMode === 'crm'),
         ];
     }
 

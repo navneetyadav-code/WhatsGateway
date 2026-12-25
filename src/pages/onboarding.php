@@ -210,7 +210,19 @@ $isPreview = !empty($_GET['preview']) && (int) ($user['onboarding_completed'] ??
                             </span>
                         </label>
 
-                        <label class="mode-card" for="mode_api_only">
+                                                <label class="mode-card" for="mode_crm">
+                            <input type="radio" id="mode_crm" name="workspace_mode" value="crm" required <?= $savedMode === 'crm' ? 'checked' : '' ?>>
+                            <span>
+                                <span class="mode-head">
+                                    <span class="mode-title">CRM</span>
+                                    <span class="badge">Business Number</span>
+                                    <span class="badge badge-selected">Selected</span>
+                                </span>
+                                <span class="mode-desc">Customer inbox with tags, notes and assignment, plus the REST API. The Personal Assistant stays off in this mode.</span>
+                            </span>
+                        </label>
+
+<label class="mode-card" for="mode_api_only">
                             <input type="radio" id="mode_api_only" name="workspace_mode" value="api_only" required <?= $savedMode === 'api_only' ? 'checked' : '' ?>>
                             <span>
                                 <span class="mode-head">
@@ -331,8 +343,8 @@ $isPreview = !empty($_GET['preview']) && (int) ($user['onboarding_completed'] ??
             continueBtn.disabled = mode === '';
             ownerField.hidden = mode === 'api_only';
             apiHint.hidden = mode !== 'api_only';
-            aiFields.hidden = mode === 'api_only';
-            completeBtn.textContent = mode === 'api_only' ? 'Complete Setup (API Gateway)' : 'Complete Setup';
+            aiFields.hidden = mode !== 'personal';
+            completeBtn.textContent = mode === 'api_only' ? 'Complete Setup (API Gateway)' : (mode === 'crm' ? 'Complete Setup (CRM)' : 'Complete Setup');
             document.getElementById('nextStepText').textContent = mode === 'api_only'
                 ? 'generate an API key, then make one test API call to confirm the gateway responds.'
                 : 'connect your WhatsApp number, then send yourself a test message to confirm everything works.';

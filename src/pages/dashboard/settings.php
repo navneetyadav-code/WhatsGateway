@@ -220,10 +220,10 @@ declare(strict_types=1);
             <div class="px-4 py-3.5 border-b border-slate-100 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 bg-slate-50/50">
                 <div>
                     <h2 class="text-body-sm font-bold text-slate-900 tracking-tight">Workspace Mode</h2>
-                    <p class="text-meta text-slate-500 mt-0.5">Choose what the sidebar shows. You can change this anytime.</p>
+                    <p class="text-meta text-slate-500 mt-0.5">One mode at a time. REST API, webhooks and queue stay on in every mode. Data is preserved when you switch.</p>
                 </div>
                 <span id="activeModeBadge" class="self-start sm:self-auto px-2 py-0.5 text-meta font-semibold rounded-full border shadow-subtle bg-emerald-50 text-emerald-700 border-emerald-200">
-                    Active: <?= $workspaceMode === 'api_only' ? 'REST API & Webhooks' : ($workspaceMode === 'personal' ? 'Personal Assistant' : 'Customer Support') ?>
+                    Active: <?= e(WorkspaceMode::label($workspaceMode)) ?>
                 </span>
             </div>
 
@@ -245,7 +245,7 @@ declare(strict_types=1);
                             </div>
                         </div>
                         <p class="text-meta text-slate-600 mt-2.5 leading-relaxed">
-                            Just the API: keys, webhooks, message log. No AI.
+                            REST API, webhooks and queue only. Personal Assistant and CRM are off.
                         </p>
                     </label>
 
@@ -263,17 +263,17 @@ declare(strict_types=1);
                             </div>
                         </div>
                         <p class="text-meta text-slate-600 mt-2.5 leading-relaxed">
-                            Private assistant for scheduling, reminders, personal tools, and memory on your personal WhatsApp number.
+                            Personal Assistant plus REST API. CRM is off. For your own number: reminders, memory and personal tools.
                         </p>
                     </label>
 
-                    <!-- Option 3: Customer Support Agent -->
-                    <label class="mode-card relative flex flex-col p-4 rounded-xl border-2 transition-colors cursor-pointer <?= $workspaceMode === 'support' ? 'border-emerald-600 bg-emerald-50/20 shadow-sm ring-1 ring-emerald-600/20' : 'border-slate-200 hover:border-slate-300 bg-white' ?>">
+                    <!-- Option 3: CRM -->
+                    <label class="mode-card relative flex flex-col p-4 rounded-xl border-2 transition-colors cursor-pointer <?= $workspaceMode === 'crm' ? 'border-emerald-600 bg-emerald-50/20 shadow-sm ring-1 ring-emerald-600/20' : 'border-slate-200 hover:border-slate-300 bg-white' ?>">
                         <div class="flex items-start justify-between gap-3">
                             <div class="flex items-center gap-2.5">
-                                <input type="radio" name="workspace_mode" value="support" <?= $workspaceMode === 'support' ? 'checked' : '' ?> class="h-4 w-4 text-emerald-700 border-slate-300 focus:ring-emerald-500 cursor-pointer">
+                                <input type="radio" name="workspace_mode" value="crm" <?= $workspaceMode === 'crm' ? 'checked' : '' ?> class="h-4 w-4 text-emerald-700 border-slate-300 focus:ring-emerald-500 cursor-pointer">
                                 <div>
-                                    <span class="text-body-sm font-bold text-slate-900">Customer Support</span>
+                                    <span class="text-body-sm font-bold text-slate-900">CRM</span>
                                 </div>
                             </div>
                             <div class="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
@@ -281,7 +281,7 @@ declare(strict_types=1);
                             </div>
                         </div>
                         <p class="text-meta text-slate-600 mt-2.5 leading-relaxed">
-                            Support bot, live chat, knowledge base, and hand-over alerts.
+                            Customer inbox with tags, notes and assignment, plus REST API. Personal Assistant is off.
                         </p>
                     </label>
                 </div>
@@ -294,28 +294,6 @@ declare(strict_types=1);
             </form>
         </section>
 
-
-        <!-- CRM Card (opt-in) -->
-        <section class="bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden">
-            <div class="px-4 py-3.5 border-b border-slate-100 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 bg-slate-50/50">
-                <div>
-                    <h2 class="text-body-sm font-bold text-slate-900 tracking-tight">CRM</h2>
-                    <p class="text-meta text-slate-500 mt-0.5">Customer inbox with tags, notes and assignment. It stays hidden until you turn it on.</p>
-                </div>
-                <span class="self-start sm:self-auto px-2 py-0.5 text-meta font-semibold rounded-full border shadow-subtle <?= !empty($crmEnabled) ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-50 text-slate-600 border-slate-200' ?>">
-                    <?= !empty($crmEnabled) ? 'Enabled' : 'Off' ?>
-                </span>
-            </div>
-            <form method="post" action="<?= e(base_url('index.php?page=settings-crm')) ?>" class="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
-                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                <label class="inline-flex items-center gap-2.5 cursor-pointer">
-                    <input type="checkbox" name="crm_enabled" value="1" <?= !empty($crmEnabled) ? 'checked' : '' ?> class="h-4 w-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-500 cursor-pointer">
-                    <span class="text-body-sm font-semibold text-slate-900">Enable CRM</span>
-                    <span class="text-meta text-slate-500">Shows the CRM Inbox in your sidebar.</span>
-                </label>
-                <button type="submit" class="px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-subtle transition-colors cursor-pointer">Save CRM Setting</button>
-            </form>
-        </section>
 
         <!-- Storage Driver Selection Card -->
         <section class="bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden">
@@ -534,7 +512,7 @@ function toggleElement(id) {
 (function() {
     const cards = document.querySelectorAll('.mode-card');
     if (!cards.length) return;
-    const names = { api_only: 'REST API & Webhooks', personal: 'Personal Assistant', support: 'Customer Support' };
+    const names = { api_only: 'REST API & Webhooks', personal: 'Personal Assistant', crm: 'CRM' };
     function updateModeCards() {
         cards.forEach(function(card) {
             const radio = card.querySelector('input[name="workspace_mode"]');

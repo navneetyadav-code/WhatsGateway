@@ -32,7 +32,7 @@ onboarding_assert(onboarding_resolve_mode(null, false) === null, 'Missing mode o
 onboarding_assert(onboarding_resolve_mode('garbage', false) === null, 'Invalid mode on submit must be rejected, not defaulted to support');
 onboarding_assert(onboarding_resolve_mode('support', false) === 'api_only', 'Removed support mode maps to api_only, never support');
 onboarding_assert(onboarding_resolve_mode('support', true) === 'api_only', 'Support on skip maps to api_only');
-onboarding_assert(ONBOARDING_MODES === ['personal', 'api_only'], 'Onboarding offers only personal and api_only');
+onboarding_assert(ONBOARDING_MODES === ['personal', 'crm', 'api_only'], 'Onboarding offers personal, crm and api_only');
 onboarding_assert(onboarding_resolve_mode('personal', false) === 'personal', 'Explicit personal choice is honoured');
 onboarding_assert(onboarding_resolve_mode('api_only', false) === 'api_only', 'Explicit api_only choice is honoured');
 

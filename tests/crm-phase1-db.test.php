@@ -121,8 +121,16 @@ try {
     foreach ($repo->conversations($userA, '', 1)['rows'] as $r) if ((int)$r['id'] === $convA) $rowA = $r;
     crmdb_assert($rowA !== null && trim((string)$rowA['latest_body']) === 'Here is the price list', 'preview skips empty protocol row for latest meaningful');
 
+    crmdb_assert(WorkspaceMode::current($pdo, $userA) === 'crm', 'enabling CRM switches workspace to CRM mode');
+    WorkspaceMode::apply($pdo, $userA, 'personal');
+    crmdb_assert(CrmSettings::isEnabled($pdo, $userA) === false, 'personal mode CRM off');
+    $ai = $pdo->query("SELECT enabled, auto_reply_enabled FROM ai_agent_settings WHERE user_id = {$userA}")->fetch();
+    crmdb_assert((int)$ai['enabled'] === 1 && (int)$ai['auto_reply_enabled'] === 1, 'personal mode assistant on, API core untouched');
+    WorkspaceMode::apply($pdo, $userA, 'crm');
+    $ai = $pdo->query("SELECT enabled, auto_reply_enabled FROM ai_agent_settings WHERE user_id = {$userA}")->fetch();
+    crmdb_assert((int)$ai['enabled'] === 0 && CrmSettings::isEnabled($pdo, $userA) === true, 'crm mode assistant off CRM on');
     CrmSettings::setEnabled($pdo, $userA, false);
-    crmdb_assert(CrmSettings::isEnabled($pdo, $userA) === false, 'CRM disable persists');
+    crmdb_assert(CrmSettings::isEnabled($pdo, $userA) === false && WorkspaceMode::current($pdo, $userA) === 'api_only', 'CRM disable lands api_only, data preserved');
     echo "CRM Phase 1 DB contract OK\n";
 } finally {
     $pdo->prepare('DELETE FROM users WHERE id IN (?, ?)')->execute([$userA, $userB]);

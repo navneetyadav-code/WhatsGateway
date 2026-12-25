@@ -14,7 +14,7 @@ declare(strict_types=1);
  *   OpenRouter endpoint, matching worker/provider-keys.mjs and migration 027.
  */
 
-const ONBOARDING_MODES = ['personal', 'api_only'];
+const ONBOARDING_MODES = ['personal', 'crm', 'api_only'];
 const ONBOARDING_OPENROUTER_ENDPOINT = 'https://openrouter.ai/api/v1';
 const ONBOARDING_OPENROUTER_MODEL = 'meta-llama/llama-3.3-70b-instruct:free';
 
@@ -41,7 +41,7 @@ function onboarding_resolve_mode(?string $rawMode, bool $skip, ?string $existing
         $existingMode = trim((string) $existingMode);
         // A pre-existing support value here is the old database default, not
         // a user choice, so it is not honoured on skip.
-        if (in_array($existingMode, ['personal', 'api_only'], true)) {
+        if (in_array($existingMode, ONBOARDING_MODES, true)) {
             return $existingMode;
         }
         return 'api_only';

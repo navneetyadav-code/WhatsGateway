@@ -1397,7 +1397,7 @@ if ($page === 'settings-crm' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
     try {
         CrmSettings::setEnabled(Database::pdo(), (int) $user['id'], !empty($_POST['crm_enabled']));
-        flash('success', !empty($_POST['crm_enabled']) ? 'CRM enabled. The Inbox is now in your sidebar.' : 'CRM turned off and hidden from your sidebar.');
+        flash('success', !empty($_POST['crm_enabled']) ? 'CRM mode on. Personal Assistant is off; REST API stays on.' : 'CRM mode off. REST API stays on.');
     } catch (Throwable $e) {
         flash('error', $e->getMessage());
     }
@@ -1411,7 +1411,7 @@ if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-
         if ($page === 'crm-poll' || $page === 'crm-search' || index_is_ajax()) {
             json_response(['ok' => false, 'error' => 'CRM is turned off.'], 403);
         }
-        flash('info', 'CRM is turned off. Enable it in Settings to use the inbox.');
+        flash('info', 'CRM is off in this workspace mode. Switch to CRM mode in Settings to use the inbox.');
         redirect_to('index.php?page=settings');
     }
     $crmRepo = new CrmRepository($pdo);
@@ -1500,15 +1500,13 @@ if ($page === 'settings-workspace-mode' && $_SERVER['REQUEST_METHOD'] === 'POST'
     $user = require_auth();
     verify_csrf();
     $userId = (int) $user['id'];
-    // Customer Support mode is removed: missing, invalid, and legacy
-    // 'support' submissions all land on api_only (no auto-reply).
-    $rawMode = trim((string) ($_POST['workspace_mode'] ?? 'api_only'));
-    if (!in_array($rawMode, ['personal', 'api_only'], true)) {
-        $rawMode = 'api_only';
-    }
+    // Modes are mutually exclusive: personal / crm / api_only.
+    // Legacy 'support'/invalid submissions land on api_only.
+    $rawMode = WorkspaceMode::normalize(trim((string) ($_POST['workspace_mode'] ?? 'api_only')));
 
     $pdo = Database::pdo();
-    $pdo->prepare('UPDATE users SET workspace_mode = ? WHERE id = ?')->execute([$rawMode, $userId]);
+    $pdo->prepare('UPDATE users SET workspace_mode = ?, crm_enabled = ? WHERE id = ?')
+        ->execute([$rawMode, $rawMode === 'crm' ? 1 : 0, $userId]);
 
     // Agent mode is always parked on personal; only an explicit personal
     // workspace enables auto-replies.
@@ -1542,6 +1540,7 @@ if ($page === 'settings-workspace-mode' && $_SERVER['REQUEST_METHOD'] === 'POST'
     $modeLabels = [
         'api_only' => 'REST API & Webhooks Only',
         'personal' => 'Personal AI Assistant',
+        'crm' => 'CRM',
     ];
     flash('success', "Workspace mode switched to {$modeLabels[$rawMode]}.");
     redirect_to('index.php?page=settings');
@@ -1591,8 +1590,8 @@ if ($page === 'onboarding-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         // agent disabled. Never Customer Support, never auto-reply.
         $pdo->beginTransaction();
         try {
-            $pdo->prepare('UPDATE users SET onboarding_completed = 1, workspace_mode = ? WHERE id = ?')
-                ->execute([$rawMode, $userId]);
+            $pdo->prepare('UPDATE users SET onboarding_completed = 1, workspace_mode = ?, crm_enabled = ? WHERE id = ?')
+                ->execute([$rawMode, $rawMode === 'crm' ? 1 : 0, $userId]);
             $pdo->prepare(
                 'INSERT INTO ai_agent_settings (user_id, enabled, auto_reply_enabled, agent_mode, owner_name)
                  VALUES (?, ?, ?, ?, ?)
@@ -1637,7 +1636,7 @@ if ($page === 'onboarding-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $aiApiKey = trim((string) ($_POST['ai_api_key'] ?? ''));
     $providerConfig = null;
-    if ($aiApiKey !== '' && $rawMode !== 'api_only') {
+    if ($aiApiKey !== '' && $rawMode === 'personal') {
         $providerConfig = onboarding_provider_config(
             isset($_POST['ai_provider']) ? (string) $_POST['ai_provider'] : null,
             isset($_POST['ai_endpoint']) ? (string) $_POST['ai_endpoint'] : null
@@ -1735,7 +1734,7 @@ if ($page === 'onboarding-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 ->execute([$encryptedKey, $userId]);
         }
 
-        $pdo->prepare('UPDATE users SET onboarding_completed = 1, workspace_mode = ? WHERE id = ?')->execute([$rawMode, $userId]);
+        $pdo->prepare('UPDATE users SET onboarding_completed = 1, workspace_mode = ?, crm_enabled = ? WHERE id = ?')->execute([$rawMode, $rawMode === 'crm' ? 1 : 0, $userId]);
         $pdo->commit();
     } catch (\Throwable $e) {
         if ($pdo->inTransaction()) {

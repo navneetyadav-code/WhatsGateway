@@ -720,7 +720,7 @@ CREATE TABLE IF NOT EXISTS `users` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   `onboarding_completed` tinyint(1) NOT NULL DEFAULT 0,
-  `workspace_mode` enum('personal','support','api_only') NOT NULL DEFAULT 'api_only',
+  `workspace_mode` enum('personal','crm','api_only') NOT NULL DEFAULT 'api_only',
   `crm_enabled` tinyint(1) NOT NULL DEFAULT 0,
   `timezone` varchar(64) NOT NULL DEFAULT 'Asia/Kolkata',
   `timezone_set` tinyint(1) NOT NULL DEFAULT 0,

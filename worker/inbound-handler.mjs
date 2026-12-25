@@ -671,11 +671,13 @@ export function createInboundHandlers(deps) {
           let aiSettings = null;
           let providerKeyRows = [];
           let userPhone = null;
+          let workspaceMode = 'api_only';
           const cachedConfig = configCache.get(String(userId));
           if (cachedConfig) {
             aiSettings = cachedConfig.settings;
             providerKeyRows = cachedConfig.providerKeyRows;
             userPhone = cachedConfig.userPhone;
+            workspaceMode = cachedConfig.workspaceMode || 'api_only';
           } else {
             let configLoadOk = true;
             try {
@@ -715,14 +717,15 @@ export function createInboundHandlers(deps) {
               }
 
               try {
-                const [uRows] = await db.execute('SELECT phone FROM users WHERE id = ?', [userId]);
+                const [uRows] = await db.execute('SELECT phone, workspace_mode FROM users WHERE id = ?', [userId]);
                 if (uRows && uRows[0]?.phone) userPhone = uRows[0].phone;
+                if (uRows && uRows[0]?.workspace_mode) workspaceMode = uRows[0].workspace_mode;
               } catch (_) {
                 configLoadOk = false;
               }
 
               if (configLoadOk) {
-                configCache.set(String(userId), { settings: aiSettings, providerKeyRows, userPhone });
+                configCache.set(String(userId), { settings: aiSettings, providerKeyRows, userPhone, workspaceMode });
               }
             }
           }
@@ -738,10 +741,10 @@ export function createInboundHandlers(deps) {
             }
           }
 
-          const isPersonalMode = aiSettings.agent_mode === 'personal';
-          // Customer Support is removed: only an enabled personal agent
-          // auto-replies. A legacy support/api_only agent stays silent
-          // (message is still recorded and webhooked above).
+          // Modes are mutually exclusive: assistant auto-replies only
+          // in Personal workspace mode. CRM/API modes stay silent here
+          // (message recorded + webhooked; REST API core always on).
+          const isPersonalMode = workspaceMode === 'personal' && aiSettings.agent_mode === 'personal';
           const isAiActive = isPersonalMode && Number(aiSettings.enabled ?? 0) === 1;
 
           const canUseGlobalAiFallback = process.env.ALLOW_GLOBAL_AI_FALLBACK === 'true' || Number(userId) === 1;

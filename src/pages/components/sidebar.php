@@ -181,9 +181,14 @@ if ($isPersonalMode) {
         ],
         'administration' => $adminCategory,
     ];
-    if ($crmEnabled) {
-        $navigation = array_slice($navigation, 0, 3, true) + ['crm' => $crmCategory] + array_slice($navigation, 3, null, true);
-    }
+} elseif (($ctx['isCrmMode'] ?? false) && $crmEnabled) {
+    // CRM mode: CRM + REST API core, Personal Assistant hidden/off.
+    $navigation = [
+        'workspace' => ['title' => 'Workspace', 'type' => 'direct', 'items' => $workspaceDirectItems],
+        'whatsapp' => $whatsappCategory,
+        'crm' => $crmCategory,
+        'administration' => $adminCategory,
+    ];
 } else {
     // API & Webhooks Only
     $navigation = [
@@ -195,9 +200,6 @@ if ($isPersonalMode) {
         'whatsapp' => $whatsappCategory,
         'administration' => $adminCategory,
     ];
-    if ($crmEnabled) {
-        $navigation = array_slice($navigation, 0, 2, true) + ['crm' => $crmCategory] + array_slice($navigation, 2, null, true);
-    }
 }
 
 foreach ($navigation as $key => &$category) {
@@ -500,7 +502,7 @@ $renderItem = static function (array $item, string $type = 'normal') use ($isAct
                     <?= e($userForSidebar['name'] ?? 'Admin') ?>
                 </p>
                 <p class="text-meta text-slate-500 truncate font-mono mt-0.5">
-                    <?= $isApiOnly ? 'REST API & Webhooks' : 'Personal Assistant' ?>
+                    <?= e(WorkspaceMode::label($ctx['workspaceMode'] ?? 'api_only')) ?>
                 </p>
             </div>
             <form method="post" action="<?= e(base_url('index.php?page=logout')) ?>" title="Sign out" class="sidebar-user-logout shrink-0">

@@ -5,9 +5,10 @@ declare(strict_types=1);
 /**
  * CRM module settings (Phase 1).
  *
- * CRM is opt-in per tenant: users.crm_enabled defaults to 0 and the
- * sidebar section plus every CRM route/API stay hidden/blocked until
- * the user turns it on in Settings. Design adapted from the Epifive
+ * CRM is a workspace mode (personal / crm / api_only), mutually
+ * exclusive with the Personal Assistant; REST API core stays on in
+ * every mode. Sidebar + CRM routes/APIs show only in CRM mode.
+ * users.crm_enabled is a legacy mirror kept in sync. Design adapted from the Epifive
  * whatsapp-crm data model (MIT); code is native to WhatsGateway.
  */
 final class CrmSettings
@@ -32,24 +33,26 @@ final class CrmSettings
         return self::$columnExists;
     }
 
-    /** Safe on a pre-migration schema: CRM simply reads as disabled. */
+    /** CRM on only in CRM workspace mode. Safe pre-migration. */
     public static function isEnabled(PDO $pdo, int $userId): bool
     {
-        if ($userId <= 0 || !self::columnExists($pdo)) {
+        if ($userId <= 0) {
             return false;
         }
-        $stmt = $pdo->prepare('SELECT crm_enabled FROM users WHERE id = ? LIMIT 1');
-        $stmt->execute([$userId]);
-        return (int) ($stmt->fetchColumn() ?: 0) === 1;
+        try {
+            return WorkspaceMode::current($pdo, $userId) === 'crm';
+        } catch (Throwable) {
+            return false;
+        }
     }
 
+    /** Legacy toggle API: enabling switches to CRM mode, disabling to API-only. */
     public static function setEnabled(PDO $pdo, int $userId, bool $enabled): void
     {
         if (!self::columnExists($pdo)) {
             throw new RuntimeException('CRM is not available yet. Please try again after the next update.');
         }
-        $pdo->prepare('UPDATE users SET crm_enabled = ? WHERE id = ?')
-            ->execute([$enabled ? 1 : 0, $userId]);
+        WorkspaceMode::apply($pdo, $userId, $enabled ? 'crm' : 'api_only');
     }
 
     /** Pure gate decision, unit-tested offline. */

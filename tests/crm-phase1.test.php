@@ -9,6 +9,7 @@ $root = dirname(__DIR__);
 $read = static fn (string $p): string => (string) file_get_contents($root . '/' . $p);
 
 require_once $root . '/src/crm/CrmSettings.php';
+require_once $root . '/src/lib/WorkspaceMode.php';
 require_once $root . '/src/crm/CrmRepository.php';
 crm_assert(CrmSettings::gateAllows(false) === false, 'gate blocks disabled tenant');
 crm_assert(CrmSettings::gateAllows(true) === true, 'gate allows enabled tenant');
@@ -27,11 +28,11 @@ crm_assert(str_contains($schema, '`crm_enabled` tinyint(1) NOT NULL DEFAULT 0'),
 crm_assert(str_contains($schema, 'CREATE TABLE IF NOT EXISTS `crm_contact_tags`'), 'schema.sql synced crm tables');
 
 $settings = $read('src/pages/dashboard/settings.php');
-crm_assert(str_contains($settings, 'Enable CRM') && str_contains($settings, 'settings-crm'), 'Settings has Enable CRM toggle');
-crm_assert(str_contains($settings, 'Customer Support'), 'Settings Customer Support card preserved');
+crm_assert(str_contains($settings, 'value="crm"') && !str_contains($settings, 'Enable CRM'), 'Settings CRM is a mode card, no toggle');
+crm_assert(!str_contains($settings, 'Customer Support') && str_contains($settings, 'Option 3: CRM'), 'Settings CRM card replaces Customer Support');
 
 $sidebar = $read('src/pages/components/sidebar.php');
-crm_assert(str_contains($sidebar, 'CrmSettings::isEnabled') && str_contains($sidebar, "if (\$crmEnabled)"), 'sidebar CRM only when enabled');
+crm_assert(str_contains($sidebar, 'CrmSettings::isEnabled') && str_contains($sidebar, "isCrmMode"), 'sidebar CRM only in CRM mode');
 
 $index = $read('public/index.php');
 crm_assert(str_contains($index, "'crm']"), 'crm is a dashboard page');
@@ -64,4 +65,14 @@ crm_assert(str_contains($view, 'crm-poll'), 'inbox polls unread counts');
 crm_assert(str_contains($view, '15 MB max'), 'attach shows 15 MB limit');
 crm_assert(str_contains($view, 'Opted in') && str_contains($view, 'Tags') && str_contains($view, 'Notes'), 'contact panel opt-in/tags/notes');
 crm_assert(str_contains($read('NOTICE.md'), 'epifive/whatsapp-crm'), 'Epifive MIT attribution present');
+
+crm_assert(WorkspaceMode::normalize('crm') === 'crm' && WorkspaceMode::normalize('support') === 'api_only' && WorkspaceMode::normalize('junk') === 'api_only', 'mode normalize crm, legacy support to api');
+crm_assert(WorkspaceMode::assistantOn('personal') && !WorkspaceMode::assistantOn('crm') && !WorkspaceMode::assistantOn('api_only'), 'assistant only in personal');
+crm_assert(WorkspaceMode::crmOn('crm') && !WorkspaceMode::crmOn('personal') && !WorkspaceMode::crmOn('api_only'), 'crm only in crm mode');
+crm_assert(WorkspaceMode::apiOn('personal') && WorkspaceMode::apiOn('crm') && WorkspaceMode::apiOn('api_only'), 'REST API core always on');
+$migration060 = $read('migrations/060_workspace_mode_crm.sql');
+crm_assert(str_contains($migration060, "enum('personal','crm','api_only')") && str_contains($migration060, "SET `workspace_mode` = 'crm' WHERE `crm_enabled` = 1"), 'migration 060 crm mode + existing crm users');
+crm_assert(str_contains($schema, "enum('personal','crm','api_only')"), 'schema enum crm mode');
+crm_assert(str_contains($read('worker/inbound-handler.mjs'), "workspaceMode === 'personal'"), 'worker auto-reply gated by workspace mode');
+crm_assert(str_contains($read('src/pages/onboarding.php'), 'value="crm"'), 'onboarding CRM card');
 echo "CRM Phase 1 offline contract OK\n";

@@ -90,7 +90,7 @@ phase1_assert(
 
 // 2. Behaviour: onboarding modes and mapping.
 require_once $root . '/src/lib/Onboarding.php';
-phase1_assert(ONBOARDING_MODES === ['personal', 'api_only'], 'Onboarding modes exclude support');
+phase1_assert(ONBOARDING_MODES === ['personal', 'crm', 'api_only'], 'Onboarding modes exclude support, include crm');
 phase1_assert(onboarding_resolve_mode('support', false) === 'api_only', 'Support submission maps to api_only');
 phase1_assert(onboarding_resolve_mode('support', true, 'support') === 'api_only', 'Support on skip maps to api_only');
 phase1_assert(onboarding_resolve_mode(null, true) === 'api_only', 'Skip defaults to api_only');

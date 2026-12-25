@@ -46,10 +46,7 @@ $isTotpEnabled = !empty($sec['totp_enabled']);
 ensure_user_timezone_column($pdo);
 $userTimezone = user_timezone($userRecord);
 $workspaceMode = (string) ($userRecord['workspace_mode'] ?? 'api_only');
-if (!in_array($workspaceMode, ['personal', 'api_only'], true)) {
-    // Stored 'support' (removed mode) and invalid values land on api_only.
-    $workspaceMode = 'api_only';
-}
+$workspaceMode = WorkspaceMode::normalize($workspaceMode);
 
 $existingBackupCodesCount = 0;
 if (!empty($sec['backup_codes'])) {

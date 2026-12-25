@@ -28,9 +28,10 @@ $isPersonalMode = $ctx['isPersonalMode'];
 $isApiOnly = $ctx['isApiOnly'];
 $section = (string) ($page ?? ($_GET['page'] ?? 'dashboard'));
 
-// REST API & Webhooks Only Guard: Redirect away if user visits AI pages
-if ($isApiOnly && in_array($section, ['chatbot', 'ai-agent', 'personal-assistant', 'tools', 'connectors', 'memory', 'app-store', 'presets', 'ai-credentials', 'ai-keys', 'bot-activity'], true)) {
-    flash('info', 'AI assistant is disabled in REST API & Webhooks mode. You can switch your workspace mode in Settings.');
+// Assistant pages only in Personal mode (CRM/API modes: assistant off,
+// REST API core stays on). CRM pages gate themselves by mode.
+if (!$isPersonalMode && in_array($section, ['chatbot', 'ai-agent', 'personal-assistant', 'tools', 'connectors', 'memory', 'app-store', 'presets', 'ai-credentials', 'ai-keys', 'bot-activity'], true)) {
+    flash('info', 'Personal Assistant is off in this workspace mode. You can switch your workspace mode in Settings.');
     redirect_to('index.php?page=api-keys');
 }
 

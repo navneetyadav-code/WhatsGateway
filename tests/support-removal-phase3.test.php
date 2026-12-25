@@ -52,9 +52,9 @@ foreach (['globalEscalationBanner', 'global-alerts.js', 'live-chat', 'Urgent Esc
 
 // 3. HARD CONSTRAINT: Settings Customer Support card still present.
 $settings = $read('src/pages/dashboard/settings.php');
-phase3_assert(str_contains($settings, 'Option 3: Customer Support Agent'), 'Settings Customer Support card must remain');
-phase3_assert(str_contains($settings, 'name="workspace_mode" value="support"'), 'Settings Customer Support radio must remain');
-phase3_assert(str_contains($settings, 'Support bot, live chat, knowledge base, and hand-over alerts.'), 'Settings Customer Support card copy must remain');
+phase3_assert(str_contains($settings, 'Option 3: CRM'), 'Settings CRM card replaces Customer Support');
+phase3_assert(str_contains($settings, 'name="workspace_mode" value="crm"'), 'Settings CRM radio present');
+phase3_assert(str_contains($settings, 'Customer inbox with tags, notes and assignment, plus REST API. Personal Assistant is off.'), 'Settings CRM card copy');
 
 // 4. Deleted files stay deleted.
 $deleted = [
