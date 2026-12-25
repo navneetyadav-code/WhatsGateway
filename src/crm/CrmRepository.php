@@ -97,7 +97,7 @@ final class CrmRepository
                     ct.profile_picture_url
              FROM chat_conversations c
              LEFT JOIN contacts ct ON ct.user_id = c.user_id AND ct.phone = c.phone
-             WHERE c.user_id = ? AND c.id = ? AND " . self::customerWhere('c') . " LIMIT 1'
+             WHERE c.user_id = ? AND c.id = ? AND ' . self::customerWhere('c') . ' LIMIT 1'
         );
         $stmt->execute([$userId, $conversationId]);
         $row = $stmt->fetch();

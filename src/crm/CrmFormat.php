@@ -28,6 +28,9 @@ final class CrmFormat
                 }
                 if ($label === null) {
                     foreach (array_keys($j) as $jk) {
+                        // Only raw Baileys content keys (…Message), never
+                        // arbitrary JSON fields like id/flow.
+                        if (!preg_match('/Message(V2|V3)?$/', (string)$jk)) continue;
                         $candidate = self::typeLabel((string)$jk);
                         if ($candidate !== null && $candidate !== 'Unsupported message') { $label = $candidate; break; }
                     }

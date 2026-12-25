@@ -110,7 +110,7 @@ ui_assert(str_contains($view, 'safe-area-inset-bottom') && str_contains($view, '
 ui_assert(str_contains($read('src/pages/layout.php'), 'h-full flex flex-col min-h-0') && str_contains($read('src/pages/dashboard.php'), 'flex-1 min-h-0'), 'crm height chain flex so footer not clipped by flash');
 ui_assert(str_contains($view, '#crmSend:disabled{background:#e2e8f0') && !str_contains($view, 'disabled:opacity-50'), 'disabled send visually grey');
 ui_assert(str_contains($view, 'Copied ✓') && str_contains($view, 'white-space:nowrap') && str_contains($view, 'position:sticky;bottom:8px') && str_contains($view, 'scroller.scrollTop+=after-before'), 'copy confirmation fits, toggle sticky + scroll anchor preserved');
-ui_assert(str_contains($repo, 'SUM(unread_count)'), 'unread total sums message badges tenant-scoped');
+ui_assert(str_contains($repo, 'SUM(c.unread_count)'), 'unread total sums message badges tenant-scoped');
 ui_assert(str_contains($view, 'crm-pagination') && str_contains($view, 'flex:0 0 auto'), 'pagination pinned footer');
 ui_assert(str_contains($view, 'id="crmSend" disabled') && str_contains($view, 'syncSend') && str_contains($view, 'aria-label="Attach a file"'), 'send disabled empty + attach label');
 ui_assert(str_contains($view, 'Nothing is assigned to you yet') && str_contains($view, 'No unread conversations'), 'specific empty states');
