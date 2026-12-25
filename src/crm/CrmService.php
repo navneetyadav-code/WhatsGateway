@@ -46,16 +46,36 @@ final class CrmService
         }
         $queueId = enqueue_message($userId, null, $phone, $body, $payload);
 
+        // Keep a history copy of CRM attachments: the queued temp file
+        // is deleted after send, so register a copy as tenant media
+        // (30-day expiry, same as inbound) for inbox rendering.
+        $mediaRef = null;
+        if ($attachment !== null && !empty($attachment['path']) && is_file((string) $attachment['path'])) {
+            try {
+                $ext = strtolower(pathinfo((string) $attachment['path'], PATHINFO_EXTENSION));
+                $historyPath = dirname((string) $attachment['path']) . DIRECTORY_SEPARATOR
+                    . 'media_' . bin2hex(random_bytes(16)) . ($ext !== '' ? '.' . $ext : '');
+                if (copy((string) $attachment['path'], $historyPath)) {
+                    $history = $attachment;
+                    $history['path'] = $historyPath;
+                    $mediaRef = 'meta-media:' . meta_media_register($userId, $history, 'upload', $this->pdo);
+                }
+            } catch (Throwable) {
+                $mediaRef = null; // reply already queued; history is best-effort
+            }
+        }
+
         $preview = $body !== '' ? $body : ('[' . (string) ($attachment['type'] ?? 'file') . ']');
         $this->pdo->prepare(
             "INSERT INTO chat_messages
-             (user_id, conversation_id, sender_type, sender_name, message_type, body, status)
-             VALUES (?, ?, 'agent', 'CRM', ?, ?, 'queued')"
+             (user_id, conversation_id, sender_type, sender_name, message_type, body, media_url, status)
+             VALUES (?, ?, 'agent', 'CRM', ?, ?, ?, 'queued')"
         )->execute([
             $userId,
             $conversationId,
             $attachment !== null ? (string) ($attachment['type'] ?? 'document') : 'text',
             $preview,
+            $mediaRef,
         ]);
         // Human replied from CRM: pause the bot for this conversation so
         // the personal assistant does not talk over the agent.

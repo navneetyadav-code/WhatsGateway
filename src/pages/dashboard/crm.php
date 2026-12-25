@@ -18,13 +18,14 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
 .crm-list{width:340px;flex:0 0 340px;border-right:1px solid #e2e8f0;display:flex;flex-direction:column;min-height:0;overflow:hidden}
 .crm-pagination{flex:0 0 auto;background:#fff;position:relative;z-index:2;margin-bottom:6px;padding-bottom:calc(12px + env(safe-area-inset-bottom,0px))}
 .crm-page-disabled{color:#94a3b8;font-weight:400;cursor:default}
-#crmConversationList{padding-bottom:16px;scroll-padding-bottom:16px;scroll-snap-type:y proximity}
+#crmConversationList{padding-bottom:72px;scroll-padding-bottom:72px;scroll-snap-type:y proximity}
 .crm-code-wrap{display:block;position:relative;margin:4px 0;max-width:100%}
 .crm-code-copy{position:absolute;top:6px;right:6px;z-index:2;padding:2px 8px;border-radius:6px;background:#1e293b;color:#e2e8f0;font-size:11px;font-weight:700;cursor:pointer;border:1px solid #334155;white-space:nowrap;min-width:52px;text-align:center}
 .crm-code-collapsed{max-height:220px;overflow:hidden}
 .crm-code-toggle{position:sticky;bottom:8px;z-index:2;display:inline-block;margin-top:4px;padding:3px 10px;border-radius:999px;background:#fff;border:1px solid #99f6e4;box-shadow:0 2px 8px rgba(15,23,42,.12);font-size:11.5px;font-weight:700;color:#0f766e;cursor:pointer}
 #crmSend:disabled{background:#e2e8f0;color:#334155;cursor:not-allowed}
 #crmSend:disabled:hover{background:#e2e8f0}
+.crm-media-img{display:block;max-width:260px;width:100%;border-radius:10px;margin-bottom:4px}.crm-media-sticker{display:block;width:120px;height:120px;object-fit:contain;margin-bottom:4px}.crm-media-video{display:block;max-width:300px;width:100%;border-radius:10px;margin-bottom:4px;background:#000}.crm-media-audio{display:block;width:260px;max-width:100%;margin-bottom:4px}.crm-media-card{display:block;background:rgba(255,255,255,.65);border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;margin-bottom:4px;font-size:12.5px}.crm-media-card a{color:#047857;font-weight:700}.crm-media-fallback{display:block;font-style:italic;color:#334155;font-size:12px}
 .crm-unsupported{font-style:italic;color:#334155}
 .crm-chat{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;background:#f8fafc}
 .crm-details{width:300px;flex:0 0 300px;border-left:1px solid #e2e8f0;overflow-y:auto;min-height:0;background:#fff}
@@ -148,17 +149,24 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
           $mine = in_array((string)$msg['sender_type'], ['agent','bot'], true);
           $media = CrmFormat::mediaLabel($msg['message_type'] ?? null, $msg['media_url'] ?? null);
           $body = trim((string)($msg['body'] ?? ''));
-          if ($media !== null && ($body==='' || preg_match('/^\[.*\]$/',$body))) $body = '';
+          if ($media !== null && ($body==='' || preg_match('/^\[.*\]$/',$body) || in_array(CrmFormat::canonicalType($msg['message_type'] ?? null), ['contact','contacts','poll','poll_vote','location','live_location'], true))) $body = '';
           $showLabel = (string)$msg['sender_type']==='bot' && $lastSender!=='bot';
           $lastSender = (string)$msg['sender_type']; ?>
           <div class="flex <?= $mine?'justify-end':'justify-start' ?> mb-1.5">
             <div class="crm-bubble <?= $mine?'crm-mine':'crm-theirs' ?>">
               <?php if ($showLabel): ?><span class="block text-[10.5px] font-bold text-teal-800">Assistant</span><?php endif; ?>
               <?php if ($media !== null): ?>
-                <?php $mu = trim((string)($msg['media_url'] ?? '')); ?>
-                <?php if (strtolower((string)($msg['message_type'] ?? '')) === 'image' && str_starts_with($mu, 'https://')): ?>
-                  <img src="<?= e($mu) ?>" alt="<?= e($media) ?>" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" class="block max-w-[240px] w-full rounded-lg mb-1">
-                <?php else: ?><span class="block font-semibold"><?= e($media) ?></span><?php endif; ?>
+                <?php
+                  // Tenant-owned stored media -> short-lived signed URL.
+                  // Raw internal file paths never reach the browser.
+                  $crmSecureMediaUrl = null;
+                  $crmMediaPath = trim((string)($msg['media_file_path'] ?? ''));
+                  $crmMediaExpired = !empty($msg['media_expires_at']) && strtotime((string)$msg['media_expires_at']) < time();
+                  if ($crmMediaPath !== '' && !$crmMediaExpired && is_file($crmMediaPath)) {
+                      try { $crmSecureMediaUrl = media_secure_url($crmMediaPath, (int)$userId); } catch (Throwable) { $crmSecureMediaUrl = null; }
+                  }
+                  echo CrmFormat::renderMedia($msg, $crmSecureMediaUrl);
+                ?>
               <?php endif; ?>
               <?php if ($body !== ''): ?><span class="whitespace-pre-wrap"><?= CrmFormat::renderBody($body) ?></span>
               <?php elseif ($media === null): ?><span class="crm-unsupported"><?= e(CrmFormat::placeholderLabel($msg['message_type'] ?? null)) ?></span><?php endif; ?>

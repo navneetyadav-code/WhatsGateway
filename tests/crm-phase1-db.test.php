@@ -57,12 +57,27 @@ try {
     $pdo->prepare('INSERT INTO contacts (user_id, name, phone, opt_in) VALUES (?, ?, ?, 1)')
         ->execute([$userA, 'Alice Saved', '15551110001']);
 
+    // Non-customer conversations (group/newsletter/LID) exist in the
+    // shared tables for personal mode but must never enter CRM.
+    $ins->execute([$userA, '120363301269645058@g.us', 'Family Group', 'group hi', 7]);
+    $convGroup = (int) $pdo->lastInsertId();
+    $ins->execute([$userA, '120363301269645058', '', 'group bare id', 3]);
+    $ins->execute([$userA, '123456789012345@lid', '', 'lid hi', 4]);
+    $ins->execute([$userA, '12345678901234', '', 'bare lid hi', 2]);
+    $ins->execute([$userA, '120207123456@newsletter', 'Channel', 'news', 5]);
+    $ins->execute([$userA, 'status@broadcast', '', 'status', 1]);
+    $pdo->prepare('UPDATE chat_conversations SET crm_assignee_user_id = ? WHERE id = ?')->execute([$userA, $convGroup]);
+
     $repo = new CrmRepository($pdo);
     $list = $repo->conversations($userA, '', 1);
     crmdb_assert($list['total'] === 2, 'inbox lists only own conversations');
     $search = $repo->conversations($userA, 'Alice', 1);
     crmdb_assert($search['total'] === 1 && $search['rows'][0]['saved_name'] === 'Alice Saved', 'search finds own contact, not other tenant');
     crmdb_assert($repo->conversation($userA, $convB) === null, 'other tenant conversation invisible');
+    crmdb_assert($repo->conversation($userA, $convGroup) === null, 'group conversation direct access blocked');
+    crmdb_assert($repo->conversations($userA, 'Family', 1)['total'] === 0, 'group excluded from search');
+    crmdb_assert($repo->conversations($userA, '', 1, 'assigned')['total'] === 0, 'group excluded from assigned');
+    crmdb_assert($repo->conversations($userA, '', 1, 'unread')['total'] === 1, 'unread filter customers only');
     crmdb_assert(count($repo->messages($userA, $convA)) === 1, 'messages loaded tenant-scoped');
     crmdb_assert($repo->unreadTotal($userA) === 2, 'unread total own only');
     $repo->markRead($userA, $convA);

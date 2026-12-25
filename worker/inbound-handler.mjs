@@ -565,6 +565,13 @@ export function createInboundHandlers(deps) {
                   );
                   norm.payload.media.id = mediaId;
                   norm.payload.media.sha256 = sha256;
+                  // Link the stored file to the chat row so CRM can
+                  // render it (tenant-checked signed URL at read time).
+                  await db.execute(
+                    `UPDATE chat_messages SET media_url = ?
+                     WHERE user_id = ? AND wa_message_id = ?`,
+                    [`meta-media:${mediaId}`, userId, norm.messageId]
+                  );
                 }
               }
             } catch (mediaErr) {

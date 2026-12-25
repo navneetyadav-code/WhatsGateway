@@ -131,4 +131,38 @@ ui_assert(CrmFormat::displayName(['saved_name'=>'Asha Verma','phone'=>'919999999
 ui_assert(CrmFormat::displayName(['phone'=>'']) === 'Unknown contact', 'no identity unknown contact');
 ui_assert(CrmFormat::preview('', 'pollCreationMessage') === '📊 Poll' && CrmFormat::preview('', 'pollUpdateMessage') === '📊 Poll vote' && CrmFormat::preview('', 'protocolMessage') === 'System update' && CrmFormat::preview('', 'contactMessage') === 'Contact card' && CrmFormat::preview('', 'locationMessage') === '📍 Location' && CrmFormat::preview('', 'reactionMessage') === 'Reaction', 'raw baileys types specific preview labels');
 ui_assert(str_contains($read('worker/inbound-handler.mjs'), "messageType = 'poll_vote'") && str_contains($read('worker/inbound-handler.mjs'), 'Object.keys(content)[0]'), 'worker stores specific type for unsupported kinds');
+
+// Group/newsletter/LID exclusion + media rendering (2026-12-26).
+ui_assert(CrmFormat::isCustomerPhone('919999999999') && CrmFormat::isCustomerPhone('+919999999999') && CrmFormat::isCustomerPhone('919999999999@s.whatsapp.net'), 'valid customer phones accepted');
+ui_assert(!CrmFormat::isCustomerPhone('120363301269645058@g.us') && !CrmFormat::isCustomerPhone('120363301269645058'), 'group jid/id excluded from CRM');
+ui_assert(!CrmFormat::isCustomerPhone('123456789012345@lid') && !CrmFormat::isCustomerPhone('12345678901234') && !CrmFormat::isCustomerPhone('123@newsletter') && !CrmFormat::isCustomerPhone('status@broadcast') && !CrmFormat::isCustomerPhone('123@broadcast'), 'lid/newsletter/broadcast/status excluded');
+ui_assert(str_contains($repo, 'customerWhere') && substr_count($repo, 'customerWhere') >= 5, 'customer predicate on list/direct/unread/mark/assign');
+ui_assert(CrmFormat::displayName(['phone'=>'12345678901234']) === 'Unknown contact · ID •••1234', 'raw +14-digit title masked');
+ui_assert(CrmFormat::phoneDisplay('12345678901234') === 'ID •••1234', '14-digit lid not phone-like');
+ui_assert(CrmFormat::preview('[pollCreationMessage] Lunch?') === '📊 Poll · Lunch?', 'legacy bracket raw type preview');
+ui_assert(CrmFormat::preview('{"pollCreationMessage":{"name":"Lunch?"}}') === '📊 Poll', 'legacy json raw type preview');
+ui_assert(CrmFormat::preview('', 'buttonsMessage') === 'Interactive reply' && CrmFormat::preview('', 'deviceSentMessage') === 'No message preview', 'legacy raw types specific/system');
+ui_assert(str_contains($view, 'scroll-padding-bottom:72px') && str_contains($view, 'padding-bottom:72px'), 'bottom row scroll padding above footer');
+$img = CrmFormat::renderMedia(['message_type'=>'image','media_url'=>'https://cdn.example.test/a.jpg'], null);
+ui_assert(str_contains($img, '<img') && str_contains($img, 'loading="lazy"') && str_contains($img, 'target="_blank"') && str_contains($img, 'crm-media-fallback'), 'image thumbnail click-full lazy fallback');
+$vid = CrmFormat::renderMedia(['message_type'=>'videoMessage'], 'https://gw.example.test/media.php?file=x.mp4&sig=abc');
+ui_assert(str_contains($vid, '<video') && str_contains($vid, 'controls') && str_contains($vid, 'preload="metadata"'), 'video player');
+$aud = CrmFormat::renderMedia(['message_type'=>'audio'], 'https://gw.example.test/media.php?file=x.ogg');
+ui_assert(str_contains($aud, '<audio') && str_contains($aud, 'controls'), 'audio player');
+$doc = CrmFormat::renderMedia(['message_type'=>'document','media_original_name'=>'Price <b>list</b>.pdf','media_mime'=>'application/pdf','media_size'=>204800], 'https://gw.example.test/media.php?file=x.pdf');
+ui_assert(str_contains($doc, 'Price &lt;b&gt;list&lt;/b&gt;.pdf') && str_contains($doc, 'application/pdf') && str_contains($doc, '200 KB') && str_contains($doc, '>Open</a>') && str_contains($doc, '>Download</a>'), 'document card name/size/type open/download xss-safe');
+$stk = CrmFormat::renderMedia(['message_type'=>'sticker','media_url'=>'https://cdn.example.test/s.webp'], null);
+ui_assert(str_contains($stk, 'crm-media-sticker'), 'sticker rendered');
+$loc = CrmFormat::renderMedia(['message_type'=>'location','payload_location_name'=>'Shop','payload_latitude'=>'31.2','payload_longitude'=>'75.7'], null);
+ui_assert(str_contains($loc, 'Shop') && str_contains($loc, 'Open in Maps'), 'location card with maps link');
+$con = CrmFormat::renderMedia(['message_type'=>'contact','body'=>'Asha Verma'], null);
+ui_assert(str_contains($con, 'Asha Verma'), 'contact card');
+$poll = CrmFormat::renderMedia(['message_type'=>'poll','body'=>'Lunch kab?'], null);
+ui_assert(str_contains($poll, 'Lunch kab?'), 'poll card');
+$gone = CrmFormat::renderMedia(['message_type'=>'image','media_original_name'=>'old.jpg'], null);
+ui_assert(str_contains($gone, 'unavailable') && str_contains($gone, 'old.jpg'), 'expired media fallback with filename');
+ui_assert(CrmFormat::safeExternalMediaUrl('javascript:alert(1)') === null && CrmFormat::safeExternalMediaUrl('http://x.test/a.jpg') === null && CrmFormat::safeExternalMediaUrl('https://user:pass@x.test/a.jpg') === null, 'unsafe media urls rejected');
+ui_assert(str_contains($view, 'media_secure_url') && str_contains($view, 'renderMedia($msg') && !str_contains($view, "e((string)(\$msg['media_file_path']"), 'signed tenant media, raw path never printed');
+ui_assert(str_contains($repo, 'meta_media mm') && str_contains($repo, 'mm.user_id = m.user_id'), 'media join tenant-scoped');
+ui_assert(str_contains($read('worker/inbound-handler.mjs'), 'meta-media:'), 'worker links inbound media to chat row');
 echo "CRM inbox UI contract OK\n";

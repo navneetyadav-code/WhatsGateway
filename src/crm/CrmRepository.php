@@ -16,6 +16,19 @@ final class CrmRepository
     {
     }
 
+    /**
+     * SQL predicate: CRM inbox is 1:1 customers only. Stored phone is
+     * digits, +digits, or a @s.whatsapp.net JID with 7-13 digits.
+     * Group (120363...@g.us), newsletter, broadcast, status and
+     * unresolved LID (14+ digits / @lid) rows stay in the tables for
+     * personal mode but never enter CRM list/search/unread/assigned.
+     */
+    public static function customerWhere(string $alias = 'c'): string
+    {
+        $col = $alias . '.phone';
+        return "({$col} REGEXP '^[+][1-9][0-9]{6,12}$' OR {$col} REGEXP '^[1-9][0-9]{6,12}(@s[.]whatsapp[.]net)?$')";
+    }
+
     public static function normalizeTagName(string $name): string
     {
         $name = trim(preg_replace('/\s+/', ' ', $name) ?? '');
@@ -26,7 +39,7 @@ final class CrmRepository
     public function conversations(int $userId, string $search, int $page, string $filter = 'all'): array
     {
         $page = max(1, $page);
-        $where = 'c.user_id = ?';
+        $where = 'c.user_id = ? AND ' . self::customerWhere('c');
         $params = [$userId];
         if ($filter === 'unread') {
             $where .= ' AND c.unread_count > 0';
@@ -77,7 +90,7 @@ final class CrmRepository
                     ct.profile_picture_url
              FROM chat_conversations c
              LEFT JOIN contacts ct ON ct.user_id = c.user_id AND ct.phone = c.phone
-             WHERE c.user_id = ? AND c.id = ? LIMIT 1'
+             WHERE c.user_id = ? AND c.id = ? AND " . self::customerWhere('c') . " LIMIT 1'
         );
         $stmt->execute([$userId, $conversationId]);
         $row = $stmt->fetch();
@@ -88,11 +101,29 @@ final class CrmRepository
     public function messages(int $userId, int $conversationId, int $limit = 100): array
     {
         $limit = max(1, min(200, $limit));
+        // Media metadata: tenant-owned meta_media linked either by the
+        // meta-media:<id> marker in media_url (new rows) or via the
+        // inbound payload media id (rows stored before the marker).
+        // file_path stays server-side; the view only turns it into a
+        // signed media.php URL, never prints the raw path.
         $stmt = $this->pdo->prepare(
-            "SELECT id, sender_type, sender_name, message_type, body, media_url, status, created_at
-             FROM chat_messages
-             WHERE user_id = ? AND conversation_id = ?
-             ORDER BY id DESC LIMIT {$limit}"
+            "SELECT m.id, m.sender_type, m.sender_name, m.message_type, m.body, m.media_url, m.status, m.created_at,
+                    mm.file_path AS media_file_path, mm.original_name AS media_original_name,
+                    mm.mime_type AS media_mime, mm.file_size AS media_size, mm.expires_at AS media_expires_at,
+                    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(im.payload, '$.media.fileName')), 'null') AS payload_media_name,
+                    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(im.payload, '$.media.mimetype')), 'null') AS payload_media_mime,
+                    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(im.payload, '$.media.fileLength')), 'null') AS payload_media_size,
+                    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(im.payload, '$.media.name')), 'null') AS payload_location_name,
+                    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(im.payload, '$.media.address')), 'null') AS payload_location_address,
+                    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(im.payload, '$.media.latitude')), 'null') AS payload_latitude,
+                    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(im.payload, '$.media.longitude')), 'null') AS payload_longitude
+             FROM chat_messages m
+             LEFT JOIN inbound_messages im ON im.user_id = m.user_id AND im.message_id = m.wa_message_id
+             LEFT JOIN meta_media mm ON mm.user_id = m.user_id AND mm.id = COALESCE(
+                 NULLIF(JSON_UNQUOTE(JSON_EXTRACT(im.payload, '$.media.id')), 'null'),
+                 CASE WHEN m.media_url LIKE 'meta-media:%' THEN SUBSTRING(m.media_url, 12) END)
+             WHERE m.user_id = ? AND m.conversation_id = ?
+             ORDER BY m.id DESC LIMIT {$limit}"
         );
         $stmt->execute([$userId, $conversationId]);
         return array_reverse($stmt->fetchAll() ?: []);
@@ -117,7 +148,7 @@ final class CrmRepository
     public function markRead(int $userId, int $conversationId): void
     {
         $this->pdo->prepare(
-            'UPDATE chat_conversations SET unread_count = 0 WHERE user_id = ? AND id = ?'
+            'UPDATE chat_conversations c SET c.unread_count = 0 WHERE c.user_id = ? AND c.id = ? AND ' . self::customerWhere('c')
         )->execute([$userId, $conversationId]);
     }
 
@@ -129,7 +160,7 @@ final class CrmRepository
             return false;
         }
         $stmt = $this->pdo->prepare(
-            'UPDATE chat_conversations SET crm_assignee_user_id = ? WHERE user_id = ? AND id = ?'
+            'UPDATE chat_conversations c SET c.crm_assignee_user_id = ? WHERE c.user_id = ? AND c.id = ? AND ' . self::customerWhere('c')
         );
         $stmt->execute([$assigneeUserId, $userId, $conversationId]);
         return $stmt->rowCount() > 0 || $this->conversation($userId, $conversationId) !== null;
@@ -210,7 +241,7 @@ final class CrmRepository
     public function unreadTotal(int $userId): int
     {
         $stmt = $this->pdo->prepare(
-            'SELECT COALESCE(SUM(unread_count), 0) FROM chat_conversations WHERE user_id = ?'
+            'SELECT COALESCE(SUM(c.unread_count), 0) FROM chat_conversations c WHERE c.user_id = ? AND ' . self::customerWhere('c')
         );
         $stmt->execute([$userId]);
         return (int) $stmt->fetchColumn();
