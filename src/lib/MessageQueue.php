@@ -233,6 +233,80 @@ function retry_message(int $userId, int $messageId): void
     $stmt->execute([$messageId, $userId]);
 }
 
+/**
+ * Dead-letter visibility: webhook jobs that exhausted retries plus
+ * terminally failed messages, tenant-scoped. Replay requeues with a
+ * fresh attempt budget (same pattern as retry_message()).
+ *
+ * @return array{webhook_dead_letter:int,message_failed:int}
+ */
+function dead_letter_counts(int $userId, ?PDO $pdo = null): array
+{
+    $pdo ??= Database::pdo();
+    $counts = ['webhook_dead_letter' => 0, 'message_failed' => 0];
+    try {
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM webhook_queue WHERE user_id = ? AND status = 'dead_letter'");
+        $stmt->execute([$userId]);
+        $counts['webhook_dead_letter'] = (int) $stmt->fetchColumn();
+    } catch (\Throwable) {
+    }
+    try {
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM message_queue WHERE user_id = ? AND status = 'failed'");
+        $stmt->execute([$userId]);
+        $counts['message_failed'] = (int) $stmt->fetchColumn();
+    } catch (\Throwable) {
+    }
+    return $counts;
+}
+
+/** @return array<int,array> Latest dead-letter webhook jobs for the tenant. */
+function dead_letter_webhooks(int $userId, int $limit = 20, ?PDO $pdo = null): array
+{
+    $pdo ??= Database::pdo();
+    try {
+        $stmt = $pdo->prepare(
+            "SELECT id, event_id, event, attempts, max_attempts, last_error, created_at, updated_at
+             FROM webhook_queue
+             WHERE user_id = ? AND status = 'dead_letter'
+             ORDER BY id DESC
+             LIMIT " . max(1, min(100, $limit))
+        );
+        $stmt->execute([$userId]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    } catch (\Throwable) {
+        return [];
+    }
+}
+
+/** Replay one dead-letter webhook job. Returns true when requeued. */
+function replay_webhook_dead_letter(int $userId, int $jobId, ?PDO $pdo = null): bool
+{
+    $pdo ??= Database::pdo();
+    $stmt = $pdo->prepare(
+        "UPDATE webhook_queue
+         SET status = 'queued', attempts = 0, available_at = NOW(), locked_at = NULL, locked_by = NULL
+         WHERE id = ? AND user_id = ? AND status = 'dead_letter'"
+    );
+    $stmt->execute([$jobId, $userId]);
+    return $stmt->rowCount() > 0;
+}
+
+/** Replay up to $limit dead-letter webhook jobs. Returns rows requeued. */
+function replay_all_webhook_dead_letters(int $userId, int $limit = 100, ?PDO $pdo = null): int
+{
+    $pdo ??= Database::pdo();
+    $limit = max(1, min(500, $limit));
+    $stmt = $pdo->prepare(
+        "UPDATE webhook_queue
+         SET status = 'queued', attempts = 0, available_at = NOW(), locked_at = NULL, locked_by = NULL
+         WHERE user_id = ? AND status = 'dead_letter'
+         ORDER BY id ASC
+         LIMIT {$limit}"
+    );
+    $stmt->execute([$userId]);
+    return $stmt->rowCount();
+}
+
 function cancel_message(int $userId, int $messageId): void
 {
     $stmt = Database::pdo()->prepare(

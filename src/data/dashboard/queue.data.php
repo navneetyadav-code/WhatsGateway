@@ -23,3 +23,8 @@ $queuePerPage = 20;
     max(1, (int) ($_GET['p'] ?? 1)),
     $queuePerPage
 );
+
+// Dead-letter visibility (webhook DLQ + terminal message failures).
+$deadLetterCounts = dead_letter_counts((int) $user['id']);
+$webhookDeadLetterCount = $deadLetterCounts['webhook_dead_letter'];
+$deadLetterWebhooks = $webhookDeadLetterCount > 0 ? dead_letter_webhooks((int) $user['id'], 20) : [];

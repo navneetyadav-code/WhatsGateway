@@ -187,6 +187,17 @@ if ($page === 'message-retry' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     respond_action(true, 'Message re-queued for retry.', 'index.php?page=queue', ['status' => 'queued']);
 }
 
+if ($page === 'webhook-replay' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $user = require_auth();
+    verify_csrf();
+    if (!empty($_POST['all'])) {
+        $replayed = replay_all_webhook_dead_letters((int) $user['id'], 100);
+        respond_action(true, $replayed > 0 ? "Requeued {$replayed} dead-letter webhook job(s)." : 'No dead-letter webhook jobs to replay.', 'index.php?page=queue');
+    }
+    $replayed = replay_webhook_dead_letter((int) $user['id'], (int) ($_POST['id'] ?? 0));
+    respond_action($replayed, $replayed ? 'Dead-letter webhook job requeued.' : 'Dead-letter job not found.', 'index.php?page=queue');
+}
+
 if ($page === 'message-send' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();

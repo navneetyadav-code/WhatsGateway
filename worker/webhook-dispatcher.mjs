@@ -69,6 +69,21 @@ export function createWebhookDispatcher({ db, logger, workerId, fetchImpl = fetc
     }
   }
 
+  // Fenced completion: only the claim owner may transition the job.
+  // 0 rows = stale owner (lease expired/reclaimed): log + skip effects.
+  async function fencedWebhookUpdate(job, setSql, params) {
+    const owner = job.locked_by || workerId;
+    const [result] = await db.execute(
+      `UPDATE webhook_queue SET ${setSql} WHERE id = ? AND status = 'processing' AND locked_by = ?`,
+      [...params, job.id, owner]
+    );
+    if (!result?.affectedRows) {
+      logger.warn({ jobId: job.id, eventId: job.event_id, owner }, 'Stale webhook owner: completion fenced out, skipping side effects');
+      return false;
+    }
+    return true;
+  }
+
   async function deliverWebhookJob(job) {
     const [rows] = await db.execute(
       'SELECT * FROM webhooks WHERE user_id = ? AND enabled = 1 AND target_url IS NOT NULL LIMIT 1',
@@ -76,11 +91,7 @@ export function createWebhookDispatcher({ db, logger, workerId, fetchImpl = fetc
     );
     const webhook = rows[0];
     if (!webhook) {
-      await db.execute(
-        `UPDATE webhook_queue SET status = 'failed', last_error = 'Webhook disabled or removed', locked_at = NULL, locked_by = NULL WHERE id = ?`,
-        [job.id]
-      );
-      return;
+      return fencedWebhookUpdate(job, "status = 'failed', last_error = 'Webhook disabled or removed', locked_at = NULL, locked_by = NULL", []);
     }
 
     const payload = typeof job.payload === 'string' ? JSON.parse(job.payload) : job.payload;
@@ -109,13 +120,12 @@ export function createWebhookDispatcher({ db, logger, workerId, fetchImpl = fetc
     try {
       await assertSafeWebhookUrl(webhook.target_url);
     } catch (error) {
-      await recordWebhookDelivery(webhook, payload, null, error.message, (job.attempts || 0) + 1);
-      await db.execute(
-        `UPDATE webhook_queue SET status = 'failed', last_error = ?, locked_at = NULL, locked_by = NULL WHERE id = ?`,
-        [error.message, job.id]
-      );
-      logger.warn({ error: error.message, userId: job.user_id }, 'Blocked unsafe webhook target');
-      return;
+      const fenced = await fencedWebhookUpdate(job, "status = 'failed', last_error = ?, locked_at = NULL, locked_by = NULL", [error.message]);
+      if (fenced) {
+        await recordWebhookDelivery(webhook, payload, null, error.message, (job.attempts || 0) + 1);
+        logger.warn({ error: error.message, userId: job.user_id }, 'Blocked unsafe webhook target');
+      }
+      return fenced;
     }
 
     // 2. Prepare headers & HMAC signatures
@@ -169,42 +179,40 @@ export function createWebhookDispatcher({ db, logger, workerId, fetchImpl = fetc
       deliveryError = err.message || 'Network error';
     }
 
-    // 4. Record delivery attempt in webhook_deliveries
-    await recordWebhookDelivery(webhook, payload, statusCode, deliveryError, currentAttempt);
-
+    // 4. Fenced completion first; the delivery record is a side effect
+    // only the claim owner may write.
+    let fenced;
     if (success) {
-      await db.execute(
-        `UPDATE webhook_queue
-         SET status = 'delivered', locked_at = NULL, locked_by = NULL, attempts = ?
-         WHERE id = ?`,
-        [currentAttempt, job.id]
-      );
-      logger.info({ eventId: job.event_id, userId: job.user_id, attempt: currentAttempt }, 'Webhook successfully delivered');
+      fenced = await fencedWebhookUpdate(job, "status = 'delivered', locked_at = NULL, locked_by = NULL, attempts = ?", [currentAttempt]);
+      if (fenced) {
+        logger.info({ eventId: job.event_id, userId: job.user_id, attempt: currentAttempt }, 'Webhook successfully delivered');
+      }
     } else {
       const maxAttempts = Number(job.max_attempts) || 5;
       if (currentAttempt >= maxAttempts) {
-        await db.execute(
-          `UPDATE webhook_queue
-           SET status = 'dead_letter', attempts = ?, last_error = ?, locked_at = NULL, locked_by = NULL
-           WHERE id = ?`,
-          [currentAttempt, deliveryError, job.id]
-        );
-        logger.warn({ eventId: job.event_id, userId: job.user_id, attempts: currentAttempt, error: deliveryError }, 'Webhook delivery reached terminal failure (dead letter)');
+        fenced = await fencedWebhookUpdate(job, "status = 'dead_letter', attempts = ?, last_error = ?, locked_at = NULL, locked_by = NULL", [currentAttempt, deliveryError]);
+        if (fenced) {
+          logger.warn({ eventId: job.event_id, userId: job.user_id, attempts: currentAttempt, error: deliveryError }, 'Webhook delivery reached terminal failure (dead letter)');
+        }
       } else {
         const baseDelay = Math.min(300, 5 * Math.pow(2, currentAttempt - 1));
         const jitter = Math.floor(Math.random() * 5);
         const delaySeconds = baseDelay + jitter;
 
-        await db.execute(
-          `UPDATE webhook_queue
-           SET status = 'queued', attempts = ?, last_error = ?,
-               available_at = DATE_ADD(NOW(), INTERVAL ? SECOND), locked_at = NULL, locked_by = NULL
-           WHERE id = ?`,
-          [currentAttempt, deliveryError, delaySeconds, job.id]
+        fenced = await fencedWebhookUpdate(
+          job,
+          "status = 'queued', attempts = ?, last_error = ?, available_at = DATE_ADD(NOW(), INTERVAL ? SECOND), locked_at = NULL, locked_by = NULL",
+          [currentAttempt, deliveryError, delaySeconds]
         );
-        logger.info({ eventId: job.event_id, userId: job.user_id, attempt: currentAttempt, nextRetrySeconds: delaySeconds }, 'Webhook delivery failed; scheduled retry');
+        if (fenced) {
+          logger.info({ eventId: job.event_id, userId: job.user_id, attempt: currentAttempt, nextRetrySeconds: delaySeconds }, 'Webhook delivery failed; scheduled retry');
+        }
       }
     }
+    if (fenced) {
+      await recordWebhookDelivery(webhook, payload, statusCode, deliveryError, currentAttempt);
+    }
+    return fenced;
   }
 
   async function processWebhookQueueOnce() {
@@ -251,7 +259,7 @@ export function createWebhookDispatcher({ db, logger, workerId, fetchImpl = fetc
         );
 
         if (rows && rows.length > 0) {
-          jobs = rows;
+          jobs = rows.map((row) => ({ ...row, locked_by: workerId, attempts: Number(row.attempts) || 0 }));
           const jobIds = jobs.map(j => j.id);
           const placeholders = jobIds.map(() => '?').join(',');
           await conn.execute(

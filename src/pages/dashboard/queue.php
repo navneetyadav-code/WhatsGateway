@@ -159,6 +159,63 @@
         <?php endif; ?>
     </section>
 
+    <!-- Dead-letter queue: webhook jobs that exhausted retries + terminal message failures -->
+    <section class="bg-white rounded-lg border border-slate-200 overflow-hidden mt-4" aria-label="Dead-letter queue">
+        <div class="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+                <h2 class="text-body-sm font-bold text-slate-900">Dead-letter queue</h2>
+                <span class="px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 text-meta">Webhook DLQ <strong class="tabular-nums font-mono"><?= (int) $webhookDeadLetterCount ?></strong></span>
+                <a href="<?= e(base_url('index.php?page=queue&status=failed')) ?>" class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 text-meta hover:bg-slate-200 transition-colors">Failed messages <strong class="tabular-nums font-mono"><?= (int) $failedCount ?></strong></a>
+            </div>
+            <?php if ($webhookDeadLetterCount > 0): ?>
+            <form method="post" action="<?= e(base_url('index.php?page=webhook-replay')) ?>" onsubmit="return confirm('Replay up to 100 dead-letter webhook jobs?');">
+                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                <input type="hidden" name="all" value="1">
+                <button type="submit" class="px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-md transition-colors cursor-pointer">Replay all (max 100)</button>
+            </form>
+            <?php endif; ?>
+        </div>
+        <?php if (!$deadLetterWebhooks): ?>
+        <p class="px-4 py-6 text-xs text-slate-500 text-center">No dead-letter webhook jobs. Webhooks that exhaust their retries will appear here for replay.</p>
+        <?php else: ?>
+        <div class="overflow-x-auto">
+            <table class="w-full min-w-[720px] text-left border-collapse">
+                <thead>
+                    <tr class="bg-slate-50 text-meta font-semibold text-slate-500 uppercase tracking-wider border-b border-slate-200">
+                        <th class="px-4 py-2.5">Job</th>
+                        <th class="px-4 py-2.5">Event</th>
+                        <th class="px-4 py-2.5">Attempts</th>
+                        <th class="px-4 py-2.5">Last error</th>
+                        <th class="px-4 py-2.5">Queued</th>
+                        <th class="px-4 py-2.5 text-right">Action</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    <?php foreach ($deadLetterWebhooks as $dlqJob): ?>
+                    <tr class="hover:bg-slate-50/70 transition-colors">
+                        <td class="px-4 py-2.5 text-xs font-mono text-slate-500 tabular-nums">#<?= (int) $dlqJob['id'] ?></td>
+                        <td class="px-4 py-2.5 text-xs font-medium text-slate-800"><?= e((string) $dlqJob['event']) ?></td>
+                        <td class="px-4 py-2.5 text-xs font-mono text-slate-600 tabular-nums"><?= (int) $dlqJob['attempts'] ?> / <?= (int) $dlqJob['max_attempts'] ?></td>
+                        <td class="px-4 py-2.5 text-xs text-rose-700 max-w-[280px] truncate" title="<?= e((string) ($dlqJob['last_error'] ?? '')) ?>"><?= e((string) ($dlqJob['last_error'] ?? '')) ?></td>
+                        <td class="px-4 py-2.5 text-xs font-mono text-slate-500 tabular-nums whitespace-nowrap"><?= e(format_user_time($dlqJob['created_at'] ?? '')) ?></td>
+                        <td class="px-4 py-2.5 text-right">
+                            <form method="post" action="<?= e(base_url('index.php?page=webhook-replay')) ?>" class="inline">
+                                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                                <input type="hidden" name="id" value="<?= (int) $dlqJob['id'] ?>">
+                                <button type="submit" class="px-2.5 py-1 text-meta font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-md transition-colors cursor-pointer">Replay</button>
+                            </form>
+                        </td>
+                    </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+        <?php if ($webhookDeadLetterCount > count($deadLetterWebhooks)): ?>
+        <p class="px-4 py-2 text-meta text-slate-500 border-t border-slate-100">Showing latest <?= count($deadLetterWebhooks) ?> of <?= (int) $webhookDeadLetterCount ?> dead-letter jobs.</p>
+        <?php endif; ?>
+        <?php endif; ?>
+    </section>
+
     <!-- Queue Message Detail & Actions Modal -->
     <div id="queueDetailModal" class="fixed inset-0 z-50 hidden opacity-0 transition-opacity duration-150" role="dialog" aria-modal="true" aria-labelledby="qdModalTitle">
         <div class="fixed inset-0 bg-slate-900/45 backdrop-blur-[1px]" onclick="closeQueueDetailModal()"></div>

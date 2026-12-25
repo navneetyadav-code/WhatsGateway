@@ -180,20 +180,19 @@ export async function claimNextMessage({ db, logger, workerId, forceLeaseCleanup
  * Releases a claimed message back to queued status without incrementing attempts,
  * guarded by status='processing' and locked_by ownership.
  */
-export async function releaseMessageToQueue({ db }, message) {
-  if (message?.locked_by) {
-    await db.execute(
-      `UPDATE message_queue
-       SET status = 'queued', locked_at = NULL, locked_by = NULL
-       WHERE id = ? AND status = 'processing' AND locked_by = ?`,
-      [message.id, message.locked_by]
-    );
-    return;
+export async function releaseMessageToQueue({ db, logger }, message) {
+  // Fenced release: without a known claim owner there is nothing safe
+  // to release (an unfenced update could steal another worker's claim).
+  // The expired-lease cleanup requeues orphaned rows instead.
+  if (!message?.locked_by) {
+    logger?.warn?.({ messageId: message?.id }, 'Release skipped: no claim owner to fence on');
+    return false;
   }
-  await db.execute(
+  const [result] = await db.execute(
     `UPDATE message_queue
      SET status = 'queued', locked_at = NULL, locked_by = NULL
-     WHERE id = ? AND status = 'processing'`,
-    [message.id]
+     WHERE id = ? AND status = 'processing' AND locked_by = ?`,
+    [message.id, message.locked_by]
   );
+  return Boolean(result?.affectedRows);
 }
