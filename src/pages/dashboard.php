@@ -97,5 +97,7 @@ if (!function_exists('page_header')) {
 <section class="dashboard <?= $section === 'crm' ? 'flex-1 min-h-0' : '' ?>" data-session-page="1">
     <?php require __DIR__ . '/dashboard/' . $sections[$section]['view']; ?>
 </section>
+<?php if (!defined('WG_FRAGMENT_REQUEST')): ?>
 <script src="<?= e(base_url('assets/wa-studio.js')) ?>?v=<?= @filemtime(dirname(__DIR__, 2) . '/public/assets/wa-studio.js') ?: 1 ?>"></script>
 <script src="<?= e(base_url('assets/dashboard.js')) ?>?v=<?= @filemtime(dirname(__DIR__, 2) . '/public/assets/dashboard.js') ?: 1 ?>"></script>
+<?php endif; ?>

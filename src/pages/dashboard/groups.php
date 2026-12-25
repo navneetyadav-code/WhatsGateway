@@ -184,9 +184,9 @@ window.__WA_GROUPS_CFG = {
     offset: <?= (int) $groupsOffset ?>
 };
 
-let currentModalJid = '';
-let currentModalSubject = '';
-let currentActiveTab = 'curl';
+var currentModalJid = '';
+var currentModalSubject = '';
+var currentActiveTab = 'curl';
 
 function openQuickCodeModal(jid, subject) {
     currentModalJid = jid;
@@ -575,12 +575,22 @@ async function refreshGroupsList(force = false) {
         loadGroups({ p: Number(link.dataset.page || 1) }, 'push');
     });
 
-    window.addEventListener('popstate', () => {
+    const onGroupsPopstate = () => {
         const params = new URLSearchParams(window.location.search);
         const q = params.get('q') || '';
         const p = Number(params.get('p') || 1);
         if (searchInput) searchInput.value = q;
         loadGroups({ q, p }, 'none');
-    });
+    };
+    window.addEventListener('popstate', onGroupsPopstate);
+    if (window.WGNavShell && typeof window.WGNavShell.registerCleanup === 'function') {
+        window.WGNavShell.registerCleanup(() => {
+            if (activeController) {
+                try { activeController.abort(); } catch (_) {}
+                activeController = null;
+            }
+            window.removeEventListener('popstate', onGroupsPopstate);
+        });
+    }
 })();
 </script>

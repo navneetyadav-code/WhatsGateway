@@ -1,13 +1,18 @@
 const csrf = (window.WGCore && window.WGCore.csrfToken()) || document.querySelector('meta[name="csrf-token"]')?.content || '';
-const statusBadge = document.querySelector('#statusBadge');
-const qrImage = document.querySelector('#qrImage');
-const qrPlaceholder = document.querySelector('#qrPlaceholder');
-const phoneText = document.querySelector('#phoneText');
-const nameText = document.querySelector('#nameText');
-const connectBtn = document.querySelector('#connectBtn');
-const disconnectBtn = document.querySelector('#disconnectBtn');
-const testForm = document.querySelector('#testForm');
-const testResult = document.querySelector('#testResult');
+let statusBadge = document.querySelector('#statusBadge');
+let qrImage = document.querySelector('#qrImage');
+let qrPlaceholder = document.querySelector('#qrPlaceholder');
+let phoneText = document.querySelector('#phoneText');
+let nameText = document.querySelector('#nameText');
+let connectBtn = document.querySelector('#connectBtn');
+let disconnectBtn = document.querySelector('#disconnectBtn');
+let testForm = document.querySelector('#testForm');
+let testResult = document.querySelector('#testResult');
+
+let dashboardGlobalBound = false;
+let deviceStatusInterval = null;
+let queuePollTimer = null;
+let queuePollGen = 0;
 
 async function parseJsonSafe(response) {
     if (window.WGCore && typeof window.WGCore.parseJson === 'function') {
@@ -299,52 +304,286 @@ function closeDeviceReauthModal() {
     }, 150);
 }
 
-document.addEventListener('click', (event) => {
-    if (event.target.closest('[data-reauth-close]')) {
-        closeDeviceReauthModal();
-    }
-});
+function bindDashboardGlobalListeners() {
+    if (dashboardGlobalBound) return;
+    dashboardGlobalBound = true;
 
-document.addEventListener('keydown', (event) => {
-    const modal = document.getElementById('deviceReauthModal');
-    if (event.key === 'Escape' && modal && !modal.classList.contains('hidden')) {
-        closeDeviceReauthModal();
-    }
-});
-
-const deviceReauthForm = document.getElementById('deviceReauthForm');
-if (deviceReauthForm) {
-    deviceReauthForm.addEventListener('submit', async (event) => {
-        event.preventDefault();
-        const input = document.getElementById('deviceReauthPassword');
-        const submitBtn = document.getElementById('deviceReauthSubmitBtn');
-        const errEl = document.getElementById('deviceReauthError');
-        const password = input?.value || '';
-        if (!password || typeof pendingReauthRetry !== 'function') return;
-
-        if (submitBtn) {
-            submitBtn.disabled = true;
-            submitBtn.textContent = 'Verifying...';
-        }
-        if (errEl) errEl.classList.add('hidden');
-
-        try {
-            await pendingReauthRetry(password);
+    document.addEventListener('click', (event) => {
+        if (event.target.closest('[data-reauth-close]')) {
             closeDeviceReauthModal();
-        } catch (err) {
-            if (errEl) {
-                errEl.textContent = err.message || 'Verification failed.';
-                errEl.classList.remove('hidden');
-            }
-            input?.focus();
-            input?.select();
-        } finally {
-            if (submitBtn) {
-                submitBtn.disabled = false;
-                submitBtn.textContent = 'Confirm & Pair';
-            }
         }
     });
+
+    document.addEventListener('keydown', (event) => {
+        const modal = document.getElementById('deviceReauthModal');
+        if (event.key === 'Escape' && modal && !modal.classList.contains('hidden')) {
+            closeDeviceReauthModal();
+        }
+    });
+
+    document.addEventListener('click', (event) => {
+        const actionButton = event.target.closest('[data-session-action]');
+        if (!actionButton) return;
+
+        event.preventDefault();
+        const action = actionButton.dataset.sessionAction;
+        if (action === 'logout' && actionButton.dataset.confirm && !confirm(actionButton.dataset.confirm)) {
+            return;
+        }
+
+        const messages = {
+            start: 'Generating QR code...',
+            logout: 'Logging out device...',
+            sleep: 'Putting connection to sleep...',
+            wake: 'Waking up connection...',
+        };
+        runDeviceAction(action, actionButton, messages[action] || 'Updating WhatsApp session...');
+    });
+}
+
+function bindDevicePageControls() {
+    statusBadge = document.querySelector('#statusBadge');
+    qrImage = document.querySelector('#qrImage');
+    qrPlaceholder = document.querySelector('#qrPlaceholder');
+    phoneText = document.querySelector('#phoneText');
+    nameText = document.querySelector('#nameText');
+    connectBtn = document.querySelector('#connectBtn');
+    disconnectBtn = document.querySelector('#disconnectBtn');
+    testForm = document.querySelector('#testForm');
+    testResult = document.querySelector('#testResult');
+
+    const deviceReauthForm = document.getElementById('deviceReauthForm');
+    if (deviceReauthForm && !deviceReauthForm.dataset.wgBound) {
+        deviceReauthForm.dataset.wgBound = '1';
+        deviceReauthForm.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const input = document.getElementById('deviceReauthPassword');
+            const submitBtn = document.getElementById('deviceReauthSubmitBtn');
+            const errEl = document.getElementById('deviceReauthError');
+            const password = input?.value || '';
+            if (!password || typeof pendingReauthRetry !== 'function') return;
+
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.textContent = 'Verifying...';
+            }
+            if (errEl) errEl.classList.add('hidden');
+
+            try {
+                await pendingReauthRetry(password);
+                closeDeviceReauthModal();
+            } catch (err) {
+                if (errEl) {
+                    errEl.textContent = err.message || 'Verification failed.';
+                    errEl.classList.remove('hidden');
+                }
+                input?.focus();
+                input?.select();
+            } finally {
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = 'Confirm & Pair';
+                }
+            }
+        });
+    }
+
+    if (testForm && !testForm.dataset.wgBound) {
+        testForm.dataset.wgBound = '1';
+        testForm.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const form = new FormData(testForm);
+            testResult.textContent = 'Sending...';
+
+            try {
+                const result = await callSession('send-test', {
+                    method: 'POST',
+                    body: {
+                        to: form.get('to'),
+                        message: form.get('message'),
+                    },
+                });
+                testResult.textContent = result.ok
+                    ? `Message queued as #${result.message_id}. The worker will send it in the background.`
+                    : (result.error || 'Message failed.');
+            } catch (error) {
+                testResult.textContent = 'Could not reach the worker.';
+            }
+        });
+    }
+
+    // Pairing Tabs (QR vs Phone Code)
+    const tabQrBtn = document.getElementById('tabQrBtn');
+    const tabPairCodeBtn = document.getElementById('tabPairCodeBtn');
+    const paneQr = document.getElementById('paneQr');
+    const panePairCode = document.getElementById('panePairCode');
+
+    function switchPairingTab(mode) {
+        if (!tabQrBtn || !tabPairCodeBtn || !paneQr || !panePairCode) return;
+        if (mode === 'code') {
+            tabPairCodeBtn.className = 'flex-1 py-1.5 px-3 text-xs font-semibold rounded-lg transition-colors shadow-sm bg-white text-slate-900 flex items-center justify-center gap-1.5';
+            tabQrBtn.className = 'flex-1 py-1.5 px-3 text-xs font-semibold rounded-lg transition-colors text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5';
+            panePairCode.classList.remove('hidden');
+            paneQr.classList.add('hidden');
+        } else {
+            tabQrBtn.className = 'flex-1 py-1.5 px-3 text-xs font-semibold rounded-lg transition-colors shadow-sm bg-white text-slate-900 flex items-center justify-center gap-1.5';
+            tabPairCodeBtn.className = 'flex-1 py-1.5 px-3 text-xs font-semibold rounded-lg transition-colors text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5';
+            paneQr.classList.remove('hidden');
+            panePairCode.classList.add('hidden');
+        }
+        try { localStorage.setItem('wa_pairing_tab', mode); } catch (_) {}
+    }
+
+    if (tabQrBtn && tabPairCodeBtn && paneQr && panePairCode && !tabQrBtn.dataset.wgBound) {
+        tabQrBtn.dataset.wgBound = '1';
+        tabQrBtn.addEventListener('click', () => switchPairingTab('qr'));
+        tabPairCodeBtn.addEventListener('click', () => switchPairingTab('code'));
+        switchPairingTab('qr');
+    }
+
+    // Phone Number Pairing Form Submission
+    const pairCodeForm = document.getElementById('pairCodeForm');
+    const pairCountryCode = document.getElementById('pairCountryCode');
+    const pairPhoneInput = document.getElementById('pairPhoneInput');
+    const requestPairCodeBtn = document.getElementById('requestPairCodeBtn');
+    const pairCodeBtnSpinner = document.getElementById('pairCodeBtnSpinner');
+    const pairCodeBtnText = document.getElementById('pairCodeBtnText');
+
+    if (pairCodeForm && !pairCodeForm.dataset.wgBound) {
+        pairCodeForm.dataset.wgBound = '1';
+        pairCodeForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const rawInput = (pairPhoneInput?.value || '').trim();
+            const envDial = String(window.AppConfig?.defaultDialCode || '1').replace(/\D/g, '');
+            const countryDigits = (pairCountryCode?.value || envDial).replace(/\D/g, '') || envDial;
+            let phoneDigits = rawInput.replace(/\D/g, '');
+
+            if (rawInput.startsWith('+')) {
+                // User pasted a full international number with '+'
+            } else if (phoneDigits.startsWith('00')) {
+                phoneDigits = phoneDigits.slice(2);
+            } else if (phoneDigits.length === 11 && phoneDigits.startsWith('0')) {
+                phoneDigits = countryDigits + phoneDigits.slice(1);
+            } else if (phoneDigits.length <= 10) {
+                phoneDigits = countryDigits + phoneDigits;
+            }
+
+            const cleanPhone = phoneDigits;
+
+            if (!cleanPhone || cleanPhone.length < 8 || cleanPhone.length > 15) {
+                const err = 'Please enter a valid phone number (8 to 15 digits with country code).';
+                if (typeof window.showToast === 'function') window.showToast(err, 'error');
+                else alert(err);
+                return;
+            }
+
+            if (requestPairCodeBtn) requestPairCodeBtn.disabled = true;
+            if (pairCodeBtnSpinner) pairCodeBtnSpinner.classList.remove('hidden');
+            if (pairCodeBtnText) pairCodeBtnText.textContent = 'Requesting code...';
+
+            try {
+                const res = await callSession('pair-code', {
+                    method: 'POST',
+                    body: { phone: cleanPhone }
+                });
+
+                const code = res.code || res.formattedCode || res.session?.pairingCode;
+                const pairCodeValue = document.getElementById('pairCodeValue');
+                const pairCodeDisplay = document.getElementById('pairCodeDisplay');
+
+                if (code && pairCodeValue && pairCodeDisplay) {
+                    pairCodeValue.textContent = code;
+                    pairCodeDisplay.classList.remove('hidden');
+                    pairCodeDisplay.dataset.sticky = 'true';
+                }
+
+                if (res.session) {
+                    renderStatus(res);
+                }
+
+                if (typeof window.showToast === 'function') {
+                    window.showToast('Pairing code generated! Enter it on WhatsApp on your phone.', 'success');
+                }
+            } catch (error) {
+                const msg = error.message || 'Failed to request pairing code.';
+                if (/password|re-auth|confirm/i.test(msg)) {
+                    openDeviceReauthModal(async (pw) => {
+                        const res = await callSession('pair-code', {
+                            method: 'POST',
+                            body: { phone: cleanPhone, current_password: pw }
+                        });
+                        const code = res.code || res.formattedCode || res.session?.pairingCode;
+                        const pairCodeValue = document.getElementById('pairCodeValue');
+                        const pairCodeDisplay = document.getElementById('pairCodeDisplay');
+                        if (code && pairCodeValue && pairCodeDisplay) {
+                            pairCodeValue.textContent = code;
+                            pairCodeDisplay.classList.remove('hidden');
+                            pairCodeDisplay.dataset.sticky = 'true';
+                        }
+                        if (res.session) renderStatus(res);
+                        if (typeof window.showToast === 'function') {
+                            window.showToast('Pairing code generated! Enter it on WhatsApp on your phone.', 'success');
+                        }
+                    });
+                    return;
+                }
+                if (typeof window.showToast === 'function') window.showToast(msg, 'error');
+                else alert(msg);
+            } finally {
+                if (requestPairCodeBtn) requestPairCodeBtn.disabled = false;
+                if (pairCodeBtnSpinner) pairCodeBtnSpinner.classList.add('hidden');
+                if (pairCodeBtnText) pairCodeBtnText.textContent = 'Request New Code';
+            }
+        });
+    }
+
+    // Copy Pairing Code to Clipboard
+    const copyPairCodeBtn = document.getElementById('copyPairCodeBtn');
+    const copyIcon = document.getElementById('copyIcon');
+    const copiedIcon = document.getElementById('copiedIcon');
+
+    if (copyPairCodeBtn && !copyPairCodeBtn.dataset.wgBound) {
+        copyPairCodeBtn.dataset.wgBound = '1';
+        copyPairCodeBtn.addEventListener('click', async () => {
+            const pairCodeValue = document.getElementById('pairCodeValue');
+            const text = (pairCodeValue?.textContent || '').trim().replace(/\s+/g, '');
+            if (!text || text === '--------') return;
+
+            try {
+                await navigator.clipboard.writeText(text);
+                if (copyIcon && copiedIcon) {
+                    copyIcon.classList.add('hidden');
+                    copiedIcon.classList.remove('hidden');
+                    setTimeout(() => {
+                        copyIcon.classList.remove('hidden');
+                        copiedIcon.classList.add('hidden');
+                    }, 2000);
+                }
+                if (typeof window.showToast === 'function') {
+                    window.showToast('Pairing code copied to clipboard!', 'success');
+                }
+            } catch (_) {
+                const temp = document.createElement('textarea');
+                temp.value = text;
+                document.body.appendChild(temp);
+                temp.select();
+                document.execCommand('copy');
+                document.body.removeChild(temp);
+                if (typeof window.showToast === 'function') {
+                    window.showToast('Pairing code copied to clipboard!', 'success');
+                }
+            }
+        });
+    }
+
+    if (deviceStatusInterval !== null) {
+        clearInterval(deviceStatusInterval);
+        deviceStatusInterval = null;
+    }
+    if (statusBadge || document.getElementById('deviceActions') || document.getElementById('qrImage')) {
+        refreshStatus();
+        deviceStatusInterval = setInterval(() => { if (!document.hidden) refreshStatus(); }, 3000);
+    }
 }
 
 async function runDeviceAction(action, button, message, overridePassword = '') {
@@ -370,212 +609,6 @@ async function runDeviceAction(action, button, message, overridePassword = '') {
     } finally {
         button.disabled = false;
     }
-}
-
-document.addEventListener('click', (event) => {
-    const actionButton = event.target.closest('[data-session-action]');
-    if (!actionButton) return;
-
-    event.preventDefault();
-    const action = actionButton.dataset.sessionAction;
-    if (action === 'logout' && actionButton.dataset.confirm && !confirm(actionButton.dataset.confirm)) {
-        return;
-    }
-
-    const messages = {
-        start: 'Generating QR code...',
-        logout: 'Logging out device...',
-        sleep: 'Putting connection to sleep...',
-        wake: 'Waking up connection...',
-    };
-    runDeviceAction(action, actionButton, messages[action] || 'Updating WhatsApp session...');
-});
-
-testForm?.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    const form = new FormData(testForm);
-    testResult.textContent = 'Sending...';
-
-    try {
-        const result = await callSession('send-test', {
-            method: 'POST',
-            body: {
-                to: form.get('to'),
-                message: form.get('message'),
-            },
-        });
-        testResult.textContent = result.ok
-            ? `Message queued as #${result.message_id}. The worker will send it in the background.`
-            : (result.error || 'Message failed.');
-    } catch (error) {
-        testResult.textContent = 'Could not reach the worker.';
-    }
-});
-
-// Pairing Tabs (QR vs Phone Code)
-const tabQrBtn = document.getElementById('tabQrBtn');
-const tabPairCodeBtn = document.getElementById('tabPairCodeBtn');
-const paneQr = document.getElementById('paneQr');
-const panePairCode = document.getElementById('panePairCode');
-
-function switchPairingTab(mode) {
-    if (!tabQrBtn || !tabPairCodeBtn || !paneQr || !panePairCode) return;
-    if (mode === 'code') {
-        tabPairCodeBtn.className = 'flex-1 py-1.5 px-3 text-xs font-semibold rounded-lg transition-colors shadow-sm bg-white text-slate-900 flex items-center justify-center gap-1.5';
-        tabQrBtn.className = 'flex-1 py-1.5 px-3 text-xs font-semibold rounded-lg transition-colors text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5';
-        panePairCode.classList.remove('hidden');
-        paneQr.classList.add('hidden');
-    } else {
-        tabQrBtn.className = 'flex-1 py-1.5 px-3 text-xs font-semibold rounded-lg transition-colors shadow-sm bg-white text-slate-900 flex items-center justify-center gap-1.5';
-        tabPairCodeBtn.className = 'flex-1 py-1.5 px-3 text-xs font-semibold rounded-lg transition-colors text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5';
-        paneQr.classList.remove('hidden');
-        panePairCode.classList.add('hidden');
-    }
-    try { localStorage.setItem('wa_pairing_tab', mode); } catch (_) {}
-}
-
-if (tabQrBtn && tabPairCodeBtn && paneQr && panePairCode) {
-    tabQrBtn.addEventListener('click', () => switchPairingTab('qr'));
-    tabPairCodeBtn.addEventListener('click', () => switchPairingTab('code'));
-    switchPairingTab('qr');
-}
-
-// Phone Number Pairing Form Submission
-const pairCodeForm = document.getElementById('pairCodeForm');
-const pairCountryCode = document.getElementById('pairCountryCode');
-const pairPhoneInput = document.getElementById('pairPhoneInput');
-const requestPairCodeBtn = document.getElementById('requestPairCodeBtn');
-const pairCodeBtnSpinner = document.getElementById('pairCodeBtnSpinner');
-const pairCodeBtnText = document.getElementById('pairCodeBtnText');
-
-if (pairCodeForm) {
-    pairCodeForm.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const rawInput = (pairPhoneInput?.value || '').trim();
-        const envDial = String(window.AppConfig?.defaultDialCode || '1').replace(/\D/g, '');
-        const countryDigits = (pairCountryCode?.value || envDial).replace(/\D/g, '') || envDial;
-        let phoneDigits = rawInput.replace(/\D/g, '');
-
-        if (rawInput.startsWith('+')) {
-            // User pasted a full international number with '+'
-        } else if (phoneDigits.startsWith('00')) {
-            phoneDigits = phoneDigits.slice(2);
-        } else if (phoneDigits.length === 11 && phoneDigits.startsWith('0')) {
-            phoneDigits = countryDigits + phoneDigits.slice(1);
-        } else if (phoneDigits.length <= 10) {
-            phoneDigits = countryDigits + phoneDigits;
-        }
-
-        const cleanPhone = phoneDigits;
-
-        if (!cleanPhone || cleanPhone.length < 8 || cleanPhone.length > 15) {
-            const err = 'Please enter a valid phone number (8 to 15 digits with country code).';
-            if (typeof window.showToast === 'function') window.showToast(err, 'error');
-            else alert(err);
-            return;
-        }
-
-        if (requestPairCodeBtn) requestPairCodeBtn.disabled = true;
-        if (pairCodeBtnSpinner) pairCodeBtnSpinner.classList.remove('hidden');
-        if (pairCodeBtnText) pairCodeBtnText.textContent = 'Requesting code...';
-
-        try {
-            const res = await callSession('pair-code', {
-                method: 'POST',
-                body: { phone: cleanPhone }
-            });
-
-            const code = res.code || res.formattedCode || res.session?.pairingCode;
-            const pairCodeValue = document.getElementById('pairCodeValue');
-            const pairCodeDisplay = document.getElementById('pairCodeDisplay');
-
-            if (code && pairCodeValue && pairCodeDisplay) {
-                pairCodeValue.textContent = code;
-                pairCodeDisplay.classList.remove('hidden');
-                pairCodeDisplay.dataset.sticky = 'true';
-            }
-
-            if (res.session) {
-                renderStatus(res);
-            }
-
-            if (typeof window.showToast === 'function') {
-                window.showToast('Pairing code generated! Enter it on WhatsApp on your phone.', 'success');
-            }
-        } catch (error) {
-            const msg = error.message || 'Failed to request pairing code.';
-            if (/password|re-auth|confirm/i.test(msg)) {
-                openDeviceReauthModal(async (pw) => {
-                    const res = await callSession('pair-code', {
-                        method: 'POST',
-                        body: { phone: cleanPhone, current_password: pw }
-                    });
-                    const code = res.code || res.formattedCode || res.session?.pairingCode;
-                    const pairCodeValue = document.getElementById('pairCodeValue');
-                    const pairCodeDisplay = document.getElementById('pairCodeDisplay');
-                    if (code && pairCodeValue && pairCodeDisplay) {
-                        pairCodeValue.textContent = code;
-                        pairCodeDisplay.classList.remove('hidden');
-                        pairCodeDisplay.dataset.sticky = 'true';
-                    }
-                    if (res.session) renderStatus(res);
-                    if (typeof window.showToast === 'function') {
-                        window.showToast('Pairing code generated! Enter it on WhatsApp on your phone.', 'success');
-                    }
-                });
-                return;
-            }
-            if (typeof window.showToast === 'function') window.showToast(msg, 'error');
-            else alert(msg);
-        } finally {
-            if (requestPairCodeBtn) requestPairCodeBtn.disabled = false;
-            if (pairCodeBtnSpinner) pairCodeBtnSpinner.classList.add('hidden');
-            if (pairCodeBtnText) pairCodeBtnText.textContent = 'Request New Code';
-        }
-    });
-}
-
-// Copy Pairing Code to Clipboard
-const copyPairCodeBtn = document.getElementById('copyPairCodeBtn');
-const copyIcon = document.getElementById('copyIcon');
-const copiedIcon = document.getElementById('copiedIcon');
-
-if (copyPairCodeBtn) {
-    copyPairCodeBtn.addEventListener('click', async () => {
-        const pairCodeValue = document.getElementById('pairCodeValue');
-        const text = (pairCodeValue?.textContent || '').trim().replace(/\s+/g, '');
-        if (!text || text === '--------') return;
-
-        try {
-            await navigator.clipboard.writeText(text);
-            if (copyIcon && copiedIcon) {
-                copyIcon.classList.add('hidden');
-                copiedIcon.classList.remove('hidden');
-                setTimeout(() => {
-                    copyIcon.classList.remove('hidden');
-                    copiedIcon.classList.add('hidden');
-                }, 2000);
-            }
-            if (typeof window.showToast === 'function') {
-                window.showToast('Pairing code copied to clipboard!', 'success');
-            }
-        } catch (_) {
-            const temp = document.createElement('textarea');
-            temp.value = text;
-            document.body.appendChild(temp);
-            temp.select();
-            document.execCommand('copy');
-            document.body.removeChild(temp);
-            if (typeof window.showToast === 'function') {
-                window.showToast('Pairing code copied to clipboard!', 'success');
-            }
-        }
-    });
-}
-
-if (statusBadge || document.getElementById('deviceActions') || document.getElementById('qrImage')) {
-    refreshStatus();
-    setInterval(() => { if (!document.hidden) refreshStatus(); }, 3000);
 }
 
 
@@ -828,9 +861,10 @@ const initPhoneInputs = () => {
     });
 };
 
-// Compose Message Form AJAX Logic
-const composeForm = document.querySelector('form[action*="message-send"]');
-if (composeForm) {
+const bindComposeForm = () => {
+    const composeForm = document.querySelector('form[action*="message-send"]');
+    if (!composeForm || composeForm.dataset.wgBound) return;
+    composeForm.dataset.wgBound = '1';
     composeForm.addEventListener('submit', async (e) => {
         if (e.defaultPrevented) return;
         
@@ -898,7 +932,7 @@ if (composeForm) {
             submitBtn.innerHTML = originalText;
         }
     });
-}
+};
 // Initialize all features safely
 const initAttachmentUI = () => {
     const input = document.getElementById('messageAttachment');
@@ -982,6 +1016,11 @@ const initQueueLivePolling = () => {
         'cancelled': 'bg-orange-500'
     };
 
+    if (queuePollTimer !== null) {
+        clearTimeout(queuePollTimer);
+        queuePollTimer = null;
+    }
+    const myGen = ++queuePollGen;
     let isPolling = false;
     let queuePollSeq = 0;
     let queuePollFailures = 0;
@@ -997,7 +1036,13 @@ const initQueueLivePolling = () => {
     const esc = (window.WGCore && window.WGCore.escapeHtml) || (s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;'));
 
     const updateQueue = async () => {
-        if (isPolling || document.hidden) return;
+        if (myGen !== queuePollGen) return;
+        if (isPolling || document.hidden) {
+            if (myGen === queuePollGen) {
+                queuePollTimer = setTimeout(updateQueue, 3000);
+            }
+            return;
+        }
         isPolling = true;
         const seq = ++queuePollSeq;
 
@@ -1017,11 +1062,11 @@ const initQueueLivePolling = () => {
                     'X-Requested-With': 'XMLHttpRequest'
                 }
             });
-            if (seq !== queuePollSeq) return;
+            if (myGen !== queuePollGen || seq !== queuePollSeq) return;
             if (!res.ok) throw new Error('queue poll failed');
 
             const data = await parseJsonSafe(res);
-            if (seq !== queuePollSeq) return;
+            if (myGen !== queuePollGen || seq !== queuePollSeq) return;
             if (!data.ok) throw new Error('queue poll failed');
             queuePollFailures = 0;
             setQueueStale(false);
@@ -1127,13 +1172,15 @@ const initQueueLivePolling = () => {
             if (queuePollFailures >= 2) setQueueStale(true);
         } finally {
             isPolling = false;
-            // Backoff on failure (3s -> 6s -> 12s -> 24s cap), pause hidden.
-            const delay = Math.min(24000, 3000 * (2 ** Math.min(queuePollFailures, 3)));
-            setTimeout(updateQueue, delay);
+            if (myGen === queuePollGen) {
+                // Backoff on failure (3s -> 6s -> 12s -> 24s cap), pause hidden.
+                const delay = Math.min(24000, 3000 * (2 ** Math.min(queuePollFailures, 3)));
+                queuePollTimer = setTimeout(updateQueue, delay);
+            }
         }
     };
 
-    setTimeout(updateQueue, 3000);
+    queuePollTimer = setTimeout(updateQueue, 3000);
 };
 
 
@@ -1289,14 +1336,43 @@ const initSearchSelects = () => {
     });
 };
 
+const teardownDashboardPage = () => {
+    statusPollSeq += 1;
+    statusPollInFlight = false;
+    if (deviceStatusInterval !== null) {
+        clearInterval(deviceStatusInterval);
+        deviceStatusInterval = null;
+    }
+    queuePollGen += 1;
+    if (queuePollTimer !== null) {
+        clearTimeout(queuePollTimer);
+        queuePollTimer = null;
+    }
+};
+
 const runInits = () => {
-    if (typeof initMobileViewportKeyboardHandler === 'function') initMobileViewportKeyboardHandler();
+    bindDashboardGlobalListeners();
+    if (!window.__wgMobileViewportBound) {
+        window.__wgMobileViewportBound = true;
+        if (typeof initMobileViewportKeyboardHandler === 'function') initMobileViewportKeyboardHandler();
+    }
+    teardownDashboardPage();
+    if (typeof bindDevicePageControls === 'function') bindDevicePageControls();
+    if (typeof bindComposeForm === 'function') bindComposeForm();
     if (typeof initAttachmentUI === 'function') initAttachmentUI();
     if (typeof initUIToggles === 'function') initUIToggles();
     if (typeof initSearchSelects === 'function') initSearchSelects();
     if (typeof initPhoneInputs === 'function') initPhoneInputs();
     if (typeof initRichTextEditor === 'function') initRichTextEditor();
     if (typeof initQueueLivePolling === 'function') initQueueLivePolling();
+    if (window.WGNavShell && typeof window.WGNavShell.registerCleanup === 'function') {
+        window.WGNavShell.registerCleanup(teardownDashboardPage);
+    }
+};
+
+window.WGDashboard = {
+    init: runInits,
+    teardown: teardownDashboardPage,
 };
 
 if (document.readyState === 'loading') {

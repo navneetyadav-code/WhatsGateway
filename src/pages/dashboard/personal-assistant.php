@@ -327,7 +327,7 @@ $currentProvider = (string) ($aiSettings['provider_priority'] ?? 'gemini');
 
 <script>
 (function() {
-    window.addEventListener('keydown', function(e) {
+    var onAssistantKeydown = function(e) {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
             var activeTag = document.activeElement ? document.activeElement.tagName.toLowerCase() : '';
             if (activeTag === 'textarea' || activeTag === 'input') {
@@ -336,7 +336,13 @@ $currentProvider = (string) ($aiSettings['provider_priority'] ?? 'gemini');
                 if (form) form.requestSubmit();
             }
         }
-    });
+    };
+    window.addEventListener('keydown', onAssistantKeydown);
+    if (window.WGNavShell && typeof window.WGNavShell.registerCleanup === 'function') {
+        window.WGNavShell.registerCleanup(function() {
+            window.removeEventListener('keydown', onAssistantKeydown);
+        });
+    }
 
     window.syncAssistantToggleState = function(enabled) {
         var dot = document.getElementById('paStatusIndicator');

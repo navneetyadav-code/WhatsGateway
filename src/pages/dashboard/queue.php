@@ -416,16 +416,22 @@
             setTimeout(() => { modal.classList.add('hidden'); }, 150);
         }
 
-        document.addEventListener('keydown', function (e) {
+        const onQueueKeydown = function (e) {
             const modal = document.getElementById('queueDetailModal');
             if (e.key === 'Escape' && modal && !modal.classList.contains('hidden')) {
                 closeQueueDetailModal();
             }
-        });
+        };
+        document.addEventListener('keydown', onQueueKeydown);
+        if (window.WGNavShell && typeof window.WGNavShell.registerCleanup === 'function') {
+            window.WGNavShell.registerCleanup(function () {
+                document.removeEventListener('keydown', onQueueKeydown);
+            });
+        }
 
         // No-reload Queue filters, search, pagination, and webhook replay.
         // Non-JS GET links/forms and POST+redirect replay remain intact.
-        document.addEventListener('DOMContentLoaded', function () {
+        function initQueuePage() {
             const toolbar = document.getElementById('queueToolbar');
             const tableBody = document.getElementById('liveQueueTable');
             const paginationFooter = document.getElementById('queuePaginationFooter');
@@ -680,7 +686,7 @@
                 }
             };
 
-            document.addEventListener('click', (e) => {
+            const onQueueClick = (e) => {
                 const filterBtn = e.target.closest('.queue-filter-btn');
                 if (filterBtn) {
                     e.preventDefault();
@@ -703,7 +709,8 @@
                     e.preventDefault();
                     loadQueue({ status: 'failed', p: 1 }, 'push');
                 }
-            });
+            };
+            document.addEventListener('click', onQueueClick);
 
             if (searchForm && searchInput) {
                 searchForm.addEventListener('submit', (e) => {
@@ -712,7 +719,7 @@
                 });
             }
 
-            window.addEventListener('popstate', () => {
+            const onQueuePopstate = () => {
                 const params = new URLSearchParams(window.location.search);
                 const q = params.get('q') || '';
                 if (searchInput) searchInput.value = q;
@@ -721,7 +728,14 @@
                     q,
                     p: Number(params.get('p') || 1)
                 }, 'none');
-            });
+            };
+            window.addEventListener('popstate', onQueuePopstate);
+            if (window.WGNavShell && typeof window.WGNavShell.registerCleanup === 'function') {
+                window.WGNavShell.registerCleanup(() => {
+                    document.removeEventListener('click', onQueueClick);
+                    window.removeEventListener('popstate', onQueuePopstate);
+                });
+            }
 
             const submitReplayForm = async (form) => {
                 const btn = form.querySelector('button[type="submit"]');
@@ -768,5 +782,11 @@
                     submitReplayForm(form);
                 });
             }
-        });
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initQueuePage);
+        } else {
+            initQueuePage();
+        }
     </script>

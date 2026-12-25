@@ -61,6 +61,69 @@ if (!function_exists('index_is_ajax')) {
     }
 }
 
+if (!function_exists('index_is_fragment')) {
+    function index_is_fragment(): bool
+    {
+        return ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'
+            && ($_SERVER['HTTP_X_WG_FRAGMENT'] ?? '') === '1';
+    }
+}
+
+if (!function_exists('index_fragment_allowlist')) {
+    function index_fragment_allowlist(): array
+    {
+        // Must match ALLOWLIST in public/assets/nav-shell.js.
+        return [
+            'dashboard',
+            'device',
+            'audit',
+            'webhooks',
+            'bot-activity',
+            'personal-assistant',
+            'chatbot',
+            'ai-agent',
+            'api-keys',
+            'queue',
+            'groups',
+        ];
+    }
+}
+
+if (!function_exists('index_dashboard_nav_label')) {
+    function index_dashboard_nav_label(string $page): string
+    {
+        $labels = [
+            'dashboard'          => 'Overview',
+            'device'             => 'Connect WhatsApp',
+            'api-keys'           => 'API Keys',
+            'queue'              => 'Message Queue',
+            'contacts'           => 'Contacts',
+            'message'            => 'New Message',
+            'groups'             => 'WhatsApp Groups',
+            'chatbot'            => 'AI Assistant',
+            'ai-agent'           => 'AI Assistant',
+            'tools'              => 'Custom Tools',
+            'connectors'         => 'Connectors',
+            'app-store'          => 'Tools Store',
+            'presets'            => 'Tools Store',
+            'webhooks'           => 'Webhooks',
+            'audit'              => 'Audit Logs',
+            'bot-activity'       => 'Bot Activity',
+            'security'           => 'Security',
+            'ai-credentials'     => 'AI & Email',
+            'ai-keys'            => 'AI & Email',
+            'memory'             => 'Memory & Training',
+            'training'           => 'Memory & Training',
+            'settings'           => 'Settings',
+            'crm'                => 'CRM Inbox',
+            'personal-assistant' => 'Personal Assistant',
+            'docs'               => 'API Docs',
+            'onboarding'         => 'Setup',
+        ];
+        return $labels[$page] ?? 'Overview';
+    }
+}
+
 if (!function_exists('index_format_api_key_row')) {
     function index_format_api_key_row(array $key): array
     {
@@ -133,8 +196,11 @@ if ($path !== '') {
     $page = 'home';
 }
 
+$isFragmentRequest = index_is_fragment();
+
 // 301 Permanent Redirect for legacy /index.php?page=foo to professional /foo
 if ($_SERVER['REQUEST_METHOD'] === 'GET'
+    && !$isFragmentRequest
     && !empty($_GET['page'])
     && str_contains($_SERVER['REQUEST_URI'] ?? '', 'index.php')
     && !isset($_GET['code'])
@@ -2526,11 +2592,64 @@ if ($page === 'onboarding') {
     exit;
 }
 
+if ($isFragmentRequest) {
+    header('Vary: X-WG-Fragment');
+    header('Cache-Control: no-store, private');
+
+    if (!in_array($page, index_fragment_allowlist(), true) || !in_array($page, $dashboardPages, true)) {
+        json_response(['ok' => false, 'fallback' => true, 'error' => 'Page not enabled for fragment navigation.'], 400);
+    }
+
+    $user = current_user();
+    if (!$user) {
+        json_response(['ok' => false, 'redirect' => base_url('index.php?page=login'), 'error' => 'Authentication required.'], 401);
+    }
+
+    if ((int) ($user['onboarding_completed'] ?? 1) === 0) {
+        json_response(['ok' => false, 'redirect' => base_url('index.php?page=onboarding')], 409);
+    }
+
+    $ctx = DashboardContext::forUser($user);
+    if (!$ctx['isPersonalMode'] && in_array($page, ['chatbot', 'ai-agent', 'personal-assistant', 'tools', 'connectors', 'memory', 'app-store', 'presets', 'ai-credentials', 'ai-keys', 'bot-activity'], true)) {
+        flash('info', 'Personal Assistant is off in this workspace mode. You can switch your workspace mode in Settings.');
+        json_response(['ok' => false, 'redirect' => base_url('index.php?page=api-keys')], 403);
+    }
+
+    if (!defined('WG_FRAGMENT_REQUEST')) {
+        define('WG_FRAGMENT_REQUEST', true);
+    }
+
+    $view = dirname(__DIR__) . '/src/pages/dashboard.php';
+    ob_start();
+    require $view;
+    $content = ob_get_clean();
+
+    $seo = seo_meta($page);
+    $isCrmPage = $page === 'crm';
+    $workspaceClass = 'flex-1 ' . ($isCrmPage ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden custom-scrollbar p-4 md:p-6 lg:p-7 overscroll-contain') . ' bg-[#FBFBFC]';
+    $innerClass = $isCrmPage ? 'h-full flex flex-col min-h-0' : 'max-w-6xl mx-auto space-y-6';
+
+    json_response([
+        'ok'              => true,
+        'page'            => $page,
+        'title'           => $seo['title'],
+        'nav_title'       => index_dashboard_nav_label($page),
+        'workspace_class' => $workspaceClass,
+        'inner_class'     => $innerClass,
+        'flashes'         => flashes(),
+        'html'            => $content,
+    ]);
+}
+
 if (!in_array($page, $publicPages, true)) {
     $user = require_auth();
     if ((int) ($user['onboarding_completed'] ?? 1) === 0 && in_array($page, $dashboardPages, true)) {
         redirect_to('index.php?page=onboarding');
     }
+}
+
+if (in_array($page, $dashboardPages, true)) {
+    header('Vary: X-WG-Fragment');
 }
 
 $view = match (true) {

@@ -409,7 +409,7 @@ $activityPageUrl = static function (int $p) use ($activityStatusFilter, $activit
         loadActivity({ p: Number(link.dataset.page || 1) }, 'push');
     });
 
-    window.addEventListener('popstate', () => {
+    const onBotActivityPopstate = () => {
         const params = new URLSearchParams(window.location.search);
         const status = params.get('status') || 'all';
         const event = params.get('event') || 'all';
@@ -419,6 +419,12 @@ $activityPageUrl = static function (int $p) use ($activityStatusFilter, $activit
         if (eventSel) eventSel.value = event;
         if (searchInput) searchInput.value = q;
         loadActivity({ status, event, q, p }, 'none');
-    });
+    };
+    window.addEventListener('popstate', onBotActivityPopstate);
+    if (window.WGNavShell && typeof window.WGNavShell.registerCleanup === 'function') {
+        window.WGNavShell.registerCleanup(() => {
+            window.removeEventListener('popstate', onBotActivityPopstate);
+        });
+    }
 })();
 </script>

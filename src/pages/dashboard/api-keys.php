@@ -1182,7 +1182,7 @@
             if (noSearchRow) noSearchRow.classList.toggle('hidden', !(visibleCount === 0 && rows.length > 0));
         }
 
-        document.addEventListener('keydown', function (e) {
+        const onApiKeysKeydown = function (e) {
             if (e.key === 'Escape') {
                 const modal = document.getElementById('createKeyModal');
                 if (modal && !modal.classList.contains('hidden')) closeCreateModal();
@@ -1193,5 +1193,11 @@
                 const reauthModal = document.getElementById('reauthRegenerateModal');
                 if (reauthModal && !reauthModal.classList.contains('hidden')) closeReauthRegenerateModal();
             }
-        });
+        };
+        document.addEventListener('keydown', onApiKeysKeydown);
+        if (window.WGNavShell && typeof window.WGNavShell.registerCleanup === 'function') {
+            window.WGNavShell.registerCleanup(function () {
+                document.removeEventListener('keydown', onApiKeysKeydown);
+            });
+        }
     </script>

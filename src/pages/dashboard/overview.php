@@ -708,8 +708,11 @@
             }
         }
 
-        // Initialize on DOM ready
-        document.addEventListener('DOMContentLoaded', function () {
+        // Initialize on DOM ready (or immediately on fragment navigation)
+        let livePollTimer = null;
+        let isOverviewActive = true;
+
+        function initOverviewPage() {
             // Charts are optional: if Chart.js failed to load, the
             // quickstart tabs and copy button below must still work.
             document.getElementById('chartSkeleton')?.remove();
@@ -840,7 +843,13 @@
                     });
                 });
             }
-        });
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initOverviewPage);
+        } else {
+            initOverviewPage();
+        }
 
         function setAnalyticsStatus(message, isError) {
             const status = document.getElementById('analyticsStatus');
@@ -924,8 +933,11 @@
         let livePollInFlight = false;
         let livePollFailures = 0;
         async function refreshLiveDashboard() {
+            if (!isOverviewActive) return;
             if (document.visibilityState !== 'visible' || livePollInFlight) {
-                setTimeout(refreshLiveDashboard, 4000);
+                if (isOverviewActive) {
+                    livePollTimer = setTimeout(refreshLiveDashboard, 4000);
+                }
                 return;
             }
             livePollInFlight = true;
@@ -935,10 +947,10 @@
                     credentials: 'same-origin',
                     headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
                 });
-                if (seq !== livePollSeq) return;
+                if (!isOverviewActive || seq !== livePollSeq) return;
                 if (!response.ok) throw new Error('stats poll failed');
                 const json = await response.json();
-                if (seq !== livePollSeq) return;
+                if (!isOverviewActive || seq !== livePollSeq) return;
                 if (!json || !json.ok) throw new Error('stats poll failed');
                 livePollFailures = 0;
                 if (json.telemetry) updateTelemetryRail(json.telemetry);
@@ -949,11 +961,31 @@
                 if (livePollFailures >= 2) setAnalyticsStatus('Reconnecting… showing last data', true);
             } finally {
                 livePollInFlight = false;
-                const delay = Math.min(32000, 4000 * (2 ** Math.min(livePollFailures, 3)));
-                setTimeout(refreshLiveDashboard, delay);
+                if (isOverviewActive) {
+                    const delay = Math.min(32000, 4000 * (2 ** Math.min(livePollFailures, 3)));
+                    livePollTimer = setTimeout(refreshLiveDashboard, delay);
+                }
             }
         }
 
-        setTimeout(refreshLiveDashboard, 4000);
+        livePollTimer = setTimeout(refreshLiveDashboard, 4000);
+        if (window.WGNavShell && typeof window.WGNavShell.registerCleanup === 'function') {
+            window.WGNavShell.registerCleanup(() => {
+                isOverviewActive = false;
+                livePollSeq += 1;
+                if (livePollTimer !== null) {
+                    clearTimeout(livePollTimer);
+                    livePollTimer = null;
+                }
+                [chartTimeSeries, chartByType, chartTopChats].forEach((chart) => {
+                    if (chart && typeof chart.destroy === 'function') {
+                        try { chart.destroy(); } catch (_) {}
+                    }
+                });
+                chartTimeSeries = null;
+                chartByType = null;
+                chartTopChats = null;
+            });
+        }
     })();
     </script>

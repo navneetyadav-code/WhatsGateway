@@ -129,6 +129,7 @@ $isApiOnly = $ctx['isApiOnly'];
             defaultDialCode: "<?= e(default_country_dial_code()) ?>",
             baseUrl: "<?= e(base_url('')) ?>",
             apiBase: "<?= e(base_url('api/chat')) ?>",
+            chartJsUrl: "<?= e(base_url('assets/chart.min.js')) ?>?v=<?= @filemtime(dirname(__DIR__, 2) . '/public/assets/chart.min.js') ?: 1 ?>",
             agentMode: "<?= e($agentMode) ?>"
         };
     </script>
@@ -531,7 +532,7 @@ $isApiOnly = $ctx['isApiOnly'];
     </style>
     <?php endif; ?>
 </head>
-<body class="<?= $isAuthed ? 'flex h-screen h-[100dvh] overflow-hidden text-body-sm' : ($isPublicDocs ? 'docs-body' : 'auth-body') ?>" data-agent-mode="<?= e($agentMode) ?>">
+<body class="<?= $isAuthed ? 'flex h-screen h-[100dvh] overflow-hidden text-body-sm' : ($isPublicDocs ? 'docs-body' : 'auth-body') ?>" data-agent-mode="<?= e($agentMode) ?>"<?= $isAuthed ? ' data-current-page="' . e($currentPage) . '"' : '' ?>>
 
 <?php if ($isAuthed): ?>
     <?php require __DIR__ . '/components/sidebar.php'; ?>
@@ -685,6 +686,7 @@ $isApiOnly = $ctx['isApiOnly'];
             window.refreshLucideIcons();
         }
     </script>
+    <script src="<?= e(base_url('assets/nav-shell.js')) ?>?v=<?= @filemtime(dirname(__DIR__, 2) . '/public/assets/nav-shell.js') ?: 1 ?>"></script>
 <?php elseif ($isPublicDocs): ?>
     <main class="public-doc-shell">
         <div class="public-doc-topbar">

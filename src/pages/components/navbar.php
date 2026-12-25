@@ -39,7 +39,7 @@ $title = $pageLabels[$page ?? ($_GET['page'] ?? 'dashboard')] ?? 'Overview';
 
         <!-- Current View Title / Breadcrumb -->
         <div class="flex items-center gap-2">
-            <span class="text-sm sm:text-[15px] font-semibold text-slate-800 tracking-[-0.01em]"><?= e($title) ?></span>
+            <span data-navbar-title class="text-sm sm:text-[15px] font-semibold text-slate-800 tracking-[-0.01em]"><?= e($title) ?></span>
         </div>
     </div>
 
