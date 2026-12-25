@@ -35,11 +35,13 @@ if ($crmSelected === null && $crmConversations !== [] && !isset($_GET['c'])) {
 $crmMessages = [];
 $crmTags = [];
 $crmNotes = [];
+$crmActivity = [];
 if ($crmSelected !== null) {
     $crmSelectedId = (int) $crmSelected['id'];
     $crmMessages = $crmRepo->messages($userId, $crmSelectedId);
     $crmTags = $crmRepo->tagsForPhone($userId, (string) $crmSelected['phone']);
     $crmNotes = $crmRepo->notesForPhone($userId, (string) $crmSelected['phone']);
+    $crmActivity = $crmRepo->activity($userId, $crmSelectedId);
     if ((int) ($crmSelected['unread_count'] ?? 0) > 0) {
         $crmRepo->markRead($userId, $crmSelectedId);
         $crmSelected['unread_count'] = 0;

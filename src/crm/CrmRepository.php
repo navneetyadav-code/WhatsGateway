@@ -53,6 +53,8 @@ final class CrmRepository
                     c.last_inbound_at, c.unread_count, c.status, c.bot_paused,
                     c.crm_assignee_user_id,
                     ct.name AS saved_name, ct.opt_in, ct.profile_picture_url,
+                    (SELECT m.body FROM chat_messages m WHERE m.user_id = c.user_id AND m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS latest_body,
+                    (SELECT m.message_type FROM chat_messages m WHERE m.user_id = c.user_id AND m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS latest_type,
                     (SELECT GROUP_CONCAT(t.name ORDER BY t.name SEPARATOR ', ')
                      FROM crm_contact_tags x JOIN crm_tags t ON t.id = x.tag_id AND t.user_id = x.user_id
                      WHERE x.user_id = c.user_id AND x.phone = c.phone) AS tag_names
@@ -92,6 +94,21 @@ final class CrmRepository
         );
         $stmt->execute([$userId, $conversationId]);
         return array_reverse($stmt->fetchAll() ?: []);
+    }
+
+    /** Real activity summary for details panel; tenant-scoped. */
+    public function activity(int $userId, int $conversationId): array
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT COUNT(*) AS total_messages,
+                    SUM(sender_type = 'customer') AS inbound_count,
+                    SUM(sender_type IN ('agent','bot')) AS outbound_count,
+                    MIN(created_at) AS first_at, MAX(created_at) AS last_at,
+                    MAX(CASE WHEN sender_type = 'customer' THEN created_at END) AS last_inbound_at
+             FROM chat_messages WHERE user_id = ? AND conversation_id = ?"
+        );
+        $stmt->execute([$userId, $conversationId]);
+        return $stmt->fetch() ?: [];
     }
 
     public function markRead(int $userId, int $conversationId): void

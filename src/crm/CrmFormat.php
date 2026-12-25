@@ -16,6 +16,13 @@ final class CrmFormat
         if ($b === '') {
             return $labels[$t] ?? 'Message';
         }
+        // Code fences / tables / headings: preview their text, not syntax.
+        $b = preg_replace('/^```[a-zA-Z0-9_-]*\s*$/m', '', $b) ?? $b;
+        $b = preg_replace('/^\|?[\s:|-]+\|?$/m', '', $b) ?? $b;
+        $b = str_replace('|', ' ', $b);
+        $b = preg_replace('/^#{1,6}\s+/m', '', $b) ?? $b;
+        $b = preg_replace('/^[-*+]\s+/m', '', $b) ?? $b;
+        if (preg_match('#^https?://\S+$#', trim($b))) return '🔗 Link';
         // Strip URLs, raw ids and markdown markers from previews.
         $b = preg_replace('#https?://\S+#', '', $b) ?? $b;
         $b = preg_replace('/\b\d{12,}(@\S+)?\b/', '', $b) ?? $b;
@@ -74,8 +81,57 @@ final class CrmFormat
         $palette = ['#0f766e','#1d4ed8','#7c3aed','#be185d','#b45309','#0369a1','#15803d','#a21caf'];
         return $palette[abs(crc32($seed)) % count($palette)];
     }
-    /** Escape first, then render WhatsApp-style *bold* _italic_ ~strike~ `code`. XSS-safe. */
+    /** Escape first, then render WhatsApp markdown + code fences/tables. XSS-safe. */
     public static function renderBody(string $body): string
+    {
+        $parts = preg_split('/^```([a-zA-Z0-9_-]*)\s*$\n?(.*?)^```\s*$/ms', $body, -1, PREG_SPLIT_DELIM_CAPTURE);
+        if ($parts === false) $parts = [$body];
+        $out = '';
+        for ($i = 0; $i < count($parts); $i++) {
+            if ($i % 3 === 1) { // language, next part is code
+                $code = htmlspecialchars(rtrim((string)($parts[$i + 1] ?? ''), "\n"), ENT_QUOTES, 'UTF-8');
+                $out .= '<pre class="crm-code"><code>' . $code . '</code></pre>';
+                $i++;
+                continue;
+            }
+            $out .= self::renderInlineTables((string)$parts[$i]);
+        }
+        return $out;
+    }
+    private static function renderInlineTables(string $body): string
+    {
+        $lines = explode("\n", $body);
+        $out = ''; $buf = []; $table = [];
+        $flush = static function () use (&$out, &$buf): void {
+            if ($buf !== []) { $out .= self::renderInline(implode("\n", $buf)); $buf = []; }
+        };
+        $flushTable = static function () use (&$out, &$table): void {
+            if ($table === []) return;
+            $out .= '<span class="crm-table-wrap"><table class="crm-table">';
+            foreach ($table as $ri => $cells) {
+                $out .= '<tr>';
+                foreach ($cells as $cell) {
+                    $tag = $ri === 0 ? 'th' : 'td';
+                    $out .= '<' . $tag . '>' . self::renderInline(trim($cell)) . '</' . $tag . '>';
+                }
+                $out .= '</tr>';
+            }
+            $out .= '</table></span>'; $table = [];
+        };
+        foreach ($lines as $line) {
+            $t = trim($line);
+            if (preg_match('/^\|?[\s:|-]+\|?$/', $t) && str_contains($t, '-')) continue; // separator
+            if (str_contains($t, '|') && substr_count($t, '|') >= 2) {
+                $flush();
+                $table[] = array_values(array_filter(array_map('trim', explode('|', trim($t, '|'))), static fn($c) => $c !== '' || true));
+                continue;
+            }
+            $flushTable(); $buf[] = $line;
+        }
+        $flush(); $flushTable();
+        return $out;
+    }
+    private static function renderInline(string $body): string
     {
         $h = htmlspecialchars($body, ENT_QUOTES, 'UTF-8');
         $h = preg_replace('/\*\*([^*\n]{1,200})\*\*/', '<strong>$1</strong>', $h) ?? $h;
@@ -83,7 +139,7 @@ final class CrmFormat
         $h = str_replace('*', '', $h);
         $h = preg_replace('/(?<![\w])_([^_\n]{1,200})_(?![\w])/', '<em>$1</em>', $h) ?? $h;
         $h = preg_replace('/~([^~\n]{1,200})~/', '<s>$1</s>', $h) ?? $h;
-        $h = preg_replace('/`([^`\n]{1,200})`/', '<code>$1</code>', $h) ?? $h;
+        $h = preg_replace('/`([^`\n]{1,500})`/', '<code class="crm-inline-code">$1</code>', $h) ?? $h;
         return $h;
     }
     public static function ticks(?string $status): string

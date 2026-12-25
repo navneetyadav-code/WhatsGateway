@@ -27,7 +27,7 @@ ui_assert(CrmFormat::avatarColor('9199') === CrmFormat::avatarColor('9199'), 'av
 ui_assert(CrmFormat::phoneDisplay('919999999999') === '+919999999999', 'phone display');
 
 $view = $read('src/pages/dashboard/crm.php');
-foreach (['crm-app','width:340px','width:300px','crm-scroll','crm-filter','Assigned to me','crmComposer','Shift+Enter','crmAttach','crm-day','crm-meta','details','crmJumpLatest','summary::after','Contact details'] as $needle) {
+foreach (['crm-app','width:340px','width:300px','crm-scroll','crm-filter','Assigned to me','crmComposer','Shift+Enter','crmAttach','crm-day','crm-meta','details','crmJumpLatest','crm-chev','Contact details'] as $needle) {
     ui_assert(str_contains($view, $needle), "view has {$needle}");
 }
 ui_assert(!str_contains($view, 'max-h-[55vh]'), 'no capped chat height');
@@ -43,4 +43,17 @@ ui_assert(str_contains($data, 'crmFilterRaw'), 'bare /crm filter defaults safely
 ui_assert(!str_contains($data, 'in_array(($_GET'), 'no undefined f array key regression');
 ui_assert(str_contains($view, 'array_merge($q, $extra)'), 'explicit filter pill wins over current filter');
 ui_assert(substr_count($view, '>CRM Inbox<') === 0, 'no duplicate CRM Inbox header in column');
+ui_assert(CrmFormat::preview("```php\necho hello;\n```") === 'echo hello;', 'preview excerpts code fence text');
+ui_assert(CrmFormat::preview('https://example.test/very/long') === '🔗 Link', 'url-only preview is Link not generic');
+ui_assert(CrmFormat::preview("| Name | Price |\n|---|---|\n| Tea | 10 |") === 'Name Price Tea 10', 'preview excerpts table cells');
+ui_assert(CrmFormat::preview('Actual customer text here') === 'Actual customer text here', 'preview shows actual text');
+ui_assert(str_contains(CrmFormat::renderBody("```\n<b>x</b>\n```"), '<pre class="crm-code"><code>&lt;b&gt;x&lt;/b&gt;</code></pre>'), 'code fence escaped pre');
+ui_assert(!str_contains(CrmFormat::renderBody("```js\nlet a=1;\n```"), '```'), 'no literal code fence');
+$table = CrmFormat::renderBody("| A | B |\n|---|---|\n| 1 | *2* |");
+ui_assert(str_contains($table, '<table class="crm-table">') && str_contains($table, '<th>A</th>') && str_contains($table, '<strong>2</strong>'), 'table rendered readable');
+ui_assert(str_contains(CrmFormat::renderBody('run `verylongcommand` now'), 'crm-inline-code'), 'inline code wrap class');
+ui_assert(str_contains($view, 'latest_body') && str_contains($repo, 'latest_type'), 'preview uses latest message');
+ui_assert(str_contains($repo, 'function activity') && str_contains($view, 'aria-label="Activity"'), 'details activity summary');
+ui_assert(!str_contains($view, 'text-slate-300') && str_contains($view, 'placeholder:text-slate-600'), 'contrast raised');
+ui_assert(str_contains($view, 'aria-label="Tags"') && str_contains($view, 'crm-chev" aria-hidden="true"'), 'tags chevron a11y');
 echo "CRM inbox UI contract OK\n";
