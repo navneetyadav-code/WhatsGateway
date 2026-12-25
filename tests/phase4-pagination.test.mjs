@@ -43,7 +43,11 @@ test('meta templates use real cursors, message dropdown is a bounded typeahead',
   assert.match(data, /LIMIT 20/);
   const page = read('src/pages/dashboard/message.php');
   assert.match(page, /contactTypeahead/);
-  assert.match(page, /limit=20&q=/);
+  assert.match(page, /data-search-select/);
+  // The bounded typeahead fetch lives in the shared search-select
+  // component (dashboard.js), wired to the page via data-api-url.
+  const js = read('public/assets/dashboard.js');
+  assert.match(js, /limit=20&q=/);
 });
 
 test('every dashboard list query is bounded', () => {
