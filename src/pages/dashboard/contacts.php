@@ -55,8 +55,8 @@
                     </div>
                     <div class="sm:col-span-4 flex items-center gap-3">
                         <label class="flex items-center gap-2 cursor-pointer select-none shrink-0">
-                            <input name="opt_in" type="checkbox" checked class="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-500 cursor-pointer">
-                            <span class="text-xs font-medium text-slate-700">Opt-in</span>
+                            <input name="opt_in" type="checkbox" value="1" class="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-500 cursor-pointer">
+                            <span class="text-xs font-medium text-slate-700" title="Tick only if this contact agreed to receive messages">Opt-in</span>
                         </label>
                         <button type="submit" class="flex-1 px-4 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-subtle transition btn-tactile active:scale-[0.98] flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path></svg>
@@ -216,7 +216,7 @@
                 <?php else: ?>
                     <button disabled class="px-2.5 py-1 text-xs font-medium text-slate-400 bg-slate-100 border border-slate-200 rounded-md cursor-not-allowed">Previous</button>
                 <?php endif; ?>
-                <span class="px-2 text-xs font-medium text-slate-700 font-mono tabular-nums"><?= (int) $contactsPage ?> / <?= (int) $contactsTotalPages ?></span>
+                <span class="px-2 text-xs font-medium text-slate-700 tabular-nums" aria-current="page">Page <?= (int) $contactsPage ?> of <?= (int) $contactsTotalPages ?></span>
                 <?php if ($contactsPage < $contactsTotalPages): ?>
                     <a href="<?= e(base_url('index.php?page=contacts&p=' . ($contactsPage + 1) . $contactsPagerQuery)) ?>" class="px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 transition-colors">Next</a>
                 <?php else: ?>

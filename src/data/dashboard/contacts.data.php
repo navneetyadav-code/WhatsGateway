@@ -6,7 +6,7 @@ declare(strict_types=1);
 // directory (previously a hard 50-row cap with DOM-only search, so
 // contact 51+ was invisible and unsearchable). State lives in the URL:
 // ?p=&q=&opt_in=&tab= so pager/search/filter keep each other.
-$contactsPerPage = 50;
+$contactsPerPage = 10;
 $contactsSearch = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 100);
 $contactsOptInRaw = (string) ($_GET['opt_in'] ?? '');
 $contactsOptIn = in_array($contactsOptInRaw, ['0', '1'], true) ? (int) $contactsOptInRaw : null;
