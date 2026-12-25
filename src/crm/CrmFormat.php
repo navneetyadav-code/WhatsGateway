@@ -3,46 +3,67 @@ declare(strict_types=1);
 /** CRM presentation helpers: previews, times, avatars, safe markdown. */
 final class CrmFormat
 {
-    public static function preview(?string $body, ?string $type = null): string
+    private static function typeLabel(?string $type): ?string
     {
         $t = strtolower(trim((string)$type));
-        $labels = ['image'=>'🖼 Photo','video'=>'🎬 Video','audio'=>'🎤 Voice message','document'=>'📄 Document','sticker'=>'Sticker','location'=>'📍 Location','contact'=>'Contact card','media'=>'📎 Attachment','file'=>'📎 Attachment'];
+        $labels = ['image'=>'🖼 Photo','video'=>'🎬 Video','audio'=>'🎤 Voice message','ptt'=>'🎤 Voice message','document'=>'📄 Document','sticker'=>'Sticker','location'=>'📍 Location','live_location'=>'📍 Live location','contact'=>'Contact card','contacts'=>'Contact card','media'=>'📎 Attachment','file'=>'📎 Attachment','reaction'=>'Reaction','button_reply'=>'Button reply','list_reply'=>'List reply','interactive'=>'Interactive reply','template'=>'Template message','poll'=>'📊 Poll','order'=>'🛒 Order','product'=>'Product','catalog'=>'Catalog','call'=>'📞 Call','system'=>'System update','protocol'=>'System update','revoke'=>'Message deleted','edited'=>'Edited message'];
+        if (isset($labels[$t])) return $labels[$t];
+        if ($t === '' || $t === 'text' || $t === 'conversation' || $t === 'extended_text') return null;
+        return ucfirst(str_replace('_', ' ', $t));
+    }
+    public static function preview(?string $body, ?string $type = null, ?string $url = null): string
+    {
+        $label = self::typeLabel($type);
         $b = trim((string)$body);
-        if (preg_match('/^\[(image|video|audio|document|sticker|media|file)\]\s*(.*)$/is', $b, $m)) {
-            $label = $labels[strtolower($m[1])] ?? 'Message';
+        // JSON payloads stored as body: preview their human text field.
+        if (str_starts_with($b, '{') || str_starts_with($b, '[')) {
+            $j = json_decode($b, true);
+            if (is_array($j)) {
+                foreach (['text','body','caption','title','display_text','name','description'] as $k) {
+                    if (!empty($j[$k]) && is_string($j[$k])) { $b = trim($j[$k]); break; }
+                }
+                if ($b !== '' && ($b[0] === '{' || $b[0] === '[')) $b = '';
+            }
+        }
+        if (preg_match('/^\[([a-z_]+)\]\s*(.*)$/is', $b, $m)) {
+            $inner = self::typeLabel($m[1]) ?? $label ?? 'Attachment';
             $caption = trim((string)($m[2] ?? ''));
-            return $caption === '' ? $label : $label . ' · ' . self::preview($caption);
+            return $caption === '' ? $inner : $inner . ' · ' . self::preview($caption);
         }
-        if ($b === '') {
-            return $labels[$t] ?? 'Message';
-        }
-        // Code fences / tables / headings: preview their text, not syntax.
-        $b = preg_replace('/^```[a-zA-Z0-9_-]*\s*$/m', '', $b) ?? $b;
+        if ($b === '') return $label ?? ($url ? '📎 Attachment' : 'Message');
+        $hadUrl = (bool)preg_match('#https?://\S+#', $b);
+        $hadCode = str_contains($b, '```') || str_contains($b, '~~~');
+        // Fences (closed, unclosed, language-tagged, content on same line).
+        $b = preg_replace('/^\s*(?:```|~~~)[a-zA-Z0-9_+.#-]*[ \t]*/m', '', $b) ?? $b;
         $b = preg_replace('/^\|?[\s:|-]+\|?$/m', '', $b) ?? $b;
         $b = str_replace('|', ' ', $b);
         $b = preg_replace('/^#{1,6}\s+/m', '', $b) ?? $b;
         $b = preg_replace('/^[-*+]\s+/m', '', $b) ?? $b;
-        if (preg_match('#^https?://\S+$#', trim($b))) return '🔗 Link';
-        // Strip URLs, raw ids and markdown markers from previews.
         $b = preg_replace('#https?://\S+#', '', $b) ?? $b;
         $b = preg_replace('/\b\d{12,}(@\S+)?\b/', '', $b) ?? $b;
+        $b = preg_replace('/\b[0-9a-f]{24,}\b/i', '', $b) ?? $b;
         $b = str_replace(['*','_','~','`'], '', $b);
         $b = trim(preg_replace('/\s+/', ' ', $b) ?? '');
-        if ($b === '') return $labels[$t] ?? 'Message';
-        if (isset($labels[$t]) && $t !== 'text') return $labels[$t] . ' · ' . (mb_strlen($b) > 70 ? mb_substr($b, 0, 70) . '…' : $b);
-        return mb_strlen($b) > 90 ? mb_substr($b, 0, 90) . '…' : $b;
+        if ($b === '') {
+            if ($label !== null) return $label;
+            if ($hadCode) return 'Code snippet';
+            if ($hadUrl) return '🔗 Link';
+            return $url ? '📎 Attachment' : 'Message';
+        }
+        $excerpt = mb_strlen($b) > 90 ? mb_substr($b, 0, 90) . '…' : $b;
+        if ($label !== null) return $label . ' · ' . (mb_strlen($b) > 70 ? mb_substr($b, 0, 70) . '…' : $b);
+        return $excerpt;
     }
     public static function mediaLabel(?string $type, ?string $url): ?string
     {
-        $t = strtolower(trim((string)$type));
-        $labels = ['image'=>'🖼 Photo','video'=>'🎬 Video','audio'=>'🎤 Voice message','document'=>'📄 Document','sticker'=>'Sticker'];
-        if (isset($labels[$t])) return $labels[$t];
+        $label = self::typeLabel($type);
+        if ($label !== null && !in_array(strtolower(trim((string)$type)), ['reaction','button_reply','list_reply','interactive','template','system','protocol','revoke','edited'], true)) return $label;
         if ($url) return '📎 Attachment';
         return null;
     }
     public static function isEmptyMessage(?string $body, ?string $type, ?string $url): bool
     {
-        return trim((string)$body) === '' && self::mediaLabel($type, $url) === null;
+        return trim((string)$body) === '' && self::mediaLabel($type, $url) === null && self::typeLabel($type) === null;
     }
     public static function relativeTime(?string $ts, ?int $now = null): string
     {
@@ -84,51 +105,75 @@ final class CrmFormat
     /** Escape first, then render WhatsApp markdown + code fences/tables. XSS-safe. */
     public static function renderBody(string $body): string
     {
-        $parts = preg_split('/^```([a-zA-Z0-9_-]*)\s*$\n?(.*?)^```\s*$/ms', $body, -1, PREG_SPLIT_DELIM_CAPTURE);
-        if ($parts === false) $parts = [$body];
-        $out = '';
-        for ($i = 0; $i < count($parts); $i++) {
-            if ($i % 3 === 1) { // language, next part is code
-                $code = htmlspecialchars(rtrim((string)($parts[$i + 1] ?? ''), "\n"), ENT_QUOTES, 'UTF-8');
-                $out .= '<pre class="crm-code"><code>' . $code . '</code></pre>';
-                $i++;
+        $lines = explode("\n", str_replace("\r\n", "\n", $body));
+        $out = ''; $buf = []; $code = null; $fenceLen = 0; $fenceChar = '`';
+        $flush = static function () use (&$out, &$buf): void {
+            if ($buf !== []) { $out .= self::renderInlineTables(implode("\n", $buf)); $buf = []; }
+        };
+        foreach ($lines as $line) {
+            if ($code !== null) {
+                if (preg_match('/^\s*(' . preg_quote($fenceChar, '/') . '{' . $fenceLen . ',})\s*$/', $line)) {
+                    $out .= '<pre class="crm-code"><code>' . htmlspecialchars(rtrim(implode("\n", $code), "\n"), ENT_QUOTES, 'UTF-8') . '</code></pre>';
+                    $code = null;
+                } else {
+                    $code[] = $line;
+                }
                 continue;
             }
-            $out .= self::renderInlineTables((string)$parts[$i]);
+            // Opening fence: ```lang, ```lang code..., ~~~, indented; \``` is escaped.
+            if (preg_match('/^\s*(`{3,}|~{3,})[a-zA-Z0-9_+.#-]*[ \t]?(.*)$/', $line, $m)) {
+                $flush();
+                $fenceChar = $m[1][0]; $fenceLen = strlen($m[1]); $code = [];
+                if (trim((string)$m[2]) !== '') $code[] = (string)$m[2];
+                continue;
+            }
+            $buf[] = str_replace('\\```', '```', $line);
         }
+        if ($code !== null) { // unclosed fence: still code, never literal fence
+            $out .= '<pre class="crm-code"><code>' . htmlspecialchars(rtrim(implode("\n", $code), "\n"), ENT_QUOTES, 'UTF-8') . '</code></pre>';
+        }
+        $flush();
         return $out;
     }
     private static function renderInlineTables(string $body): string
     {
         $lines = explode("\n", $body);
-        $out = ''; $buf = []; $table = [];
+        $out = ''; $buf = [];
         $flush = static function () use (&$out, &$buf): void {
             if ($buf !== []) { $out .= self::renderInline(implode("\n", $buf)); $buf = []; }
         };
-        $flushTable = static function () use (&$out, &$table): void {
-            if ($table === []) return;
-            $out .= '<span class="crm-table-wrap"><table class="crm-table">';
-            foreach ($table as $ri => $cells) {
-                $out .= '<tr>';
-                foreach ($cells as $cell) {
-                    $tag = $ri === 0 ? 'th' : 'td';
-                    $out .= '<' . $tag . '>' . self::renderInline(trim($cell)) . '</' . $tag . '>';
-                }
-                $out .= '</tr>';
-            }
-            $out .= '</table></span>'; $table = [];
+        $isSep = static fn(string $t): bool => (bool)preg_match('/^\|?[\s:|-]+\|?$/', $t) && str_contains($t, '-');
+        $cells = static function (string $t): array {
+            $t = trim($t);
+            if (str_starts_with($t, '|')) $t = substr($t, 1);
+            if (str_ends_with($t, '|')) $t = substr($t, 0, -1);
+            return array_map('trim', explode('|', $t));
         };
-        foreach ($lines as $line) {
-            $t = trim($line);
-            if (preg_match('/^\|?[\s:|-]+\|?$/', $t) && str_contains($t, '-')) continue; // separator
-            if (str_contains($t, '|') && substr_count($t, '|') >= 2) {
+        for ($i = 0; $i < count($lines); $i++) {
+            $t = trim($lines[$i]);
+            // Table only when header row is followed by separator row.
+            if (str_contains($t, '|') && $i + 1 < count($lines) && $isSep(trim($lines[$i + 1]))) {
                 $flush();
-                $table[] = array_values(array_filter(array_map('trim', explode('|', trim($t, '|'))), static fn($c) => $c !== '' || true));
+                $header = $cells($t);
+                $out .= '<span class="crm-table-wrap"><table class="crm-table"><thead><tr>';
+                foreach ($header as $cell) $out .= '<th>' . self::renderInline($cell) . '</th>';
+                $out .= '</tr></thead><tbody>';
+                $i += 2;
+                for (; $i < count($lines); $i++) {
+                    $row = trim($lines[$i]);
+                    if (!str_contains($row, '|') || $row === '') { $i--; break; }
+                    $rc = $cells($row);
+                    $out .= '<tr>';
+                    for ($c = 0; $c < count($header); $c++) $out .= '<td>' . self::renderInline($rc[$c] ?? '') . '</td>';
+                    $out .= '</tr>';
+                }
+                $out .= '</tbody></table></span>';
                 continue;
             }
-            $flushTable(); $buf[] = $line;
+            if ($isSep($t)) continue;
+            $buf[] = $lines[$i];
         }
-        $flush(); $flushTable();
+        $flush();
         return $out;
     }
     private static function renderInline(string $body): string

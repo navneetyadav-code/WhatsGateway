@@ -54,6 +54,26 @@ ui_assert(str_contains($table, '<table class="crm-table">') && str_contains($tab
 ui_assert(str_contains(CrmFormat::renderBody('run `verylongcommand` now'), 'crm-inline-code'), 'inline code wrap class');
 ui_assert(str_contains($view, 'latest_body') && str_contains($repo, 'latest_type'), 'preview uses latest message');
 ui_assert(str_contains($repo, 'function activity') && str_contains($view, 'aria-label="Activity"'), 'details activity summary');
-ui_assert(!str_contains($view, 'text-slate-300') && str_contains($view, 'placeholder:text-slate-600'), 'contrast raised');
+ui_assert(!str_contains($view, 'text-slate-300') && !str_contains($view, 'text-slate-500') && str_contains($view, 'placeholder:text-slate-800') && str_contains($view, 'text-slate-800'), 'contrast raised further');
 ui_assert(str_contains($view, 'aria-label="Tags"') && str_contains($view, 'crm-chev" aria-hidden="true"'), 'tags chevron a11y');
+
+// Regression fixtures: every preview variant that showed generic "Message".
+foreach ([
+    ['', 'reaction', 'Reaction'], ['', 'button_reply', 'Button reply'], ['', 'list_reply', 'List reply'],
+    ['', 'contact', 'Contact card'], ['', 'location', '📍 Location'], ['', 'poll', '📊 Poll'],
+    ['[reaction] 👍', null, 'Reaction · 👍'], ['[audio]', null, '🎤 Voice message'],
+    ['{"text":"Order ready hai"}', 'text', 'Order ready hai'],
+    ['```markdown' . "\n" . '# Heading' . "\n" . 'body text', 'text', 'Heading body text'],
+    ['https://x.test/abc', 'text', '🔗 Link'], ['', 'image', '🖼 Photo'],
+] as [$b,$t,$want]) ui_assert(CrmFormat::preview($b,$t) === $want, "preview variant {$want}");
+ui_assert(CrmFormat::preview('', 'text', 'https://x.test/f.pdf') === '📎 Attachment', 'preview url-only attachment');
+ui_assert(!str_contains(CrmFormat::renderBody("```markdown\n# Hi\n```"), '```'), 'language-tagged fence rendered');
+ui_assert(!str_contains(CrmFormat::renderBody("```php\necho 1;"), '```'), 'unclosed fence rendered as code');
+ui_assert(str_contains(CrmFormat::renderBody("````\n```inner\n````"), '```inner'), 'nested fence keeps inner literal');
+ui_assert(str_contains(CrmFormat::renderBody("```c++\nint x;\n```"), 'crm-code'), 'c++ fence language');
+$wide = CrmFormat::renderBody("| A | B |\n|---|---|\n| 1 | 2 |\n| 3 |");
+ui_assert(str_contains($wide,'crm-table-wrap') && str_contains($wide,'<thead>') && str_contains($wide,'<th>A</th>') && substr_count($wide,'<td>')===4, 'wide table wrapped, header, padded cells');
+ui_assert(str_contains($view,'overflow-x:auto') && str_contains($view,'latest_media_url'), 'table scroll + latest media url wired');
+ui_assert(str_contains($repo,"sender_type = 'contact'") && !str_contains($repo,"'customer'") && str_contains($repo,'last_outbound_at'), 'activity uses real sender_type contact');
+ui_assert(str_contains($repo,"TRIM(COALESCE(m.body,''))"), 'latest meaningful message skips empty protocol rows');
 echo "CRM inbox UI contract OK\n";

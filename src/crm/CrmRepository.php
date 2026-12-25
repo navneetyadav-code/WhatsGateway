@@ -53,8 +53,9 @@ final class CrmRepository
                     c.last_inbound_at, c.unread_count, c.status, c.bot_paused,
                     c.crm_assignee_user_id,
                     ct.name AS saved_name, ct.opt_in, ct.profile_picture_url,
-                    (SELECT m.body FROM chat_messages m WHERE m.user_id = c.user_id AND m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS latest_body,
-                    (SELECT m.message_type FROM chat_messages m WHERE m.user_id = c.user_id AND m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS latest_type,
+                    (SELECT m.body FROM chat_messages m WHERE m.user_id = c.user_id AND m.conversation_id = c.id AND (TRIM(COALESCE(m.body,'')) <> '' OR COALESCE(m.media_url,'') <> '' OR COALESCE(m.message_type,'text') NOT IN ('text','')) ORDER BY m.id DESC LIMIT 1) AS latest_body,
+                    (SELECT m.message_type FROM chat_messages m WHERE m.user_id = c.user_id AND m.conversation_id = c.id AND (TRIM(COALESCE(m.body,'')) <> '' OR COALESCE(m.media_url,'') <> '' OR COALESCE(m.message_type,'text') NOT IN ('text','')) ORDER BY m.id DESC LIMIT 1) AS latest_type,
+                    (SELECT m.media_url FROM chat_messages m WHERE m.user_id = c.user_id AND m.conversation_id = c.id AND (TRIM(COALESCE(m.body,'')) <> '' OR COALESCE(m.media_url,'') <> '' OR COALESCE(m.message_type,'text') NOT IN ('text','')) ORDER BY m.id DESC LIMIT 1) AS latest_media_url,
                     (SELECT GROUP_CONCAT(t.name ORDER BY t.name SEPARATOR ', ')
                      FROM crm_contact_tags x JOIN crm_tags t ON t.id = x.tag_id AND t.user_id = x.user_id
                      WHERE x.user_id = c.user_id AND x.phone = c.phone) AS tag_names
@@ -101,10 +102,11 @@ final class CrmRepository
     {
         $stmt = $this->pdo->prepare(
             "SELECT COUNT(*) AS total_messages,
-                    SUM(sender_type = 'customer') AS inbound_count,
-                    SUM(sender_type IN ('agent','bot')) AS outbound_count,
+                    COALESCE(SUM(sender_type = 'contact'),0) AS inbound_count,
+                    COALESCE(SUM(sender_type IN ('agent','bot')),0) AS outbound_count,
                     MIN(created_at) AS first_at, MAX(created_at) AS last_at,
-                    MAX(CASE WHEN sender_type = 'customer' THEN created_at END) AS last_inbound_at
+                    MAX(CASE WHEN sender_type = 'contact' THEN created_at END) AS last_inbound_at,
+                    MAX(CASE WHEN sender_type IN ('agent','bot') THEN created_at END) AS last_outbound_at
              FROM chat_messages WHERE user_id = ? AND conversation_id = ?"
         );
         $stmt->execute([$userId, $conversationId]);

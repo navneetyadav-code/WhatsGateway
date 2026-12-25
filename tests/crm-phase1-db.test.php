@@ -94,6 +94,15 @@ try {
     $msgs = $repo->messages($userA, $convA);
     crmdb_assert(end($msgs)['sender_type'] === 'agent', 'agent message recorded in thread');
 
+    $act = $repo->activity($userA, $convA);
+    crmdb_assert((int)$act['total_messages'] === 2 && (int)$act['inbound_count'] === 1 && (int)$act['outbound_count'] === 1, 'activity total = received(contact) + sent(agent)');
+    crmdb_assert(!empty($act['last_inbound_at']) && !empty($act['last_outbound_at']), 'activity last inbound/outbound dates present');
+    crmdb_assert($repo->activity($userB, $convA)['total_messages'] == 0, 'activity tenant isolated');
+    $pdo->prepare("INSERT INTO chat_messages (user_id, conversation_id, sender_type, message_type, body, status) VALUES (?, ?, 'contact', 'text', '', 'delivered')")->execute([$userA, $convA]);
+    $rowA = null;
+    foreach ($repo->conversations($userA, '', 1)['rows'] as $r) if ((int)$r['id'] === $convA) $rowA = $r;
+    crmdb_assert($rowA !== null && trim((string)$rowA['latest_body']) === 'Here is the price list', 'preview skips empty protocol row for latest meaningful');
+
     CrmSettings::setEnabled($pdo, $userA, false);
     crmdb_assert(CrmSettings::isEnabled($pdo, $userA) === false, 'CRM disable persists');
     echo "CRM Phase 1 DB contract OK\n";
