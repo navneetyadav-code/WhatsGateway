@@ -40,7 +40,7 @@ $seoTitle = 'Privacy Policy | WhatsGateway';
     <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80">
         <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
             <a href="<?= e(base_url('')) ?>" class="flex items-center gap-2.5 text-slate-900 group">
-                <img src="<?= e(base_url('assets/favicon.png')) ?>" alt="WhatsGateway Logo" class="w-8 h-8 rounded-lg object-cover shadow-sm border border-slate-200/50">
+                <img src="<?= e(base_url('assets/logo-bubble-click.svg')) ?>" alt="WhatsGateway Logo" class="w-8 h-8 rounded-lg object-cover shadow-sm border border-slate-200/50">
                 <div class="leading-tight">
                     <span class="font-bold text-slate-900 text-[15px] tracking-tight block">WhatsGateway</span>
                     <span class="text-meta text-slate-500 font-medium block">Self-Hosted Developer Platform</span>

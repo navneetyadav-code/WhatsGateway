@@ -12,6 +12,36 @@ export function mapBaileysStatus(status) {
   return null;
 }
 
+/**
+ * Process a batch of receipt/status updates (Phase 5): dedupe by
+ * provider message id keeping the highest status (read > delivered,
+ * so a delivered+read pair in one batch applies once, as read), then
+ * apply with bounded concurrency instead of strictly serial awaits.
+ * Monotonic transition guards in applyMessageStatusUpdate still make
+ * each application idempotent.
+ */
+export async function processStatusUpdateBatch(items, handler, { concurrency = 5 } = {}) {
+  const rank = { delivered: 1, read: 2 };
+  const byId = new Map();
+  for (const item of items || []) {
+    if (!item?.providerMessageId || !rank[item.status]) continue;
+    const existing = byId.get(item.providerMessageId);
+    if (!existing || rank[item.status] > rank[existing.status]) {
+      byId.set(item.providerMessageId, item);
+    }
+  }
+  const queue = [...byId.values()];
+  const workerCount = Math.max(1, Math.min(concurrency, queue.length || 1));
+  async function worker() {
+    while (queue.length > 0) {
+      const item = queue.shift();
+      await handler(item);
+    }
+  }
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  return byId.size;
+}
+
 export function isEnumTruncationError(err) {
   if (!err) return false;
   const code = String(err.code || '');

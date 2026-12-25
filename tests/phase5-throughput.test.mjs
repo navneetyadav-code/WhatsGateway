@@ -119,3 +119,25 @@ test('groups staleness + authz cache caps wiring', () => {
   assert.ok(authBody.includes('WHERE api_keys.key_hash = ?'), 'api key auth queries DB every request');
   assert.ok(!/static \$|cache/i.test(authBody), 'api key auth must not cache (revoked = immediate)');
 });
+
+import { processStatusUpdateBatch } from '../worker/status-update.mjs';
+
+test('receipt batch dedupes to highest status, bounded concurrency', async () => {
+  const applied = [];
+  let inFlight = 0; let maxInFlight = 0;
+  const items = [];
+  for (let i = 0; i < 20; i++) {
+    items.push({ providerMessageId: `m${i}`, status: 'delivered', timestamp: 1 });
+    if (i % 2 === 0) items.push({ providerMessageId: `m${i}`, status: 'read', timestamp: 2 });
+  }
+  const count = await processStatusUpdateBatch(items, async (item) => {
+    inFlight += 1; maxInFlight = Math.max(maxInFlight, inFlight);
+    await new Promise((r) => setTimeout(r, 5));
+    inFlight -= 1;
+    applied.push(item);
+  }, { concurrency: 5 });
+  assert.equal(count, 20);
+  assert.equal(applied.length, 20);
+  assert.ok(applied.filter((a) => a.status === 'read').length === 10);
+  assert.ok(maxInFlight <= 5);
+});

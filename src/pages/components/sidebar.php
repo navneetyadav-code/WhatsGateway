@@ -338,7 +338,7 @@ $renderItem = static function (array $item, string $type = 'normal') use ($isAct
     <div class="sidebar-header h-[68px] flex items-center justify-between px-4 sm:px-5 shrink-0 border-b border-slate-200/70 relative">
         <a href="<?= $pageUrl('dashboard') ?>" class="sidebar-brand flex items-center gap-3 text-slate-900 group min-w-0" title="WhatsGateway Dashboard">
             <span class="relative flex h-9 w-9 items-center justify-center rounded-xl bg-white border border-slate-200 shadow-sm shrink-0">
-                <img src="<?= e(base_url('assets/logo_white.png')) ?>" alt="WhatsGateway" class="h-7 w-7 rounded-lg object-contain">
+                <img src="<?= e(base_url('assets/logo-bubble-click.svg')) ?>" alt="WhatsGateway" class="h-7 w-7 rounded-lg object-contain">
             </span>
             <span class="sidebar-brand-text font-extrabold tracking-[-0.03em] text-[16px] truncate">
                 WhatsGateway

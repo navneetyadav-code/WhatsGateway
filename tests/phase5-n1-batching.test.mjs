@@ -35,12 +35,16 @@ function makeGroupsDb({ failMultiRowInsert = false, failGroupIds = new Set(), se
     async execute(sql, params = []) {
       const q = String(sql).replace(/\s+/g, ' ').trim();
       queries.push({ sql: q, params: [...params] });
+      if (q.startsWith('SELECT group_jid FROM whatsapp_groups')) {
+        const userId = params[0];
+        return [[...rows.values()].filter((r) => String(r.user_id) === String(userId)).map((r) => ({ group_jid: r.group_jid }))];
+      }
       if (q.startsWith('DELETE FROM whatsapp_groups')) {
         const userId = params[0];
-        const keep = q.includes('NOT IN') ? new Set(params.slice(1)) : new Set();
+        const stale = q.includes('group_jid IN') ? new Set(params.slice(1)) : null;
         for (const key of [...rows.keys()]) {
           const [uid, jid] = key.split(/:(.*)/s).filter(Boolean);
-          if (String(uid) === String(userId) && !keep.has(jid)) rows.delete(key);
+          if (String(uid) === String(userId) && (stale === null || stale.has(jid))) rows.delete(key);
         }
         return [{ affectedRows: 1 }];
       }

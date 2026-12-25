@@ -22,7 +22,7 @@ $supportEmail = (string) (app_config('app.support_email') ?: 'info.assistgroupof
 
         <!-- Top Logo -->
         <div class="relative z-10 flex items-center gap-2.5">
-            <img src="<?= e(base_url('assets/logo_white.png')) ?>" alt="WhatsGateway Logo" class="w-8 h-8 rounded-lg object-contain shadow-sm border border-white/20">
+            <img src="<?= e(base_url('assets/logo-bubble-click.svg')) ?>" alt="WhatsGateway Logo" class="w-8 h-8 rounded-lg object-contain shadow-sm border border-white/20">
             <span class="font-semibold text-white tracking-wide text-sm">WhatsGateway</span>
         </div>
 

@@ -110,8 +110,8 @@ const GROUP_UPSERT_ON_DUPLICATE = `ON DUPLICATE KEY UPDATE
                last_synced_at = NOW()`;
 
 /**
- * Persists the fetched-groups cache for one user: stale-row delete (one
- * NOT IN statement, as before) plus chunked multi-row upserts instead of
+ * Persists the fetched-groups cache for one user: stale-row delete
+ * (chunked IN, bounded params) plus chunked multi-row upserts instead of
  * one INSERT per group.
  *
  * Partial failure matches the old per-group loop: groups are applied in
@@ -126,11 +126,25 @@ export async function persistGroupsCache(db, userId, groups) {
   if (fetchedJids.length === 0) {
     await db.execute('DELETE FROM whatsapp_groups WHERE user_id = ?', [userId]);
   } else {
-    const placeholders = fetchedJids.map(() => '?').join(',');
-    await db.execute(
-      `DELETE FROM whatsapp_groups WHERE user_id = ? AND group_jid NOT IN (${placeholders})`,
-      [userId, ...fetchedJids]
+    // Stale delete without an unbounded NOT IN list (Phase 5): fetch
+    // existing jids, diff in JS, delete stale rows in 400-jid chunks
+    // (<=401 bound params per statement at any group count).
+    const [existingRows] = await db.execute(
+      'SELECT group_jid FROM whatsapp_groups WHERE user_id = ?',
+      [userId]
     );
+    const keep = new Set(fetchedJids);
+    const staleJids = (existingRows || [])
+      .map((r) => r.group_jid)
+      .filter((jid) => jid && !keep.has(jid));
+    for (let i = 0; i < staleJids.length; i += 400) {
+      const chunk = staleJids.slice(i, i + 400);
+      const placeholders = chunk.map(() => '?').join(',');
+      await db.execute(
+        `DELETE FROM whatsapp_groups WHERE user_id = ? AND group_jid IN (${placeholders})`,
+        [userId, ...chunk]
+      );
+    }
   }
 
   for (let i = 0; i < groups.length; i += GROUP_UPSERT_CHUNK) {

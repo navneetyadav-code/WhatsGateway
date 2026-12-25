@@ -314,7 +314,7 @@ It expires in 15 minutes.";
             
             <!-- Logo inside form (mobile branding) -->
             <div class="flex items-center gap-2 mb-6 lg:hidden">
-                <img src="<?= e(base_url('assets/logo_white.png')) ?>" alt="WhatsGateway Logo" class="w-7 h-7 rounded-lg object-contain shadow-sm border border-gray-100">
+                <img src="<?= e(base_url('assets/logo-bubble-click.svg')) ?>" alt="WhatsGateway Logo" class="w-7 h-7 rounded-lg object-contain shadow-sm border border-gray-100">
                 <span class="font-bold text-gray-900 tracking-tight text-base">WhatsGateway</span>
             </div>
 

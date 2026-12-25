@@ -120,7 +120,7 @@ $memoryEndpoint = public_url('api/memory.php');
             <div class="flex items-center gap-3 sm:gap-4">
                 <a href="<?= e(base_url('')) ?>" class="flex items-center gap-3 group focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 rounded-xl p-1 transition-colors">
                     <div class="relative flex-shrink-0">
-                        <img src="<?= e(base_url('assets/favicon.png')) ?>" alt="WhatsGateway Logo" class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl object-cover shadow-sm border border-slate-200 group-hover:scale-105 transition-transform duration-200">
+                        <img src="<?= e(base_url('assets/logo-bubble-click.svg')) ?>" alt="WhatsGateway Logo" class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl object-cover shadow-sm border border-slate-200 group-hover:scale-105 transition-transform duration-200">
                         <span class="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-emerald-500 border-2 border-white rounded-full animate-pulse" title="Gateway Online"></span>
                     </div>
                     <div>

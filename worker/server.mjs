@@ -52,7 +52,7 @@ import {
 import { startReminderScheduler } from './reminders.mjs';
 import { checkStaleDigestJobs } from './email-digest.mjs';
 import { pollEmailRulesForAllUsers } from './email-rules.mjs';
-import { mapBaileysStatus } from './status-update.mjs';
+import { mapBaileysStatus, processStatusUpdateBatch } from './status-update.mjs';
 import { ProviderFallbackTracker } from './provider-fallback.mjs';
 import { pruneOldOperationalRecords } from './pending-actions.mjs';
 import { createWorkerLogger, requestIdMiddleware } from './logging.mjs';
@@ -622,17 +622,15 @@ async function startSession(userId, forceOrOptions = false, waitForReady = true)
       if (session.sock !== sock) return;
       session.lastActivityAt = Date.now();
       try {
-        for (const item of updates) {
-          const providerMessageId = item.key?.id;
-          const status = item.update?.status;
-          if (!providerMessageId) continue;
-
-          // Baileys WAMessageStatus: 3 = DELIVERY_ACK, 4 = READ, 5 = PLAYED
-          const mappedStatus = mapBaileysStatus(status);
-          if (mappedStatus) {
-            await handleMessageStatusUpdate(userId, providerMessageId, mappedStatus, item.update?.messageTimestamp);
-          }
-        }
+        // Baileys WAMessageStatus: 3 = DELIVERY_ACK, 4 = READ, 5 = PLAYED
+        await processStatusUpdateBatch(
+          (updates || []).map((item) => ({
+            providerMessageId: item.key?.id,
+            status: mapBaileysStatus(item.update?.status),
+            timestamp: item.update?.messageTimestamp,
+          })),
+          (item) => handleMessageStatusUpdate(userId, item.providerMessageId, item.status, item.timestamp)
+        );
       } catch (err) {
         logger.error({ err: err.message, userId }, 'Failed to process messages.update event');
       }
@@ -642,15 +640,14 @@ async function startSession(userId, forceOrOptions = false, waitForReady = true)
       if (session.sock !== sock) return;
       session.lastActivityAt = Date.now();
       try {
-        for (const item of receipts) {
-          const providerMessageId = item.key?.id;
-          if (!providerMessageId) continue;
-          if (item.receipt?.readTimestamp) {
-            await handleMessageStatusUpdate(userId, providerMessageId, 'read', item.receipt.readTimestamp);
-          } else if (item.receipt?.receiptTimestamp) {
-            await handleMessageStatusUpdate(userId, providerMessageId, 'delivered', item.receipt.receiptTimestamp);
-          }
-        }
+        await processStatusUpdateBatch(
+          (receipts || []).map((item) => ({
+            providerMessageId: item.key?.id,
+            status: item.receipt?.readTimestamp ? 'read' : (item.receipt?.receiptTimestamp ? 'delivered' : null),
+            timestamp: item.receipt?.readTimestamp || item.receipt?.receiptTimestamp,
+          })),
+          (item) => handleMessageStatusUpdate(userId, item.providerMessageId, item.status, item.timestamp)
+        );
       } catch (err) {
         logger.error({ err: err.message, userId }, 'Failed to process message-receipt.update event');
       }
