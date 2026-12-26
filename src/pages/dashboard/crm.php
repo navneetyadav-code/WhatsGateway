@@ -488,7 +488,7 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
     if(searchCtrl)searchCtrl.abort(); searchCtrl=new AbortController();
     if(sClear)sClear.hidden=q==='';
     if(sStatus){sStatus.hidden=false;sStatus.textContent=pushUrl?'Filtering…':'Searching…';}
-    if(sPager)sPager.hidden=(q!==''||pushUrl);
+    if(sPager)sPager.hidden=true;
     try{
       const url=withQuery(sForm.dataset.searchUrl,{q,f,s,a});
       const res=await fetch(url,{headers:{'Accept':'application/json'},signal:searchCtrl.signal});
@@ -497,6 +497,9 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
       const d=await res.json();
       if(!isCrmActive||mySeq!==seq||!d||!d.ok)return;
       renderRows(d.rows||[]);
+      // Pager links are server-rendered for the unfiltered list; only
+      // show them again when search/filters are fully cleared.
+      if(sPager)sPager.hidden=!(q===''&&f==='all'&&s==='all'&&a==='all');
       if(sStatus)sStatus.textContent=d.total+' result'+(d.total===1?'':'s');
       const u=new URL(location.href);
       if(q)u.searchParams.set('q',q);else u.searchParams.delete('q');
