@@ -955,6 +955,7 @@ CREATE TABLE IF NOT EXISTS `crm_tasks` (
   KEY `idx_crm_tasks_user_deal` (`user_id`, `deal_id`),
   KEY `idx_crm_tasks_user_phone` (`user_id`, `contact_phone`),
   KEY `idx_crm_tasks_user_created` (`user_id`, `created_by`),
+  KEY `fk_crm_tasks_deal` (`deal_id`),
   CONSTRAINT `fk_crm_tasks_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_crm_tasks_deal` FOREIGN KEY (`deal_id`) REFERENCES `crm_deals` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
