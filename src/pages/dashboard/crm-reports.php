@@ -240,7 +240,7 @@ $reportsInitJson = json_encode([
                 <p class="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Last Assigned Pointer</p>
                 <p id="crmRrPointerLabel" class="text-sm font-bold text-slate-900 mt-1"><?= e($rrMemberLabel($rrLastId)) ?></p>
                 <p id="crmRrUpdatedAt" class="text-[11px] text-slate-500 mt-0.5">
-                    <?= $rrUpdatedAt !== '' ? 'Updated: ' . e($rrUpdatedAt) : 'No rotation recorded yet.' ?>
+                    <?= $rrUpdatedAt !== '' ? 'Updated: ' . e($rrUpdatedAt) . ' UTC' : 'No rotation recorded yet.' ?>
                 </p>
             </div>
             <div class="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
@@ -517,7 +517,7 @@ $reportsInitJson = json_encode([
             pointerLabel.textContent = resolveMember(lastId);
         }
         if (updatedAtEl && settings.updated_at) {
-            updatedAtEl.textContent = 'Updated: ' + String(settings.updated_at);
+            updatedAtEl.textContent = 'Updated: ' + String(settings.updated_at) + ' UTC';
         }
         if (nextLabel && Object.prototype.hasOwnProperty.call(data, 'next_assignee')) {
             const nxt = data.next_assignee;

@@ -133,6 +133,8 @@ if (!function_exists('index_dashboard_nav_label')) {
             'crm-team'           => 'CRM Team',
             'crm-deals'          => 'Deals',
             'crm-tasks'          => 'Tasks',
+            'crm-campaigns'      => 'Campaigns',
+            'crm-reports'        => 'Reports',
             'personal-assistant' => 'Personal Assistant',
             'docs'               => 'API Docs',
             'onboarding'         => 'Setup',
