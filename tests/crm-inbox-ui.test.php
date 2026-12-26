@@ -243,4 +243,15 @@ ui_assert(
     'crm-live respects current list page instead of snapping to page 1'
 );
 
+ui_assert(
+    str_contains($view, '.crm-ticks-read{color:#53bdeb}')
+    && str_contains($view, "classList.toggle('crm-ticks-read'"),
+    'read receipts render WhatsApp blue ticks, live and on load'
+);
+ui_assert(
+    str_contains($view, '#crmReply{min-height:36px!important;height:36px;max-height:128px;overflow-y:hidden')
+    && str_contains($view, "ta.style.overflowY=ta.scrollHeight>128?'auto':'hidden'"),
+    'composer textarea one line, grows with text, scrolls after fixed max'
+);
+
 echo "CRM inbox UI contract OK\n";

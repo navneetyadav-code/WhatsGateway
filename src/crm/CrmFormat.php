@@ -374,7 +374,7 @@ final class CrmFormat
         }
         $ticks = $mine ? self::ticks($msg['status'] ?? null) : '';
         $html .= '<span class="crm-meta">' . $esc(self::clockTime($msg['created_at'] ?? null))
-            . ($ticks !== '' ? ' <span class="crm-ticks" title="' . $esc((string)($msg['status'] ?? '')) . '">' . $ticks . '</span>' : '')
+            . ($ticks !== '' ? ' <span class="crm-ticks' . (in_array(strtolower(trim((string)($msg['status'] ?? ''))), ['read', 'seen'], true) ? ' crm-ticks-read' : '') . '" title="' . $esc((string)($msg['status'] ?? '')) . '">' . $ticks . '</span>' : '')
             . '</span></div></div>';
         return $html;
     }

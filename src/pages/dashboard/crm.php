@@ -49,10 +49,11 @@ $selPriority = $crmSelected !== null ? (CrmRepository::normalizePriority($crmSel
 .crm-av{width:40px;height:40px;border-radius:50%;flex:0 0 40px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;font-weight:700;object-fit:cover}
 .crm-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:#eef2ff;color:#4338ca;border:1px solid #e0e7ff}
 .crm-filter-group{display:flex;align-items:baseline;gap:6px}
-.crm-filter-label{flex:0 0 68px;font-size:10.5px;font-weight:700;color:#334155;line-height:1.2;white-space:nowrap}
+.crm-filter-label{flex:0 0 58px;font-size:10.5px;font-weight:700;color:#334155;line-height:1.2;white-space:nowrap}
 .crm-filter-row{display:flex;flex-wrap:wrap;gap:4px;align-items:center;flex:1;min-width:0}
-.crm-filter{padding:3px 9px;border-radius:999px;font-size:11px;font-weight:600;color:#334155;text-decoration:none;border:1px solid #e2e8f0;white-space:nowrap}
+.crm-filter{padding:3px 7px;border-radius:999px;font-size:11px;font-weight:600;color:#334155;text-decoration:none;border:1px solid #e2e8f0;white-space:nowrap}
 .crm-filter.on{background:#0f172a;color:#fff;border-color:#0f172a}
+.crm-status[hidden],.crm-priority[hidden],.crm-media-fallback[hidden]{display:none!important}
 .crm-status{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;border:1px solid transparent;white-space:nowrap}
 .crm-status-open{background:#ecfdf5;color:#047857;border-color:#a7f3d0}
 .crm-status-pending{background:#fffbeb;color:#b45309;border-color:#fde68a}
@@ -77,6 +78,9 @@ $selPriority = $crmSelected !== null ? (CrmRepository::normalizePriority($crmSel
 .crm-mine{background:#d9fdd3;color:#111b21;border-bottom-right-radius:4px}
 .crm-theirs{background:#fff;color:#111b21;border:1px solid #e2e8f0;border-bottom-left-radius:4px}
 .crm-meta{float:right;margin:8px 0 0 10px;font-size:11px;color:#334155;white-space:nowrap}
+.crm-ticks{color:#8696a0;font-weight:700;letter-spacing:-2px}
+.crm-ticks-read{color:#53bdeb}
+#crmReply{min-height:36px!important;height:36px;max-height:128px;overflow-y:hidden;padding:7px 12px;line-height:20px}
 .crm-day{text-align:center;margin:14px 0 8px}.crm-day span{background:#fff;border:1px solid #cbd5e1;color:#334155;font-size:11px;font-weight:600;padding:3px 10px;border-radius:999px}
 .crm-details details{border-top:1px solid #f1f5f9;padding:10px 0}
 .crm-details summary{cursor:pointer;font-size:12px;font-weight:700;color:#1e293b;list-style:none;display:flex;align-items:center;justify-content:space-between;padding:4px 0}
@@ -263,29 +267,29 @@ $selPriority = $crmSelected !== null ? (CrmRepository::normalizePriority($crmSel
           <h2 class="text-sm font-bold truncate"><?= e($selName) ?></h2>
           <p id="crmChatSubtitle" class="text-[11.5px] text-slate-800 truncate" data-phone-display="<?= e(CrmFormat::phoneDisplay((string)$crmSelected['phone'])) ?>" data-last-inbound="<?= !empty($crmSelected['last_inbound_at']) ? e(CrmFormat::relativeTime($crmSelected['last_inbound_at'])) : '' ?>"><?= e(CrmFormat::phoneDisplay((string)$crmSelected['phone'])) ?><?= !empty($crmSelected['bot_paused']) ? ' · Bot paused' : '' ?><?= !empty($crmSelected['last_inbound_at']) ? ' · Last inbound ' . e(CrmFormat::relativeTime($crmSelected['last_inbound_at'])) : '' ?></p>
         </div>
-        <span id="crmHeaderStatusBadge" class="crm-status <?= e(CrmFormat::statusClass($selStatus)) ?> shrink-0" data-status="<?= e($selStatus) ?>"><?= e(CrmFormat::statusLabel($selStatus)) ?></span>
+        <span id="crmHeaderStatusBadge" class="crm-status <?= e(CrmFormat::statusClass($selStatus)) ?> shrink-0" data-status="<?= e($selStatus) ?>" hidden><?= e(CrmFormat::statusLabel($selStatus)) ?></span>
         <form method="post" action="<?= e(base_url('index.php?page=crm-status')) ?>" class="flex items-center gap-1.5 shrink-0" data-crm-action="status" id="crmStatusForm">
           <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
           <input type="hidden" name="conversation_id" value="<?= (int)$crmSelected['id'] ?>">
           <label class="sr-only" for="crmStatusSelect">Conversation status</label>
-          <select id="crmStatusSelect" name="status" class="px-2 py-1 text-xs font-semibold border border-slate-300 rounded-lg bg-white text-slate-800" aria-label="Conversation status">
+          <select id="crmStatusSelect" name="status" onchange="this.form.requestSubmit()" title="Conversation status" class="px-2 py-1 text-xs font-semibold border border-slate-300 rounded-lg bg-white text-slate-800" aria-label="Conversation status">
             <?php foreach (CrmRepository::STATUSES as $stKey): ?>
               <option value="<?= e($stKey) ?>" <?= $selStatus === $stKey ? 'selected' : '' ?>><?= e(CrmFormat::statusLabel($stKey)) ?></option>
             <?php endforeach; ?>
           </select>
-          <button type="submit" class="px-2.5 py-1 text-xs font-semibold border border-slate-300 rounded-lg hover:bg-slate-50 text-slate-800 cursor-pointer">Update</button>
+          <button type="submit" class="sr-only">Update status</button>
         </form>
         <span id="crmHeaderPriorityBadge" class="crm-priority crm-priority-<?= e($selPriority) ?> shrink-0" data-priority="<?= e($selPriority) ?>" <?= $selPriority === 'normal' ? 'hidden' : '' ?>><?= e(CrmRepository::priorityLabel($selPriority)) ?></span>
         <form method="post" action="<?= e(base_url('index.php?page=crm-priority')) ?>" class="flex items-center gap-1.5 shrink-0" data-crm-action="priority" id="crmPriorityForm">
           <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
           <input type="hidden" name="conversation_id" value="<?= (int)$crmSelected['id'] ?>">
           <label class="sr-only" for="crmPrioritySelect">Conversation priority</label>
-          <select id="crmPrioritySelect" name="priority" class="px-2 py-1 text-xs font-semibold border border-slate-300 rounded-lg bg-white text-slate-800" aria-label="Conversation priority">
+          <select id="crmPrioritySelect" name="priority" onchange="this.form.requestSubmit()" title="Conversation priority" class="px-2 py-1 text-xs font-semibold border border-slate-300 rounded-lg bg-white text-slate-800" aria-label="Conversation priority">
             <?php foreach (['urgent','high','normal','low'] as $prKey): ?>
               <option value="<?= e($prKey) ?>" <?= $selPriority === $prKey ? 'selected' : '' ?>><?= e(CrmRepository::priorityLabel($prKey)) ?></option>
             <?php endforeach; ?>
           </select>
-          <button type="submit" class="px-2.5 py-1 text-xs font-semibold border border-slate-300 rounded-lg hover:bg-slate-50 text-slate-800 cursor-pointer">Set</button>
+          <button type="submit" class="sr-only">Set priority</button>
         </form>
         <a href="<?= e(base_url('index.php?page=contacts')) ?>" class="text-xs font-semibold text-slate-800 hover:text-slate-900 shrink-0">Contact</a>
       </div>
@@ -370,7 +374,7 @@ $selPriority = $crmSelected !== null ? (CrmRepository::normalizePriority($crmSel
         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
         <input type="hidden" name="conversation_id" value="<?= (int)$crmSelected['id'] ?>">
         <div class="flex items-end gap-2">
-          <button type="button" id="crmSavedToggle" class="shrink-0 px-2.5 py-1.5 mb-5 text-[11.5px] font-bold border border-slate-300 rounded-full hover:bg-slate-50 text-slate-800 cursor-pointer" aria-expanded="false" aria-controls="crmSavedPanel">Saved replies</button>
+          <button type="button" id="crmSavedToggle" class="shrink-0 px-2 py-1.5 mb-5 text-[11px] font-bold border border-slate-300 rounded-full hover:bg-slate-50 text-slate-800 cursor-pointer" aria-expanded="false" aria-controls="crmSavedPanel" title="Saved replies">Saved</button>
           <label class="shrink-0 cursor-pointer p-2.5 mb-5 rounded-full hover:bg-slate-100 text-slate-800" title="Attach a file (15 MB max)" aria-label="Attach a file">
             <span class="sr-only">Attach a file</span>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12.5l-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8L13 5a3.7 3.7 0 0 1 5.2 5.2l-8.2 8.2a1.85 1.85 0 0 1-2.6-2.6L14 9"/></svg>
@@ -833,7 +837,7 @@ $selPriority = $crmSelected !== null ? (CrmRepository::normalizePriority($crmSel
     const syncSend=syncComposerSend;
     if(ta&&form){
       ta.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();syncSend();if(!composerSending&&send&&!send.disabled)form.requestSubmit();}});
-      ta.addEventListener('input',()=>{ta.style.height='36px';ta.style.height=Math.min(Math.max(ta.scrollHeight,36),128)+'px';syncSend();});
+      const grow=()=>{ta.style.height='36px';const h=Math.min(Math.max(ta.scrollHeight,36),128);ta.style.height=h+'px';ta.style.overflowY=ta.scrollHeight>128?'auto':'hidden';};ta.addEventListener('input',()=>{grow();syncSend();});grow();
     }
     if(att&&name)att.addEventListener('change',()=>{name.textContent=att.files&&att.files[0]?att.files[0].name+' · 15 MB max':'15 MB max';syncSend();});
     syncSend();
@@ -870,7 +874,7 @@ $selPriority = $crmSelected !== null ? (CrmRepository::normalizePriority($crmSel
       }
       if(box&&d.statuses)for(const st of d.statuses){
         const row=box.querySelector('[data-msg-id="'+st.id+'"] .crm-ticks');
-        if(row&&st.ticks){row.textContent=st.ticks;row.title=st.status;}
+        if(row&&st.ticks){row.textContent=st.ticks;row.title=st.status;row.classList.toggle('crm-ticks-read',st.status==='read'||st.status==='seen');}
       }
       if(box&&d.crm_status)applyStatusUi(d.crm_status,d.crm_status_label);
       if(box&&d.crm_priority)applyPriorityUi(d.crm_priority,d.crm_priority_label);
