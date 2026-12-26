@@ -22,6 +22,29 @@ foreach (['workspace_mode', 'lease_epoch', 'recipient_jid', 'profile_picture', '
 }
 check(str_contains($schema, 'GENERATED from a fully migrated'), 'schema.sql carries regeneration header');
 
+// FK leftmost-index rule: InnoDB auto-creates an index named after the
+// FK constraint when no index starts with the FK column; schema.sql
+// must declare that key explicitly or check-schema-sync drifts in CI
+// (crm_tasks fk_crm_tasks_deal, 2026-12-26). Offline, no MySQL needed.
+preg_match_all('/CREATE TABLE IF NOT EXISTS `([a-z0-9_]+)` \((.*?)\) ENGINE=/s', $schema, $tables, PREG_SET_ORDER);
+$fkDrift = [];
+foreach ($tables as $table) {
+    [, $tableName, $body] = $table;
+    $leftmost = [];
+    if (preg_match('/PRIMARY KEY \(`([a-z0-9_]+)`/i', $body, $pk)) {
+        $leftmost[] = $pk[1];
+    }
+    preg_match_all('/(?:UNIQUE KEY|KEY|INDEX) `?[a-z0-9_]*`? \(`([a-z0-9_]+)`/i', $body, $keys);
+    $leftmost = array_merge($leftmost, $keys[1]);
+    preg_match_all('/CONSTRAINT `([a-z0-9_]+)` FOREIGN KEY \(`([a-z0-9_]+)`/i', $body, $fks, PREG_SET_ORDER);
+    foreach ($fks as $fk) {
+        if (!in_array($fk[2], $leftmost, true)) {
+            $fkDrift[] = "{$tableName}.{$fk[1]} ({$fk[2]})";
+        }
+    }
+}
+check($fkDrift === [], 'every FK in schema.sql has a leftmost-column index' . ($fkDrift ? ': ' . implode(', ', $fkDrift) : ''));
+
 $migrate = (string) file_get_contents($root . '/scripts/migrate.php');
 check(str_contains($migrate, 'CREATE TABLE IF NOT EXISTS `?([a-z0-9_]+)`?'), 'migrate.php parses unquoted CREATE TABLE (045)');
 check(str_contains($migrate, '(?:KEY|INDEX)'), 'migrate.php parses unquoted INDEX definitions (045)');

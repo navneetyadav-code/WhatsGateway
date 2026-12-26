@@ -14,45 +14,27 @@ declare(strict_types=1);
  *
  * All queries use prepared statements only. Compatible with MySQL/MariaDB and SQLite.
  */
+if (!trait_exists('CrmSalesRepositoryTrait', false)) {
+    require_once __DIR__ . '/CrmSalesRepositoryTrait.php';
+}
+
 final class CrmTasksRepository
 {
+    use CrmSalesRepositoryTrait;
+
     public const PRIORITIES = ['low', 'normal', 'high'];
     public const STATUSES = ['open', 'done'];
     public const STATUS_FILTERS = ['all', 'open', 'done', 'overdue'];
-
-    /** @var array<int, bool> */
-    private static array $tableExistsCache = [];
+    public const DEFAULT_LIST_LIMIT = 200;
+    public const MAX_LIST_LIMIT = 500;
 
     public function __construct(private PDO $pdo)
     {
     }
 
-    public static function resetCache(): void
-    {
-        self::$tableExistsCache = [];
-    }
-
     public static function tableExists(PDO $pdo): bool
     {
-        $key = spl_object_id($pdo);
-        if (array_key_exists($key, self::$tableExistsCache)) {
-            return self::$tableExistsCache[$key];
-        }
-        try {
-            $driver = (string) $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
-            if ($driver === 'sqlite') {
-                $stmt = $pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'crm_tasks'");
-            } else {
-                $stmt = $pdo->prepare(
-                    'SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?'
-                );
-                $stmt->execute(['crm_tasks']);
-            }
-            self::$tableExistsCache[$key] = ((int) $stmt->fetchColumn()) > 0;
-        } catch (Throwable) {
-            self::$tableExistsCache[$key] = false;
-        }
-        return self::$tableExistsCache[$key];
+        return self::hasTable($pdo, 'crm_tasks');
     }
 
     public static function normalizePriority(?string $priority): ?string
@@ -89,17 +71,7 @@ final class CrmTasksRepository
 
     public static function normalizeDate(?string $date): ?string
     {
-        $d = trim((string) $date);
-        if ($d === '') {
-            return null;
-        }
-        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $d, $m) !== 1) {
-            throw new InvalidArgumentException('Due date must use YYYY-MM-DD format.');
-        }
-        if (!checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
-            throw new InvalidArgumentException('Due date is not a valid calendar date.');
-        }
-        return $d;
+        return self::normalizeDateValue($date, 'Due date');
     }
 
     /** @param array<string, mixed> $task */
@@ -119,79 +91,32 @@ final class CrmTasksRepository
         return $due < $ref;
     }
 
-    public static function normalizeRole(?string $role): ?string
-    {
-        if (class_exists('CrmPermissions')) {
-            return CrmPermissions::normalizeRole($role);
-        }
-        $r = strtolower(trim((string) $role));
-        return in_array($r, ['owner', 'supervisor', 'agent'], true) ? $r : null;
-    }
-
-    public static function canViewAll(string $role): bool
-    {
-        $r = self::normalizeRole($role);
-        return $r === 'owner' || $r === 'supervisor';
-    }
-
-    public static function canAssign(string $role): bool
-    {
-        return self::canViewAll($role);
-    }
-
     /** @param array<string, mixed> $task */
     public static function canAccessTask(string $role, int $actorUserId, array $task): bool
     {
-        $r = self::normalizeRole($role);
-        if ($r === 'owner' || $r === 'supervisor') {
-            return true;
-        }
-        if ($r === 'agent') {
-            if ($actorUserId <= 0) {
-                return false;
-            }
-            $assigneeId = isset($task['assignee_user_id']) && $task['assignee_user_id'] !== null
-                ? (int) $task['assignee_user_id']
-                : null;
-            $createdBy = isset($task['created_by']) && $task['created_by'] !== null
-                ? (int) $task['created_by']
-                : null;
-            return ($assigneeId !== null && $assigneeId === $actorUserId)
-                || ($createdBy !== null && $createdBy === $actorUserId);
-        }
-        return false;
+        return self::canAccessRow($role, $actorUserId, $task);
     }
 
     /**
-     * List tasks scoped by tenant and actor role.
-     *
-     * Supported filters: status (all/open/done/overdue), priority, assignee_user_id,
-     * deal_id, contact_phone, search.
+     * Build WHERE clause and bound params for task listing/aggregation.
      *
      * @param array<string, mixed> $filters
-     * @return array<int, array<string, mixed>>
+     * @return array{where:array<int,string>,params:array<int,mixed>}|null
      */
-    public function listTasks(
+    private function buildListWhere(
         int $tenantUserId,
         int $actorUserId,
-        string $role,
-        array $filters = [],
-        ?string $today = null
-    ): array {
-        $normRole = self::normalizeRole($role);
-        if ($tenantUserId <= 0 || $normRole === null || !self::tableExists($this->pdo)) {
-            return [];
-        }
-
-        $refToday = $this->resolveToday($today);
-        $hasDealsTable = class_exists('CrmDealsRepository') && CrmDealsRepository::tableExists($this->pdo);
-
+        string $normRole,
+        array $filters,
+        string $refToday,
+        bool $hasDealsTable
+    ): ?array {
         $where = ['t.user_id = ?'];
         $params = [$tenantUserId];
 
         if ($normRole === 'agent') {
             if ($actorUserId <= 0) {
-                return [];
+                return null;
             }
             $where[] = '(t.assignee_user_id = ? OR t.created_by = ?)';
             $params[] = $actorUserId;
@@ -252,6 +177,47 @@ final class CrmTasksRepository
             }
         }
 
+        return ['where' => $where, 'params' => $params];
+    }
+
+    /**
+     * List tasks scoped by tenant and actor role.
+     *
+     * Supported filters: status (all/open/done/overdue), priority, assignee_user_id,
+     * deal_id, contact_phone, search, limit, offset.
+     * Results are paginated with a sane cap (default 200, max 500).
+     *
+     * @param array<string, mixed> $filters
+     * @return array<int, array<string, mixed>>
+     */
+    public function listTasks(
+        int $tenantUserId,
+        int $actorUserId,
+        string $role,
+        array $filters = [],
+        ?string $today = null,
+        ?int $limit = null,
+        ?int $offset = null
+    ): array {
+        $normRole = self::normalizeRole($role);
+        if ($tenantUserId <= 0 || $normRole === null || !self::tableExists($this->pdo)) {
+            return [];
+        }
+
+        $refToday = $this->resolveToday($today);
+        $hasDealsTable = class_exists('CrmDealsRepository') && CrmDealsRepository::tableExists($this->pdo);
+        $built = $this->buildListWhere($tenantUserId, $actorUserId, $normRole, $filters, $refToday, $hasDealsTable);
+        if ($built === null) {
+            return [];
+        }
+
+        $resolvedLimit = self::normalizeLimit(
+            $limit ?? ($filters['limit'] ?? null),
+            self::DEFAULT_LIST_LIMIT,
+            self::MAX_LIST_LIMIT
+        );
+        $resolvedOffset = self::normalizeOffset($offset ?? ($filters['offset'] ?? null));
+
         $dealSelect = $hasDealsTable
             ? ', d.title AS deal_title, d.stage AS deal_stage'
             : ', NULL AS deal_title, NULL AS deal_stage';
@@ -266,31 +232,30 @@ final class CrmTasksRepository
                        t.completed_at, t.created_at, t.updated_at{$dealSelect}
                 FROM crm_tasks t
                 {$dealJoin}
-                WHERE " . implode(' AND ', $where) . "
+                WHERE " . implode(' AND ', $built['where']) . "
                 ORDER BY
                     CASE WHEN t.status = 'open' THEN 0 ELSE 1 END ASC,
                     CASE WHEN t.status = 'open' AND t.due_date IS NOT NULL AND t.due_date < ? THEN 0 ELSE 1 END ASC,
                     CASE WHEN t.due_date IS NULL THEN 1 ELSE 0 END ASC,
                     t.due_date ASC,
                     CASE t.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END ASC,
-                    t.id DESC";
+                    t.id DESC
+                LIMIT {$resolvedLimit} OFFSET {$resolvedOffset}";
 
         $stmt = $this->pdo->prepare($sql);
-        $stmt->execute([...$params, ...$orderParams]);
+        $stmt->execute([...$built['params'], ...$orderParams]);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
         return array_map(fn (array $row): array => $this->formatRow($row, $refToday), $rows);
     }
 
     /**
-     * Summary counts for the Tasks page cards.
+     * Summary counts for the Tasks page cards via SQL COUNT/SUM aggregates.
      *
      * @return array{total:int,open:int,done:int,overdue:int,due_today:int,high_open:int}
      */
     public function stats(int $tenantUserId, int $actorUserId, string $role, ?string $today = null): array
     {
-        $refToday = $this->resolveToday($today);
-        $tasks = $this->listTasks($tenantUserId, $actorUserId, $role, [], $refToday);
-        $stats = [
+        $zero = [
             'total' => 0,
             'open' => 0,
             'done' => 0,
@@ -298,24 +263,36 @@ final class CrmTasksRepository
             'due_today' => 0,
             'high_open' => 0,
         ];
-        foreach ($tasks as $t) {
-            $stats['total']++;
-            if ($t['status'] === 'done') {
-                $stats['done']++;
-                continue;
-            }
-            $stats['open']++;
-            if (!empty($t['is_overdue'])) {
-                $stats['overdue']++;
-            }
-            if (($t['due_date'] ?? '') === $refToday) {
-                $stats['due_today']++;
-            }
-            if (($t['priority'] ?? '') === 'high') {
-                $stats['high_open']++;
-            }
+        $normRole = self::normalizeRole($role);
+        if ($tenantUserId <= 0 || $normRole === null || !self::tableExists($this->pdo)) {
+            return $zero;
         }
-        return $stats;
+        $refToday = $this->resolveToday($today);
+        $built = $this->buildListWhere($tenantUserId, $actorUserId, $normRole, [], $refToday, false);
+        if ($built === null) {
+            return $zero;
+        }
+
+        $sql = "SELECT
+                    COUNT(*) AS total,
+                    COALESCE(SUM(CASE WHEN t.status = 'open' THEN 1 ELSE 0 END), 0) AS open_count,
+                    COALESCE(SUM(CASE WHEN t.status = 'done' THEN 1 ELSE 0 END), 0) AS done_count,
+                    COALESCE(SUM(CASE WHEN t.status = 'open' AND t.due_date IS NOT NULL AND t.due_date < ? THEN 1 ELSE 0 END), 0) AS overdue_count,
+                    COALESCE(SUM(CASE WHEN t.status = 'open' AND t.due_date = ? THEN 1 ELSE 0 END), 0) AS due_today_count,
+                    COALESCE(SUM(CASE WHEN t.status = 'open' AND t.priority = 'high' THEN 1 ELSE 0 END), 0) AS high_open_count
+                FROM crm_tasks t
+                WHERE " . implode(' AND ', $built['where']);
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute([$refToday, $refToday, ...$built['params']]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+        return [
+            'total' => (int) ($row['total'] ?? 0),
+            'open' => (int) ($row['open_count'] ?? 0),
+            'done' => (int) ($row['done_count'] ?? 0),
+            'overdue' => (int) ($row['overdue_count'] ?? 0),
+            'due_today' => (int) ($row['due_today_count'] ?? 0),
+            'high_open' => (int) ($row['high_open_count'] ?? 0),
+        ];
     }
 
     /** @return array<string, mixed>|null */
@@ -564,12 +541,6 @@ final class CrmTasksRepository
         return date('Y-m-d');
     }
 
-    private function nowExpr(): string
-    {
-        $driver = (string) $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
-        return $driver === 'sqlite' ? "datetime('now')" : 'NOW()';
-    }
-
     private function cleanTitle(string $raw): string
     {
         $title = trim(preg_replace('/\s+/', ' ', $raw) ?? '');
@@ -577,18 +548,6 @@ final class CrmTasksRepository
             throw new InvalidArgumentException('Task title is required.');
         }
         return mb_substr($title, 0, 200);
-    }
-
-    private function cleanOptionalString(mixed $raw, int $maxLen): ?string
-    {
-        if ($raw === null) {
-            return null;
-        }
-        $s = trim((string) $raw);
-        if ($s === '') {
-            return null;
-        }
-        return mb_substr($s, 0, $maxLen);
     }
 
     private function resolveDealId(int $tenantUserId, int $actorUserId, string $role, mixed $raw): ?int
@@ -609,34 +568,6 @@ final class CrmTasksRepository
             throw new InvalidArgumentException('Selected deal was not found or is not accessible.');
         }
         return $dealId;
-    }
-
-    private function resolveAssigneeId(int $tenantUserId, mixed $raw): ?int
-    {
-        if ($raw === null || trim((string) $raw) === '' || (string) $raw === '0') {
-            return null;
-        }
-        if (!is_numeric($raw)) {
-            throw new InvalidArgumentException('Invalid assignee.');
-        }
-        $candidate = (int) $raw;
-        if ($candidate <= 0) {
-            return null;
-        }
-        if ($candidate === $tenantUserId) {
-            return $candidate;
-        }
-        if (class_exists('CrmTeamRepository') && CrmTeamRepository::tableExists($this->pdo)) {
-            $stmt = $this->pdo->prepare(
-                "SELECT 1 FROM crm_team_members WHERE tenant_user_id = ? AND member_user_id = ? AND status = 'active' LIMIT 1"
-            );
-            $stmt->execute([$tenantUserId, $candidate]);
-            if ($stmt->fetchColumn()) {
-                return $candidate;
-            }
-            throw new InvalidArgumentException('Selected assignee is not an active member of this workspace.');
-        }
-        throw new InvalidArgumentException('Selected assignee is not valid for this workspace.');
     }
 
     /**

@@ -938,6 +938,8 @@ function seo_meta(?string $page): array {
         'onboarding' => 'Setup',
         'crm' => 'CRM Inbox',
         'crm-team' => 'CRM Team',
+        'crm-deals' => 'CRM Deals',
+        'crm-tasks' => 'CRM Tasks',
     ];
     if (isset($dashboardTitles[$page])) {
         $defaults['title'] = $dashboardTitles[$page] . ' | WhatsGateway';

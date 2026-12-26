@@ -224,6 +224,12 @@ $dealsInitJson = json_encode([
     <form id="crmDealsFilterForm" method="get" action="<?= e(base_url('index.php')) ?>"
           class="flex flex-wrap items-center gap-2.5">
         <input type="hidden" name="page" value="crm-deals">
+        <?php if ($crmDealFilters['contact_phone'] !== ''): ?>
+            <input type="hidden" name="contact_phone" id="crmDealsFilterPhone" value="<?= e((string) $crmDealFilters['contact_phone']) ?>">
+        <?php endif; ?>
+        <?php if ($crmDealFilters['stage'] !== ''): ?>
+            <input type="hidden" name="stage" id="crmDealsFilterStage" value="<?= e((string) $crmDealFilters['stage']) ?>">
+        <?php endif; ?>
         <label class="sr-only" for="crmDealsSearch">Search deals</label>
         <input id="crmDealsSearch" name="q" type="search" value="<?= e((string) $crmDealFilters['search']) ?>"
                placeholder="Search title, contact, phone, notes…"
@@ -244,7 +250,7 @@ $dealsInitJson = json_encode([
         <button type="submit" class="px-3 py-1.5 text-xs font-semibold bg-slate-900 text-white rounded-lg hover:bg-slate-800 cursor-pointer">
             Filter
         </button>
-        <?php if ($crmDealFilters['search'] !== '' || $crmDealFilters['assignee_user_id'] !== '' || $crmDealFilters['contact_phone'] !== ''): ?>
+        <?php if ($crmDealFilters['search'] !== '' || $crmDealFilters['assignee_user_id'] !== '' || $crmDealFilters['contact_phone'] !== '' || $crmDealFilters['stage'] !== ''): ?>
             <a href="<?= e(base_url('index.php?page=crm-deals')) ?>" class="text-xs font-semibold text-slate-600 hover:text-slate-900">Reset</a>
         <?php endif; ?>
     </form>
@@ -255,7 +261,7 @@ $dealsInitJson = json_encode([
             $sKey = (string) $col['key'];
             $colDeals = $col['deals'] ?? [];
         ?>
-        <section class="flex-1 min-w-[260px] max-w-[360px] bg-slate-50 border border-slate-200 border-t-4 <?= $stageHeaderTone($sKey) ?> rounded-xl flex flex-col snap-start"
+        <section class="flex-1 min-w-[205px] max-w-[360px] bg-slate-50 border border-slate-200 border-t-4 <?= $stageHeaderTone($sKey) ?> rounded-xl flex flex-col snap-start"
                  data-stage-col="<?= e($sKey) ?>">
             <header class="px-3.5 py-2.5 border-b border-slate-200 flex items-start justify-between gap-2 bg-white/70 rounded-t-lg">
                 <div>
@@ -531,15 +537,23 @@ $dealsInitJson = json_encode([
         const params = new URLSearchParams();
         const q = String(fd.get('q') || '').trim();
         const a = String(fd.get('assignee_user_id') || '').trim();
+        const phone = String(fd.get('contact_phone') || '').trim();
+        const stage = String(fd.get('stage') || '').trim();
         if (q) params.set('search', q);
         if (a) params.set('assignee_user_id', a);
+        if (phone) params.set('contact_phone', phone);
+        if (stage) params.set('stage', stage);
         return params.toString();
+    };
+
+    const withFilterQuery = (url) => {
+        const qs = currentFilterQuery();
+        return url + (qs ? (url.includes('?') ? '&' : '?') + qs : '');
     };
 
     const refreshPipeline = async () => {
         if (!listUrl) return;
-        const qs = currentFilterQuery();
-        const url = listUrl + (qs ? (listUrl.includes('?') ? '&' : '?') + qs : '');
+        const url = withFilterQuery(listUrl);
         const res = await fetch(url, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' });
         const d = await res.json();
         if (d && d.ok) {
@@ -589,7 +603,7 @@ $dealsInitJson = json_encode([
         target.dataset.busy = '1';
         if (btn) btn.disabled = true;
         try {
-            const d = await postAjax(target.action, new FormData(target));
+            const d = await postAjax(withFilterQuery(target.action), new FormData(target));
             if (Array.isArray(d.stages) && d.summary) {
                 renderBoard(d.stages);
                 updateSummary(d.summary);

@@ -176,6 +176,8 @@ if (in_array('sqlite', PDO::getAvailableDrivers(), true)) {
 
     p3_throws(static fn () => $repo->bulkUpdate($tenantA, [], 'status', 'open', $ownerA, 'owner'), 'bulk with no selection rejected');
     p3_throws(static fn () => $repo->bulkUpdate($tenantA, [$c1], 'delete', '', $ownerA, 'owner'), 'unknown bulk action rejected');
+    p3_throws(static fn () => $repo->bulkUpdate($tenantA, [$c1], 'status', 'open', $ownerA, ''), 'bulk unknown role fail-closed');
+    p3_throws(static fn () => $repo->bulkUpdate($tenantA, [$c1], 'status', 'open', $ownerA, 'superadmin'), 'bulk bogus role fail-closed');
     p3_throws(static fn () => $repo->bulkUpdate($tenantA, [$c1], 'priority', 'critical', $ownerA, 'owner'), 'bulk invalid priority rejected');
 }
 

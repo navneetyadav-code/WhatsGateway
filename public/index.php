@@ -2190,6 +2190,9 @@ if (in_array($page, [
             }
             $result = ['ok' => true, 'message' => $message, 'saved_replies' => $crmRepo->listSavedReplies($tenantUserId)];
         } elseif ($page === 'crm-priority') {
+            if (CrmRepository::normalizePriority((string) ($_POST['priority'] ?? '')) === null) {
+                throw new InvalidArgumentException('Choose a valid priority: Low, Normal, High or Urgent.');
+            }
             $conversationId = (int) ($_POST['conversation_id'] ?? 0);
             $conversation = $crmRepo->conversation($tenantUserId, $conversationId);
             $assigneeId = $conversation !== null && !empty($conversation['crm_assignee_user_id']) ? (int) $conversation['crm_assignee_user_id'] : null;

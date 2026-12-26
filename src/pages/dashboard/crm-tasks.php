@@ -209,6 +209,9 @@ $activeStatusFilter = (string) ($crmTaskFilters['status'] ?? 'all');
           class="flex flex-wrap items-center gap-2.5">
         <input type="hidden" name="page" value="crm-tasks">
         <input type="hidden" name="status" id="crmTasksFilterStatus" value="<?= e($activeStatusFilter) ?>">
+        <?php if ($crmTaskFilters['contact_phone'] !== ''): ?>
+            <input type="hidden" name="contact_phone" id="crmTasksFilterPhone" value="<?= e((string) $crmTaskFilters['contact_phone']) ?>">
+        <?php endif; ?>
         <div class="inline-flex rounded-lg border border-slate-300 bg-white overflow-hidden" role="group" aria-label="Filter by status">
             <?php foreach (['all' => 'All', 'open' => 'Open', 'overdue' => 'Overdue', 'done' => 'Done'] as $sVal => $sLabel): ?>
                 <a href="<?= e(base_url('index.php?page=crm-tasks&status=' . $sVal)) ?>" data-status-tab="<?= e($sVal) ?>"
@@ -219,7 +222,7 @@ $activeStatusFilter = (string) ($crmTaskFilters['status'] ?? 'all');
         </div>
         <label class="sr-only" for="crmTasksFilterPriority">Priority filter</label>
         <select id="crmTasksFilterPriority" name="priority"
-                class="px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-800">
+                class="w-auto px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-800">
             <option value="">All priorities</option>
             <?php foreach (CrmTasksRepository::PRIORITIES as $pk): ?>
                 <option value="<?= e($pk) ?>" <?= $crmTaskFilters['priority'] === $pk ? 'selected' : '' ?>><?= e(CrmTasksRepository::priorityLabel($pk)) ?></option>
@@ -228,7 +231,7 @@ $activeStatusFilter = (string) ($crmTaskFilters['status'] ?? 'all');
         <?php if ($crmCanAssign): ?>
         <label class="sr-only" for="crmTasksFilterAssignee">Assignee filter</label>
         <select id="crmTasksFilterAssignee" name="assignee_user_id"
-                class="px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-800">
+                class="w-auto px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-800">
             <option value="">All assignees</option>
             <option value="unassigned" <?= $crmTaskFilters['assignee_user_id'] === 'unassigned' ? 'selected' : '' ?>>Unassigned</option>
             <?php foreach ($crmAssignableMembers as $m): ?>
@@ -240,7 +243,7 @@ $activeStatusFilter = (string) ($crmTaskFilters['status'] ?? 'all');
         <?php endif; ?>
         <label class="sr-only" for="crmTasksFilterDeal">Deal filter</label>
         <select id="crmTasksFilterDeal" name="deal_id"
-                class="px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-800 max-w-[180px]">
+                class="w-auto px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-800 max-w-[180px]">
             <option value="">All deals</option>
             <?php foreach ($crmDealOptions as $opt): ?>
                 <option value="<?= (int) $opt['id'] ?>" <?= (string) $crmTaskFilters['deal_id'] === (string) $opt['id'] ? 'selected' : '' ?>>
@@ -567,7 +570,7 @@ $activeStatusFilter = (string) ($crmTaskFilters['status'] ?? 'all');
         if (!filterForm) return '';
         const fd = new FormData(filterForm);
         const params = new URLSearchParams();
-        ['status', 'priority', 'assignee_user_id', 'deal_id'].forEach((k) => {
+        ['status', 'priority', 'assignee_user_id', 'deal_id', 'contact_phone'].forEach((k) => {
             const v = String(fd.get(k) || '').trim();
             if (v && v !== 'all') params.set(k, v);
         });
@@ -576,10 +579,14 @@ $activeStatusFilter = (string) ($crmTaskFilters['status'] ?? 'all');
         return params.toString();
     };
 
+    const withFilterQuery = (url) => {
+        const qs = currentFilterQuery();
+        return url + (qs ? (url.includes('?') ? '&' : '?') + qs : '');
+    };
+
     const refreshTasks = async () => {
         if (!listUrl) return;
-        const qs = currentFilterQuery();
-        const url = listUrl + (qs ? (listUrl.includes('?') ? '&' : '?') + qs : '');
+        const url = withFilterQuery(listUrl);
         const res = await fetch(url, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' });
         const d = await res.json();
         if (d && d.ok) {
@@ -638,8 +645,13 @@ $activeStatusFilter = (string) ($crmTaskFilters['status'] ?? 'all');
         target.dataset.busy = '1';
         if (btn) btn.disabled = true;
         try {
-            const d = await postAjax(target.action, new FormData(target));
-            await refreshTasks();
+            const d = await postAjax(withFilterQuery(target.action), new FormData(target));
+            if (Array.isArray(d.tasks) && d.stats) {
+                renderTasks(d.tasks);
+                updateStats(d.stats);
+            } else {
+                await refreshTasks();
+            }
             if (isMainForm) resetFormMode();
             showAlert(d.message || 'Saved.', false);
         } catch (err) {

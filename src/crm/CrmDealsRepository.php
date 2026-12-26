@@ -14,10 +14,18 @@ declare(strict_types=1);
  *
  * All queries use prepared statements only. Compatible with MySQL/MariaDB and SQLite.
  */
+if (!trait_exists('CrmSalesRepositoryTrait', false)) {
+    require_once __DIR__ . '/CrmSalesRepositoryTrait.php';
+}
+
 final class CrmDealsRepository
 {
+    use CrmSalesRepositoryTrait;
+
     public const DEFAULT_CURRENCY = 'INR';
     public const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'AUD', 'CAD'];
+    public const DEFAULT_LIST_LIMIT = 200;
+    public const MAX_LIST_LIMIT = 500;
 
     /** Configurable ordered pipeline stages. */
     public const STAGES = ['new', 'qualified', 'proposal', 'won', 'lost'];
@@ -31,39 +39,13 @@ final class CrmDealsRepository
         'lost' => 'Lost',
     ];
 
-    /** @var array<int, bool> */
-    private static array $tableExistsCache = [];
-
     public function __construct(private PDO $pdo)
     {
     }
 
-    public static function resetCache(): void
-    {
-        self::$tableExistsCache = [];
-    }
-
     public static function tableExists(PDO $pdo): bool
     {
-        $key = spl_object_id($pdo);
-        if (array_key_exists($key, self::$tableExistsCache)) {
-            return self::$tableExistsCache[$key];
-        }
-        try {
-            $driver = (string) $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
-            if ($driver === 'sqlite') {
-                $stmt = $pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'crm_deals'");
-            } else {
-                $stmt = $pdo->prepare(
-                    'SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?'
-                );
-                $stmt->execute(['crm_deals']);
-            }
-            self::$tableExistsCache[$key] = ((int) $stmt->fetchColumn()) > 0;
-        } catch (Throwable) {
-            self::$tableExistsCache[$key] = false;
-        }
-        return self::$tableExistsCache[$key];
+        return self::hasTable($pdo, 'crm_deals');
     }
 
     /** @return array<int, array{key:string,label:string,is_closed:bool}> */
@@ -111,17 +93,7 @@ final class CrmDealsRepository
 
     public static function normalizeDate(?string $date): ?string
     {
-        $d = trim((string) $date);
-        if ($d === '') {
-            return null;
-        }
-        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $d, $m) !== 1) {
-            throw new InvalidArgumentException('Expected close date must use YYYY-MM-DD format.');
-        }
-        if (!checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
-            throw new InvalidArgumentException('Expected close date is not a valid calendar date.');
-        }
-        return $d;
+        return self::normalizeDateValue($date, 'Expected close date');
     }
 
     public static function normalizeValue(int|float|string|null $value): float
@@ -178,70 +150,26 @@ final class CrmDealsRepository
         return ($neg ? '-' : '') . $intPart . ($decPart !== '' ? '.' . $decPart : '');
     }
 
-    public static function normalizeRole(?string $role): ?string
-    {
-        if (class_exists('CrmPermissions')) {
-            return CrmPermissions::normalizeRole($role);
-        }
-        $r = strtolower(trim((string) $role));
-        return in_array($r, ['owner', 'supervisor', 'agent'], true) ? $r : null;
-    }
-
-    public static function canViewAll(string $role): bool
-    {
-        $r = self::normalizeRole($role);
-        return $r === 'owner' || $r === 'supervisor';
-    }
-
-    public static function canAssign(string $role): bool
-    {
-        return self::canViewAll($role);
-    }
-
     /** @param array<string, mixed> $deal */
     public static function canAccessDeal(string $role, int $actorUserId, array $deal): bool
     {
-        $r = self::normalizeRole($role);
-        if ($r === 'owner' || $r === 'supervisor') {
-            return true;
-        }
-        if ($r === 'agent') {
-            if ($actorUserId <= 0) {
-                return false;
-            }
-            $assigneeId = isset($deal['assignee_user_id']) && $deal['assignee_user_id'] !== null
-                ? (int) $deal['assignee_user_id']
-                : null;
-            $createdBy = isset($deal['created_by']) && $deal['created_by'] !== null
-                ? (int) $deal['created_by']
-                : null;
-            return ($assigneeId !== null && $assigneeId === $actorUserId)
-                || ($createdBy !== null && $createdBy === $actorUserId);
-        }
-        return false;
+        return self::canAccessRow($role, $actorUserId, $deal);
     }
 
     /**
-     * List deals scoped by tenant and actor role.
-     *
-     * Supported filters: stage, search, assignee_user_id, contact_phone.
+     * Build WHERE clause and bound params for deal listing/aggregation.
      *
      * @param array<string, mixed> $filters
-     * @return array<int, array<string, mixed>>
+     * @return array{where:array<int,string>,params:array<int,mixed>}|null
      */
-    public function listDeals(int $tenantUserId, int $actorUserId, string $role, array $filters = []): array
+    private function buildListWhere(int $tenantUserId, int $actorUserId, string $normRole, array $filters = []): ?array
     {
-        $normRole = self::normalizeRole($role);
-        if ($tenantUserId <= 0 || $normRole === null || !self::tableExists($this->pdo)) {
-            return [];
-        }
-
         $where = ['d.user_id = ?'];
         $params = [$tenantUserId];
 
         if ($normRole === 'agent') {
             if ($actorUserId <= 0) {
-                return [];
+                return null;
             }
             $where[] = '(d.assignee_user_id = ? OR d.created_by = ?)';
             $params[] = $actorUserId;
@@ -280,19 +208,57 @@ final class CrmDealsRepository
             array_push($params, $like, $like, $like, $like);
         }
 
+        return ['where' => $where, 'params' => $params];
+    }
+
+    /**
+     * List deals scoped by tenant and actor role.
+     *
+     * Supported filters: stage, search, assignee_user_id, contact_phone, limit, offset.
+     * Results are paginated with a sane cap (default 200, max 500).
+     *
+     * @param array<string, mixed> $filters
+     * @return array<int, array<string, mixed>>
+     */
+    public function listDeals(
+        int $tenantUserId,
+        int $actorUserId,
+        string $role,
+        array $filters = [],
+        ?int $limit = null,
+        ?int $offset = null
+    ): array {
+        $normRole = self::normalizeRole($role);
+        if ($tenantUserId <= 0 || $normRole === null || !self::tableExists($this->pdo)) {
+            return [];
+        }
+
+        $built = $this->buildListWhere($tenantUserId, $actorUserId, $normRole, $filters);
+        if ($built === null) {
+            return [];
+        }
+
+        $resolvedLimit = self::normalizeLimit(
+            $limit ?? ($filters['limit'] ?? null),
+            self::DEFAULT_LIST_LIMIT,
+            self::MAX_LIST_LIMIT
+        );
+        $resolvedOffset = self::normalizeOffset($offset ?? ($filters['offset'] ?? null));
+
         $sql = 'SELECT d.id, d.user_id, d.title, d.contact_phone, d.contact_name,
                        d.value, d.currency, d.stage, d.expected_close_date,
                        d.assignee_user_id, d.created_by, d.notes, d.closed_at,
                        d.created_at, d.updated_at
                 FROM crm_deals d
-                WHERE ' . implode(' AND ', $where) . '
+                WHERE ' . implode(' AND ', $built['where']) . "
                 ORDER BY
                     CASE WHEN d.expected_close_date IS NULL THEN 1 ELSE 0 END ASC,
                     d.expected_close_date ASC,
-                    d.id DESC';
+                    d.id DESC
+                LIMIT {$resolvedLimit} OFFSET {$resolvedOffset}";
 
         $stmt = $this->pdo->prepare($sql);
-        $stmt->execute($params);
+        $stmt->execute($built['params']);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
         return array_map([$this, 'formatRow'], $rows);
     }
@@ -300,12 +266,20 @@ final class CrmDealsRepository
     /**
      * Build pipeline columns grouped by stage with counts and currency totals.
      *
+     * Stage counts and currency totals are aggregated in SQL (no unbounded row load).
+     * Deal cards per request are bounded by listDeals limit/offset (default 200, max 500).
+     *
      * @param array<string, mixed> $filters
      * @return array{stages:array<int,array<string,mixed>>,summary:array<string,mixed>}
      */
-    public function pipeline(int $tenantUserId, int $actorUserId, string $role, array $filters = []): array
-    {
-        $deals = $this->listDeals($tenantUserId, $actorUserId, $role, $filters);
+    public function pipeline(
+        int $tenantUserId,
+        int $actorUserId,
+        string $role,
+        array $filters = [],
+        ?int $limit = null,
+        ?int $offset = null
+    ): array {
         $buckets = [];
         foreach (self::STAGES as $stageKey) {
             $buckets[$stageKey] = [
@@ -332,8 +306,72 @@ final class CrmDealsRepository
             'open_by_currency' => [],
             'won_by_currency' => [],
             'default_currency' => self::DEFAULT_CURRENCY,
+            'formatted_total' => self::formatMoney(0, self::DEFAULT_CURRENCY),
+            'formatted_open' => self::formatMoney(0, self::DEFAULT_CURRENCY),
+            'formatted_won' => self::formatMoney(0, self::DEFAULT_CURRENCY),
         ];
 
+        $normRole = self::normalizeRole($role);
+        if ($tenantUserId <= 0 || $normRole === null || !self::tableExists($this->pdo)) {
+            return ['stages' => array_values($buckets), 'summary' => $summary];
+        }
+
+        $built = $this->buildListWhere($tenantUserId, $actorUserId, $normRole, $filters);
+        if ($built === null) {
+            return ['stages' => array_values($buckets), 'summary' => $summary];
+        }
+
+        $aggSql = 'SELECT d.stage, d.currency, COUNT(*) AS deal_count, COALESCE(SUM(d.value), 0) AS total_value
+                   FROM crm_deals d
+                   WHERE ' . implode(' AND ', $built['where']) . '
+                   GROUP BY d.stage, d.currency';
+        $aggStmt = $this->pdo->prepare($aggSql);
+        $aggStmt->execute($built['params']);
+        $aggRows = $aggStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+        foreach ($aggRows as $row) {
+            $stageKey = (string) ($row['stage'] ?? 'new');
+            if (!isset($buckets[$stageKey])) {
+                $buckets[$stageKey] = [
+                    'key' => $stageKey,
+                    'label' => self::stageLabel($stageKey),
+                    'is_closed' => self::isClosedStage($stageKey),
+                    'count' => 0,
+                    'total_value' => 0.0,
+                    'totals_by_currency' => [],
+                    'formatted_total' => self::formatMoney(0, self::DEFAULT_CURRENCY),
+                    'deals' => [],
+                ];
+            }
+            $count = (int) ($row['deal_count'] ?? 0);
+            $val = round((float) ($row['total_value'] ?? 0), 2);
+            $cur = strtoupper(trim((string) ($row['currency'] ?? self::DEFAULT_CURRENCY))) ?: self::DEFAULT_CURRENCY;
+
+            $buckets[$stageKey]['count'] += $count;
+            $buckets[$stageKey]['total_value'] = round($buckets[$stageKey]['total_value'] + $val, 2);
+            $buckets[$stageKey]['totals_by_currency'][$cur] = round(
+                ($buckets[$stageKey]['totals_by_currency'][$cur] ?? 0.0) + $val,
+                2
+            );
+
+            $summary['total_deals'] += $count;
+            $summary['total_value'] = round($summary['total_value'] + $val, 2);
+            $summary['totals_by_currency'][$cur] = round(($summary['totals_by_currency'][$cur] ?? 0.0) + $val, 2);
+
+            if ($stageKey === 'won') {
+                $summary['won_deals'] += $count;
+                $summary['won_value'] = round($summary['won_value'] + $val, 2);
+                $summary['won_by_currency'][$cur] = round(($summary['won_by_currency'][$cur] ?? 0.0) + $val, 2);
+            } elseif ($stageKey === 'lost') {
+                $summary['lost_deals'] += $count;
+            } else {
+                $summary['open_deals'] += $count;
+                $summary['open_value'] = round($summary['open_value'] + $val, 2);
+                $summary['open_by_currency'][$cur] = round(($summary['open_by_currency'][$cur] ?? 0.0) + $val, 2);
+            }
+        }
+
+        $deals = $this->listDeals($tenantUserId, $actorUserId, $role, $filters, $limit, $offset);
         foreach ($deals as $deal) {
             $stageKey = (string) ($deal['stage'] ?? 'new');
             if (!isset($buckets[$stageKey])) {
@@ -348,32 +386,7 @@ final class CrmDealsRepository
                     'deals' => [],
                 ];
             }
-            $val = (float) ($deal['value'] ?? 0);
-            $cur = (string) ($deal['currency'] ?? self::DEFAULT_CURRENCY);
-
             $buckets[$stageKey]['deals'][] = $deal;
-            $buckets[$stageKey]['count']++;
-            $buckets[$stageKey]['total_value'] = round($buckets[$stageKey]['total_value'] + $val, 2);
-            $buckets[$stageKey]['totals_by_currency'][$cur] = round(
-                ($buckets[$stageKey]['totals_by_currency'][$cur] ?? 0.0) + $val,
-                2
-            );
-
-            $summary['total_deals']++;
-            $summary['total_value'] = round($summary['total_value'] + $val, 2);
-            $summary['totals_by_currency'][$cur] = round(($summary['totals_by_currency'][$cur] ?? 0.0) + $val, 2);
-
-            if ($stageKey === 'won') {
-                $summary['won_deals']++;
-                $summary['won_value'] = round($summary['won_value'] + $val, 2);
-                $summary['won_by_currency'][$cur] = round(($summary['won_by_currency'][$cur] ?? 0.0) + $val, 2);
-            } elseif ($stageKey === 'lost') {
-                $summary['lost_deals']++;
-            } else {
-                $summary['open_deals']++;
-                $summary['open_value'] = round($summary['open_value'] + $val, 2);
-                $summary['open_by_currency'][$cur] = round(($summary['open_by_currency'][$cur] ?? 0.0) + $val, 2);
-            }
         }
 
         foreach ($buckets as &$bucket) {
@@ -404,17 +417,39 @@ final class CrmDealsRepository
         return implode(' + ', $parts);
     }
 
-    /** Compact deal list for linking tasks to deals. @return array<int, array<string, mixed>> */
-    public function optionsForSelect(int $tenantUserId, int $actorUserId, string $role): array
+    /**
+     * Compact deal list for linking tasks to deals (selects id, title, stage only).
+     *
+     * @return array<int, array{id:int,title:string,stage:string}>
+     */
+    public function optionsForSelect(int $tenantUserId, int $actorUserId, string $role, ?int $limit = null): array
     {
-        $deals = $this->listDeals($tenantUserId, $actorUserId, $role);
+        $normRole = self::normalizeRole($role);
+        if ($tenantUserId <= 0 || $normRole === null || !self::tableExists($this->pdo)) {
+            return [];
+        }
+        $built = $this->buildListWhere($tenantUserId, $actorUserId, $normRole);
+        if ($built === null) {
+            return [];
+        }
+        $resolvedLimit = self::normalizeLimit($limit, self::DEFAULT_LIST_LIMIT, self::MAX_LIST_LIMIT);
+        $sql = 'SELECT d.id, d.title, d.stage
+                FROM crm_deals d
+                WHERE ' . implode(' AND ', $built['where']) . "
+                ORDER BY
+                    CASE WHEN d.expected_close_date IS NULL THEN 1 ELSE 0 END ASC,
+                    d.expected_close_date ASC,
+                    d.id DESC
+                LIMIT {$resolvedLimit}";
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute($built['params']);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
         $out = [];
-        foreach ($deals as $d) {
+        foreach ($rows as $d) {
             $out[] = [
                 'id' => (int) $d['id'],
                 'title' => (string) $d['title'],
                 'stage' => (string) $d['stage'],
-                'contact_phone' => $d['contact_phone'],
             ];
         }
         return $out;
@@ -623,12 +658,6 @@ final class CrmDealsRepository
         return $existing;
     }
 
-    private function nowExpr(): string
-    {
-        $driver = (string) $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
-        return $driver === 'sqlite' ? "datetime('now')" : 'NOW()';
-    }
-
     private function cleanTitle(string $raw): string
     {
         $title = trim(preg_replace('/\s+/', ' ', $raw) ?? '');
@@ -636,46 +665,6 @@ final class CrmDealsRepository
             throw new InvalidArgumentException('Deal title is required.');
         }
         return mb_substr($title, 0, 160);
-    }
-
-    private function cleanOptionalString(mixed $raw, int $maxLen): ?string
-    {
-        if ($raw === null) {
-            return null;
-        }
-        $s = trim((string) $raw);
-        if ($s === '') {
-            return null;
-        }
-        return mb_substr($s, 0, $maxLen);
-    }
-
-    private function resolveAssigneeId(int $tenantUserId, mixed $raw): ?int
-    {
-        if ($raw === null || trim((string) $raw) === '' || (string) $raw === '0') {
-            return null;
-        }
-        if (!is_numeric($raw)) {
-            throw new InvalidArgumentException('Invalid assignee.');
-        }
-        $candidate = (int) $raw;
-        if ($candidate <= 0) {
-            return null;
-        }
-        if ($candidate === $tenantUserId) {
-            return $candidate;
-        }
-        if (class_exists('CrmTeamRepository') && CrmTeamRepository::tableExists($this->pdo)) {
-            $stmt = $this->pdo->prepare(
-                "SELECT 1 FROM crm_team_members WHERE tenant_user_id = ? AND member_user_id = ? AND status = 'active' LIMIT 1"
-            );
-            $stmt->execute([$tenantUserId, $candidate]);
-            if ($stmt->fetchColumn()) {
-                return $candidate;
-            }
-            throw new InvalidArgumentException('Selected assignee is not an active member of this workspace.');
-        }
-        throw new InvalidArgumentException('Selected assignee is not valid for this workspace.');
     }
 
     /**

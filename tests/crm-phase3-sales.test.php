@@ -379,6 +379,70 @@ if (in_array('sqlite', PDO::getAvailableDrivers(), true)) {
     // Delete task
     t3_assert($tasks->deleteTask($ownerA, (int) $tToday['id'], $agent1, 'agent') !== null, 'agent deletes own task');
     t3_assert($tasks->getTask($ownerA, (int) $tToday['id'], $ownerA, 'owner', $today) === null, 'deleted task no longer retrievable');
+
+    // --- Pagination, limit caps, SQL aggregates & optionsForSelect ---
+    $ownerC = $mkUser('Frank Scale', 'frank@c.test');
+    $dealInsert = $pdo->prepare(
+        'INSERT INTO crm_deals (user_id, title, value, currency, stage, assignee_user_id, created_by, expected_close_date)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    );
+    for ($i = 1; $i <= 205; $i++) {
+        $stage = ($i % 5 === 0) ? 'won' : (($i % 5 === 1) ? 'lost' : 'proposal');
+        $cur = ($i % 2 === 0) ? 'USD' : 'INR';
+        $dealInsert->execute([$ownerC, "Bulk Deal {$i}", 100.0, $cur, $stage, $ownerC, $ownerC, '2027-02-01']);
+    }
+
+    t3_assert(CrmDealsRepository::DEFAULT_LIST_LIMIT === 200 && CrmDealsRepository::MAX_LIST_LIMIT === 500, 'deals list limit constants 200/500');
+    t3_assert(count($deals->listDeals($ownerC, $ownerC, 'owner')) === 200, 'listDeals defaults to 200 limit');
+    t3_assert(count($deals->listDeals($ownerC, $ownerC, 'owner', [], 9999, -10)) === 205, 'listDeals caps limit at max 500 and clamps negative offset');
+    t3_assert(count($deals->listDeals($ownerC, $ownerC, 'owner', ['limit' => 5, 'offset' => 2])) === 5, 'listDeals supports limit+offset via filters');
+    t3_assert(count($deals->listDeals($ownerC, $ownerC, 'owner', [], 0, 0)) === 200, 'listDeals falls back to default limit when 0 passed');
+
+    $p200 = $deals->pipeline($ownerC, $ownerC, 'owner', [], 10, 0);
+    $loadedDeals = 0;
+    foreach ($p200['stages'] as $col) {
+        $loadedDeals += count($col['deals']);
+    }
+    t3_assert($loadedDeals === 10, 'pipeline caps returned deal cards to requested limit');
+    t3_assert($p200['summary']['total_deals'] === 205 && $p200['summary']['won_deals'] === 41 && $p200['summary']['lost_deals'] === 41 && $p200['summary']['open_deals'] === 123, 'pipeline SQL aggregate counts all 205 deals accurately despite limit=10');
+    t3_assert(($p200['summary']['totals_by_currency']['INR'] ?? 0.0) === 10300.0 && ($p200['summary']['totals_by_currency']['USD'] ?? 0.0) === 10200.0, 'pipeline SQL aggregate currency sums accurate across all 205 deals');
+    $emptyPipe = $deals->pipeline($ownerC, $ownerC, 'invalid');
+    t3_assert(count($emptyPipe['stages']) === 5 && $emptyPipe['summary']['total_deals'] === 0, 'pipeline fail-closed returns 5 empty stages on invalid role');
+
+    $opts = $deals->optionsForSelect($ownerC, $ownerC, 'owner', 3);
+    t3_assert(count($opts) === 3, 'optionsForSelect respects limit');
+    t3_assert(array_keys($opts[0]) === ['id', 'title', 'stage'], 'optionsForSelect returns only id, title, stage');
+    t3_assert(count($deals->optionsForSelect($ownerC, $ownerC, 'owner')) === 200, 'optionsForSelect applies default 200 limit');
+
+    // Verify 500 hard cap with 505 tasks
+    $taskInsert = $pdo->prepare(
+        'INSERT INTO crm_tasks (user_id, title, due_date, priority, status, assignee_user_id, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?)'
+    );
+    for ($i = 1; $i <= 505; $i++) {
+        $status = ($i <= 10) ? 'done' : 'open';
+        $due = ($i >= 11 && $i <= 20) ? '2026-12-01' : (($i >= 21 && $i <= 25) ? $today : '2027-01-10');
+        $prio = ($i % 10 === 0) ? 'high' : 'normal';
+        $taskInsert->execute([$ownerC, "Bulk Task {$i}", $due, $prio, $status, $ownerC, $ownerC]);
+    }
+
+    t3_assert(CrmTasksRepository::DEFAULT_LIST_LIMIT === 200 && CrmTasksRepository::MAX_LIST_LIMIT === 500, 'tasks list limit constants 200/500');
+    t3_assert(count($tasks->listTasks($ownerC, $ownerC, 'owner', [], $today)) === 200, 'listTasks defaults to 200 limit');
+    t3_assert(count($tasks->listTasks($ownerC, $ownerC, 'owner', [], $today, 9999, -5)) === 500, 'listTasks hard-caps limit at 500 and clamps negative offset');
+    t3_assert(count($tasks->listTasks($ownerC, $ownerC, 'owner', ['limit' => 7, 'offset' => 500], $today)) === 5, 'listTasks offset=500 returns remaining 5 of 505 rows');
+
+    $bulkStats = $tasks->stats($ownerC, $ownerC, 'owner', $today);
+    t3_assert(
+        $bulkStats['total'] === 505
+        && $bulkStats['done'] === 10
+        && $bulkStats['open'] === 495
+        && $bulkStats['overdue'] === 10
+        && $bulkStats['due_today'] === 5
+        && $bulkStats['high_open'] === 49,
+        'tasks SQL aggregate stats accurate across all 505 rows (beyond list cap)'
+    );
+    $emptyStats = $tasks->stats($ownerC, $ownerC, 'invalid', $today);
+    t3_assert($emptyStats['total'] === 0 && $emptyStats['open'] === 0, 'tasks stats fail-closed on invalid role');
 }
 
 // --- 4. Migration 064 & UI contract checks ---
@@ -398,6 +462,8 @@ foreach (['crm-deals-list', 'crm-deals-create', 'crm-deals-update', 'crm-deals-s
 t3_assert(str_contains($dealsView, 'teardownCrmDeals') && str_contains($dealsView, 'registerCleanup(teardownCrmDeals)'), 'deals view cleans up nav-shell listeners');
 t3_assert(str_contains($dealsView, 'textContent') && str_contains($dealsView, 'replaceChildren'), 'deals view JS rendering is XSS-safe');
 t3_assert(str_contains($dealsView, '<noscript>') && str_contains($dealsView, 'X-Requested-With'), 'deals view supports AJAX + non-JS fallback');
+t3_assert(str_contains($dealsView, 'name="contact_phone"') && str_contains($dealsView, "params.set('contact_phone'"), 'deals view preserves contact_phone filter on AJAX refresh');
+t3_assert(str_contains($dealsView, 'withFilterQuery(target.action)'), 'deals view appends current filter query to POST action URL');
 
 $tasksView = $read('src/pages/dashboard/crm-tasks.php');
 foreach (['crm-tasks-list', 'crm-tasks-create', 'crm-tasks-update', 'crm-tasks-status', 'crm-tasks-delete'] as $r) {
@@ -406,5 +472,15 @@ foreach (['crm-tasks-list', 'crm-tasks-create', 'crm-tasks-update', 'crm-tasks-s
 t3_assert(str_contains($tasksView, 'teardownCrmTasks') && str_contains($tasksView, 'registerCleanup(teardownCrmTasks)'), 'tasks view cleans up nav-shell listeners');
 t3_assert(str_contains($tasksView, 'textContent') && str_contains($tasksView, 'replaceChildren'), 'tasks view JS rendering is XSS-safe');
 t3_assert(str_contains($tasksView, 'Overdue') && str_contains($tasksView, 'X-Requested-With'), 'tasks view highlights overdue and uses AJAX');
+t3_assert(str_contains($tasksView, 'name="contact_phone"') && str_contains($tasksView, "'contact_phone'"), 'tasks view preserves contact_phone filter on AJAX refresh');
+t3_assert(str_contains($tasksView, 'withFilterQuery(target.action)'), 'tasks view appends current filter query to POST action URL');
+
+// Verify SQL aggregates and column scoping in repositories
+$dealsRepoSrc = $read('src/crm/CrmDealsRepository.php');
+t3_assert(str_contains($dealsRepoSrc, 'GROUP BY d.stage, d.currency') && str_contains($dealsRepoSrc, 'COUNT(*) AS deal_count'), 'deals pipeline uses SQL COUNT/SUM aggregate');
+t3_assert(str_contains($dealsRepoSrc, 'SELECT d.id, d.title, d.stage'), 'deals optionsForSelect selects only id/title/stage');
+$tasksRepoSrc = $read('src/crm/CrmTasksRepository.php');
+t3_assert(str_contains($tasksRepoSrc, 'COUNT(*) AS total') && str_contains($tasksRepoSrc, 'overdue_count'), 'tasks stats uses SQL COUNT/SUM aggregate');
+t3_assert(trait_exists('CrmSalesRepositoryTrait'), 'shared CrmSalesRepositoryTrait loaded');
 
 echo "CRM Phase 3 step 1 (Deals + Tasks) offline contract OK\n";

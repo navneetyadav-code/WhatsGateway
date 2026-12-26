@@ -599,17 +599,22 @@ final class CrmRepository
 
     public static function savedRepliesTableExists(PDO $pdo): bool
     {
+        static $cache = [];
+        $cacheKey = spl_object_id($pdo);
+        if (array_key_exists($cacheKey, $cache)) {
+            return $cache[$cacheKey];
+        }
         try {
             $driver = (string) $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
             if ($driver === 'sqlite') {
                 $stmt = $pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'crm_saved_replies'");
-                return ((int) $stmt->fetchColumn()) > 0;
+                return $cache[$cacheKey] = ((int) $stmt->fetchColumn()) > 0;
             }
             $stmt = $pdo->prepare(
                 'SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?'
             );
             $stmt->execute(['crm_saved_replies']);
-            return ((int) $stmt->fetchColumn()) > 0;
+            return $cache[$cacheKey] = ((int) $stmt->fetchColumn()) > 0;
         } catch (Throwable) {
             return false;
         }
@@ -674,11 +679,21 @@ final class CrmRepository
         if (!self::canManageSavedReplies($role)) {
             throw new InvalidArgumentException('Only owners and supervisors can manage saved replies.');
         }
+        if (!self::savedRepliesTableExists($this->pdo)) {
+            throw new InvalidArgumentException('Saved replies are not available yet. Run database migration 063.');
+        }
         $v = $this->validateSavedReply($title, $body, $shortcut);
         $this->assertShortcutFree($userId, $v['shortcut']);
-        $this->pdo->prepare(
-            'INSERT INTO crm_saved_replies (user_id, title, body, shortcut, created_by) VALUES (?, ?, ?, ?, ?)'
-        )->execute([$userId, $v['title'], $v['body'], $v['shortcut'], $actorUserId > 0 ? $actorUserId : $userId]);
+        try {
+            $this->pdo->prepare(
+                'INSERT INTO crm_saved_replies (user_id, title, body, shortcut, created_by) VALUES (?, ?, ?, ?, ?)'
+            )->execute([$userId, $v['title'], $v['body'], $v['shortcut'], $actorUserId > 0 ? $actorUserId : $userId]);
+        } catch (PDOException $e) {
+            if ((string) $e->getCode() === '23000') {
+                throw new InvalidArgumentException('That shortcut is already used by another saved reply.');
+            }
+            throw $e;
+        }
         $id = (int) $this->pdo->lastInsertId();
         return ['id' => $id, 'title' => $v['title'], 'body' => $v['body'], 'shortcut' => $v['shortcut']];
     }
@@ -691,12 +706,22 @@ final class CrmRepository
         if ($replyId <= 0) {
             return null;
         }
+        if (!self::savedRepliesTableExists($this->pdo)) {
+            return null;
+        }
         $v = $this->validateSavedReply($title, $body, $shortcut);
         $this->assertShortcutFree($userId, $v['shortcut'], $replyId);
         $stmt = $this->pdo->prepare(
             'UPDATE crm_saved_replies SET title = ?, body = ?, shortcut = ? WHERE user_id = ? AND id = ?'
         );
-        $stmt->execute([$v['title'], $v['body'], $v['shortcut'], $userId, $replyId]);
+        try {
+            $stmt->execute([$v['title'], $v['body'], $v['shortcut'], $userId, $replyId]);
+        } catch (PDOException $e) {
+            if ((string) $e->getCode() === '23000') {
+                throw new InvalidArgumentException('That shortcut is already used by another saved reply.');
+            }
+            throw $e;
+        }
         if ($stmt->rowCount() === 0) {
             // Unchanged values also report 0 on MySQL; confirm existence.
             $chk = $this->pdo->prepare('SELECT id FROM crm_saved_replies WHERE user_id = ? AND id = ? LIMIT 1');
@@ -713,7 +738,7 @@ final class CrmRepository
         if (!self::canManageSavedReplies($role)) {
             throw new InvalidArgumentException('Only owners and supervisors can manage saved replies.');
         }
-        if ($replyId <= 0) {
+        if ($replyId <= 0 || !self::savedRepliesTableExists($this->pdo)) {
             return false;
         }
         $stmt = $this->pdo->prepare('DELETE FROM crm_saved_replies WHERE user_id = ? AND id = ?');
@@ -746,6 +771,9 @@ final class CrmRepository
             throw new InvalidArgumentException('Choose a valid bulk action.');
         }
         $role = strtolower(trim($role));
+        if (!in_array($role, ['owner', 'supervisor', 'agent'], true)) {
+            throw new InvalidArgumentException('You do not have permission for bulk actions.');
+        }
         $isAgent = $role === 'agent';
         if ($action === 'assign' && $isAgent) {
             throw new InvalidArgumentException('Agents cannot assign conversations.');

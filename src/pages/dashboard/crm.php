@@ -69,7 +69,7 @@ $selPriority = $crmSelected !== null ? (CrmRepository::normalizePriority($crmSel
 .crm-bulkbar[hidden]{display:none}
 .crm-bulkbar select,.crm-bulkbar input{color:#0f172a;border-radius:7px;border:1px solid #334155;padding:3px 6px;font-size:11.5px;max-width:118px}
 .crm-bulkbar button{background:#1e293b;color:#fff;border:1px solid #334155;border-radius:7px;padding:3px 8px;font-weight:700;cursor:pointer}
-.crm-saved-panel{border-top:1px solid #e2e8f0;background:#fff;padding:10px 12px;max-height:300px;overflow-y:auto}
+.crm-saved-panel{border-top:1px solid #e2e8f0;background:#fff;padding:10px 12px;max-height:min(300px,45dvh);overflow-y:auto}
 .crm-saved-panel[hidden]{display:none}
 .crm-saved-item{display:block;width:100%;text-align:left;border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;margin-bottom:6px;background:#fff;cursor:pointer}
 .crm-saved-item:hover{background:#f8fafc}
@@ -629,6 +629,9 @@ $selPriority = $crmSelected !== null ? (CrmRepository::normalizePriority($crmSel
     if(!isCrmActive||!sForm||!sList)return;
     const q=sInput?sInput.value.trim():'', mySeq=++seq;
     const f=sForm.dataset.filter||'all', s=sForm.dataset.status||'all', a=sForm.dataset.assign||'all', pr=sForm.dataset.priority||'all';
+    // Search/filter change: bulk selection must not keep hidden rows.
+    selectedIds.clear();
+    const bulkBar=document.getElementById('crmBulkBar'); if(bulkBar)bulkBar.hidden=true;
     if(searchCtrl)searchCtrl.abort(); searchCtrl=new AbortController();
     if(sClear)sClear.hidden=q==='';
     if(sStatus){sStatus.hidden=false;sStatus.textContent=pushUrl?'Filtering…':'Searching…';}
