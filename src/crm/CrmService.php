@@ -22,7 +22,7 @@ final class CrmService
      * Queue a reply in a conversation. Returns queue id.
      * $attachment is a save_uploaded_media() result or null.
      */
-    public function sendReply(int $userId, int $conversationId, string $body, ?array $attachment = null): int
+    public function sendReply(int $userId, int $conversationId, string $body, ?array $attachment = null, ?string $senderName = null): int
     {
         $conv = $this->repo->conversation($userId, $conversationId);
         if ($conv === null) {
@@ -54,16 +54,18 @@ final class CrmService
         }
 
         $preview = $body !== '' ? $body : ('[' . (string) ($attachment['type'] ?? 'file') . ']');
+        $cleanSender = ($senderName !== null && trim($senderName) !== '') ? mb_substr(trim($senderName), 0, 120) : 'CRM';
         // Chat row BEFORE enqueue so the queue payload carries
         // chat_message_id: the worker stamps wa_message_id and the
         // sent -> delivered -> read status (ticks) onto this row.
         $this->pdo->prepare(
             "INSERT INTO chat_messages
              (user_id, conversation_id, sender_type, sender_name, message_type, body, media_url, status)
-             VALUES (?, ?, 'agent', 'CRM', ?, ?, ?, 'queued')"
+             VALUES (?, ?, 'agent', ?, ?, ?, ?, 'queued')"
         )->execute([
             $userId,
             $conversationId,
+            $cleanSender,
             $attachment !== null ? (string) ($attachment['type'] ?? 'document') : 'text',
             $preview,
             $mediaRef,

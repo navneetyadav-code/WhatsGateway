@@ -15,7 +15,7 @@ function check(bool $ok, string $msg): void { global $fail; echo ($ok ? "ok - " 
 
 $schema = (string) file_get_contents($root . '/schema.sql');
 preg_match_all('/CREATE TABLE IF NOT EXISTS `([a-z0-9_]+)`/', $schema, $m);
-check(count(array_unique($m[1])) === 48, 'schema.sql defines exactly 48 tables');
+check(count(array_unique($m[1])) === 49, 'schema.sql defines exactly 49 tables');
 check(in_array('bot_activity_logs', $m[1], true), 'schema.sql includes bot_activity_logs');
 foreach (['workspace_mode', 'lease_epoch', 'recipient_jid', 'profile_picture', 'avatar_data', 'onboarding_completed'] as $col) {
     check(str_contains($schema, "`{$col}`"), "schema.sql has previously-missing column {$col}");

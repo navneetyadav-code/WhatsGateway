@@ -439,7 +439,7 @@ final class CrmFormat
         return 'crm-status-' . self::normalizeStatus($status);
     }
 
-    public static function historyAssigneeLabel(?string $value, int $currentUserId = 0): string
+    public static function historyAssigneeLabel(?string $value, int $currentUserId = 0, array $memberLabels = []): string
     {
         $raw = trim((string) ($value ?? ''));
         if ($raw === '' || $raw === '0') {
@@ -452,10 +452,13 @@ final class CrmFormat
         if ($currentUserId > 0 && $id === $currentUserId) {
             return 'You';
         }
+        if (isset($memberLabels[$id]) && trim((string) $memberLabels[$id]) !== '') {
+            return (string) $memberLabels[$id];
+        }
         return 'User #' . $id;
     }
 
-    public static function historySummary(array $entry, int $currentUserId = 0): string
+    public static function historySummary(array $entry, int $currentUserId = 0, array $memberLabels = []): string
     {
         $type = strtolower(trim((string) ($entry['event_type'] ?? '')));
         $actorType = strtolower(trim((string) ($entry['actor_type'] ?? 'user')));
@@ -473,14 +476,14 @@ final class CrmFormat
             return 'Status set to ' . $toLabel;
         }
         if ($type === 'assignment') {
-            $fromLabel = self::historyAssigneeLabel($from !== null ? (string) $from : null, $currentUserId);
-            $toLabel = self::historyAssigneeLabel($to !== null ? (string) $to : null, $currentUserId);
+            $fromLabel = self::historyAssigneeLabel($from !== null ? (string) $from : null, $currentUserId, $memberLabels);
+            $toLabel = self::historyAssigneeLabel($to !== null ? (string) $to : null, $currentUserId, $memberLabels);
             return 'Assigned: ' . $fromLabel . ' → ' . $toLabel;
         }
         return 'Updated';
     }
 
-    public static function historyActorLabel(array $entry, int $currentUserId = 0): string
+    public static function historyActorLabel(array $entry, int $currentUserId = 0, array $memberLabels = []): string
     {
         $actorType = strtolower(trim((string) ($entry['actor_type'] ?? 'user')));
         if ($actorType === 'inbound') {
@@ -492,6 +495,9 @@ final class CrmFormat
         $actorId = (int) ($entry['actor_user_id'] ?? 0);
         if ($currentUserId > 0 && $actorId === $currentUserId) {
             return 'You';
+        }
+        if ($actorId > 0 && isset($memberLabels[$actorId]) && trim((string) $memberLabels[$actorId]) !== '') {
+            return (string) $memberLabels[$actorId];
         }
         return $actorId > 0 ? 'User #' . $actorId : 'Agent';
     }

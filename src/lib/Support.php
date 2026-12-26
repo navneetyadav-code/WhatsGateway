@@ -936,6 +936,8 @@ function seo_meta(?string $page): array {
         'ai-keys' => 'AI & Email', 'memory' => 'Memory & Training',
         'training' => 'Memory & Training',
         'onboarding' => 'Setup',
+        'crm' => 'CRM Inbox',
+        'crm-team' => 'CRM Team',
     ];
     if (isset($dashboardTitles[$page])) {
         $defaults['title'] = $dashboardTitles[$page] . ' | WhatsGateway';

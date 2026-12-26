@@ -82,23 +82,39 @@ $whatsappCategory = [
 ];
 
 $crmEnabled = false;
+$crmSidebarCtx = null;
 try {
     $crmEnabled = CrmSettings::isEnabled(Database::pdo(), (int) $userId);
+    if ($userId > 0 && class_exists('CrmTeamRepository')) {
+        $crmSidebarCtx = CrmTeamRepository::resolveFromSession(Database::pdo(), $userForSidebar ?? ['id' => $userId], $_SESSION);
+    }
 } catch (Throwable) {
     $crmEnabled = false;
+    $crmSidebarCtx = null;
+}
+$crmHasTeamAccess = ($crmSidebarCtx !== null);
+$crmCanViewTeamNav = $crmHasTeamAccess && class_exists('CrmPermissions') && CrmPermissions::canViewTeam((string) ($crmSidebarCtx['role'] ?? ''));
+$crmCategoryItems = [
+    [
+        'label' => 'Inbox',
+        'page' => 'crm',
+        'pages' => ['crm'],
+        'icon' => 'mail',
+    ],
+];
+if ($crmCanViewTeamNav) {
+    $crmCategoryItems[] = [
+        'label' => 'Team',
+        'page' => 'crm-team',
+        'pages' => ['crm-team'],
+        'icon' => 'user-group',
+    ];
 }
 $crmCategory = [
     'title' => 'CRM',
     'type' => 'group',
     'icon' => 'users',
-    'items' => [
-        [
-            'label' => 'Inbox',
-            'page' => 'crm',
-            'pages' => ['crm'],
-            'icon' => 'mail',
-        ],
-    ],
+    'items' => $crmCategoryItems,
 ];
 
 $adminCategory = [
@@ -179,8 +195,11 @@ if ($isPersonalMode) {
                 ],
             ],
         ],
-        'administration' => $adminCategory,
     ];
+    if ($crmHasTeamAccess) {
+        $navigation['crm'] = $crmCategory;
+    }
+    $navigation['administration'] = $adminCategory;
 } elseif (($ctx['isCrmMode'] ?? false) && $crmEnabled) {
     // CRM mode: CRM + REST API core, Personal Assistant hidden/off.
     $navigation = [
@@ -190,7 +209,7 @@ if ($isPersonalMode) {
         'administration' => $adminCategory,
     ];
 } else {
-    // API & Webhooks Only
+    // API & Webhooks Only (plus CRM section if invited as a team member)
     $navigation = [
         'workspace' => [
             'title' => 'Workspace',
@@ -198,8 +217,11 @@ if ($isPersonalMode) {
             'items' => $workspaceDirectItems,
         ],
         'whatsapp' => $whatsappCategory,
-        'administration' => $adminCategory,
     ];
+    if ($crmHasTeamAccess) {
+        $navigation['crm'] = $crmCategory;
+    }
+    $navigation['administration'] = $adminCategory;
 }
 
 foreach ($navigation as $key => &$category) {

@@ -104,29 +104,45 @@ final class CrmRepository
         int $page,
         string $filter = 'all',
         string $statusFilter = 'all',
-        string $assignFilter = 'all'
+        string $assignFilter = 'all',
+        ?int $viewerUserId = null,
+        string $viewerRole = 'owner',
+        ?int $assigneeFilterId = null
     ): array
     {
         $page = max(1, $page);
         $statusFilter = self::normalizeStatusFilter($statusFilter);
         $assignFilter = self::normalizeAssignmentFilter($assignFilter);
+        $effectiveViewerId = ($viewerUserId !== null && $viewerUserId > 0) ? $viewerUserId : $userId;
+        $isAgent = strtolower(trim($viewerRole)) === 'agent';
         $where = 'c.user_id = ? AND ' . self::customerWhere('c');
         $params = [$userId];
+        if ($isAgent) {
+            // Agents strictly see only conversations assigned to themselves.
+            $where .= ' AND c.crm_assignee_user_id = ?';
+            $params[] = $effectiveViewerId;
+        }
         if ($filter === 'unread') {
             $where .= ' AND c.unread_count > 0';
-        } elseif ($filter === 'assigned' && $assignFilter === 'all') {
+        } elseif ($filter === 'assigned' && $assignFilter === 'all' && !$isAgent) {
             $where .= ' AND c.crm_assignee_user_id = ?';
-            $params[] = $userId;
+            $params[] = $effectiveViewerId;
         }
         if ($statusFilter !== 'all') {
             $where .= ' AND c.crm_status = ?';
             $params[] = $statusFilter;
         }
-        if ($assignFilter === 'unassigned') {
-            $where .= ' AND c.crm_assignee_user_id IS NULL';
-        } elseif ($assignFilter === 'assigned') {
-            $where .= ' AND c.crm_assignee_user_id = ?';
-            $params[] = $userId;
+        if (!$isAgent) {
+            if ($assignFilter === 'unassigned') {
+                $where .= ' AND c.crm_assignee_user_id IS NULL';
+            } elseif ($assignFilter === 'assigned') {
+                $where .= ' AND c.crm_assignee_user_id = ?';
+                $params[] = $effectiveViewerId;
+            }
+            if ($assigneeFilterId !== null && $assigneeFilterId > 0) {
+                $where .= ' AND c.crm_assignee_user_id = ?';
+                $params[] = $assigneeFilterId;
+            }
         }
         $like = null;
         if ($search !== '') {
@@ -152,7 +168,7 @@ final class CrmRepository
                   AND (REPLACE(REPLACE(dc.phone, '+', ''), '@s.whatsapp.net', '') = REPLACE(ct2.phone, '+', '')
                        OR RIGHT(REPLACE(REPLACE(dc.phone, '+', ''), '@s.whatsapp.net', ''), 10) = RIGHT(REPLACE(ct2.phone, '+', ''), 10)))";
         $contactParams = [$userId];
-        if ($filter !== 'all' || $statusFilter !== 'all' || $assignFilter !== 'all') {
+        if ($isAgent || $filter !== 'all' || $statusFilter !== 'all' || $assignFilter !== 'all' || ($assigneeFilterId !== null && $assigneeFilterId > 0)) {
             $contactWhere .= ' AND 1 = 0';
         }
         if ($like !== null) {
@@ -323,7 +339,7 @@ final class CrmRepository
         )->execute([$userId, $conversationId, $eventType, $fromValue, $toValue, $actorUserId, $actorType]);
     }
 
-    public function setStatus(int $userId, int $conversationId, string $status, string $actorType = 'user'): ?string
+    public function setStatus(int $userId, int $conversationId, string $status, string $actorType = 'user', ?int $actorUserId = null): ?string
     {
         $normalized = self::normalizeStatus($status);
         if ($normalized === null) {
@@ -338,6 +354,7 @@ final class CrmRepository
             return $normalized;
         }
         $safeActorType = in_array($actorType, ['user', 'system', 'inbound'], true) ? $actorType : 'user';
+        $actorId = ($actorUserId !== null && $actorUserId > 0) ? $actorUserId : $userId;
         $stmt = $this->pdo->prepare(
             'UPDATE chat_conversations c SET c.crm_status = ?, c.crm_status_changed_at = NOW()
              WHERE c.user_id = ? AND c.id = ? AND ' . self::customerWhere('c')
@@ -349,18 +366,36 @@ final class CrmRepository
             'status',
             $oldStatus,
             $normalized,
-            $safeActorType === 'user' ? $userId : null,
+            $safeActorType === 'user' ? $actorId : null,
             $safeActorType
         );
         return $normalized;
     }
 
-    public function assign(int $userId, int $conversationId, ?int $assigneeUserId): bool
+    /** @param array<int,int> $allowedAssigneeIds */
+    public function assign(int $userId, int $conversationId, ?int $assigneeUserId, ?int $actorUserId = null, array $allowedAssigneeIds = []): bool
     {
-        // Phase 1/2 step 1: assignment is to the tenant owner only;
-        // team members arrive later. Anything else is rejected, never stored.
-        if ($assigneeUserId !== null && $assigneeUserId !== $userId) {
-            return false;
+        // Only the tenant owner or an active member of this tenant's team
+        // may be assigned. Cross-tenant, pending, deactivated, or unknown
+        // IDs are rejected and never stored.
+        if ($assigneeUserId !== null) {
+            if ($allowedAssigneeIds !== []) {
+                if (!in_array($assigneeUserId, $allowedAssigneeIds, true)) {
+                    return false;
+                }
+            } elseif ($assigneeUserId !== $userId) {
+                $allowed = false;
+                if (class_exists('CrmTeamRepository') && CrmTeamRepository::tableExists($this->pdo)) {
+                    $chk = $this->pdo->prepare(
+                        "SELECT 1 FROM crm_team_members WHERE tenant_user_id = ? AND member_user_id = ? AND status = 'active' LIMIT 1"
+                    );
+                    $chk->execute([$userId, $assigneeUserId]);
+                    $allowed = (bool) $chk->fetchColumn();
+                }
+                if (!$allowed) {
+                    return false;
+                }
+            }
         }
         $conv = $this->conversation($userId, $conversationId);
         if ($conv === null) {
@@ -376,13 +411,14 @@ final class CrmRepository
             'UPDATE chat_conversations c SET c.crm_assignee_user_id = ? WHERE c.user_id = ? AND c.id = ? AND ' . self::customerWhere('c')
         );
         $stmt->execute([$assigneeUserId, $userId, $conversationId]);
+        $actorId = ($actorUserId !== null && $actorUserId > 0) ? $actorUserId : $userId;
         $this->recordHistory(
             $userId,
             $conversationId,
             'assignment',
             $oldAssignee !== null ? (string) $oldAssignee : null,
             $assigneeUserId !== null ? (string) $assigneeUserId : null,
-            $userId,
+            $actorId,
             'user'
         );
         return true;
@@ -456,15 +492,16 @@ final class CrmRepository
         return $stmt->fetchAll() ?: [];
     }
 
-    public function addNote(int $userId, string $phone, string $body): ?int
+    public function addNote(int $userId, string $phone, string $body, ?int $actorUserId = null): ?int
     {
         $body = trim($body);
         if ($body === '' || $phone === '') {
             return null;
         }
+        $createdBy = ($actorUserId !== null && $actorUserId > 0) ? $actorUserId : $userId;
         $this->pdo->prepare(
             'INSERT INTO crm_notes (user_id, phone, body, created_by) VALUES (?, ?, ?, ?)'
-        )->execute([$userId, $phone, mb_substr($body, 0, 2000), $userId]);
+        )->execute([$userId, $phone, mb_substr($body, 0, 2000), $createdBy]);
         return (int) $this->pdo->lastInsertId();
     }
 
@@ -474,12 +511,19 @@ final class CrmRepository
             ->execute([$userId, $noteId]);
     }
 
-    public function unreadTotal(int $userId): int
+    public function unreadTotal(int $userId, ?int $viewerUserId = null, string $viewerRole = 'owner'): int
     {
+        $where = 'c.user_id = ? AND ' . self::customerWhere('c');
+        $params = [$userId];
+        if (strtolower(trim($viewerRole)) === 'agent') {
+            $effectiveViewerId = ($viewerUserId !== null && $viewerUserId > 0) ? $viewerUserId : $userId;
+            $where .= ' AND c.crm_assignee_user_id = ?';
+            $params[] = $effectiveViewerId;
+        }
         $stmt = $this->pdo->prepare(
-            'SELECT COALESCE(SUM(c.unread_count), 0) FROM chat_conversations c WHERE c.user_id = ? AND ' . self::customerWhere('c')
+            "SELECT COALESCE(SUM(c.unread_count), 0) FROM chat_conversations c WHERE {$where}"
         );
-        $stmt->execute([$userId]);
+        $stmt->execute($params);
         return (int) $stmt->fetchColumn();
     }
 }

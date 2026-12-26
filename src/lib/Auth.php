@@ -156,6 +156,9 @@ function attempt_login(string $email, string $password): bool
     if (function_exists('mark_reauth_verified')) {
         mark_reauth_verified($_SESSION);
     }
+    if (class_exists('CrmTeamRepository')) {
+        CrmTeamRepository::claimPendingInvitesSafely(Database::pdo(), (int) $user['id'], (string) ($user['email'] ?? ''));
+    }
     return true;
 }
 
@@ -296,6 +299,10 @@ function register_user(string $name, string $email, string $phone, string $passw
     try {
         $userId = create_user_records($pdo, $name, $email, $phone, $password);
         $pdo->commit();
+
+        if (class_exists('CrmTeamRepository')) {
+            CrmTeamRepository::claimPendingInvitesSafely($pdo, $userId, $email);
+        }
 
         session_regenerate_id(true);
         if (function_exists('rotate_csrf_token')) {
@@ -445,4 +452,15 @@ function complete_2fa_login(int $userId): void
     }
     $_SESSION['user_id'] = $userId;
     clear_pending_2fa();
+    if (class_exists('CrmTeamRepository')) {
+        try {
+            $uStmt = Database::pdo()->prepare('SELECT email FROM users WHERE id = ? LIMIT 1');
+            $uStmt->execute([$userId]);
+            $email = (string) ($uStmt->fetchColumn() ?: '');
+            if ($email !== '') {
+                CrmTeamRepository::claimPendingInvitesSafely(Database::pdo(), $userId, $email);
+            }
+        } catch (Throwable) {
+        }
+    }
 }

@@ -36,7 +36,7 @@ crm_assert(str_contains($sidebar, 'CrmSettings::isEnabled') && str_contains($sid
 
 $index = $read('public/index.php');
 crm_assert(str_contains($index, "'crm']"), 'crm is a dashboard page');
-crm_assert(str_contains($index, "CrmSettings::gateAllows(CrmSettings::isEnabled"), 'CRM routes gated by toggle');
+crm_assert(str_contains($index, 'CrmSettings::gateAllows($crmCtx !== null)') && str_contains($index, 'CrmTeamRepository::resolveFromSession('), 'CRM routes gated by toggle');
 crm_assert(str_contains($index, "'crm-live'") && str_contains($index, 'CRM is turned off.'), 'CRM poll API blocked when off');
 crm_assert(str_contains($index, 'verify_csrf();'), 'CRM POST handlers CSRF protected');
 

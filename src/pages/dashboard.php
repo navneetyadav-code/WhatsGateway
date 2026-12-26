@@ -71,6 +71,7 @@ $sections = [
     'training'       => ['data' => 'memory.data.php',         'view' => 'memory.php'],
     'settings'       => ['data' => 'settings.data.php',       'view' => 'settings.php'],
     'crm'            => ['data' => 'crm.data.php',            'view' => 'crm.php'],
+    'crm-team'       => ['data' => 'crm-team.data.php',       'view' => 'crm-team.php'],
 ];
 
 if (!isset($sections[$section])) {

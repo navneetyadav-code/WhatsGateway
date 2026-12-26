@@ -71,10 +71,30 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
   <!-- List -->
   <section class="crm-list <?= $crmSelected !== null ? 'crm-hide-m' : '' ?>" aria-label="Conversations">
     <div class="p-3 border-b border-slate-200 space-y-2.5 shrink-0">
-      <div class="flex items-center justify-between">
-        <h1 class="text-[15px] font-bold">Conversations</h1>
-        <span id="crmUnreadBadge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white"><?= (int)$crmUnreadTotal ?> unread message<?= (int)$crmUnreadTotal === 1 ? '' : 's' ?></span>
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <h1 class="text-[15px] font-bold truncate">Conversations</h1>
+          <?php if (empty($crmIsPrimaryOwner)): ?><span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200 shrink-0"><?= e(CrmPermissions::roleLabel((string) ($crmRole ?? 'agent'))) ?></span><?php endif; ?>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <?php if (!empty($crmCanViewTeam)): ?><a href="<?= e(base_url('index.php?page=crm-team')) ?>" class="text-[11px] font-bold px-2 py-0.5 rounded-full border border-slate-300 text-slate-800 hover:bg-slate-50" title="Manage CRM team">Team</a><?php endif; ?>
+          <span id="crmUnreadBadge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white"><?= (int)$crmUnreadTotal ?> unread message<?= (int)$crmUnreadTotal === 1 ? '' : 's' ?></span>
+        </div>
       </div>
+      <?php if (count($crmWorkspaces ?? []) > 1): ?>
+      <form method="post" action="<?= e(base_url('index.php?page=crm-team-switch')) ?>" class="flex items-center gap-1.5">
+        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+        <input type="hidden" name="redirect" value="crm">
+        <label class="sr-only" for="crmWorkspaceSwitch">Switch CRM workspace</label>
+        <select id="crmWorkspaceSwitch" name="tenant_user_id" onchange="this.form.submit()" class="w-full px-2.5 py-1.5 text-[11.5px] font-semibold border border-slate-300 rounded-lg bg-white text-slate-800">
+          <?php foreach ($crmWorkspaces as $ws): ?>
+            <option value="<?= (int) $ws['tenant_user_id'] ?>" <?= (int) $ws['tenant_user_id'] === (int) ($crmTenantUserId ?? $userId) ? 'selected' : '' ?>>
+              <?= e((string) $ws['tenant_name']) ?> · <?= e(CrmPermissions::roleLabel((string) $ws['role'])) ?>
+            </option>
+          <?php endforeach; ?>
+        </select>
+      </form>
+      <?php endif; ?>
       <form method="get" action="<?= e(base_url('index.php')) ?>" id="crmSearchForm" data-filter="<?= e($crmFilter) ?>" data-status="<?= e($crmStatusFilter) ?>" data-assign="<?= e($crmAssignFilter) ?>" data-search-url="<?= e(base_url('index.php?page=crm-search')) ?>">
         <input type="hidden" name="page" value="crm">
         <input type="hidden" name="f" value="<?= e($crmFilter) ?>" <?= $crmFilter === 'all' ? 'disabled' : '' ?> data-crm-hidden="f">
@@ -99,11 +119,15 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
             <a class="crm-filter <?= $crmStatusFilter===$k?'on':'' ?>" data-crm-filter="s" data-crm-filter-value="<?= e($k) ?>" href="<?= e(base_url($crmQs(['s'=>$k]))) ?>"><?= $label ?></a>
           <?php endforeach; ?>
         </nav>
+        <?php if (!empty($crmCanViewAll)): ?>
         <nav class="crm-filter-row" aria-label="Filter by assignment">
           <?php foreach (['all'=>'All','unassigned'=>'Unassigned','assigned'=>'Assigned to me'] as $k=>$label): ?>
             <a class="crm-filter <?= ($crmAssignFilter===$k || ($k==='assigned' && $crmAssignFilter==='all' && $crmFilter==='assigned'))?'on':'' ?>" data-crm-filter="a" data-crm-filter-value="<?= e($k) ?>" href="<?= e(base_url($crmQs(['a'=>$k, 'f'=>($crmFilter==='assigned'?'all':$crmFilter)]))) ?>"><?= $label ?></a>
           <?php endforeach; ?>
         </nav>
+        <?php else: ?>
+        <p class="text-[11px] font-semibold text-slate-800" aria-label="Filter by assignment">Showing conversations assigned to you</p>
+        <?php endif; ?>
       </div>
     </div>
     <div id="crmSkeleton" class="p-3 space-y-2" aria-busy="true"><div class="wg-skeleton h-12 rounded-lg"></div><div class="wg-skeleton h-12 rounded-lg"></div><div class="wg-skeleton h-12 rounded-lg"></div></div>
@@ -132,7 +156,7 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
               <span class="flex flex-wrap gap-1 mt-1.5">
                 <?php if (!$rowIsContact): ?><span class="crm-status <?= e(CrmFormat::statusClass($rowStatus)) ?>" data-crm-row-status><?= e(CrmFormat::statusLabel($rowStatus)) ?></span><?php endif; ?>
                 <?php foreach (array_slice(explode(', ', (string)$row['tag_names']),0,3) as $t): if($t!==''): ?><span class="crm-chip"><?= e($t) ?></span><?php endif; endforeach; ?>
-                <?php if (!empty($row['crm_assignee_user_id'])): ?><span class="crm-chip" style="background:#f1f5f9;color:#334155;border-color:#e2e8f0">Assigned</span><?php endif; ?>
+                <?php if (!empty($row['crm_assignee_user_id'])): ?><span class="crm-chip" style="background:#f1f5f9;color:#334155;border-color:#e2e8f0"><?= e((int)$row['crm_assignee_user_id'] === (int)($crmActorUserId ?? $userId) ? 'Assigned to you' : ($crmMemberLabels[(int)$row['crm_assignee_user_id']] ?? 'Assigned')) ?></span><?php endif; ?>
               </span>
             <?php endif; ?>
           </span>
@@ -254,14 +278,23 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
         </div>
         <details open>
           <summary aria-label="Assigned to"><span>Assigned to</span><span class="crm-chev" aria-hidden="true">▾</span></summary>
+          <?php if (!empty($crmCanAssign)): ?>
           <form method="post" action="<?= e(base_url('index.php?page=crm-assign')) ?>" class="flex gap-2 mt-2" data-crm-action="assign">
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="conversation_id" value="<?= (int)$crmSelected['id'] ?>">
             <select name="assignee" class="flex-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white placeholder:text-slate-800" aria-label="Assigned to">
               <option value="0" <?= empty($crmSelected['crm_assignee_user_id'])?'selected':'' ?>>Unassigned</option>
-              <option value="<?= (int)$userId ?>" <?= (int)($crmSelected['crm_assignee_user_id']??0)===(int)$userId?'selected':'' ?>>Me</option>
+              <?php foreach (($crmAssignableMembers ?? [['user_id' => $userId, 'name' => 'Me', 'role' => 'owner']]) as $am):
+                $amId = (int) $am['user_id'];
+                $amLabel = $amId === (int) ($crmActorUserId ?? $userId) ? 'Me (' . (string) $am['name'] . ')' : ((string) $am['name'] . ' · ' . CrmPermissions::roleLabel((string) ($am['role'] ?? 'agent')));
+              ?>
+                <option value="<?= $amId ?>" <?= (int)($crmSelected['crm_assignee_user_id']??0)===$amId?'selected':'' ?>><?= e($amLabel) ?></option>
+              <?php endforeach; ?>
             </select>
             <button type="submit" class="px-3 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer placeholder:text-slate-800">Save</button>
           </form>
+          <?php else: ?>
+          <p class="text-xs font-semibold text-slate-800 mt-2" aria-label="Assigned to"><?= e(CrmFormat::historyAssigneeLabel(isset($crmSelected['crm_assignee_user_id']) ? (string) $crmSelected['crm_assignee_user_id'] : null, (int) ($crmActorUserId ?? $userId), $crmMemberLabels ?? [])) ?></p>
+          <?php endif; ?>
         </details>
         <details id="crmTagsDetails" <?= $crmTags===[]?'':'open' ?>>
           <summary aria-label="Tags"><span>Tags</span><span class="crm-chev" aria-hidden="true">▾</span></summary>
@@ -312,8 +345,8 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
           <ul id="crmHistoryList" class="space-y-1.5 mt-2">
             <?php foreach ($crmHistory as $hist): ?>
               <li class="text-[11px] bg-slate-50 border border-slate-100 rounded-lg px-2.5 py-1.5" data-history-id="<?= (int)$hist['id'] ?>">
-                <span class="block font-semibold text-slate-800"><?= e(CrmFormat::historySummary($hist, $userId)) ?></span>
-                <span class="block text-[10.5px] text-slate-800"><?= e(CrmFormat::historyActorLabel($hist, $userId)) ?><?= !empty($hist['created_at']) ? ' · ' . e(CrmFormat::activityTime($hist['created_at'] ?? null) ?: CrmFormat::relativeTime($hist['created_at'] ?? null)) : '' ?></span>
+                <span class="block font-semibold text-slate-800"><?= e(CrmFormat::historySummary($hist, (int)($crmActorUserId ?? $userId), $crmMemberLabels ?? [])) ?></span>
+                <span class="block text-[10.5px] text-slate-800"><?= e(CrmFormat::historyActorLabel($hist, (int)($crmActorUserId ?? $userId), $crmMemberLabels ?? [])) ?><?= !empty($hist['created_at']) ? ' · ' . e(CrmFormat::activityTime($hist['created_at'] ?? null) ?: CrmFormat::relativeTime($hist['created_at'] ?? null)) : '' ?></span>
               </li>
             <?php endforeach; ?>
             <?php if ($crmHistory === []): ?><li class="text-xs text-slate-800">No status or assignment changes yet.</li><?php endif; ?>
@@ -369,7 +402,7 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
         cw.append(stBadge);
       }
       for(const t of (r.tags||[]).slice(0,3))cw.append(el('span','crm-chip',t));
-      if(r.assigned)cw.append(el('span','crm-chip','Assigned'));
+      if(r.assigned)cw.append(el('span','crm-chip',r.assignee_label||'Assigned'));
       if(cw.childNodes.length)main.append(cw);
       a.append(main); sList.append(a);
     }

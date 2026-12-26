@@ -25,6 +25,7 @@
     'groups',
     'settings',
     'crm',
+    'crm-team',
     'contacts',
     'message',
     'connectors',

@@ -522,6 +522,30 @@ CREATE TABLE IF NOT EXISTS `crm_conversation_history` (
   CONSTRAINT `fk_crm_hist_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_crm_hist_conv` FOREIGN KEY (`conversation_id`) REFERENCES `chat_conversations` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `crm_team_members` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `tenant_user_id` bigint(20) unsigned NOT NULL,
+  `member_user_id` bigint(20) unsigned DEFAULT NULL,
+  `email` varchar(190) NOT NULL,
+  `display_name` varchar(120) DEFAULT NULL,
+  `role` enum('owner','supervisor','agent') NOT NULL DEFAULT 'agent',
+  `status` enum('pending','active','deactivated') NOT NULL DEFAULT 'pending',
+  `invite_token_hash` char(64) DEFAULT NULL,
+  `invite_expires_at` datetime DEFAULT NULL,
+  `invited_by` bigint(20) unsigned DEFAULT NULL,
+  `accepted_at` datetime DEFAULT NULL,
+  `deactivated_at` datetime DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_crm_team_tenant_email` (`tenant_user_id`,`email`),
+  KEY `idx_crm_team_tenant_status` (`tenant_user_id`,`status`,`role`),
+  KEY `idx_crm_team_member_status` (`member_user_id`,`status`),
+  KEY `idx_crm_team_email_status` (`email`,`status`),
+  KEY `idx_crm_team_invite_hash` (`invite_token_hash`),
+  CONSTRAINT `fk_crm_team_tenant` FOREIGN KEY (`tenant_user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_crm_team_member` FOREIGN KEY (`member_user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS `inbound_messages` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `user_id` bigint(20) unsigned NOT NULL,
