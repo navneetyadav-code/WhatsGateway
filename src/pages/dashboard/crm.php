@@ -174,7 +174,7 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
               <span class="flex flex-wrap gap-1 mt-1.5">
                 <?php if (!$rowIsContact): ?><span class="crm-status <?= e(CrmFormat::statusClass($rowStatus)) ?>" data-crm-row-status><?= e(CrmFormat::statusLabel($rowStatus)) ?></span><?php endif; ?>
                 <?php foreach (array_slice(explode(', ', (string)$row['tag_names']),0,3) as $t): if($t!==''): ?><span class="crm-chip"><?= e($t) ?></span><?php endif; endforeach; ?>
-                <?php if (!empty($row['crm_assignee_user_id'])): ?><span class="crm-chip" style="background:#f1f5f9;color:#334155;border-color:#e2e8f0"><?= e((int)$row['crm_assignee_user_id'] === (int)($crmActorUserId ?? $userId) ? 'Assigned to you' : ($crmMemberLabels[(int)$row['crm_assignee_user_id']] ?? 'Assigned')) ?></span><?php endif; ?>
+                <?php if (!empty($row['crm_assignee_user_id'])): ?><span class="crm-chip" style="background:#f1f5f9;color:#334155;border-color:#e2e8f0"><?= e((int)$row['crm_assignee_user_id'] === (int)($actorUserId ?? $userId) ? 'Assigned to you' : ($crmMemberLabels[(int)$row['crm_assignee_user_id']] ?? 'Assigned')) ?></span><?php endif; ?>
               </span>
             <?php endif; ?>
           </span>
@@ -309,7 +309,7 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
               <option value="0" <?= empty($crmSelected['crm_assignee_user_id'])?'selected':'' ?>>Unassigned</option>
               <?php foreach (($crmAssignableMembers ?? [['user_id' => $userId, 'name' => 'Me', 'role' => 'owner']]) as $am):
                 $amId = (int) $am['user_id'];
-                $amLabel = $amId === (int) ($crmActorUserId ?? $userId) ? 'Me (' . (string) $am['name'] . ')' : ((string) $am['name'] . ' · ' . CrmPermissions::roleLabel((string) ($am['role'] ?? 'agent')));
+                $amLabel = $amId === (int) ($actorUserId ?? $userId) ? 'Me (' . (string) $am['name'] . ')' : ((string) $am['name'] . ' · ' . CrmPermissions::roleLabel((string) ($am['role'] ?? 'agent')));
               ?>
                 <option value="<?= $amId ?>" <?= (int)($crmSelected['crm_assignee_user_id']??0)===$amId?'selected':'' ?>><?= e($amLabel) ?></option>
               <?php endforeach; ?>
@@ -317,7 +317,7 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
             <button type="submit" class="px-3 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer placeholder:text-slate-800">Save</button>
           </form>
           <?php else: ?>
-          <p class="text-xs font-semibold text-slate-800 mt-2" aria-label="Assigned to"><?= e(CrmFormat::historyAssigneeLabel(isset($crmSelected['crm_assignee_user_id']) ? (string) $crmSelected['crm_assignee_user_id'] : null, (int) ($crmActorUserId ?? $userId), $crmMemberLabels ?? [])) ?></p>
+          <p class="text-xs font-semibold text-slate-800 mt-2" aria-label="Assigned to"><?= e(CrmFormat::historyAssigneeLabel(isset($crmSelected['crm_assignee_user_id']) ? (string) $crmSelected['crm_assignee_user_id'] : null, (int) ($actorUserId ?? $userId), $crmMemberLabels ?? [])) ?></p>
           <?php endif; ?>
         </details>
         <details id="crmTagsDetails" <?= $crmTags===[]?'':'open' ?>>
@@ -369,8 +369,8 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
           <ul id="crmHistoryList" class="space-y-1.5 mt-2">
             <?php foreach ($crmHistory as $hist): ?>
               <li class="text-[11px] bg-slate-50 border border-slate-100 rounded-lg px-2.5 py-1.5" data-history-id="<?= (int)$hist['id'] ?>">
-                <span class="block font-semibold text-slate-800"><?= e(CrmFormat::historySummary($hist, (int)($crmActorUserId ?? $userId), $crmMemberLabels ?? [])) ?></span>
-                <span class="block text-[10.5px] text-slate-800"><?= e(CrmFormat::historyActorLabel($hist, (int)($crmActorUserId ?? $userId), $crmMemberLabels ?? [])) ?><?= !empty($hist['created_at']) ? ' · ' . e(CrmFormat::activityTime($hist['created_at'] ?? null) ?: CrmFormat::relativeTime($hist['created_at'] ?? null)) : '' ?></span>
+                <span class="block font-semibold text-slate-800"><?= e(CrmFormat::historySummary($hist, (int)($actorUserId ?? $userId), $crmMemberLabels ?? [])) ?></span>
+                <span class="block text-[10.5px] text-slate-800"><?= e(CrmFormat::historyActorLabel($hist, (int)($actorUserId ?? $userId), $crmMemberLabels ?? [])) ?><?= !empty($hist['created_at']) ? ' · ' . e(CrmFormat::activityTime($hist['created_at'] ?? null) ?: CrmFormat::relativeTime($hist['created_at'] ?? null)) : '' ?></span>
               </li>
             <?php endforeach; ?>
             <?php if ($crmHistory === []): ?><li class="text-xs text-slate-800">No status or assignment changes yet.</li><?php endif; ?>
@@ -388,6 +388,7 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
         sClear=document.getElementById('crmSearchClear'), sStatus=document.getElementById('crmSearchStatus'),
         sList=document.getElementById('crmConversationList'), sPager=document.getElementById('crmPagination');
   const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
+  const withQuery=(base,params)=>{const qs=Object.entries(params).map(([k,v])=>encodeURIComponent(k)+'='+encodeURIComponent(String(v))).join('&');return qs?base+(base.includes('?')?'&':'?')+qs:base;};
   let currentConvId=0;
   const statusLabels={open:'Open',pending:'Pending',resolved:'Resolved'};
   const renderRows=rows=>{
@@ -489,11 +490,7 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
     if(sStatus){sStatus.hidden=false;sStatus.textContent=pushUrl?'Filtering…':'Searching…';}
     if(sPager)sPager.hidden=(q!==''||pushUrl);
     try{
-      const url=sForm.dataset.searchUrl
-        +'&q='+encodeURIComponent(q)
-        +'&f='+encodeURIComponent(f)
-        +'&s='+encodeURIComponent(s)
-        +'&a='+encodeURIComponent(a);
+      const url=withQuery(sForm.dataset.searchUrl,{q,f,s,a});
       const res=await fetch(url,{headers:{'Accept':'application/json'},signal:searchCtrl.signal});
       if(!isCrmActive||mySeq!==seq)return;
       if(!res.ok)throw new Error('search failed');
@@ -704,9 +701,8 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
       const f=sForm?(sForm.dataset.filter||'all'):'all';
       const s=sForm?(sForm.dataset.status||'all'):'all';
       const a=sForm?(sForm.dataset.assign||'all'):'all';
-      const url=liveUrl+'&q='+encodeURIComponent(q)+'&f='+encodeURIComponent(f)
-        +'&s='+encodeURIComponent(s)+'&a='+encodeURIComponent(a)
-        +'&c='+currentConvId+'&after='+lastMsgId;
+      const listPage=Math.max(1,parseInt(new URLSearchParams(location.search).get('p')||'1',10)||1);
+      const url=withQuery(liveUrl,{q,f,s,a,p:listPage,c:currentConvId,after:lastMsgId});
       const res=await fetch(url,{headers:{'Accept':'application/json'},signal:liveCtrl.signal});
       if(!isCrmActive)return;
       if(!res.ok)throw new Error('live failed');

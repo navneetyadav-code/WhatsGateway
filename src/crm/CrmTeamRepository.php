@@ -605,7 +605,7 @@ final class CrmTeamRepository
     }
 
     /** Deactivate or reactivate a team member. */
-    public function setMemberStatus(int $tenantUserId, int $memberRowId, string $status): ?array
+    public function setMemberStatus(int $tenantUserId, int $memberRowId, string $status, ?int $actorUserId = null): ?array
     {
         if (!self::tableExists($this->pdo)) {
             return null;
@@ -627,6 +627,14 @@ final class CrmTeamRepository
             $this->pdo->prepare(
                 "UPDATE crm_team_members SET status = 'deactivated', deactivated_at = {$nowExpr} WHERE tenant_user_id = ? AND id = ?"
             )->execute([$tenantUserId, $memberRowId]);
+            // No ghost assignees: a deactivated member cannot work the
+            // inbox, so their conversations return to unassigned (with
+            // history), same as removal. Reactivation does not restore
+            // the old assignments.
+            $memberUserId = !empty($existing['member_user_id']) ? (int) $existing['member_user_id'] : 0;
+            if ($memberUserId > 0 && $memberUserId !== $tenantUserId) {
+                $this->unassignMemberConversations($tenantUserId, $memberUserId, $actorUserId);
+            }
         } else {
             $this->pdo->prepare(
                 "UPDATE crm_team_members SET status = 'active', deactivated_at = NULL WHERE tenant_user_id = ? AND id = ?"
@@ -654,28 +662,40 @@ final class CrmTeamRepository
             ->execute([$tenantUserId, $memberRowId]);
 
         if ($removedUserId > 0 && $removedUserId !== $tenantUserId) {
-            $convStmt = $this->pdo->prepare(
-                'SELECT id FROM chat_conversations WHERE user_id = ? AND crm_assignee_user_id = ?'
-            );
-            $convStmt->execute([$tenantUserId, $removedUserId]);
-            $convIds = $convStmt->fetchAll(PDO::FETCH_COLUMN) ?: [];
-            if ($convIds !== []) {
-                $this->pdo->prepare(
-                    'UPDATE chat_conversations SET crm_assignee_user_id = NULL WHERE user_id = ? AND crm_assignee_user_id = ?'
-                )->execute([$tenantUserId, $removedUserId]);
-                $histStmt = $this->pdo->prepare(
-                    "INSERT INTO crm_conversation_history
-                     (user_id, conversation_id, event_type, from_value, to_value, actor_user_id, actor_type)
-                     VALUES (?, ?, 'assignment', ?, NULL, ?, 'user')"
-                );
-                $actor = ($actorUserId !== null && $actorUserId > 0) ? $actorUserId : $tenantUserId;
-                foreach ($convIds as $cid) {
-                    $histStmt->execute([$tenantUserId, (int) $cid, (string) $removedUserId, $actor]);
-                }
-            }
+            $this->unassignMemberConversations($tenantUserId, $removedUserId, $actorUserId);
         }
 
         return $this->formatMemberRow($existing);
+    }
+
+    /**
+     * Return every conversation assigned to a member in this tenant to
+     * unassigned and record assignment history for each. Shared by
+     * member removal and deactivation so neither leaves ghost
+     * assignees behind.
+     */
+    private function unassignMemberConversations(int $tenantUserId, int $memberUserId, ?int $actorUserId): void
+    {
+        $convStmt = $this->pdo->prepare(
+            'SELECT id FROM chat_conversations WHERE user_id = ? AND crm_assignee_user_id = ?'
+        );
+        $convStmt->execute([$tenantUserId, $memberUserId]);
+        $convIds = $convStmt->fetchAll(PDO::FETCH_COLUMN) ?: [];
+        if ($convIds === []) {
+            return;
+        }
+        $this->pdo->prepare(
+            'UPDATE chat_conversations SET crm_assignee_user_id = NULL WHERE user_id = ? AND crm_assignee_user_id = ?'
+        )->execute([$tenantUserId, $memberUserId]);
+        $histStmt = $this->pdo->prepare(
+            "INSERT INTO crm_conversation_history
+             (user_id, conversation_id, event_type, from_value, to_value, actor_user_id, actor_type)
+             VALUES (?, ?, 'assignment', ?, NULL, ?, 'user')"
+        );
+        $actor = ($actorUserId !== null && $actorUserId > 0) ? $actorUserId : $tenantUserId;
+        foreach ($convIds as $cid) {
+            $histStmt->execute([$tenantUserId, (int) $cid, (string) $memberUserId, $actor]);
+        }
     }
 
     /** @param array<string, mixed> $row */

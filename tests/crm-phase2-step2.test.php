@@ -235,14 +235,23 @@ if (in_array('sqlite', PDO::getAvailableDrivers(), true)) {
     t2_assert($updatedCara !== null && $updatedCara['role'] === 'agent', 'role updated to agent');
     t2_assert($team->resolveContext($caraUser, 'cara@new.test')['role'] === 'agent', 'live role updated immediately');
 
-    // Deactivate removes access and assignable eligibility immediately
+    // Deactivate removes access and assignable eligibility immediately,
+    // and returns their assigned conversations to unassigned + history
     t2_assert(in_array($supUser, $team->assignableUserIds($ownerA), true), 'active supervisor is assignable');
-    $team->setMemberStatus($ownerA, $bobRowId, 'deactivated');
+    $pdo->prepare("INSERT INTO chat_conversations (user_id, phone, crm_assignee_user_id) VALUES (?, '15550002222', ?)")->execute([$ownerA, $supUser]);
+    $convBob = (int) $pdo->lastInsertId();
+    $team->setMemberStatus($ownerA, $bobRowId, 'deactivated', $ownerA);
+    $bobAssignee = $pdo->query("SELECT crm_assignee_user_id FROM chat_conversations WHERE id = {$convBob}")->fetchColumn();
+    t2_assert($bobAssignee === null || $bobAssignee === false, 'deactivated member conversation unassigned');
+    $bobHist = $pdo->query("SELECT event_type, from_value, to_value, actor_user_id FROM crm_conversation_history WHERE conversation_id = {$convBob}")->fetch(PDO::FETCH_ASSOC);
+    t2_assert($bobHist && $bobHist['event_type'] === 'assignment' && (int) $bobHist['from_value'] === $supUser && $bobHist['to_value'] === null && (int) $bobHist['actor_user_id'] === $ownerA, 'unassign history recorded on deactivation');
     t2_assert(!in_array($supUser, $team->assignableUserIds($ownerA), true), 'deactivated member no longer assignable');
     t2_assert($team->resolveContext($supUser, 'bob@team.test') === null, 'deactivated member loses workspace access immediately');
 
     // Reactivate restores access
     $team->setMemberStatus($ownerA, $bobRowId, 'active');
+    $bobAssigneeAfter = $pdo->query("SELECT crm_assignee_user_id FROM chat_conversations WHERE id = {$convBob}")->fetchColumn();
+    t2_assert($bobAssigneeAfter === null || $bobAssigneeAfter === false, 'reactivation does not restore old assignments');
     t2_assert(in_array($supUser, $team->assignableUserIds($ownerA), true), 'reactivated member assignable again');
     t2_assert($team->resolveContext($supUser, 'bob@team.test') !== null, 'reactivated member regains access');
 

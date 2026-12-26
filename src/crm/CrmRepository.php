@@ -505,8 +505,16 @@ final class CrmRepository
         return (int) $this->pdo->lastInsertId();
     }
 
-    public function deleteNote(int $userId, int $noteId): void
+    public function deleteNote(int $userId, int $noteId, ?string $phone = null): void
     {
+        if ($phone !== null) {
+            if ($phone === '') {
+                return;
+            }
+            $this->pdo->prepare('DELETE FROM crm_notes WHERE user_id = ? AND phone = ? AND id = ?')
+                ->execute([$userId, $phone, $noteId]);
+            return;
+        }
         $this->pdo->prepare('DELETE FROM crm_notes WHERE user_id = ? AND id = ?')
             ->execute([$userId, $noteId]);
     }

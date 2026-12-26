@@ -227,4 +227,20 @@ ui_assert(
     'empty details pane displays centered placeholder'
 );
 
+// Regression: clean URLs from base_url() have no '?', so search/live
+// fetches must build the query with withQuery(), never append '&q='.
+ui_assert(
+    str_contains($view, 'const withQuery=')
+    && str_contains($view, 'withQuery(sForm.dataset.searchUrl,{q,f,s,a})')
+    && str_contains($view, 'withQuery(liveUrl,{q,f,s,a,p:listPage,c:currentConvId,after:lastMsgId})')
+    && !str_contains($view, "+'&q='")
+    && !str_contains($view, '$crmActorUserId'),
+    'crm search/live URLs built with ? separator and actor label variable defined'
+);
+ui_assert(
+    str_contains($index, '$livePage = max(1, min(1000, (int) ($_GET[' . "'p'" . '] ?? 1)));')
+    && str_contains($index, 'conversations($userId, $q, ' . '$livePage,'),
+    'crm-live respects current list page instead of snapping to page 1'
+);
+
 echo "CRM inbox UI contract OK\n";

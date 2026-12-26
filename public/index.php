@@ -2027,7 +2027,7 @@ if (in_array($page, ['crm-team-list', 'crm-team-invite', 'crm-team-role', 'crm-t
         } elseif ($page === 'crm-team-status') {
             $memberId = (int) ($_POST['member_id'] ?? 0);
             $newStatus = (string) ($_POST['status'] ?? '');
-            $updated = $teamRepo->setMemberStatus($tenantUserId, $memberId, $newStatus);
+            $updated = $teamRepo->setMemberStatus($tenantUserId, $memberId, $newStatus, $actorUserId);
             if ($updated === null) {
                 if ($isTeamAjax) {
                     json_response(['ok' => false, 'error' => 'Team member not found.'], 404);
@@ -2186,8 +2186,9 @@ if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-
         $f = in_array($fRaw, ['all', 'unread', 'assigned'], true) ? $fRaw : 'all';
         $s = CrmRepository::normalizeStatusFilter((string) ($_GET['s'] ?? 'all'));
         $a = $crmCanViewAll ? CrmRepository::normalizeAssignmentFilter((string) ($_GET['a'] ?? 'all')) : 'all';
+        $livePage = max(1, min(1000, (int) ($_GET['p'] ?? 1)));
         $m = ($crmCanViewAll && isset($_GET['m']) && is_numeric($_GET['m']) && (int) $_GET['m'] > 0) ? (int) $_GET['m'] : null;
-        $result = $crmRepo->conversations($userId, $q, 1, $f, $s, $a, $actorUserId, $crmRole, $m);
+        $result = $crmRepo->conversations($userId, $q, $livePage, $f, $s, $a, $actorUserId, $crmRole, $m);
         $rows = [];
         foreach ($result['rows'] as $row) {
             $name = CrmFormat::displayName($row);
@@ -2349,7 +2350,7 @@ if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-
             flash('success', 'Note saved.');
         } elseif ($page === 'crm-note-delete') {
             $noteId = (int) ($_POST['note_id'] ?? 0);
-            $crmRepo->deleteNote($userId, $noteId);
+            $crmRepo->deleteNote($userId, $noteId, $phone);
             if ($isCrmAjax) {
                 $notes = $formatCrmNotes($crmRepo->notesForPhone($userId, $phone));
                 json_response([
