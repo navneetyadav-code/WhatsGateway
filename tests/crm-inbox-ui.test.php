@@ -202,4 +202,29 @@ $photo = CrmFormat::renderBubble(['id'=>7,'sender_type'=>'contact','message_type
 ui_assert(str_contains($photo, '<img') && !str_contains($photo, '>media.php<'), 'rendered photo has no unavailable caption');
 ui_assert(CrmFormat::preview('', 'image') === 'Photo', 'preview labels have no broken glyph icons');
 
+// UI polish regressions: filter row labels, pinned pagination shell, empty details placeholder.
+ui_assert(
+    str_contains($view, '<span class="crm-filter-label">Read</span>')
+    && str_contains($view, '<span class="crm-filter-label">Status</span>')
+    && substr_count($view, '<span class="crm-filter-label">Assignment</span>') === 2
+    && str_contains($view, '.crm-filter-group{display:flex'),
+    'filter rows visibly labeled Read, Status, Assignment'
+);
+ui_assert(
+    str_contains($read('src/pages/dashboard.php'), 'crm-shell flex-1 min-h-0')
+    && str_contains($view, '.dashboard.crm-shell{display:flex;flex-direction:column;gap:0;max-width:none')
+    && str_contains($view, '.crm-scroll{overflow-y:auto;overflow-x:hidden;min-height:0;flex:1 1 0%}')
+    && str_contains($view, '.crm-pagination[hidden]{display:none}')
+    && str_contains($read('src/pages/layout.php'), 'overflow-hidden min-h-0')
+    && str_contains($read('src/pages/layout.php'), 'h-full min-h-0 min-w-0')
+    && str_contains($read('public/index.php'), 'overflow-hidden min-h-0'),
+    'crm height chain flex-overrides dashboard grid so pagination stays pinned and unclipped'
+);
+ui_assert(
+    str_contains($view, 'crm-details-empty')
+    && str_contains($view, 'No conversation selected')
+    && str_contains($view, 'Contact details, tags, notes, assignee, and activity will appear here when you open a chat.'),
+    'empty details pane displays centered placeholder'
+);
+
 echo "CRM inbox UI contract OK\n";

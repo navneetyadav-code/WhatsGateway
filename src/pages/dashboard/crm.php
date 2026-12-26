@@ -20,9 +20,12 @@ $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
 $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['crm_status'] ?? 'open') : 'open';
 ?>
 <style>
-.crm-app{display:flex;height:100%;min-height:0;overflow:hidden;background:#fff;color:#0f172a}
-.crm-list{width:340px;flex:0 0 340px;border-right:1px solid #e2e8f0;display:flex;flex-direction:column;min-height:0;overflow:hidden}
-.crm-pagination{flex:0 0 auto;background:#fff;position:relative;z-index:2;margin-bottom:6px;padding-bottom:calc(12px + env(safe-area-inset-bottom,0px))}
+.dashboard.crm-shell{display:flex;flex-direction:column;gap:0;max-width:none;width:100%;height:100%;min-height:0;overflow:hidden}
+.crm-app{display:flex;flex:1 1 0%;width:100%;height:100%;min-height:0;overflow:hidden;background:#fff;color:#0f172a}
+.crm-list{width:340px;flex:0 0 340px;height:100%;border-right:1px solid #e2e8f0;display:flex;flex-direction:column;min-height:0;overflow:hidden;background:#fff}
+.crm-pagination{flex:0 0 auto;background:#fff;border-top:1px solid #e2e8f0;position:relative;z-index:2;margin-bottom:6px;padding:10px 12px calc(12px + env(safe-area-inset-bottom,0px));min-height:42px;line-height:1.2}
+.crm-pagination[hidden]{display:none}
+.crm-pagination a,.crm-pagination span{white-space:nowrap}
 .crm-page-disabled{color:#94a3b8;font-weight:400;cursor:default}
 #crmConversationList{padding-bottom:72px;scroll-padding-bottom:72px;scroll-snap-type:y proximity}
 .crm-code-wrap{display:block;position:relative;margin:4px 0;max-width:100%}
@@ -33,15 +36,18 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
 #crmSend:disabled:hover{background:#e2e8f0}
 .crm-media-img{display:block;max-width:260px;width:100%;border-radius:10px;margin-bottom:4px}.crm-media-sticker{display:block;width:120px;height:120px;object-fit:contain;margin-bottom:4px}.crm-media-video{display:block;max-width:300px;width:100%;border-radius:10px;margin-bottom:4px;background:#000}.crm-media-audio{display:block;width:260px;max-width:100%;margin-bottom:4px}.crm-media-card{display:block;background:rgba(255,255,255,.65);border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;margin-bottom:4px;font-size:12.5px}.crm-media-card a{color:#047857;font-weight:700}.crm-media-fallback{display:block;font-style:italic;color:#334155;font-size:12px}
 .crm-unsupported{font-style:italic;color:#334155}
-.crm-chat{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;background:#f8fafc}
-.crm-details{width:300px;flex:0 0 300px;border-left:1px solid #e2e8f0;overflow-y:auto;min-height:0;background:#fff;padding-bottom:72px;scroll-padding-bottom:72px}
-.crm-scroll{overflow-y:auto;min-height:0;flex:1}
+.crm-chat{flex:1 1 0%;min-width:0;height:100%;display:flex;flex-direction:column;min-height:0;overflow:hidden;background:#f8fafc}
+.crm-details{width:300px;flex:0 0 300px;height:100%;border-left:1px solid #e2e8f0;overflow-y:auto;min-height:0;background:#fff;padding-bottom:72px;scroll-padding-bottom:72px}
+.crm-details-empty{padding-bottom:0;scroll-padding-bottom:0}
+.crm-scroll{overflow-y:auto;overflow-x:hidden;min-height:0;flex:1 1 0%}
 .crm-row{display:flex;gap:10px;min-height:68px;scroll-snap-align:start;padding:10px 12px;border-bottom:1px solid #f1f5f9;text-decoration:none;color:inherit}
 .crm-row:hover{background:#f8fafc}.crm-row.active{background:#ecfdf5;box-shadow:inset 3px 0 0 #059669}
 .crm-av{width:40px;height:40px;border-radius:50%;flex:0 0 40px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;font-weight:700;object-fit:cover}
 .crm-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:#eef2ff;color:#4338ca;border:1px solid #e0e7ff}
-.crm-filter-row{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
-.crm-filter{padding:4px 10px;border-radius:999px;font-size:11.5px;font-weight:600;color:#334155;text-decoration:none;border:1px solid #e2e8f0;white-space:nowrap}
+.crm-filter-group{display:flex;align-items:baseline;gap:6px}
+.crm-filter-label{flex:0 0 68px;font-size:10.5px;font-weight:700;color:#334155;line-height:1.2;white-space:nowrap}
+.crm-filter-row{display:flex;flex-wrap:wrap;gap:4px;align-items:center;flex:1;min-width:0}
+.crm-filter{padding:3px 9px;border-radius:999px;font-size:11px;font-weight:600;color:#334155;text-decoration:none;border:1px solid #e2e8f0;white-space:nowrap}
 .crm-filter.on{background:#0f172a;color:#fff;border-color:#0f172a}
 .crm-status{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;border:1px solid transparent;white-space:nowrap}
 .crm-status-open{background:#ecfdf5;color:#047857;border-color:#a7f3d0}
@@ -65,7 +71,7 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
 .crm-details details:not([open]) .crm-chev{transform:rotate(-90deg)}
 .crm-jump{position:absolute;right:16px;bottom:84px;z-index:5;padding:6px 12px;border-radius:999px;background:#0f172a;color:#fff;font-size:12px;font-weight:700;box-shadow:0 4px 14px rgba(15,23,42,.25);cursor:pointer}
 @media(max-width:1100px){.crm-details{display:none}}
-@media(max-width:767px){.crm-list,.crm-chat{width:100%;flex:1 1 auto}.crm-hide-m{display:none!important}}
+@media(max-width:767px){.crm-list,.crm-chat{width:100%;flex:1 1 auto;min-height:0;height:100%}.crm-hide-m{display:none!important}}
 </style>
 <div class="crm-app" aria-label="CRM Inbox">
   <!-- List -->
@@ -109,24 +115,36 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
         <p id="crmSearchStatus" class="text-[11px] text-slate-800 mt-1" aria-live="polite" hidden>Searching…</p>
       </form>
       <div class="space-y-1.5">
-        <nav class="crm-filter-row" aria-label="Filter conversations">
-          <?php foreach (['all'=>'All','unread'=>'Unread'] as $k=>$label): ?>
-            <a class="crm-filter <?= $crmFilter===$k?'on':'' ?>" data-crm-filter="f" data-crm-filter-value="<?= e($k) ?>" href="<?= e(base_url($crmQs(['f'=>$k]))) ?>"><?= $label ?></a>
-          <?php endforeach; ?>
-        </nav>
-        <nav class="crm-filter-row" aria-label="Filter by status">
-          <?php foreach (['all'=>'All','open'=>'Open','pending'=>'Pending','resolved'=>'Resolved'] as $k=>$label): ?>
-            <a class="crm-filter <?= $crmStatusFilter===$k?'on':'' ?>" data-crm-filter="s" data-crm-filter-value="<?= e($k) ?>" href="<?= e(base_url($crmQs(['s'=>$k]))) ?>"><?= $label ?></a>
-          <?php endforeach; ?>
-        </nav>
+        <div class="crm-filter-group">
+          <span class="crm-filter-label">Read</span>
+          <nav class="crm-filter-row" aria-label="Filter conversations">
+            <?php foreach (['all'=>'All','unread'=>'Unread'] as $k=>$label): ?>
+              <a class="crm-filter <?= $crmFilter===$k?'on':'' ?>" data-crm-filter="f" data-crm-filter-value="<?= e($k) ?>" href="<?= e(base_url($crmQs(['f'=>$k]))) ?>"><?= $label ?></a>
+            <?php endforeach; ?>
+          </nav>
+        </div>
+        <div class="crm-filter-group">
+          <span class="crm-filter-label">Status</span>
+          <nav class="crm-filter-row" aria-label="Filter by status">
+            <?php foreach (['all'=>'All','open'=>'Open','pending'=>'Pending','resolved'=>'Resolved'] as $k=>$label): ?>
+              <a class="crm-filter <?= $crmStatusFilter===$k?'on':'' ?>" data-crm-filter="s" data-crm-filter-value="<?= e($k) ?>" href="<?= e(base_url($crmQs(['s'=>$k]))) ?>"><?= $label ?></a>
+            <?php endforeach; ?>
+          </nav>
+        </div>
         <?php if (!empty($crmCanViewAll)): ?>
-        <nav class="crm-filter-row" aria-label="Filter by assignment">
-          <?php foreach (['all'=>'All','unassigned'=>'Unassigned','assigned'=>'Assigned to me'] as $k=>$label): ?>
-            <a class="crm-filter <?= ($crmAssignFilter===$k || ($k==='assigned' && $crmAssignFilter==='all' && $crmFilter==='assigned'))?'on':'' ?>" data-crm-filter="a" data-crm-filter-value="<?= e($k) ?>" href="<?= e(base_url($crmQs(['a'=>$k, 'f'=>($crmFilter==='assigned'?'all':$crmFilter)]))) ?>"><?= $label ?></a>
-          <?php endforeach; ?>
-        </nav>
+        <div class="crm-filter-group">
+          <span class="crm-filter-label">Assignment</span>
+          <nav class="crm-filter-row" aria-label="Filter by assignment">
+            <?php foreach (['all'=>'All','unassigned'=>'Unassigned','assigned'=>'Assigned to me'] as $k=>$label): ?>
+              <a class="crm-filter <?= ($crmAssignFilter===$k || ($k==='assigned' && $crmAssignFilter==='all' && $crmFilter==='assigned'))?'on':'' ?>" data-crm-filter="a" data-crm-filter-value="<?= e($k) ?>" href="<?= e(base_url($crmQs(['a'=>$k, 'f'=>($crmFilter==='assigned'?'all':$crmFilter)]))) ?>"><?= $label ?></a>
+            <?php endforeach; ?>
+          </nav>
+        </div>
         <?php else: ?>
-        <p class="text-[11px] font-semibold text-slate-800" aria-label="Filter by assignment">Showing conversations assigned to you</p>
+        <div class="crm-filter-group">
+          <span class="crm-filter-label">Assignment</span>
+          <p class="text-[11px] font-semibold text-slate-800" aria-label="Filter by assignment">Showing conversations assigned to you</p>
+        </div>
         <?php endif; ?>
       </div>
     </div>
@@ -164,7 +182,7 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
       <?php endforeach; ?>
     </div>
     <?php if ($crmTotalPages > 1): ?>
-      <nav id="crmPagination" class="crm-pagination flex items-center justify-between px-3 py-2 border-t border-slate-200 text-xs font-semibold text-slate-800" aria-label="Conversation pages">
+      <nav id="crmPagination" class="crm-pagination flex items-center justify-between text-xs font-semibold text-slate-800" aria-label="Conversation pages">
         <?php if ($crmPage>1): ?><a href="<?= e(base_url($crmQs(['p'=>$crmPage-1]))) ?>">← Previous</a><?php else: ?><span class="crm-page-disabled" aria-disabled="true">← Previous</span><?php endif; ?>
         <span>Page <?= (int)$crmPage ?> of <?= (int)$crmTotalPages ?></span>
         <?php if ($crmPage<$crmTotalPages): ?><a href="<?= e(base_url($crmQs(['p'=>$crmPage+1]))) ?>">Next →</a><?php else: ?><span class="crm-page-disabled" aria-disabled="true">Next →</span><?php endif; ?>
@@ -255,9 +273,15 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
   </section>
 
   <!-- Details -->
-  <aside class="crm-details" aria-label="Contact details">
+  <aside class="crm-details <?= $crmSelected === null ? 'crm-details-empty' : '' ?>" aria-label="Contact details">
     <?php if ($crmSelected === null): ?>
-      <div class="p-6 text-center text-xs text-slate-800">Contact details will appear here.</div>
+      <div class="h-full flex flex-col items-center justify-center p-6 text-center">
+        <div class="w-11 h-11 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-800 mb-3" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        </div>
+        <p class="text-sm font-semibold text-slate-800">No conversation selected</p>
+        <p class="text-xs text-slate-800 mt-1 max-w-[210px] leading-relaxed">Contact details, tags, notes, assignee, and activity will appear here when you open a chat.</p>
+      </div>
     <?php else: ?>
       <div id="crmDetailsPanel" class="p-4" data-conversation-id="<?= (int)$crmSelected['id'] ?>" data-csrf="<?= e(csrf_token()) ?>" data-tag-remove-url="<?= e(base_url('index.php?page=crm-tag-remove')) ?>" data-note-delete-url="<?= e(base_url('index.php?page=crm-note-delete')) ?>">
         <h2 class="text-[13px] font-bold text-slate-900 pb-1">Contact details</h2>

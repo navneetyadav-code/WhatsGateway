@@ -95,7 +95,7 @@ if (!function_exists('page_header')) {
     }
 }
 ?>
-<section class="dashboard <?= $section === 'crm' ? 'flex-1 min-h-0' : '' ?>" data-session-page="1">
+<section class="dashboard <?= $section === 'crm' ? 'crm-shell flex-1 min-h-0' : '' ?>" data-session-page="1">
     <?php require __DIR__ . '/dashboard/' . $sections[$section]['view']; ?>
 </section>
 <?php if (!defined('WG_FRAGMENT_REQUEST')): ?>

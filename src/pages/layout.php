@@ -543,12 +543,12 @@ $isApiOnly = $ctx['isApiOnly'];
     <div id="sidebarOverlay" class="fixed inset-0 bg-slate-900/20 backdrop-blur-sm z-20 hidden md:hidden transition-opacity"></div>
 
     <!-- Main Content Area -->
-    <main class="flex-1 flex flex-col h-full md:h-screen min-w-0 bg-[#FBFBFC] relative overflow-hidden">
+    <main class="flex-1 flex flex-col h-full min-h-0 min-w-0 bg-[#FBFBFC] relative overflow-hidden">
         <?php require __DIR__ . '/components/navbar.php'; ?>
 
         <!-- Scrollable Workspace -->
         <?php $isCrmPage = ($currentPage ?? '') === 'crm'; ?>
-        <div id="workspaceContent" class="flex-1 <?= $isCrmPage ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden custom-scrollbar p-4 md:p-6 lg:p-7 overscroll-contain' ?> bg-[#FBFBFC]">
+        <div id="workspaceContent" class="flex-1 <?= $isCrmPage ? 'overflow-hidden min-h-0' : 'overflow-y-auto overflow-x-hidden custom-scrollbar p-4 md:p-6 lg:p-7 overscroll-contain' ?> bg-[#FBFBFC]">
             <div class="<?= $isCrmPage ? 'h-full flex flex-col min-h-0' : 'max-w-6xl mx-auto space-y-6' ?>">
                 <?php foreach (flashes() as $flash): ?>
                     <?php $flashStyles = [

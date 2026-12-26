@@ -2937,7 +2937,7 @@ if ($isFragmentRequest) {
 
     $seo = seo_meta($page);
     $isCrmPage = $page === 'crm';
-    $workspaceClass = 'flex-1 ' . ($isCrmPage ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden custom-scrollbar p-4 md:p-6 lg:p-7 overscroll-contain') . ' bg-[#FBFBFC]';
+    $workspaceClass = 'flex-1 ' . ($isCrmPage ? 'overflow-hidden min-h-0' : 'overflow-y-auto overflow-x-hidden custom-scrollbar p-4 md:p-6 lg:p-7 overscroll-contain') . ' bg-[#FBFBFC]';
     $innerClass = $isCrmPage ? 'h-full flex flex-col min-h-0' : 'max-w-6xl mx-auto space-y-6';
 
     json_response([
