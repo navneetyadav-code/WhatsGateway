@@ -77,3 +77,6 @@ require_once __DIR__ . '/crm/CrmRepository.php';
 require_once __DIR__ . '/crm/CrmService.php';
 require_once __DIR__ . '/crm/CrmDealsRepository.php';
 require_once __DIR__ . '/crm/CrmTasksRepository.php';
+require_once __DIR__ . '/crm/CrmCampaignsRepository.php';
+require_once __DIR__ . '/crm/CrmRoundRobinRepository.php';
+require_once __DIR__ . '/crm/CrmReportsRepository.php';

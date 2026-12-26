@@ -90,6 +90,8 @@ if (!function_exists('index_fragment_allowlist')) {
             'crm-team',
             'crm-deals',
             'crm-tasks',
+            'crm-campaigns',
+            'crm-reports',
             'contacts',
             'message',
             'connectors',
@@ -231,7 +233,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET'
 }
 
 $publicPages = ['login', 'register', 'docs', 'forgot-password', 'google-auth', 'google-contacts', 'privacy', 'privacy-policy', 'terms', 'terms-of-service', 'tos', 'home', 'api', 'send', 'messages', 'api-contacts', 'contacts-api', 'api-contacts-batch', 'contacts-batch', 'api-contacts-delete', 'contacts-delete', 'api-groups', 'groups-api'];
-$dashboardPages = ['dashboard', 'message', 'groups', 'device', 'api-keys', 'queue', 'contacts', 'webhooks', 'audit', 'bot-activity', 'chatbot', 'ai-agent', 'personal-assistant', 'tools', 'connectors', 'app-store', 'presets', 'security', 'ai-credentials', 'ai-keys', 'memory', 'training', 'settings', 'crm-team', 'crm', 'crm-deals', 'crm-tasks'];
+$dashboardPages = ['dashboard', 'message', 'groups', 'device', 'api-keys', 'queue', 'contacts', 'webhooks', 'audit', 'bot-activity', 'chatbot', 'ai-agent', 'personal-assistant', 'tools', 'connectors', 'app-store', 'presets', 'security', 'ai-credentials', 'ai-keys', 'memory', 'training', 'settings', 'crm-team', 'crm', 'crm-deals', 'crm-tasks', 'crm-campaigns', 'crm-reports'];
 
 if ($page === 'logout' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
@@ -1922,7 +1924,7 @@ if (in_array($page, ['crm-team-list', 'crm-team-invite', 'crm-team-role', 'crm-t
                 break;
             }
         }
-        $destPage = in_array((string) ($_POST['redirect'] ?? 'crm'), ['crm', 'crm-team', 'crm-deals', 'crm-tasks'], true) ? (string) $_POST['redirect'] : 'crm';
+        $destPage = in_array((string) ($_POST['redirect'] ?? 'crm'), ['crm', 'crm-team', 'crm-deals', 'crm-tasks', 'crm-campaigns', 'crm-reports'], true) ? (string) $_POST['redirect'] : 'crm';
         $dest = 'index.php?page=' . $destPage;
         if (!$allowed) {
             if ($isTeamAjax) {
@@ -2096,6 +2098,9 @@ if (in_array($page, [
     'crm-priority', 'crm-bulk',
     'crm-deals-list', 'crm-deals-create', 'crm-deals-update', 'crm-deals-stage', 'crm-deals-delete',
     'crm-tasks-list', 'crm-tasks-create', 'crm-tasks-update', 'crm-tasks-status', 'crm-tasks-delete',
+    'crm-campaigns-list', 'crm-campaigns-preview', 'crm-campaigns-create', 'crm-campaigns-update',
+    'crm-campaigns-start', 'crm-campaigns-pause', 'crm-campaigns-cancel', 'crm-campaigns-delete', 'crm-campaigns-dispatch',
+    'crm-round-robin', 'crm-round-robin-assign',
 ], true)) {
     $user = require_auth();
     $pdo = Database::pdo();
@@ -2115,7 +2120,12 @@ if (in_array($page, [
     $crmTeamRepo = new CrmTeamRepository($pdo);
     $dealsRepo = new CrmDealsRepository($pdo);
     $tasksRepo = new CrmTasksRepository($pdo);
-    $backPage = str_starts_with($page, 'crm-deals') ? 'crm-deals' : (str_starts_with($page, 'crm-tasks') ? 'crm-tasks' : 'crm');
+    $campaignsRepo = new CrmCampaignsRepository($pdo);
+    $roundRobinRepo = new CrmRoundRobinRepository($pdo);
+    $backPage = str_starts_with($page, 'crm-deals') ? 'crm-deals'
+        : (str_starts_with($page, 'crm-tasks') ? 'crm-tasks'
+        : (str_starts_with($page, 'crm-campaigns') ? 'crm-campaigns'
+        : (str_starts_with($page, 'crm-round-robin') ? 'crm-reports' : 'crm')));
 
     $dealFilters = [
         'search' => trim((string) ($_GET['search'] ?? $_GET['q'] ?? '')),
@@ -2158,6 +2168,9 @@ if (in_array($page, [
                     'tasks' => $tasksRepo->listTasks($tenantUserId, $actorUserId, $crmRole, $taskFilters),
                     'stats' => $tasksRepo->stats($tenantUserId, $actorUserId, $crmRole),
                 ]);
+            }
+            if ($page === 'crm-campaigns-list') {
+                json_response(['ok' => true, 'campaigns' => $campaignsRepo->listCampaigns($tenantUserId, $crmRole)]);
             }
             redirect_to('index.php?page=' . $backPage);
         }
@@ -2274,6 +2287,81 @@ if (in_array($page, [
                 $task = $tasksRepo->deleteTask($tenantUserId, (int) ($_POST['task_id'] ?? 0), $actorUserId, $crmRole);
                 $notFound = $task === null;
                 $result = $taskPayload(null, 'Task deleted.');
+            }
+        } elseif (str_starts_with($page, 'crm-campaigns-')) {
+            $campaignPayload = static function (?array $campaign, string $message) use ($campaignsRepo, $tenantUserId, $crmRole): array {
+                return ['ok' => true, 'message' => $message, 'campaign' => $campaign,
+                    'campaigns' => $campaignsRepo->listCampaigns($tenantUserId, $crmRole)];
+            };
+            $campaignData = [
+                'name' => (string) ($_POST['name'] ?? ''),
+                'message_body' => (string) ($_POST['message_body'] ?? ''),
+                'audience_type' => (string) ($_POST['audience_type'] ?? $_GET['audience_type'] ?? 'all_opted_in'),
+                'tag_id' => $_POST['tag_id'] ?? $_GET['tag_id'] ?? null,
+                'contact_ids' => array_map('intval', (array) ($_POST['contact_ids'] ?? [])),
+                'scheduled_at' => (string) ($_POST['scheduled_at'] ?? ''),
+                'rate_per_minute' => $_POST['rate_per_minute'] ?? null,
+            ];
+            if ($page === 'crm-campaigns-preview') {
+                $preview = $campaignsRepo->resolveAudience(
+                    $tenantUserId, $crmRole, $campaignData['audience_type'],
+                    $campaignData['tag_id'] !== null && $campaignData['tag_id'] !== '' ? (int) $campaignData['tag_id'] : null,
+                    $campaignData['contact_ids']
+                );
+                $result = ['ok' => true, 'preview' => [
+                    'eligible' => $preview['eligible'] ?? count($preview['recipients'] ?? []),
+                    'skipped_optout' => $preview['skipped_optout'] ?? 0,
+                    'skipped_duplicate' => $preview['skipped_duplicate'] ?? 0,
+                    'candidates' => $preview['candidates'] ?? 0,
+                ]];
+            } elseif ($page === 'crm-campaigns-create') {
+                $result = $campaignPayload($campaignsRepo->createCampaign($tenantUserId, $actorUserId, $crmRole, $campaignData), 'Campaign created.');
+            } elseif ($page === 'crm-campaigns-update') {
+                $campaign = $campaignsRepo->updateCampaign($tenantUserId, (int) ($_POST['campaign_id'] ?? 0), $crmRole, $campaignData);
+                $notFound = $campaign === null;
+                $result = $campaignPayload($campaign, 'Campaign updated.');
+            } elseif ($page === 'crm-campaigns-start') {
+                $result = $campaignPayload($campaignsRepo->startCampaign($tenantUserId, (int) ($_POST['campaign_id'] ?? 0), $crmRole), 'Campaign started.');
+            } elseif ($page === 'crm-campaigns-pause') {
+                $result = $campaignPayload($campaignsRepo->pauseCampaign($tenantUserId, (int) ($_POST['campaign_id'] ?? 0), $crmRole), 'Campaign paused.');
+            } elseif ($page === 'crm-campaigns-cancel') {
+                $result = $campaignPayload($campaignsRepo->cancelCampaign($tenantUserId, (int) ($_POST['campaign_id'] ?? 0), $crmRole), 'Campaign cancelled.');
+            } elseif ($page === 'crm-campaigns-delete') {
+                $notFound = !$campaignsRepo->deleteCampaign($tenantUserId, (int) ($_POST['campaign_id'] ?? 0), $crmRole);
+                $result = $campaignPayload(null, 'Campaign deleted.');
+            } else { // crm-campaigns-dispatch
+                $dispatch = $campaignsRepo->dispatchDueCampaigns($tenantUserId, $crmRole);
+                $result = ['ok' => true, 'message' => 'Campaigns dispatched.', 'dispatch' => $dispatch,
+                    'campaigns' => $campaignsRepo->listCampaigns($tenantUserId, $crmRole)];
+            }
+        } elseif ($page === 'crm-round-robin' || $page === 'crm-round-robin-assign') {
+            if (!in_array($crmRole, ['owner', 'supervisor'], true)) {
+                if ($isCrmAjax) {
+                    json_response(['ok' => false, 'error' => 'Only owners and supervisors can manage round-robin assignment.'], 403);
+                }
+                flash('error', 'Only owners and supervisors can manage round-robin assignment.');
+                redirect_to('index.php?page=crm-reports');
+            }
+            if ($page === 'crm-round-robin') {
+                $enabled = filter_var($_POST['enabled'] ?? false, FILTER_VALIDATE_BOOLEAN);
+                $settings = $roundRobinRepo->updateSettings($tenantUserId, $enabled, $crmRole);
+                $result = ['ok' => true, 'message' => $enabled ? 'Round-robin assignment on.' : 'Round-robin assignment off.',
+                    'settings' => $settings,
+                    'next_assignee' => $roundRobinRepo->previewNextAssignee($tenantUserId),
+                    'eligible_members' => $roundRobinRepo->eligibleAssignees($tenantUserId)];
+            } else {
+                $conversationId = (int) ($_POST['conversation_id'] ?? 0);
+                $assignedId = $roundRobinRepo->assignConversation($tenantUserId, $conversationId, $actorUserId, $crmRole);
+                if ($assignedId === null) {
+                    throw new InvalidArgumentException('Round-robin is off or no eligible team member is available.');
+                }
+                $labels = $crmTeamRepo->memberLabels($tenantUserId);
+                $result = ['ok' => true, 'assigned_user_id' => $assignedId,
+                    'assigned_user_name' => $labels[$assignedId] ?? ('User ' . $assignedId),
+                    'message' => 'Conversation assigned to ' . ($labels[$assignedId] ?? ('User ' . $assignedId)) . '.',
+                    'settings' => $roundRobinRepo->getSettings($tenantUserId),
+                    'next_assignee' => $roundRobinRepo->previewNextAssignee($tenantUserId),
+                    'eligible_members' => $roundRobinRepo->eligibleAssignees($tenantUserId)];
             }
         }
 

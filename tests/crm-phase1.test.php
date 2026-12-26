@@ -35,7 +35,7 @@ $sidebar = $read('src/pages/components/sidebar.php');
 crm_assert(str_contains($sidebar, 'CrmSettings::isEnabled') && str_contains($sidebar, "isCrmMode"), 'sidebar CRM only in CRM mode');
 
 $index = $read('public/index.php');
-crm_assert(str_contains($index, "'crm', 'crm-deals', 'crm-tasks']"), 'crm, deals and tasks are dashboard pages');
+crm_assert(str_contains($index, "'crm', 'crm-deals', 'crm-tasks', 'crm-campaigns', 'crm-reports']"), 'crm, deals, tasks, campaigns and reports are dashboard pages');
 crm_assert(str_contains($index, 'CrmSettings::gateAllows($crmCtx !== null)') && str_contains($index, 'CrmTeamRepository::resolveFromSession('), 'CRM routes gated by toggle');
 crm_assert(str_contains($index, "'crm-live'") && str_contains($index, 'CRM is turned off.'), 'CRM poll API blocked when off');
 crm_assert(str_contains($index, 'verify_csrf();'), 'CRM POST handlers CSRF protected');

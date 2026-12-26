@@ -28,6 +28,8 @@
     'crm-team',
     'crm-deals',
     'crm-tasks',
+    'crm-campaigns',
+    'crm-reports',
     'contacts',
     'message',
     'connectors',
