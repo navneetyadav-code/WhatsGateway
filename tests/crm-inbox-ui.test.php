@@ -231,8 +231,8 @@ ui_assert(
 // fetches must build the query with withQuery(), never append '&q='.
 ui_assert(
     str_contains($view, 'const withQuery=')
-    && str_contains($view, 'withQuery(sForm.dataset.searchUrl,{q,f,s,a})')
-    && str_contains($view, 'withQuery(liveUrl,{q,f,s,a,p:listPage,c:currentConvId,after:lastMsgId})')
+    && str_contains($view, 'withQuery(sForm.dataset.searchUrl,{q,f,s,a,pr})')
+    && str_contains($view, 'withQuery(liveUrl,{q,f,s,a,pr,p:listPage,c:currentConvId,after:lastMsgId})')
     && !str_contains($view, "+'&q='")
     && !str_contains($view, '$crmActorUserId'),
     'crm search/live URLs built with ? separator and actor label variable defined'

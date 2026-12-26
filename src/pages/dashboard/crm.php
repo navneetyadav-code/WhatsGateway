@@ -1,23 +1,27 @@
 <?php
 declare(strict_types=1);
 /** CRM Inbox: Epifive 3-pane layout in WhatsGateway style. */
+$crmPriorityFilter = $crmPriorityFilter ?? 'all';
 $crmName = static fn(array $row): string => CrmFormat::displayName($row);
 $crmInitials = static fn(string $name): string => CrmFormat::initials($name);
-$crmQs = static function (array $extra) use ($crmSearch, $crmFilter, $crmStatusFilter, $crmAssignFilter): string {
+$crmQs = static function (array $extra) use ($crmSearch, $crmFilter, $crmStatusFilter, $crmAssignFilter, $crmPriorityFilter): string {
     $q = ['page' => 'crm'];
     if ($crmSearch !== '') $q['q'] = $crmSearch;
     if ($crmFilter !== 'all') $q['f'] = $crmFilter;
     if ($crmStatusFilter !== 'all') $q['s'] = $crmStatusFilter;
     if ($crmAssignFilter !== 'all') $q['a'] = $crmAssignFilter;
+    if (($crmPriorityFilter ?? 'all') !== 'all') $q['pr'] = $crmPriorityFilter;
     $q = array_merge($q, $extra); // explicit extra (e.g. filter pill) always wins
     if (($q['f'] ?? 'all') === 'all') unset($q['f']);
     if (($q['s'] ?? 'all') === 'all') unset($q['s']);
     if (($q['a'] ?? 'all') === 'all') unset($q['a']);
+    if (($q['pr'] ?? 'all') === 'all') unset($q['pr']);
     return 'index.php?' . http_build_query($q);
 };
-$hasAnyFilter = ($crmFilter !== 'all' || $crmStatusFilter !== 'all' || $crmAssignFilter !== 'all');
+$hasAnyFilter = ($crmFilter !== 'all' || $crmStatusFilter !== 'all' || $crmAssignFilter !== 'all' || ($crmPriorityFilter ?? 'all') !== 'all');
 $selName = $crmSelected !== null ? $crmName($crmSelected) : '';
 $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['crm_status'] ?? 'open') : 'open';
+$selPriority = $crmSelected !== null ? (CrmRepository::normalizePriority($crmSelected['crm_priority'] ?? 'normal') ?? 'normal') : 'normal';
 ?>
 <style>
 .dashboard.crm-shell{display:flex;flex-direction:column;gap:0;max-width:none;width:100%;height:100%;min-height:0;overflow:hidden}
@@ -53,6 +57,22 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
 .crm-status-open{background:#ecfdf5;color:#047857;border-color:#a7f3d0}
 .crm-status-pending{background:#fffbeb;color:#b45309;border-color:#fde68a}
 .crm-status-resolved{background:#f1f5f9;color:#334155;border-color:#cbd5e1}
+.crm-priority{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;border:1px solid transparent;white-space:nowrap}
+.crm-priority-urgent{background:#fff1f2;color:#be123c;border-color:#fecdd3}
+.crm-priority-high{background:#fff7ed;color:#c2410c;border-color:#fed7aa}
+.crm-priority-normal{background:#f1f5f9;color:#334155;border-color:#e2e8f0}
+.crm-priority-low{background:#f8fafc;color:#64748b;border-color:#e2e8f0}
+.crm-row-wrap{display:flex;align-items:flex-start}
+.crm-row-wrap .crm-row{flex:1;min-width:0}
+.crm-row-check{flex:0 0 auto;padding:14px 0 0 10px;cursor:pointer}
+.crm-bulkbar{flex:0 0 auto;background:#0f172a;color:#fff;padding:8px 10px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:11.5px}
+.crm-bulkbar[hidden]{display:none}
+.crm-bulkbar select,.crm-bulkbar input{color:#0f172a;border-radius:7px;border:1px solid #334155;padding:3px 6px;font-size:11.5px;max-width:118px}
+.crm-bulkbar button{background:#1e293b;color:#fff;border:1px solid #334155;border-radius:7px;padding:3px 8px;font-weight:700;cursor:pointer}
+.crm-saved-panel{border-top:1px solid #e2e8f0;background:#fff;padding:10px 12px;max-height:300px;overflow-y:auto}
+.crm-saved-panel[hidden]{display:none}
+.crm-saved-item{display:block;width:100%;text-align:left;border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;margin-bottom:6px;background:#fff;cursor:pointer}
+.crm-saved-item:hover{background:#f8fafc}
 .crm-bubble{max-width:min(72%,560px);padding:7px 10px 5px;border-radius:14px;font-size:13.5px;line-height:1.45;word-break:break-word}
 .crm-mine{background:#d9fdd3;color:#111b21;border-bottom-right-radius:4px}
 .crm-theirs{background:#fff;color:#111b21;border:1px solid #e2e8f0;border-bottom-left-radius:4px}
@@ -101,11 +121,12 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
         </select>
       </form>
       <?php endif; ?>
-      <form method="get" action="<?= e(base_url('index.php')) ?>" id="crmSearchForm" data-filter="<?= e($crmFilter) ?>" data-status="<?= e($crmStatusFilter) ?>" data-assign="<?= e($crmAssignFilter) ?>" data-search-url="<?= e(base_url('index.php?page=crm-search')) ?>">
+      <form method="get" action="<?= e(base_url('index.php')) ?>" id="crmSearchForm" data-filter="<?= e($crmFilter) ?>" data-status="<?= e($crmStatusFilter) ?>" data-assign="<?= e($crmAssignFilter) ?>" data-priority="<?= e($crmPriorityFilter ?? 'all') ?>" data-search-url="<?= e(base_url('index.php?page=crm-search')) ?>">
         <input type="hidden" name="page" value="crm">
         <input type="hidden" name="f" value="<?= e($crmFilter) ?>" <?= $crmFilter === 'all' ? 'disabled' : '' ?> data-crm-hidden="f">
         <input type="hidden" name="s" value="<?= e($crmStatusFilter) ?>" <?= $crmStatusFilter === 'all' ? 'disabled' : '' ?> data-crm-hidden="s">
         <input type="hidden" name="a" value="<?= e($crmAssignFilter) ?>" <?= $crmAssignFilter === 'all' ? 'disabled' : '' ?> data-crm-hidden="a">
+        <input type="hidden" name="pr" value="<?= e($crmPriorityFilter ?? 'all') ?>" <?= ($crmPriorityFilter ?? 'all') === 'all' ? 'disabled' : '' ?> data-crm-hidden="pr">
         <label class="sr-only" for="crmSearch">Search conversations</label>
         <div class="relative">
           <input id="crmSearch" name="q" type="search" value="<?= e($crmSearch) ?>" placeholder="Search name, number, message or tag..." autocomplete="off"
@@ -146,17 +167,47 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
           <p class="text-[11px] font-semibold text-slate-800" aria-label="Filter by assignment">Showing conversations assigned to you</p>
         </div>
         <?php endif; ?>
+        <div class="crm-filter-group">
+          <span class="crm-filter-label">Priority</span>
+          <nav class="crm-filter-row" aria-label="Filter by priority">
+            <?php foreach (['all'=>'All','urgent'=>'Urgent','high'=>'High','normal'=>'Normal','low'=>'Low'] as $k=>$label): ?>
+              <a class="crm-filter <?= ($crmPriorityFilter ?? 'all')===$k?'on':'' ?>" data-crm-filter="pr" data-crm-filter-value="<?= e($k) ?>" href="<?= e(base_url($crmQs(['pr'=>$k]))) ?>"><?= $label ?></a>
+            <?php endforeach; ?>
+          </nav>
+        </div>
       </div>
+    </div>
+    <div id="crmBulkBar" class="crm-bulkbar" hidden data-bulk-url="<?= e(base_url('index.php?page=crm-bulk')) ?>" data-csrf="<?= e(csrf_token()) ?>" aria-label="Bulk actions">
+      <strong id="crmBulkCount">0 selected</strong>
+      <?php if (!empty($crmCanAssign)): ?>
+      <label class="sr-only" for="crmBulkAssign">Assign selected to</label>
+      <select id="crmBulkAssign"><option value="0">Unassigned</option>
+        <?php foreach (($crmAssignableMembers ?? []) as $am): ?><option value="<?= (int)$am['user_id'] ?>"><?= e((string)$am['name']) ?></option><?php endforeach; ?>
+      </select><button type="button" data-bulk-action="assign">Assign</button>
+      <?php endif; ?>
+      <label class="sr-only" for="crmBulkStatus">Set status for selected</label>
+      <select id="crmBulkStatus"><?php foreach (CrmRepository::STATUSES as $stKey): ?><option value="<?= e($stKey) ?>"><?= e(CrmFormat::statusLabel($stKey)) ?></option><?php endforeach; ?></select>
+      <button type="button" data-bulk-action="status">Set status</button>
+      <label class="sr-only" for="crmBulkPriority">Set priority for selected</label>
+      <select id="crmBulkPriority"><?php foreach (['urgent','high','normal','low'] as $prKey): ?><option value="<?= e($prKey) ?>"><?= e(CrmRepository::priorityLabel($prKey)) ?></option><?php endforeach; ?></select>
+      <button type="button" data-bulk-action="priority">Set priority</button>
+      <label class="sr-only" for="crmBulkTag">Tag selected</label>
+      <input id="crmBulkTag" type="text" maxlength="60" placeholder="Tag name">
+      <button type="button" data-bulk-action="tag">Add tag</button>
+      <button type="button" id="crmBulkClear">Clear</button>
+      <span id="crmBulkStatusMsg" role="status" aria-live="polite"></span>
     </div>
     <div id="crmSkeleton" class="p-3 space-y-2" aria-busy="true"><div class="wg-skeleton h-12 rounded-lg"></div><div class="wg-skeleton h-12 rounded-lg"></div><div class="wg-skeleton h-12 rounded-lg"></div></div>
     <div class="crm-scroll" id="crmConversationList">
       <?php if ($crmConversations === []): ?>
         <div class="p-8 text-center"><p class="text-sm font-semibold text-slate-800"><?= $crmSearch!=='' ? 'No conversations match your search' : (($crmFilter==='assigned' || $crmAssignFilter==='assigned') ? 'Nothing is assigned to you yet' : ($crmAssignFilter==='unassigned' ? 'No unassigned conversations' : ($crmStatusFilter!=='all' ? 'No ' . e(CrmFormat::statusLabel($crmStatusFilter)) . ' conversations' : ($crmFilter==='unread' ? 'No unread conversations' : 'No conversations yet')))) ?></p>
         <p class="text-xs text-slate-800 mt-1"><?= $crmSearch!=='' ? 'Try a different name or number.' : (($crmFilter==='assigned' || $crmAssignFilter==='assigned') ? 'Assign a conversation to yourself from its details panel and it will appear here.' : ($crmAssignFilter==='unassigned' ? 'Every conversation currently has an assignee.' : ($crmStatusFilter!=='all' ? 'Change a conversation status to see it here.' : ($crmFilter==='unread' ? 'You are all caught up. New customer messages will appear here.' : 'When a customer messages your WhatsApp number, the chat will appear here.')))) ?></p>
-        <?php if (($crmFilter==='assigned' || $crmAssignFilter==='assigned') && $crmSearch===''): ?><a href="<?= e(base_url($crmQs(['f'=>'all','s'=>'all','a'=>'all']))) ?>" class="inline-block mt-3 px-3 py-1.5 text-xs font-bold text-white bg-emerald-700 rounded-full">View all conversations to assign</a>
-        <?php elseif ($hasAnyFilter && $crmSearch===''): ?><a href="<?= e(base_url($crmQs(['f'=>'all','s'=>'all','a'=>'all']))) ?>" class="inline-block mt-3 px-3 py-1.5 text-xs font-bold text-white bg-emerald-700 rounded-full">Clear filters</a><?php endif; ?></div>
+        <?php if (($crmFilter==='assigned' || $crmAssignFilter==='assigned') && $crmSearch===''): ?><a href="<?= e(base_url($crmQs(['f'=>'all','s'=>'all','a'=>'all','pr'=>'all']))) ?>" class="inline-block mt-3 px-3 py-1.5 text-xs font-bold text-white bg-emerald-700 rounded-full">View all conversations to assign</a>
+        <?php elseif ($hasAnyFilter && $crmSearch===''): ?><a href="<?= e(base_url($crmQs(['f'=>'all','s'=>'all','a'=>'all','pr'=>'all']))) ?>" class="inline-block mt-3 px-3 py-1.5 text-xs font-bold text-white bg-emerald-700 rounded-full">Clear filters</a><?php endif; ?></div>
       <?php endif; ?>
-      <?php foreach ($crmConversations as $row): $name=$crmName($row); $active=(int)$row['id']===$crmSelectedId; $rowIsContact=!empty($row['is_contact_only']); $rowStatus=CrmFormat::normalizeStatus($row['crm_status'] ?? 'open'); ?>
+      <?php foreach ($crmConversations as $row): $name=$crmName($row); $active=(int)$row['id']===$crmSelectedId; $rowIsContact=!empty($row['is_contact_only']); $rowStatus=CrmFormat::normalizeStatus($row['crm_status'] ?? 'open'); $rowPriority=CrmRepository::normalizePriority($row['crm_priority'] ?? 'normal') ?? 'normal'; ?>
+        <div class="crm-row-wrap">
+        <?php if (!$rowIsContact): ?><label class="crm-row-check"><span class="sr-only">Select conversation with <?= e($name) ?></span><input type="checkbox" class="crm-bulk-check" value="<?= (int)$row['id'] ?>" aria-label="Select conversation"></label><?php endif; ?>
         <a href="<?= e(base_url($crmQs($rowIsContact ? ['phone'=>(string)$row['phone']] : (['c'=>(int)$row['id']] + ($crmPage>1 ? ['p'=>$crmPage] : []))))) ?>" class="crm-row <?= $active?'active':'' ?>" <?= $active?'aria-current="true"':'' ?>>
           <?php if (!empty($row['profile_picture_url'])): ?>
             <img src="<?= e((string)$row['profile_picture_url']) ?>" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML='<span class=crm-av style=background:<?= e(CrmFormat::avatarColor((string)$row['phone'])) ?>><?= e($crmInitials($name)) ?></span>'" class="crm-av">
@@ -172,13 +223,14 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
             </span>
             <?php if (!$rowIsContact || !empty($row['tag_names']) || !empty($row['crm_assignee_user_id'])): ?>
               <span class="flex flex-wrap gap-1 mt-1.5">
-                <?php if (!$rowIsContact): ?><span class="crm-status <?= e(CrmFormat::statusClass($rowStatus)) ?>" data-crm-row-status><?= e(CrmFormat::statusLabel($rowStatus)) ?></span><?php endif; ?>
+                <?php if (!$rowIsContact): ?><span class="crm-status <?= e(CrmFormat::statusClass($rowStatus)) ?>" data-crm-row-status><?= e(CrmFormat::statusLabel($rowStatus)) ?></span><?php if ($rowPriority !== 'normal'): ?><span class="crm-priority crm-priority-<?= e($rowPriority) ?>" data-crm-row-priority><?= e(CrmRepository::priorityLabel($rowPriority)) ?></span><?php endif; ?><?php endif; ?>
                 <?php foreach (array_slice(explode(', ', (string)$row['tag_names']),0,3) as $t): if($t!==''): ?><span class="crm-chip"><?= e($t) ?></span><?php endif; endforeach; ?>
                 <?php if (!empty($row['crm_assignee_user_id'])): ?><span class="crm-chip" style="background:#f1f5f9;color:#334155;border-color:#e2e8f0"><?= e((int)$row['crm_assignee_user_id'] === (int)($actorUserId ?? $userId) ? 'Assigned to you' : ($crmMemberLabels[(int)$row['crm_assignee_user_id']] ?? 'Assigned')) ?></span><?php endif; ?>
               </span>
             <?php endif; ?>
           </span>
         </a>
+        </div>
       <?php endforeach; ?>
     </div>
     <?php if ($crmTotalPages > 1): ?>
@@ -223,6 +275,18 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
           </select>
           <button type="submit" class="px-2.5 py-1 text-xs font-semibold border border-slate-300 rounded-lg hover:bg-slate-50 text-slate-800 cursor-pointer">Update</button>
         </form>
+        <span id="crmHeaderPriorityBadge" class="crm-priority crm-priority-<?= e($selPriority) ?> shrink-0" data-priority="<?= e($selPriority) ?>" <?= $selPriority === 'normal' ? 'hidden' : '' ?>><?= e(CrmRepository::priorityLabel($selPriority)) ?></span>
+        <form method="post" action="<?= e(base_url('index.php?page=crm-priority')) ?>" class="flex items-center gap-1.5 shrink-0" data-crm-action="priority" id="crmPriorityForm">
+          <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+          <input type="hidden" name="conversation_id" value="<?= (int)$crmSelected['id'] ?>">
+          <label class="sr-only" for="crmPrioritySelect">Conversation priority</label>
+          <select id="crmPrioritySelect" name="priority" class="px-2 py-1 text-xs font-semibold border border-slate-300 rounded-lg bg-white text-slate-800" aria-label="Conversation priority">
+            <?php foreach (['urgent','high','normal','low'] as $prKey): ?>
+              <option value="<?= e($prKey) ?>" <?= $selPriority === $prKey ? 'selected' : '' ?>><?= e(CrmRepository::priorityLabel($prKey)) ?></option>
+            <?php endforeach; ?>
+          </select>
+          <button type="submit" class="px-2.5 py-1 text-xs font-semibold border border-slate-300 rounded-lg hover:bg-slate-50 text-slate-800 cursor-pointer">Set</button>
+        </form>
         <a href="<?= e(base_url('index.php?page=contacts')) ?>" class="text-xs font-semibold text-slate-800 hover:text-slate-900 shrink-0">Contact</a>
       </div>
       <div id="crmMessages" class="crm-scroll px-4 pt-5 pb-4" aria-live="polite" data-conversation-id="<?= (int)$crmSelectedId ?>" data-last-id="<?= $crmMessages ? (int)end($crmMessages)['id'] : 0 ?>" data-live-url="<?= e(base_url('index.php?page=crm-live')) ?>" data-first-unread="<?= (int)($crmFirstUnreadId ?? 0) ?>" style="visibility:hidden"><noscript><style>#crmMessages{visibility:visible!important}</style></noscript>
@@ -250,10 +314,63 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
         <?php endif; ?>
       </div>
       <button type="button" id="crmJumpLatest" class="crm-jump" hidden>↓ Latest</button>
+
+      <div id="crmSavedPanel" class="crm-saved-panel" hidden aria-label="Saved replies"
+        data-list-url="<?= e(base_url('index.php?page=crm-saved-replies-list')) ?>"
+        data-create-url="<?= e(base_url('index.php?page=crm-saved-replies-create')) ?>"
+        data-update-url="<?= e(base_url('index.php?page=crm-saved-replies-update')) ?>"
+        data-delete-url="<?= e(base_url('index.php?page=crm-saved-replies-delete')) ?>"
+        data-csrf="<?= e(csrf_token()) ?>" data-can-manage="<?= !empty($crmCanManageSavedReplies) ? '1' : '0' ?>">
+        <div class="flex items-center justify-between pb-2">
+          <h3 class="text-xs font-bold text-slate-900">Saved replies</h3>
+          <button type="button" id="crmSavedClose" class="text-xs font-semibold text-slate-800 cursor-pointer">Close</button>
+        </div>
+        <p id="crmSavedStatus" class="text-[11.5px] font-semibold pb-2" role="status" aria-live="polite" hidden></p>
+        <div id="crmSavedList">
+          <?php if (($crmSavedReplies ?? []) === []): ?>
+            <p class="text-xs text-slate-800 pb-2">No saved replies yet.<?= !empty($crmCanManageSavedReplies) ? ' Add one below.' : ' Ask an owner or supervisor to add one.' ?></p>
+          <?php endif; ?>
+          <?php foreach (($crmSavedReplies ?? []) as $sr): ?>
+            <div class="mb-1.5" data-saved-reply="<?= (int)$sr['id'] ?>">
+              <button type="button" class="crm-saved-item" data-saved-insert="<?= e((string)$sr['body']) ?>">
+                <span class="block text-[12.5px] font-bold text-slate-900"><?= e((string)$sr['title']) ?><?php if (!empty($sr['shortcut'])): ?> <span class="text-[11px] font-semibold text-slate-800">/<?= e((string)$sr['shortcut']) ?></span><?php endif; ?></span>
+                <span class="block text-xs text-slate-800 truncate"><?= e((string)$sr['body']) ?></span>
+              </button>
+              <?php if (!empty($crmCanManageSavedReplies)): ?>
+              <details class="px-1 pb-1">
+                <summary class="text-[11px] font-semibold text-slate-800 cursor-pointer">Edit</summary>
+                <form method="post" action="<?= e(base_url('index.php?page=crm-saved-replies-update')) ?>" data-crm-action="saved-reply-update" class="space-y-1.5 pt-1.5">
+                  <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="reply_id" value="<?= (int)$sr['id'] ?>">
+                  <input name="title" type="text" maxlength="120" required value="<?= e((string)$sr['title']) ?>" aria-label="Saved reply title" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg">
+                  <input name="shortcut" type="text" maxlength="40" value="<?= e((string)($sr['shortcut'] ?? '')) ?>" placeholder="Shortcut (optional), e.g. price" aria-label="Saved reply shortcut" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg placeholder:text-slate-800">
+                  <textarea name="body" rows="2" maxlength="4000" required aria-label="Saved reply message" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg"><?= e((string)$sr['body']) ?></textarea>
+                  <button type="submit" class="px-3 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer">Save changes</button>
+                </form>
+                <form method="post" action="<?= e(base_url('index.php?page=crm-saved-replies-delete')) ?>" data-crm-action="saved-reply-delete" class="pt-1">
+                  <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="reply_id" value="<?= (int)$sr['id'] ?>">
+                  <button type="submit" class="text-xs font-semibold text-rose-600 cursor-pointer">Delete saved reply</button>
+                </form>
+              </details>
+              <?php endif; ?>
+            </div>
+          <?php endforeach; ?>
+        </div>
+        <?php if (!empty($crmCanManageSavedReplies)): ?>
+        <form method="post" action="<?= e(base_url('index.php?page=crm-saved-replies-create')) ?>" data-crm-action="saved-reply-create" class="space-y-1.5 pt-2 border-t border-slate-100">
+          <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+          <p class="text-[11.5px] font-bold text-slate-900">New saved reply</p>
+          <input name="title" type="text" maxlength="120" required placeholder="Title, e.g. Price list" aria-label="New saved reply title" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg placeholder:text-slate-800">
+          <input name="shortcut" type="text" maxlength="40" placeholder="Shortcut (optional), e.g. price" aria-label="New saved reply shortcut" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg placeholder:text-slate-800">
+          <textarea name="body" rows="2" maxlength="4000" required placeholder="Message text" aria-label="New saved reply message" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg placeholder:text-slate-800"></textarea>
+          <button type="submit" class="px-3 py-1.5 text-xs font-bold text-white bg-emerald-700 rounded-lg cursor-pointer">Add saved reply</button>
+        </form>
+        <?php endif; ?>
+      </div>
       <form id="crmComposer" method="post" enctype="multipart/form-data" action="<?= e(base_url('index.php?page=crm-send')) ?>" class="bg-white border-t border-slate-200 px-3 pt-2.5 pb-4 shrink-0">
         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
         <input type="hidden" name="conversation_id" value="<?= (int)$crmSelected['id'] ?>">
         <div class="flex items-end gap-2">
+          <button type="button" id="crmSavedToggle" class="shrink-0 px-2.5 py-1.5 mb-5 text-[11.5px] font-bold border border-slate-300 rounded-full hover:bg-slate-50 text-slate-800 cursor-pointer" aria-expanded="false" aria-controls="crmSavedPanel">Saved replies</button>
           <label class="shrink-0 cursor-pointer p-2.5 mb-5 rounded-full hover:bg-slate-100 text-slate-800" title="Attach a file (15 MB max)" aria-label="Attach a file">
             <span class="sr-only">Attach a file</span>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12.5l-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8L13 5a3.7 3.7 0 0 1 5.2 5.2l-8.2 8.2a1.85 1.85 0 0 1-2.6-2.6L14 9"/></svg>
@@ -391,6 +508,8 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
   const withQuery=(base,params)=>{const qs=Object.entries(params).map(([k,v])=>encodeURIComponent(k)+'='+encodeURIComponent(String(v))).join('&');return qs?base+(base.includes('?')?'&':'?')+qs:base;};
   let currentConvId=0;
   const statusLabels={open:'Open',pending:'Pending',resolved:'Resolved'};
+  const priorityLabels={urgent:'Urgent',high:'High',normal:'Normal',low:'Low'};
+  const selectedIds=new Set();
   const renderRows=rows=>{
     if(!sList)return;
     const scrollTop=sList.scrollTop;
@@ -400,13 +519,21 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
       const f=sForm?(sForm.dataset.filter||'all'):'all';
       const s=sForm?(sForm.dataset.status||'all'):'all';
       const a=sForm?(sForm.dataset.assign||'all'):'all';
+      const pr=sForm?(sForm.dataset.priority||'all'):'all';
       const wrap=el('div','p-8 text-center');
-      const title=q?'No conversations match your search':((f==='assigned'||a==='assigned')?'Nothing is assigned to you yet':(a==='unassigned'?'No unassigned conversations':(s!=='all'?'No '+(statusLabels[s]||s)+' conversations':(f==='unread'?'No unread conversations':'No conversations yet'))));
+      const title=q?'No conversations match your search':((f==='assigned'||a==='assigned')?'Nothing is assigned to you yet':(a==='unassigned'?'No unassigned conversations':(s!=='all'?'No '+(statusLabels[s]||s)+' conversations':(pr!=='all'?'No '+(priorityLabels[pr]||pr)+' priority conversations':(f==='unread'?'No unread conversations':'No conversations yet')))));
       const sub=q?'Try a different name, number, message or tag.':((f==='assigned'||a==='assigned')?'Assign a conversation to yourself from its details panel and it will appear here.':(a==='unassigned'?'Every conversation currently has an assignee.':(s!=='all'?'Change a conversation status to see it here.':(f==='unread'?'You are all caught up. New customer messages will appear here.':'When a customer messages your WhatsApp number, the chat will appear here.'))));
       wrap.append(el('p','text-sm font-semibold text-slate-800',title),el('p','text-xs text-slate-800 mt-1',sub));
       sList.append(wrap);
     }
     for(const r of rows){
+      const wrapRow=el('div','crm-row-wrap');
+      if(!r.is_contact_only&&r.id){
+        const lab=el('label','crm-row-check');
+        const chk=document.createElement('input');chk.type='checkbox';chk.className='crm-bulk-check';chk.value=String(r.id);
+        chk.checked=selectedIds.has(Number(r.id));chk.setAttribute('aria-label','Select conversation');
+        lab.append(chk);wrapRow.append(lab);
+      }
       const a=el('a','crm-row'+(r.id&&r.id===currentConvId?' active':'')); a.href=r.href;
       if(r.dp){const img=el('img','crm-av');img.src=r.dp;img.alt='';img.loading='lazy';img.referrerPolicy='no-referrer';
         img.onerror=()=>{const sp=el('span','crm-av',r.initials);sp.style.background=r.color;img.replaceWith(sp);};a.append(img);}
@@ -425,11 +552,16 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
         const stBadge=el('span','crm-status crm-status-'+rs,r.crm_status_label||statusLabels[rs]||'Open');
         stBadge.dataset.crmRowStatus='';
         cw.append(stBadge);
+        const rp=priorityLabels[r.crm_priority||r.priority]?(r.crm_priority||r.priority):'normal';
+        if(rp!=='normal'){
+          const prBadge=el('span','crm-priority crm-priority-'+rp,r.crm_priority_label||priorityLabels[rp]);
+          prBadge.dataset.crmRowPriority='';cw.append(prBadge);
+        }
       }
       for(const t of (r.tags||[]).slice(0,3))cw.append(el('span','crm-chip',t));
       if(r.assigned)cw.append(el('span','crm-chip',r.assignee_label||'Assigned'));
       if(cw.childNodes.length)main.append(cw);
-      a.append(main); sList.append(a);
+      a.append(main); wrapRow.append(a); sList.append(wrapRow);
     }
     sList.scrollTop=scrollTop;
   };
@@ -460,6 +592,18 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
     const sel=document.getElementById('crmStatusSelect');
     if(sel&&sel.value!==norm)sel.value=norm;
   };
+  const applyPriorityUi=(priority,label)=>{
+    const norm=priorityLabels[priority]?priority:'normal';
+    const badgeEl=document.getElementById('crmHeaderPriorityBadge');
+    if(badgeEl){
+      badgeEl.className='crm-priority crm-priority-'+norm+' shrink-0';
+      badgeEl.dataset.priority=norm;
+      badgeEl.textContent=label||priorityLabels[norm];
+      badgeEl.hidden=norm==='normal';
+    }
+    const sel=document.getElementById('crmPrioritySelect');
+    if(sel&&sel.value!==norm)sel.value=norm;
+  };
   const syncFilterHidden=(key,val)=>{
     if(!sForm)return;
     const input=sForm.querySelector('[data-crm-hidden="'+key+'"]');
@@ -469,10 +613,10 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
   };
   const syncFilterPills=()=>{
     if(!sForm)return;
-    const f=sForm.dataset.filter||'all', s=sForm.dataset.status||'all', a=sForm.dataset.assign||'all';
+    const f=sForm.dataset.filter||'all', s=sForm.dataset.status||'all', a=sForm.dataset.assign||'all', pr=sForm.dataset.priority||'all';
     document.querySelectorAll('[data-crm-filter]').forEach(elPill=>{
       const k=elPill.dataset.crmFilter, v=elPill.dataset.crmFilterValue;
-      const on=(k==='f'&&f===v)||(k==='s'&&s===v)||(k==='a'&&(a===v||(v==='assigned'&&a==='all'&&f==='assigned')));
+      const on=(k==='f'&&f===v)||(k==='s'&&s===v)||(k==='pr'&&pr===v)||(k==='a'&&(a===v||(v==='assigned'&&a==='all'&&f==='assigned')));
       elPill.classList.toggle('on',on);
     });
   };
@@ -484,13 +628,13 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
   const run=async(pushUrl=false)=>{
     if(!isCrmActive||!sForm||!sList)return;
     const q=sInput?sInput.value.trim():'', mySeq=++seq;
-    const f=sForm.dataset.filter||'all', s=sForm.dataset.status||'all', a=sForm.dataset.assign||'all';
+    const f=sForm.dataset.filter||'all', s=sForm.dataset.status||'all', a=sForm.dataset.assign||'all', pr=sForm.dataset.priority||'all';
     if(searchCtrl)searchCtrl.abort(); searchCtrl=new AbortController();
     if(sClear)sClear.hidden=q==='';
     if(sStatus){sStatus.hidden=false;sStatus.textContent=pushUrl?'Filtering…':'Searching…';}
     if(sPager)sPager.hidden=true;
     try{
-      const url=withQuery(sForm.dataset.searchUrl,{q,f,s,a});
+      const url=withQuery(sForm.dataset.searchUrl,{q,f,s,a,pr});
       const res=await fetch(url,{headers:{'Accept':'application/json'},signal:searchCtrl.signal});
       if(!isCrmActive||mySeq!==seq)return;
       if(!res.ok)throw new Error('search failed');
@@ -499,13 +643,14 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
       renderRows(d.rows||[]);
       // Pager links are server-rendered for the unfiltered list; only
       // show them again when search/filters are fully cleared.
-      if(sPager)sPager.hidden=!(q===''&&f==='all'&&s==='all'&&a==='all');
+      if(sPager)sPager.hidden=!(q===''&&f==='all'&&s==='all'&&a==='all'&&pr==='all');
       if(sStatus)sStatus.textContent=d.total+' result'+(d.total===1?'':'s');
       const u=new URL(location.href);
       if(q)u.searchParams.set('q',q);else u.searchParams.delete('q');
       if(f!=='all')u.searchParams.set('f',f);else u.searchParams.delete('f');
       if(s!=='all')u.searchParams.set('s',s);else u.searchParams.delete('s');
       if(a!=='all')u.searchParams.set('a',a);else u.searchParams.delete('a');
+      if(pr!=='all')u.searchParams.set('pr',pr);else u.searchParams.delete('pr');
       u.searchParams.delete('p');
       if(pushUrl)history.pushState(null,'',u);else history.replaceState(null,'',u);
     }catch(err){
@@ -527,6 +672,7 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
     const k=pill.dataset.crmFilter, v=pill.dataset.crmFilterValue||'all';
     if(k==='f'){sForm.dataset.filter=v;syncFilterHidden('f',v);}
     else if(k==='s'){sForm.dataset.status=v;syncFilterHidden('s',v);}
+    else if(k==='pr'){sForm.dataset.priority=v;syncFilterHidden('pr',v);}
     else if(k==='a'){
       sForm.dataset.assign=v;syncFilterHidden('a',v);
       if(sForm.dataset.filter==='assigned'){sForm.dataset.filter='all';syncFilterHidden('f','all');}
@@ -704,8 +850,9 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
       const f=sForm?(sForm.dataset.filter||'all'):'all';
       const s=sForm?(sForm.dataset.status||'all'):'all';
       const a=sForm?(sForm.dataset.assign||'all'):'all';
+      const pr=sForm?(sForm.dataset.priority||'all'):'all';
       const listPage=Math.max(1,parseInt(new URLSearchParams(location.search).get('p')||'1',10)||1);
-      const url=withQuery(liveUrl,{q,f,s,a,p:listPage,c:currentConvId,after:lastMsgId});
+      const url=withQuery(liveUrl,{q,f,s,a,pr,p:listPage,c:currentConvId,after:lastMsgId});
       const res=await fetch(url,{headers:{'Accept':'application/json'},signal:liveCtrl.signal});
       if(!isCrmActive)return;
       if(!res.ok)throw new Error('live failed');
@@ -723,6 +870,7 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
         if(row&&st.ticks){row.textContent=st.ticks;row.title=st.status;}
       }
       if(box&&d.crm_status)applyStatusUi(d.crm_status,d.crm_status_label);
+      if(box&&d.crm_priority)applyPriorityUi(d.crm_priority,d.crm_priority_label);
       if(box&&Array.isArray(d.history))renderHistory(d.history);
     }catch(e){
       if(!isCrmActive||(e&&e.name==='AbortError'))return;
@@ -777,6 +925,20 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
     const kind=form.dataset.crmAction;
     if(!kind)return;
     e.preventDefault();
+    if(kind.startsWith('saved-reply-')){
+      if(form.dataset.busy==='1')return;
+      form.dataset.busy='1';
+      const stEl=document.getElementById('crmSavedStatus');
+      try{
+        const d=await postAjax(form.action,new FormData(form));
+        if(Array.isArray(d.saved_replies))renderSavedReplies(d.saved_replies);
+        else await refreshSavedReplies();
+        if(kind==='saved-reply-create')form.reset();
+        showStatus(stEl,d.message||'Saved reply updated.',false);
+      }catch(err){showStatus(stEl,err.message||'Could not update saved reply.',true);}
+      finally{delete form.dataset.busy;}
+      return;
+    }
     if(form.dataset.busy==='1')return;
     const btn=form.querySelector('button[type="submit"]'),
           st=document.getElementById('crmDetailsStatus'),
@@ -808,15 +970,22 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
         }else if(kind==='status'){
           applyStatusUi(d.crm_status,d.crm_status_label);
           if(Array.isArray(d.history))renderHistory(d.history);
+        }else if(kind==='priority'){
+          applyPriorityUi(d.crm_priority,d.crm_priority_label);
         }
         showStatus(st,d.message||'Saved.',false);
       }
-      if(kind==='tag'||kind==='tag-remove'||kind==='assign'||kind==='status')triggerLivePoll();
+      if(kind==='tag'||kind==='tag-remove'||kind==='assign'||kind==='status'||kind==='priority')triggerLivePoll();
     }catch(err){
       if(kind==='status'){
         const badgeEl=document.getElementById('crmHeaderStatusBadge');
         const sel=document.getElementById('crmStatusSelect');
         if(badgeEl&&sel&&badgeEl.dataset.status)sel.value=badgeEl.dataset.status;
+      }
+      if(kind==='priority'){
+        const badgeEl=document.getElementById('crmHeaderPriorityBadge');
+        const sel=document.getElementById('crmPrioritySelect');
+        if(badgeEl&&sel&&badgeEl.dataset.priority)sel.value=badgeEl.dataset.priority;
       }
       showStatus(st,err.message||'Could not save change.',true);
     }finally{
@@ -827,7 +996,7 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
   document.addEventListener('submit',onCrmSubmit);
   const onCrmStatusChange=e=>{
     const sel=e.target;
-    if(!(sel instanceof HTMLSelectElement)||sel.id!=='crmStatusSelect')return;
+    if(!(sel instanceof HTMLSelectElement)||(sel.id!=='crmStatusSelect'&&sel.id!=='crmPrioritySelect'))return;
     const form=sel.form;
     if(form&&typeof form.requestSubmit==='function')form.requestSubmit();
   };
@@ -880,6 +1049,124 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
   };
   document.addEventListener('click',onCrmCodeClick);
 
+
+  // Bulk selection + actions (list pane; survives row re-renders).
+  const syncBulkBar=()=>{
+    const bar=document.getElementById('crmBulkBar'), count=document.getElementById('crmBulkCount');
+    if(count)count.textContent=selectedIds.size+' selected';
+    if(bar)bar.hidden=selectedIds.size===0;
+  };
+  const onBulkChange=e=>{
+    const chk=e.target.closest('.crm-bulk-check');
+    if(!chk)return;
+    const id=Number(chk.value||0);
+    if(chk.checked)selectedIds.add(id);else selectedIds.delete(id);
+    syncBulkBar();
+  };
+  document.addEventListener('change',onBulkChange);
+  const onBulkClick=async e=>{
+    if(e.target.closest('#crmBulkClear')){
+      selectedIds.clear();
+      document.querySelectorAll('.crm-bulk-check').forEach(c=>{c.checked=false;});
+      syncBulkBar();return;
+    }
+    const btn=e.target.closest('[data-bulk-action]');
+    if(!btn||!selectedIds.size)return;
+    const bar=document.getElementById('crmBulkBar');
+    const action=btn.dataset.bulkAction;
+    const valueEl=document.getElementById(action==='assign'?'crmBulkAssign':action==='status'?'crmBulkStatus':action==='priority'?'crmBulkPriority':'crmBulkTag');
+    const value=valueEl?valueEl.value.trim():'';
+    const msg=document.getElementById('crmBulkStatusMsg');
+    if(action==='tag'&&!value){if(msg)msg.textContent='Enter a tag name.';return;}
+    const fd=new FormData();
+    fd.append('csrf_token',bar?bar.dataset.csrf||'':'');
+    selectedIds.forEach(id=>fd.append('conversation_ids[]',String(id)));
+    fd.append('action',action);fd.append('value',value);
+    btn.disabled=true;
+    try{
+      const d=await postAjax(bar.dataset.bulkUrl,fd);
+      selectedIds.clear();
+      document.querySelectorAll('.crm-bulk-check').forEach(c=>{c.checked=false;});
+      syncBulkBar();
+      if(msg)msg.textContent='';
+      showStatus(sStatus,d.message||((d.updated||0)+' conversation(s) updated.'),false);
+      triggerLivePoll();
+    }catch(err){if(msg)msg.textContent=err.message||'Bulk action failed.';}
+    finally{btn.disabled=false;}
+  };
+  document.addEventListener('click',onBulkClick);
+  syncBulkBar();
+
+  // Saved replies picker + manage (chat pane; delegated, survives swap).
+  const renderSavedReplies=rows=>{
+    const list=document.getElementById('crmSavedList'), panel=document.getElementById('crmSavedPanel');
+    if(!list||!panel)return;
+    const canManage=panel.dataset.canManage==='1', csrf=panel.dataset.csrf||'';
+    list.replaceChildren();
+    if(!rows||!rows.length){
+      list.append(el('p','text-xs text-slate-800 pb-2',canManage?'No saved replies yet. Add one below.':'No saved replies yet. Ask an owner or supervisor to add one.'));
+      return;
+    }
+    for(const r of rows){
+      const wrap=el('div','mb-1.5');wrap.dataset.savedReply=String(r.id);
+      const btn=el('button','crm-saved-item');btn.type='button';btn.dataset.savedInsert=r.body||'';
+      const title=el('span','block text-[12.5px] font-bold text-slate-900',(r.title||'')+(r.shortcut?' /'+r.shortcut:''));
+      const prev=el('span','block text-xs text-slate-800 truncate',r.body||'');
+      btn.append(title,prev);wrap.append(btn);
+      if(canManage){
+        const det=el('details','px-1 pb-1');
+        det.append(el('summary','text-[11px] font-semibold text-slate-800 cursor-pointer','Edit'));
+        const f=el('form','space-y-1.5 pt-1.5');f.method='post';f.action=panel.dataset.updateUrl;f.dataset.crmAction='saved-reply-update';
+        const titleIn=document.createElement('input');titleIn.name='title';titleIn.maxLength=120;titleIn.required=true;titleIn.value=r.title||'';titleIn.className='w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg';titleIn.setAttribute('aria-label','Saved reply title');
+        const scIn=document.createElement('input');scIn.name='shortcut';scIn.maxLength=40;scIn.value=r.shortcut||'';scIn.placeholder='Shortcut (optional), e.g. price';scIn.className='w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg placeholder:text-slate-800';scIn.setAttribute('aria-label','Saved reply shortcut');
+        const bodyIn=document.createElement('textarea');bodyIn.name='body';bodyIn.rows=2;bodyIn.maxLength=4000;bodyIn.required=true;bodyIn.value=r.body||'';bodyIn.className='w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg';bodyIn.setAttribute('aria-label','Saved reply message');
+        const save=el('button','px-3 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer','Save changes');save.type='submit';
+        f.append(buildHidden('csrf_token',csrf),buildHidden('reply_id',r.id),titleIn,scIn,bodyIn,save);
+        const df=el('form','pt-1');df.method='post';df.action=panel.dataset.deleteUrl;df.dataset.crmAction='saved-reply-delete';
+        const del=el('button','text-xs font-semibold text-rose-600 cursor-pointer','Delete saved reply');del.type='submit';
+        df.append(buildHidden('csrf_token',csrf),buildHidden('reply_id',r.id),del);
+        det.append(f,df);wrap.append(det);
+      }
+      list.append(wrap);
+    }
+  };
+  const refreshSavedReplies=async()=>{
+    const panel=document.getElementById('crmSavedPanel');
+    if(!panel||!panel.dataset.listUrl)return;
+    const res=await fetch(withQuery(panel.dataset.listUrl,{}),{headers:{'Accept':'application/json'},credentials:'same-origin'});
+    if(!res.ok)throw new Error('Could not load saved replies.');
+    const d=await res.json();
+    if(d&&d.ok&&Array.isArray(d.saved_replies))renderSavedReplies(d.saved_replies);
+  };
+  const onSavedClick=e=>{
+    const toggle=e.target.closest('#crmSavedToggle');
+    const panel=document.getElementById('crmSavedPanel');
+    if(toggle&&panel){
+      panel.hidden=!panel.hidden;
+      toggle.setAttribute('aria-expanded',String(!panel.hidden));
+      return;
+    }
+    if(e.target.closest('#crmSavedClose')&&panel){
+      panel.hidden=true;
+      const t=document.getElementById('crmSavedToggle');if(t)t.setAttribute('aria-expanded','false');
+      return;
+    }
+    const item=e.target.closest('[data-saved-insert]');
+    if(item){
+      const ta=document.getElementById('crmReply');
+      if(!ta)return;
+      const text=item.dataset.savedInsert||'';
+      const start=ta.selectionStart??ta.value.length, end=ta.selectionEnd??ta.value.length;
+      ta.value=ta.value.slice(0,start)+text+ta.value.slice(end);
+      ta.focus();
+      ta.selectionStart=ta.selectionEnd=start+text.length;
+      ta.style.height='36px';ta.style.height=Math.min(Math.max(ta.scrollHeight,36),128)+'px';
+      syncComposerSend();
+      if(panel)panel.hidden=true;
+    }
+  };
+  document.addEventListener('click',onSavedClick);
+
   const teardownCrm=()=>{
     isCrmActive=false;
     clearTimeout(liveTimer); liveTimer=null;
@@ -892,6 +1179,9 @@ $selStatus = $crmSelected !== null ? CrmFormat::normalizeStatus($crmSelected['cr
     document.removeEventListener('click',onCrmFilterClick);
     document.removeEventListener('click',onCrmRowClick);
     document.removeEventListener('click',onCrmCodeClick);
+    document.removeEventListener('change',onBulkChange);
+    document.removeEventListener('click',onBulkClick);
+    document.removeEventListener('click',onSavedClick);
     window.removeEventListener('popstate',onCrmPopstate);
   };
   if(window.WGNavShell&&typeof window.WGNavShell.registerCleanup==='function'){

@@ -133,7 +133,7 @@ test('Flaw 43, 45, 46, 48, 49: localized fallback + request store, ai_pending_ac
   assert.equal(existsSync(new URL('../migrations/046_ai_pending_actions.sql', import.meta.url)), true);
   const schema = readFileSync(new URL('../schema.sql', import.meta.url), 'utf8');
   assert.match(schema, /CREATE TABLE IF NOT EXISTS `ai_pending_actions`/i);
-  // Exact table set (49, incl. api_idempotency_keys from 055, CRM phase 1 tables, and crm_conversation_history from 061): support-removal migration 053 dropped
+  // Exact table set (52, incl. api_idempotency_keys from 055, CRM phase 1 tables, and crm_conversation_history from 061): support-removal migration 053 dropped
   // chat_escalations/chat_feedback/ai_knowledge_chunks/campaigns, so the
   // old >=44 count is obsolete. Exact-set + absence is stronger: any
   // added, removed, or resurrected table fails here until reviewed.
@@ -188,6 +188,9 @@ test('Flaw 43, 45, 46, 48, 49: localized fallback + request store, ai_pending_ac
     'crm_notes',
     'crm_conversation_history',
     'crm_team_members',
+    'crm_saved_replies',
+    'crm_deals',
+    'crm_tasks',
   ].sort(), 'schema.sql table set changed; review migrations and update this exact set deliberately');
   for (const dropped of ['chat_escalations', 'chat_feedback', 'ai_knowledge_chunks', 'campaigns']) {
     assert.ok(!schemaTables.includes(dropped), `dropped support table ${dropped} must stay out of schema.sql`);

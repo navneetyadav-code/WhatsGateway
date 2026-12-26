@@ -413,6 +413,7 @@ CREATE TABLE IF NOT EXISTS `chat_conversations` (
   `crm_assignee_user_id` bigint(20) unsigned DEFAULT NULL,
   `crm_status` enum('open','pending','resolved') NOT NULL DEFAULT 'open',
   `crm_status_changed_at` datetime DEFAULT NULL,
+  `crm_priority` enum('low','normal','high','urgent') NOT NULL DEFAULT 'normal',
   `unread_count` int(10) unsigned NOT NULL DEFAULT 0,
   `bot_paused` tinyint(1) NOT NULL DEFAULT 0,
   `is_pinned` tinyint(1) NOT NULL DEFAULT 0,
@@ -432,6 +433,7 @@ CREATE TABLE IF NOT EXISTS `chat_conversations` (
   KEY `idx_chat_conv_list` (`user_id`,`status`,`is_pinned`,`last_message_at`,`id`),
   KEY `idx_chat_conv_crm_assignee` (`user_id`,`crm_assignee_user_id`,`last_message_at`),
   KEY `idx_chat_conv_crm_status` (`user_id`,`crm_status`,`last_message_at`),
+  KEY `idx_chat_conv_crm_priority` (`user_id`,`crm_priority`,`last_message_at`),
   CONSTRAINT `fk_chat_conv_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS `chat_messages` (
@@ -893,6 +895,68 @@ CREATE TABLE IF NOT EXISTS `whatsapp_sessions` (
   UNIQUE KEY `user_id` (`user_id`),
   KEY `idx_sessions_lease` (`locked_by`,`lease_expires_at`),
   CONSTRAINT `fk_whatsapp_sessions_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `crm_saved_replies` (
+  `id` BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` BIGINT(20) UNSIGNED NOT NULL,
+  `title` VARCHAR(120) NOT NULL,
+  `body` TEXT NOT NULL,
+  `shortcut` VARCHAR(40) DEFAULT NULL,
+  `created_by` BIGINT(20) UNSIGNED DEFAULT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_crm_saved_reply_shortcut` (`user_id`, `shortcut`),
+  KEY `idx_crm_saved_reply_user` (`user_id`, `title`),
+  CONSTRAINT `fk_crm_saved_reply_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `crm_deals` (
+  `id` BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` BIGINT(20) UNSIGNED NOT NULL,
+  `title` VARCHAR(160) NOT NULL,
+  `contact_phone` VARCHAR(80) DEFAULT NULL,
+  `contact_name` VARCHAR(120) DEFAULT NULL,
+  `value` DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+  `currency` CHAR(3) NOT NULL DEFAULT 'INR',
+  `stage` VARCHAR(32) NOT NULL DEFAULT 'new',
+  `expected_close_date` DATE DEFAULT NULL,
+  `assignee_user_id` BIGINT(20) UNSIGNED DEFAULT NULL,
+  `created_by` BIGINT(20) UNSIGNED DEFAULT NULL,
+  `notes` TEXT DEFAULT NULL,
+  `closed_at` DATETIME DEFAULT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_crm_deals_user_stage` (`user_id`, `stage`, `expected_close_date`),
+  KEY `idx_crm_deals_user_assignee` (`user_id`, `assignee_user_id`, `stage`),
+  KEY `idx_crm_deals_user_phone` (`user_id`, `contact_phone`),
+  KEY `idx_crm_deals_user_created` (`user_id`, `created_by`),
+  CONSTRAINT `fk_crm_deals_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `crm_tasks` (
+  `id` BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` BIGINT(20) UNSIGNED NOT NULL,
+  `deal_id` BIGINT(20) UNSIGNED DEFAULT NULL,
+  `title` VARCHAR(200) NOT NULL,
+  `contact_phone` VARCHAR(80) DEFAULT NULL,
+  `due_date` DATE DEFAULT NULL,
+  `priority` ENUM('low','normal','high') NOT NULL DEFAULT 'normal',
+  `status` ENUM('open','done') NOT NULL DEFAULT 'open',
+  `assignee_user_id` BIGINT(20) UNSIGNED DEFAULT NULL,
+  `created_by` BIGINT(20) UNSIGNED DEFAULT NULL,
+  `notes` TEXT DEFAULT NULL,
+  `completed_at` DATETIME DEFAULT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_crm_tasks_user_status_due` (`user_id`, `status`, `due_date`),
+  KEY `idx_crm_tasks_user_assignee` (`user_id`, `assignee_user_id`, `status`, `due_date`),
+  KEY `idx_crm_tasks_user_deal` (`user_id`, `deal_id`),
+  KEY `idx_crm_tasks_user_phone` (`user_id`, `contact_phone`),
+  KEY `idx_crm_tasks_user_created` (`user_id`, `created_by`),
+  CONSTRAINT `fk_crm_tasks_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_crm_tasks_deal` FOREIGN KEY (`deal_id`) REFERENCES `crm_deals` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 SET FOREIGN_KEY_CHECKS = 1;

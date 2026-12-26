@@ -39,14 +39,16 @@ $crmFilter = in_array($crmFilterRaw, ['all', 'unread', 'assigned'], true) ? $crm
 $crmStatusFilter = CrmRepository::normalizeStatusFilter((string) ($_GET['s'] ?? 'all'));
 $crmAssignFilter = $crmCanViewAll ? CrmRepository::normalizeAssignmentFilter((string) ($_GET['a'] ?? 'all')) : 'all';
 $crmAssigneeFilterId = ($crmCanViewAll && isset($_GET['m']) && is_numeric($_GET['m']) && (int) $_GET['m'] > 0) ? (int) $_GET['m'] : null;
+$crmPriorityFilter = CrmRepository::normalizePriorityFilter((string) ($_GET['pr'] ?? 'all'));
+$crmCanManageSavedReplies = CrmRepository::canManageSavedReplies($crmRole);
 
-$crmList = $crmRepo->conversations($crmTenantUserId, $crmSearch, $crmPage, $crmFilter, $crmStatusFilter, $crmAssignFilter, $actorUserId, $crmRole, $crmAssigneeFilterId);
+$crmList = $crmRepo->conversations($crmTenantUserId, $crmSearch, $crmPage, $crmFilter, $crmStatusFilter, $crmAssignFilter, $actorUserId, $crmRole, $crmAssigneeFilterId, $crmPriorityFilter);
 $crmConversations = $crmList['rows'];
 $crmTotal = $crmList['total'];
 $crmTotalPages = max(1, (int) ceil($crmTotal / CrmRepository::PAGE_SIZE));
 if ($crmPage > $crmTotalPages) {
     $crmPage = $crmTotalPages;
-    $crmList = $crmRepo->conversations($crmTenantUserId, $crmSearch, $crmPage, $crmFilter, $crmStatusFilter, $crmAssignFilter, $actorUserId, $crmRole, $crmAssigneeFilterId);
+    $crmList = $crmRepo->conversations($crmTenantUserId, $crmSearch, $crmPage, $crmFilter, $crmStatusFilter, $crmAssignFilter, $actorUserId, $crmRole, $crmAssigneeFilterId, $crmPriorityFilter);
     $crmConversations = $crmList['rows'];
 }
 
@@ -70,7 +72,7 @@ if ($crmSelected === null && !empty($_GET['phone']) && $crmCanStartChat) {
         $crmSelectedId = (int) $crmSelected['id'];
     }
 }
-if ($crmSelected !== null && ($crmFilter !== 'all' || $crmStatusFilter !== 'all' || $crmAssignFilter !== 'all' || $crmAssigneeFilterId !== null)) {
+if ($crmSelected !== null && ($crmFilter !== 'all' || $crmStatusFilter !== 'all' || $crmAssignFilter !== 'all' || $crmPriorityFilter !== 'all' || $crmAssigneeFilterId !== null)) {
     // A filtered view must not retain an open chat that is not in its
     // list (e.g. a stale Unread link to an already-read conversation).
     $inList = false;
@@ -119,3 +121,6 @@ if ($crmSelected !== null) {
     }
 }
 $crmUnreadTotal = $crmRepo->unreadTotal($crmTenantUserId, $actorUserId, $crmRole);
+// Saved replies are tenant-wide; every role may use them in the
+// composer, owner/supervisor manage them (repository enforces too).
+$crmSavedReplies = $crmRepo->listSavedReplies($crmTenantUserId);

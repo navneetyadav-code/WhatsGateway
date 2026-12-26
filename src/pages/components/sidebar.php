@@ -102,6 +102,8 @@ $crmCategoryItems = [
         'icon' => 'mail',
     ],
 ];
+$crmCategoryItems[] = ['label' => 'Deals', 'page' => 'crm-deals', 'pages' => ['crm-deals'], 'icon' => 'store'];
+$crmCategoryItems[] = ['label' => 'Tasks', 'page' => 'crm-tasks', 'pages' => ['crm-tasks'], 'icon' => 'activity'];
 if ($crmCanViewTeamNav) {
     $crmCategoryItems[] = [
         'label' => 'Team',

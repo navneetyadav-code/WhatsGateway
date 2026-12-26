@@ -26,6 +26,8 @@
     'settings',
     'crm',
     'crm-team',
+    'crm-deals',
+    'crm-tasks',
     'contacts',
     'message',
     'connectors',

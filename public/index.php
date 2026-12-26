@@ -88,6 +88,8 @@ if (!function_exists('index_fragment_allowlist')) {
             'settings',
             'crm',
             'crm-team',
+            'crm-deals',
+            'crm-tasks',
             'contacts',
             'message',
             'connectors',
@@ -127,6 +129,8 @@ if (!function_exists('index_dashboard_nav_label')) {
             'settings'           => 'Settings',
             'crm'                => 'CRM Inbox',
             'crm-team'           => 'CRM Team',
+            'crm-deals'          => 'Deals',
+            'crm-tasks'          => 'Tasks',
             'personal-assistant' => 'Personal Assistant',
             'docs'               => 'API Docs',
             'onboarding'         => 'Setup',
@@ -227,7 +231,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET'
 }
 
 $publicPages = ['login', 'register', 'docs', 'forgot-password', 'google-auth', 'google-contacts', 'privacy', 'privacy-policy', 'terms', 'terms-of-service', 'tos', 'home', 'api', 'send', 'messages', 'api-contacts', 'contacts-api', 'api-contacts-batch', 'contacts-batch', 'api-contacts-delete', 'contacts-delete', 'api-groups', 'groups-api'];
-$dashboardPages = ['dashboard', 'message', 'groups', 'device', 'api-keys', 'queue', 'contacts', 'webhooks', 'audit', 'bot-activity', 'chatbot', 'ai-agent', 'personal-assistant', 'tools', 'connectors', 'app-store', 'presets', 'security', 'ai-credentials', 'ai-keys', 'memory', 'training', 'settings', 'crm-team', 'crm'];
+$dashboardPages = ['dashboard', 'message', 'groups', 'device', 'api-keys', 'queue', 'contacts', 'webhooks', 'audit', 'bot-activity', 'chatbot', 'ai-agent', 'personal-assistant', 'tools', 'connectors', 'app-store', 'presets', 'security', 'ai-credentials', 'ai-keys', 'memory', 'training', 'settings', 'crm-team', 'crm', 'crm-deals', 'crm-tasks'];
 
 if ($page === 'logout' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
@@ -1918,7 +1922,8 @@ if (in_array($page, ['crm-team-list', 'crm-team-invite', 'crm-team-role', 'crm-t
                 break;
             }
         }
-        $dest = (($_POST['redirect'] ?? 'crm') === 'crm-team') ? 'index.php?page=crm-team' : 'index.php?page=crm';
+        $destPage = in_array((string) ($_POST['redirect'] ?? 'crm'), ['crm', 'crm-team', 'crm-deals', 'crm-tasks'], true) ? (string) $_POST['redirect'] : 'crm';
+        $dest = 'index.php?page=' . $destPage;
         if (!$allowed) {
             if ($isTeamAjax) {
                 json_response(['ok' => false, 'error' => 'You do not have access to that workspace.'], 403);
@@ -2083,6 +2088,220 @@ if (in_array($page, ['crm-team-list', 'crm-team-invite', 'crm-team-role', 'crm-t
     redirect_to('index.php?page=crm-team');
 }
 
+// CRM Phase 3 step 1 endpoints: saved replies, priority, bulk actions
+// (Muse half) and deals/tasks (Antigravity half). All tenant + role
+// scoped through the resolved CRM workspace context.
+if (in_array($page, [
+    'crm-saved-replies-list', 'crm-saved-replies-create', 'crm-saved-replies-update', 'crm-saved-replies-delete',
+    'crm-priority', 'crm-bulk',
+    'crm-deals-list', 'crm-deals-create', 'crm-deals-update', 'crm-deals-stage', 'crm-deals-delete',
+    'crm-tasks-list', 'crm-tasks-create', 'crm-tasks-update', 'crm-tasks-status', 'crm-tasks-delete',
+], true)) {
+    $user = require_auth();
+    $pdo = Database::pdo();
+    $crmCtx = CrmTeamRepository::resolveFromSession($pdo, $user, $_SESSION);
+    $isCrmAjax = index_is_ajax(false);
+    if (!CrmSettings::gateAllows($crmCtx !== null)) {
+        if ($isCrmAjax || str_ends_with($page, '-list')) {
+            json_response(['ok' => false, 'error' => 'CRM is turned off.'], 403);
+        }
+        flash('info', 'CRM is off in this workspace mode. Switch to CRM mode in Settings to use the inbox.');
+        redirect_to('index.php?page=settings');
+    }
+    $tenantUserId = (int) $crmCtx['tenant_user_id'];
+    $actorUserId = (int) $crmCtx['actor_user_id'];
+    $crmRole = (string) $crmCtx['role'];
+    $crmRepo = new CrmRepository($pdo);
+    $crmTeamRepo = new CrmTeamRepository($pdo);
+    $dealsRepo = new CrmDealsRepository($pdo);
+    $tasksRepo = new CrmTasksRepository($pdo);
+    $backPage = str_starts_with($page, 'crm-deals') ? 'crm-deals' : (str_starts_with($page, 'crm-tasks') ? 'crm-tasks' : 'crm');
+
+    $dealFilters = [
+        'search' => trim((string) ($_GET['search'] ?? $_GET['q'] ?? '')),
+        'stage' => trim((string) ($_GET['stage'] ?? '')),
+        'assignee_user_id' => trim((string) ($_GET['assignee_user_id'] ?? '')),
+        'contact_phone' => trim((string) ($_GET['contact_phone'] ?? $_GET['phone'] ?? '')),
+    ];
+    $taskFilters = [
+        'status' => trim((string) ($_GET['status'] ?? '')),
+        'priority' => trim((string) ($_GET['priority'] ?? '')),
+        'assignee_user_id' => trim((string) ($_GET['assignee_user_id'] ?? '')),
+        'deal_id' => trim((string) ($_GET['deal_id'] ?? '')),
+        'contact_phone' => trim((string) ($_GET['contact_phone'] ?? $_GET['phone'] ?? '')),
+        'search' => trim((string) ($_GET['search'] ?? $_GET['q'] ?? '')),
+    ];
+    $dealPayload = static function (?array $deal, string $message) use ($dealsRepo, $tenantUserId, $actorUserId, $crmRole, $dealFilters): array {
+        $pipeline = $dealsRepo->pipeline($tenantUserId, $actorUserId, $crmRole, $dealFilters);
+        return ['ok' => true, 'message' => $message, 'deal' => $deal, 'stages' => $pipeline['stages'], 'summary' => $pipeline['summary']];
+    };
+    $taskPayload = static function (?array $task, string $message) use ($tasksRepo, $tenantUserId, $actorUserId, $crmRole, $taskFilters): array {
+        return [
+            'ok' => true, 'message' => $message, 'task' => $task,
+            'tasks' => $tasksRepo->listTasks($tenantUserId, $actorUserId, $crmRole, $taskFilters),
+            'stats' => $tasksRepo->stats($tenantUserId, $actorUserId, $crmRole),
+        ];
+    };
+
+    try {
+        if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+            if ($page === 'crm-saved-replies-list') {
+                json_response(['ok' => true, 'saved_replies' => $crmRepo->listSavedReplies($tenantUserId, trim((string) ($_GET['q'] ?? '')))]);
+            }
+            if ($page === 'crm-deals-list') {
+                $pipeline = $dealsRepo->pipeline($tenantUserId, $actorUserId, $crmRole, $dealFilters);
+                json_response(['ok' => true, 'stages' => $pipeline['stages'], 'summary' => $pipeline['summary']]);
+            }
+            if ($page === 'crm-tasks-list') {
+                json_response([
+                    'ok' => true,
+                    'tasks' => $tasksRepo->listTasks($tenantUserId, $actorUserId, $crmRole, $taskFilters),
+                    'stats' => $tasksRepo->stats($tenantUserId, $actorUserId, $crmRole),
+                ]);
+            }
+            redirect_to('index.php?page=' . $backPage);
+        }
+
+        verify_csrf();
+        $result = null;
+        $message = 'Saved.';
+        $notFound = false;
+
+        if (str_starts_with($page, 'crm-saved-replies-')) {
+            if (!in_array($crmRole, ['owner', 'supervisor'], true)) {
+                if ($isCrmAjax) {
+                    json_response(['ok' => false, 'error' => 'Only owners and supervisors can manage saved replies.'], 403);
+                }
+                flash('error', 'Only owners and supervisors can manage saved replies.');
+                redirect_to('index.php?page=crm');
+            }
+            $title = (string) ($_POST['title'] ?? '');
+            $body = (string) ($_POST['body'] ?? '');
+            $shortcut = trim((string) ($_POST['shortcut'] ?? '')) ?: null;
+            if ($page === 'crm-saved-replies-create') {
+                $crmRepo->createSavedReply($tenantUserId, $actorUserId, $crmRole, $title, $body, $shortcut);
+                $message = 'Saved reply created.';
+            } elseif ($page === 'crm-saved-replies-update') {
+                $notFound = $crmRepo->updateSavedReply($tenantUserId, $crmRole, (int) ($_POST['reply_id'] ?? 0), $title, $body, $shortcut) === null;
+                $message = 'Saved reply updated.';
+            } else {
+                $notFound = !$crmRepo->deleteSavedReply($tenantUserId, $crmRole, (int) ($_POST['reply_id'] ?? 0));
+                $message = 'Saved reply deleted.';
+            }
+            $result = ['ok' => true, 'message' => $message, 'saved_replies' => $crmRepo->listSavedReplies($tenantUserId)];
+        } elseif ($page === 'crm-priority') {
+            $conversationId = (int) ($_POST['conversation_id'] ?? 0);
+            $conversation = $crmRepo->conversation($tenantUserId, $conversationId);
+            $assigneeId = $conversation !== null && !empty($conversation['crm_assignee_user_id']) ? (int) $conversation['crm_assignee_user_id'] : null;
+            if ($conversation === null || !CrmPermissions::canAccessConversation($crmRole, $actorUserId, $assigneeId)) {
+                $notFound = true;
+            } else {
+                $saved = $crmRepo->setPriority($tenantUserId, $conversationId, (string) ($_POST['priority'] ?? ''));
+                $notFound = $saved === null;
+                $result = [
+                    'ok' => true, 'message' => 'Priority updated.',
+                    'crm_priority' => $saved, 'crm_priority_label' => CrmRepository::priorityLabel($saved),
+                ];
+            }
+        } elseif ($page === 'crm-bulk') {
+            $action = (string) ($_POST['action'] ?? '');
+            if ($action === 'assign' && !in_array($crmRole, ['owner', 'supervisor'], true)) {
+                if ($isCrmAjax) {
+                    json_response(['ok' => false, 'error' => 'Only owners and supervisors can bulk assign.'], 403);
+                }
+                flash('error', 'Only owners and supervisors can bulk assign.');
+                redirect_to('index.php?page=crm');
+            }
+            $ids = array_map('intval', (array) ($_POST['conversation_ids'] ?? []));
+            $bulk = $crmRepo->bulkUpdate(
+                $tenantUserId, $ids, $action, (string) ($_POST['value'] ?? ''),
+                $actorUserId, $crmRole, $crmTeamRepo->assignableUserIds($tenantUserId)
+            );
+            $result = ['ok' => true, 'updated' => $bulk['updated'], 'skipped' => $bulk['skipped'],
+                'message' => $bulk['updated'] . ' conversation(s) updated' . ($bulk['skipped'] > 0 ? ', ' . $bulk['skipped'] . ' skipped.' : '.')];
+        } elseif (str_starts_with($page, 'crm-deals-')) {
+            $data = [
+                'title' => (string) ($_POST['title'] ?? ''),
+                'contact_name' => (string) ($_POST['contact_name'] ?? ''),
+                'contact_phone' => (string) ($_POST['contact_phone'] ?? ''),
+                'value' => $_POST['value'] ?? '',
+                'currency' => (string) ($_POST['currency'] ?? 'INR'),
+                'stage' => (string) ($_POST['stage'] ?? 'new'),
+                'expected_close_date' => (string) ($_POST['expected_close_date'] ?? ''),
+                'assignee_user_id' => $_POST['assignee_user_id'] ?? '',
+                'notes' => (string) ($_POST['notes'] ?? ''),
+            ];
+            if ($page === 'crm-deals-create') {
+                $result = $dealPayload($dealsRepo->createDeal($tenantUserId, $actorUserId, $crmRole, $data), 'Deal created.');
+            } elseif ($page === 'crm-deals-update') {
+                $deal = $dealsRepo->updateDeal($tenantUserId, (int) ($_POST['deal_id'] ?? 0), $actorUserId, $crmRole, $data);
+                $notFound = $deal === null;
+                $result = $dealPayload($deal, 'Deal updated.');
+            } elseif ($page === 'crm-deals-stage') {
+                $deal = $dealsRepo->moveStage($tenantUserId, (int) ($_POST['deal_id'] ?? 0), (string) ($_POST['stage'] ?? ''), $actorUserId, $crmRole);
+                $notFound = $deal === null;
+                $result = $dealPayload($deal, 'Deal stage updated.');
+            } else {
+                $deal = $dealsRepo->deleteDeal($tenantUserId, (int) ($_POST['deal_id'] ?? 0), $actorUserId, $crmRole);
+                $notFound = $deal === null;
+                $result = $dealPayload(null, 'Deal deleted.');
+            }
+        } elseif (str_starts_with($page, 'crm-tasks-')) {
+            $data = [
+                'title' => (string) ($_POST['title'] ?? ''),
+                'deal_id' => $_POST['deal_id'] ?? '',
+                'contact_phone' => (string) ($_POST['contact_phone'] ?? ''),
+                'due_date' => (string) ($_POST['due_date'] ?? ''),
+                'priority' => (string) ($_POST['priority'] ?? 'normal'),
+                'status' => (string) ($_POST['status'] ?? 'open'),
+                'assignee_user_id' => $_POST['assignee_user_id'] ?? '',
+                'notes' => (string) ($_POST['notes'] ?? ''),
+            ];
+            if ($page === 'crm-tasks-create') {
+                $result = $taskPayload($tasksRepo->createTask($tenantUserId, $actorUserId, $crmRole, $data), 'Task created.');
+            } elseif ($page === 'crm-tasks-update') {
+                $task = $tasksRepo->updateTask($tenantUserId, (int) ($_POST['task_id'] ?? 0), $actorUserId, $crmRole, $data);
+                $notFound = $task === null;
+                $result = $taskPayload($task, 'Task updated.');
+            } elseif ($page === 'crm-tasks-status') {
+                $task = $tasksRepo->setStatus($tenantUserId, (int) ($_POST['task_id'] ?? 0), (string) ($_POST['status'] ?? ''), $actorUserId, $crmRole);
+                $notFound = $task === null;
+                $result = $taskPayload($task, 'Task updated.');
+            } else {
+                $task = $tasksRepo->deleteTask($tenantUserId, (int) ($_POST['task_id'] ?? 0), $actorUserId, $crmRole);
+                $notFound = $task === null;
+                $result = $taskPayload(null, 'Task deleted.');
+            }
+        }
+
+        if ($notFound) {
+            if ($isCrmAjax) {
+                json_response(['ok' => false, 'error' => 'Not found or not accessible.'], 404);
+            }
+            flash('error', 'Not found or not accessible.');
+            redirect_to('index.php?page=' . $backPage);
+        }
+        if ($isCrmAjax) {
+            json_response($result ?? ['ok' => true, 'message' => $message]);
+        }
+        flash('success', (string) ($result['message'] ?? $message));
+        redirect_to('index.php?page=' . $backPage);
+    } catch (InvalidArgumentException $e) {
+        if ($isCrmAjax || str_ends_with($page, '-list')) {
+            json_response(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
+        flash('error', $e->getMessage());
+        redirect_to('index.php?page=' . $backPage);
+    } catch (Throwable $e) {
+        error_log('[crm-phase3] ' . $page . ' failed: ' . $e->getMessage());
+        if ($isCrmAjax || str_ends_with($page, '-list')) {
+            json_response(['ok' => false, 'error' => 'Something went wrong. Please try again.'], 500);
+        }
+        flash('error', 'Something went wrong. Please try again.');
+        redirect_to('index.php?page=' . $backPage);
+    }
+}
+
 if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-tag-remove', 'crm-assign', 'crm-status', 'crm-poll', 'crm-search', 'crm-live'], true)) {
     $user = require_auth();
     $pdo = Database::pdo();
@@ -2127,7 +2346,8 @@ if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-
         $s = CrmRepository::normalizeStatusFilter((string) ($_GET['s'] ?? 'all'));
         $a = $crmCanViewAll ? CrmRepository::normalizeAssignmentFilter((string) ($_GET['a'] ?? 'all')) : 'all';
         $m = ($crmCanViewAll && isset($_GET['m']) && is_numeric($_GET['m']) && (int) $_GET['m'] > 0) ? (int) $_GET['m'] : null;
-        $result = $crmRepo->conversations($userId, $q, 1, $f, $s, $a, $actorUserId, $crmRole, $m);
+        $pr = CrmRepository::normalizePriorityFilter((string) ($_GET['pr'] ?? 'all'));
+        $result = $crmRepo->conversations($userId, $q, 1, $f, $s, $a, $actorUserId, $crmRole, $m, $pr);
         $rows = [];
         foreach ($result['rows'] as $row) {
             $name = CrmFormat::displayName($row);
@@ -2138,6 +2358,7 @@ if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-
             if ($f !== 'all') $hrefParams['f'] = $f;
             if ($s !== 'all') $hrefParams['s'] = $s;
             if ($a !== 'all') $hrefParams['a'] = $a;
+            if ($pr !== 'all') $hrefParams['pr'] = $pr;
             $crmStatus = CrmFormat::normalizeStatus($row['crm_status'] ?? 'open');
             $assigneeId = !empty($row['crm_assignee_user_id']) ? (int) $row['crm_assignee_user_id'] : null;
             $rows[] = [
@@ -2154,6 +2375,8 @@ if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-
                 'assignee_label' => $formatAssigneeBadge($assigneeId),
                 'crm_status' => $crmStatus,
                 'crm_status_label' => CrmFormat::statusLabel($crmStatus),
+                'crm_priority' => CrmRepository::normalizePriority($row['crm_priority'] ?? 'normal') ?? 'normal',
+                'crm_priority_label' => CrmRepository::priorityLabel($row['crm_priority'] ?? 'normal'),
                 'is_contact_only' => !empty($row['is_contact_only']),
                 'href' => base_url('index.php?' . http_build_query($hrefParams)),
             ];
@@ -2188,7 +2411,8 @@ if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-
         $a = $crmCanViewAll ? CrmRepository::normalizeAssignmentFilter((string) ($_GET['a'] ?? 'all')) : 'all';
         $livePage = max(1, min(1000, (int) ($_GET['p'] ?? 1)));
         $m = ($crmCanViewAll && isset($_GET['m']) && is_numeric($_GET['m']) && (int) $_GET['m'] > 0) ? (int) $_GET['m'] : null;
-        $result = $crmRepo->conversations($userId, $q, $livePage, $f, $s, $a, $actorUserId, $crmRole, $m);
+        $pr = CrmRepository::normalizePriorityFilter((string) ($_GET['pr'] ?? 'all'));
+        $result = $crmRepo->conversations($userId, $q, $livePage, $f, $s, $a, $actorUserId, $crmRole, $m, $pr);
         $rows = [];
         foreach ($result['rows'] as $row) {
             $name = CrmFormat::displayName($row);
@@ -2199,6 +2423,7 @@ if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-
             if ($f !== 'all') $hrefParams['f'] = $f;
             if ($s !== 'all') $hrefParams['s'] = $s;
             if ($a !== 'all') $hrefParams['a'] = $a;
+            if ($pr !== 'all') $hrefParams['pr'] = $pr;
             $crmStatus = CrmFormat::normalizeStatus($row['crm_status'] ?? 'open');
             $assigneeId = !empty($row['crm_assignee_user_id']) ? (int) $row['crm_assignee_user_id'] : null;
             $rows[] = [
@@ -2214,6 +2439,8 @@ if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-
                 'assignee_label' => $formatAssigneeBadge($assigneeId),
                 'crm_status' => $crmStatus,
                 'crm_status_label' => CrmFormat::statusLabel($crmStatus),
+                'crm_priority' => CrmRepository::normalizePriority($row['crm_priority'] ?? 'normal') ?? 'normal',
+                'crm_priority_label' => CrmRepository::priorityLabel($row['crm_priority'] ?? 'normal'),
                 'is_contact_only' => !empty($row['is_contact_only']),
                 'href' => base_url('index.php?' . http_build_query($hrefParams)),
             ];
@@ -2224,6 +2451,8 @@ if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-
         $statuses = [];
         $activeStatus = null;
         $activeStatusLabel = null;
+        $activePriority = null;
+        $activePriorityLabel = null;
         $activeHistory = null;
         $activeConv = $convId > 0 ? $crmRepo->conversation($userId, $convId) : null;
         if ($activeConv !== null) {
@@ -2244,6 +2473,8 @@ if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-
             }
             $activeStatus = CrmFormat::normalizeStatus($activeConv['crm_status'] ?? 'open');
             $activeStatusLabel = CrmFormat::statusLabel($activeStatus);
+            $activePriority = CrmRepository::normalizePriority($activeConv['crm_priority'] ?? 'normal') ?? 'normal';
+            $activePriorityLabel = CrmRepository::priorityLabel($activePriority);
             $activeHistory = $formatCrmHistory($crmRepo->historyForConversation($userId, $convId));
         }
         json_response([
@@ -2251,6 +2482,7 @@ if (in_array($page, ['crm-send', 'crm-note', 'crm-note-delete', 'crm-tag', 'crm-
             'total' => $result['total'], 'rows' => $rows,
             'messages' => $newMessages, 'statuses' => $statuses,
             'crm_status' => $activeStatus, 'crm_status_label' => $activeStatusLabel,
+            'crm_priority' => $activePriority, 'crm_priority_label' => $activePriorityLabel,
             'history' => $activeHistory,
         ]);
     }

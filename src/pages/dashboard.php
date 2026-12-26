@@ -72,6 +72,8 @@ $sections = [
     'settings'       => ['data' => 'settings.data.php',       'view' => 'settings.php'],
     'crm'            => ['data' => 'crm.data.php',            'view' => 'crm.php'],
     'crm-team'       => ['data' => 'crm-team.data.php',       'view' => 'crm-team.php'],
+    'crm-deals'      => ['data' => 'crm-deals.data.php',      'view' => 'crm-deals.php'],
+    'crm-tasks'      => ['data' => 'crm-tasks.data.php',      'view' => 'crm-tasks.php'],
 ];
 
 if (!isset($sections[$section])) {
