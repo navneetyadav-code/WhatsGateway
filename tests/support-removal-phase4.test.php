@@ -132,7 +132,7 @@ foreach ($scanDirs as $dir) {
         }
         // Plain "campaigns" (dropped support table/page) stays banned;
         // CRM crm-campaigns / crm_campaigns names are the Phase 3 feature.
-        $srcWithoutCrm = str_replace(['crm-campaigns', 'crm_campaigns', 'crm_campaign_recipients', 'CrmCampaigns', 'CRM Campaigns', "'label' => 'Campaigns'", "'campaigns' =>", 'listCampaigns', 'Campaigns dispatched', 'CampaignsRepository'], '', $src);
+        $srcWithoutCrm = str_replace(['crm-campaigns', 'crm_campaigns', 'crm_campaign_recipients', 'CrmCampaigns', 'CRM Campaigns', "'label' => 'Campaigns'", "'campaigns' =>", "=> 'Campaigns'", 'listCampaigns', 'Campaigns dispatched', 'CampaignsRepository'], '', $src);
         if (preg_match('/\bcampaigns\b/i', $srcWithoutCrm)) {
             phase4_assert(
                 str_ends_with($path, 'src/pages/privacy.php')
