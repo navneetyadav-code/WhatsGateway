@@ -31,10 +31,11 @@ $read = static fn (string $rel): string => (string) file_get_contents($root . '/
 // 1. Sidebar: no support group/entries; personal + API entries remain.
 $sidebar = $read('src/pages/components/sidebar.php');
 foreach (['Customer Support', 'Live Chat', 'Knowledge Base', 'Escalations', 'Customer Feedback',
-          'Campaigns', 'live-chat', 'support-bot', 'knowledge', 'escalations', 'feedback',
-          'campaigns', 'customer_support', 'isSupportMode'] as $gone) {
+          'live-chat', 'support-bot', 'knowledge', 'escalations', 'feedback',
+          "'page' => 'campaigns'", 'customer_support', 'isSupportMode'] as $gone) {
     phase3_assert(!str_contains($sidebar, $gone), "Sidebar must not contain '{$gone}'");
 }
+phase3_assert(str_contains($sidebar, "'page' => 'crm-campaigns'"), 'Sidebar CRM Campaigns page present (Phase 3, not support)');
 foreach (['Personal Assistant', 'personal-assistant', 'AI & Email', 'Connectors', 'Custom Tools',
           'Tools Store', 'Memory & Instructions', 'API Keys', 'Settings'] as $kept) {
     phase3_assert(str_contains($sidebar, $kept), "Sidebar must keep '{$kept}'");

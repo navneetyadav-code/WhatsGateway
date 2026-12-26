@@ -7,11 +7,11 @@ declare(strict_types=1);
  * - Migration 053 drops chat_escalations, chat_feedback,
  *   ai_knowledge_chunks and campaigns, the support-only columns, and
  *   legacy support-scoped custom tools, with guarded column/index drops.
- * - No surviving code references the dropped tables or columns. The only
- *   campaign_id left in code is the legacy-payload pacing guard in
- *   worker/inbound-context.mjs (payload JSON, not the dropped column),
- *   and the only "campaigns" left is the privacy policy's advertising
- *   sentence.
+ * - No surviving code references the dropped tables or columns.
+ *   campaign_id survives only as the legacy-payload pacing guard in
+ *   worker/inbound-context.mjs and as the CRM Phase 3 campaign FK /
+ *   payload key in the crm-campaigns feature files (crm_campaigns
+ *   tables, never the dropped plain campaigns table).
  * - schema.sql and prod/schema_production.sql define none of the dropped
  *   objects, so fresh installs match migrated ones.
  * - Health required-table lists do not require dropped tables.
@@ -117,19 +117,28 @@ foreach ($scanDirs as $dir) {
             }
             phase4_assert(!str_contains($src, $needle), "{$path} must not reference {$needle}");
         }
-        // campaign_id survives only as the legacy-payload pacing guard.
+        // campaign_id survives only as the legacy-payload pacing guard
+        // and inside the CRM Phase 3 campaigns feature (crm_campaigns).
         if (str_contains($src, 'campaign_id')) {
+            $isCrmCampaignFile = str_contains($path, 'CrmCampaignsRepository.php')
+                || str_contains($path, 'crm-campaigns')
+                || str_ends_with($path, 'public/index.php');
             phase4_assert(
-                str_ends_with($path, 'worker/inbound-context.mjs')
-                    && str_contains($src, 'payload.campaign_id'),
-                "{$path} must not reference campaign_id outside the payload guard"
+                (str_ends_with($path, 'worker/inbound-context.mjs')
+                    && str_contains($src, 'payload.campaign_id'))
+                    || $isCrmCampaignFile,
+                "{$path} must not reference campaign_id outside the payload guard / CRM campaigns"
             );
         }
-        // "campaigns" survives only in the privacy policy advertising line.
-        if (preg_match('/\bcampaigns\b/i', $src)) {
+        // Plain "campaigns" (dropped support table/page) stays banned;
+        // CRM crm-campaigns / crm_campaigns names are the Phase 3 feature.
+        $srcWithoutCrm = str_replace(['crm-campaigns', 'crm_campaigns', 'crm_campaign_recipients', 'CrmCampaigns', 'CRM Campaigns', "'label' => 'Campaigns'", "'campaigns' =>", 'listCampaigns', 'Campaigns dispatched', 'CampaignsRepository'], '', $src);
+        if (preg_match('/\bcampaigns\b/i', $srcWithoutCrm)) {
             phase4_assert(
-                str_ends_with($path, 'src/pages/privacy.php'),
-                "{$path} must not reference campaigns"
+                str_ends_with($path, 'src/pages/privacy.php')
+                    || str_contains($path, 'CrmCampaignsRepository.php')
+                    || str_contains($path, 'crm-campaigns'),
+                "{$path} must not reference plain campaigns"
             );
         }
     }
@@ -138,10 +147,15 @@ foreach ($scanDirs as $dir) {
 // 3. Fresh-install schemas define none of the dropped objects.
 foreach (['schema.sql', 'prod/schema_production.sql'] as $schemaFile) {
     $schema = $read($schemaFile);
-    foreach (['chat_escalations', 'chat_feedback', 'ai_knowledge_chunks', 'campaigns',
+    foreach (['chat_escalations', 'chat_feedback', 'ai_knowledge_chunks',
               'awaiting_feedback', 'escalation_reason', 'escalated_at',
-              'feedback_enabled', 'campaign_id'] as $gone) {
+              'feedback_enabled'] as $gone) {
         phase4_assert(!str_contains($schema, $gone), "{$schemaFile} must not define {$gone}");
+    }
+    // Dropped plain campaigns table stays out; CRM crm_campaigns is Phase 3.
+    phase4_assert(!str_contains($schema, 'CREATE TABLE IF NOT EXISTS `campaigns`'), "{$schemaFile} must not define plain campaigns table");
+    if ($schemaFile === 'schema.sql') {
+        phase4_assert(str_contains($schema, 'CREATE TABLE IF NOT EXISTS `crm_campaigns`'), 'schema.sql defines CRM crm_campaigns');
     }
 }
 // schema.sql is the full fresh-install schema and must keep the shared
