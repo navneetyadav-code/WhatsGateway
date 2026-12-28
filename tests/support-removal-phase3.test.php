@@ -36,10 +36,12 @@ foreach (['Customer Support', 'Live Chat', 'Knowledge Base', 'Escalations', 'Cus
     phase3_assert(!str_contains($sidebar, $gone), "Sidebar must not contain '{$gone}'");
 }
 phase3_assert(str_contains($sidebar, "'page' => 'crm-campaigns'"), 'Sidebar CRM Campaigns page present (Phase 3, not support)');
-foreach (['Personal Assistant', 'personal-assistant', 'AI & Email', 'Connectors', 'Custom Tools',
+$enCatalog = $read('src/lang/en.php');
+foreach (['Personal Assistant', 'AI & Email', 'Connectors', 'Custom Tools',
           'Tools Store', 'Memory & Instructions', 'API Keys', 'Settings'] as $kept) {
-    phase3_assert(str_contains($sidebar, $kept), "Sidebar must keep '{$kept}'");
+    phase3_assert(str_contains($enCatalog, $kept), "English catalog must keep '{$kept}'");
 }
+phase3_assert(str_contains($sidebar, 'personal-assistant'), "Sidebar must keep 'personal-assistant'");
 
 // 2. Navbar + layout: no support labels, banner, or global alerts.
 $navbar = $read('src/pages/components/navbar.php');

@@ -9,7 +9,8 @@ test('bot activity page is wired end to end', () => {
   assert.ok(existsSync(new URL('../src/pages/dashboard/bot-activity.php', import.meta.url)));
   assert.match(read('src/pages/dashboard.php'), /'bot-activity' => \['data' => 'bot-activity\.data\.php', 'view' => 'bot-activity\.php'\]/);
   assert.match(read('public/index.php'), /\$dashboardPages = \[[^\]]*'bot-activity'/);
-  assert.match(read('src/pages/components/sidebar.php'), /'label' => 'Bot Activity',\s+'page' => 'bot-activity'/);
+  assert.match(read('src/pages/components/sidebar.php'), /'label' => t\('nav\.bot_activity'\),\s+'page' => 'bot-activity'/);
+  assert.match(read('src/lang/en.php'), /'nav\.bot_activity' => 'Bot Activity'/);
   assert.match(read('src/pages/components/sidebar.php'), /'activity' =>/);
   assert.match(read('src/pages/components/navbar.php'), /'bot-activity' => 'Bot Activity'/);
   // Assistant pages (incl. bot activity) only in Personal mode;
