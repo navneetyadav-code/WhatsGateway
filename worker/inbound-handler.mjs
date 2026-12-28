@@ -33,6 +33,7 @@ import { applyMessageStatusUpdate } from './status-update.mjs';
 import { getProviderFailureFallbackText, recordFailedAiRequest } from './provider-fallback.mjs';
 import { buildOrderedProviderKeys } from './provider-keys.mjs';
 import { defaultPersonalSystemPrompt, defaultPersonalInternalPrompt } from './prompt-defaults.mjs';
+import { normalizeReplyLanguage, resolveLocale, replyLanguageDirective } from './i18n.mjs';
 
 export function normalizeInboundMessage(userId, msg, session = {}, resolvedSenderPhone = null) {
   const remoteJid = String(msg.key?.remoteJid || '');
@@ -1011,7 +1012,9 @@ export function createInboundHandlers(deps) {
                                 const activeSystemPrompt = (!pPrompt || isLegacySupport)
                                   ? defaultPersonalSystemPrompt(aiSettings.owner_name || '')
                                   : pPrompt;
-                                const activeInternalPrompt = String(toolsConfig?.personal_internal_prompt || '').trim() || defaultPersonalInternalPrompt(aiSettings.owner_name || '');
+                                const replyLanguage = normalizeReplyLanguage(aiSettings.reply_language);
+                                const activeInternalPrompt = (String(toolsConfig?.personal_internal_prompt || '').trim() || defaultPersonalInternalPrompt(aiSettings.owner_name || ''))
+                                  + '\n' + replyLanguageDirective(replyLanguage, consolidatedText);
 
                                 const { systemPrompt, userMessage } = buildPromptWithRag(
                                   activeSystemPrompt,
@@ -1067,6 +1070,8 @@ export function createInboundHandlers(deps) {
                                   triggerQueue: triggerUserQueue,
                                   sessionUuid: activeSessionUuid,
                                   toolsConfig,
+                                  replyLanguage,
+                                  lang: resolveLocale(consolidatedText, undefined, replyLanguage),
                                   scopedTools: filteredTools,
                                   hasPendingAction: !!pendingAction
                                 };
@@ -1096,7 +1101,7 @@ export function createInboundHandlers(deps) {
                               userId,
                               msg.key.remoteJid,
                               senderPhone,
-                              getProviderFailureFallbackText(consolidatedText),
+                              getProviderFailureFallbackText(consolidatedText, aiSettings.reply_language),
                               conv.id,
                               activeSessionUuid,
                               'AI Assistant',
@@ -1113,7 +1118,7 @@ export function createInboundHandlers(deps) {
                                 userId,
                                 msg.key.remoteJid,
                                 senderPhone,
-                                getProviderFailureFallbackText(consolidatedText),
+                                getProviderFailureFallbackText(consolidatedText, aiSettings.reply_language),
                                 conv.id,
                                 conv.session_uuid || null,
                                 'AI Assistant',

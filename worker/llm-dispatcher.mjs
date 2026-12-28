@@ -489,7 +489,7 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
       }
       if (verdict.action !== 'pass') {
         structuredConsole.warn(`[LLM Dispatcher] Fake-draft guard (${verdict.claim.reason}): replacing unbacked claim with honest fallback.`);
-        return directPrefix || fakeDraftFallback(userMessage);
+        return directPrefix || fakeDraftFallback(userMessage, toolsContext?.replyLanguage);
       }
       const cleanText = scrubSecrets(text);
       const isTruncated = String(candidate.finishReason || '').toUpperCase() === 'MAX_TOKENS';
@@ -710,7 +710,7 @@ async function callOpenAiCompatible({
       }
       if (verdict.action !== 'pass') {
         structuredConsole.warn(`[LLM Dispatcher] Fake-draft guard (${verdict.claim.reason}): replacing unbacked claim with honest fallback.`);
-        return directPrefix || fakeDraftFallback(userMessage);
+        return directPrefix || fakeDraftFallback(userMessage, toolsContext?.replyLanguage);
       }
       const cleanText = scrubSecrets(text);
       const isTruncated = String(data.choices?.[0]?.finish_reason || '').toLowerCase() === 'length';

@@ -1709,6 +1709,7 @@ export async function handleOpenDigestEmailCommand({
   isAdminCaller,
   pendingAction = null,
   consolidatedText = '',
+  replyLanguage = null,
   fetchImpl = fetch,
   nowMs = Date.now(),
 } = {}) {
@@ -1728,7 +1729,7 @@ export async function handleOpenDigestEmailCommand({
     itemNumber: cmd.number,
     keyword: cmd.keyword,
     showMore: Boolean(cmd.showMore),
-    lang: resolveLocale(consolidatedText),
+    lang: resolveLocale(consolidatedText, undefined, replyLanguage),
     fetchImpl,
     nowMs,
   });

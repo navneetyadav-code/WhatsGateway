@@ -78,8 +78,8 @@ export function fakeDraftVerdict(text, ctx = {}) {
 export const FAKE_DRAFT_CORRECTION =
   '[SYSTEM CHECK] Your last reply claimed a draft is staged, asked for confirmation, or claimed a message was sent — but NO tool was executed this turn, so nothing is staged or sent. Never claim an action you did not perform. If the user asked you to message, email, remind, or otherwise act, call the appropriate tool NOW with the details from the conversation. Otherwise reply honestly in the user\'s language without claiming any draft, confirmation, or sent message.';
 
-export function fakeDraftFallback(userText = '') {
-  return t(resolveLocale(userText), 'fallback.fake_draft');
+export function fakeDraftFallback(userText = '', replyLanguage = null) {
+  return t(resolveLocale(userText, undefined, replyLanguage), 'fallback.fake_draft');
 }
 
 export const FAKE_DRAFT_FALLBACK =

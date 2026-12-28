@@ -324,6 +324,32 @@ declare(strict_types=1);
             </form>
         </section>
 
+
+        <!-- AI Reply Language Card -->
+        <section class="bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden">
+            <div class="px-4 py-3.5 border-b border-slate-100 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 bg-slate-50/50">
+                <div>
+                    <h2 class="text-body-sm font-bold text-slate-900 tracking-tight">AI Reply Language</h2>
+                    <p class="text-meta text-slate-500 mt-0.5">Language the assistant replies in on WhatsApp, whatever language the user writes in.</p>
+                </div>
+                <span class="self-start sm:self-auto px-2 py-0.5 text-meta font-semibold rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200">Active: <?= e(I18n::REPLY_LANGUAGE_OPTIONS[$replyLanguage ?? 'auto'] ?? 'Auto (match user)') ?></span>
+            </div>
+            <form id="replyLanguageForm" method="post" action="<?= e(base_url('index.php?page=settings-reply-language')) ?>" class="p-4 sm:p-5 space-y-3">
+                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                <div>
+                    <label for="replyLanguageSelect" class="block text-xs font-semibold text-slate-700 mb-1">Reply language</label>
+                    <select id="replyLanguageSelect" name="reply_language" class="w-full sm:w-72 px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-white">
+                    <?php foreach (I18n::REPLY_LANGUAGE_OPTIONS as $value => $label): ?>
+                        <option value="<?= e($value) ?>" <?= ($replyLanguage ?? 'auto') === $value ? 'selected' : '' ?>><?= e($label) ?></option>
+                    <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="pt-1 flex justify-end border-t border-slate-100">
+                    <button type="submit" class="px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-subtle transition-colors cursor-pointer">Save Reply Language</button>
+                </div>
+            </form>
+        </section>
+
         <!-- Workspace Mode Selection Card -->
         <section class="bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden">
             <div class="px-4 py-3.5 border-b border-slate-100 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 bg-slate-50/50">

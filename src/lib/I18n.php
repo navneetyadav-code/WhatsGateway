@@ -32,6 +32,46 @@ final class I18n
         ],
     ];
 
+    /** Per-user AI reply language options (ai_agent_settings.reply_language). */
+    public const REPLY_LANGUAGE_OPTIONS = [
+        'auto' => 'Auto (match user)',
+        'en' => 'English always',
+        'hinglish' => 'Hinglish always',
+        'hi' => 'Hindi always',
+    ];
+
+    public const DEFAULT_REPLY_LANGUAGE = 'auto';
+
+    public static function normalizeReplyLanguage(?string $value): string
+    {
+        $v = strtolower(trim((string) $value));
+        return array_key_exists($v, self::REPLY_LANGUAGE_OPTIONS) ? $v : self::DEFAULT_REPLY_LANGUAGE;
+    }
+
+    /** Idempotent: add ai_agent_settings.reply_language if migration 067 not yet applied. */
+    public static function ensureReplyLanguageColumn(?PDO $pdo = null): void
+    {
+        static $done = false;
+        if ($done) {
+            return;
+        }
+        $done = true;
+        try {
+            $pdo = $pdo ?: Database::pdo();
+            $check = $pdo->prepare(
+                "SELECT COLUMN_NAME FROM information_schema.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ai_agent_settings'
+                   AND COLUMN_NAME = 'reply_language'"
+            );
+            $check->execute();
+            if (!$check->fetchColumn()) {
+                $pdo->exec("ALTER TABLE `ai_agent_settings` ADD COLUMN `reply_language` VARCHAR(16) NOT NULL DEFAULT 'auto'");
+            }
+        } catch (Throwable) {
+            // Never break page load on a migration check.
+        }
+    }
+
     private static ?string $explicitLocale = null;
 
     private static string $langDir = '';

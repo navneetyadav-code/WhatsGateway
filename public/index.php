@@ -1881,6 +1881,25 @@ if ($page === 'settings-timezone' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect_to('index.php?page=settings');
 }
 
+if ($page === 'settings-reply-language' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $user = require_auth();
+    verify_csrf();
+    $isAjax = index_is_ajax(false);
+    $replyLanguage = I18n::normalizeReplyLanguage((string) ($_POST['reply_language'] ?? 'auto'));
+    $pdo = Database::pdo();
+    I18n::ensureReplyLanguageColumn($pdo);
+    $pdo->prepare(
+        'INSERT INTO ai_agent_settings (user_id, reply_language) VALUES (?, ?)
+         ON DUPLICATE KEY UPDATE reply_language = VALUES(reply_language)'
+    )->execute([(int) $user['id'], $replyLanguage]);
+    $msg = 'AI reply language updated to ' . I18n::REPLY_LANGUAGE_OPTIONS[$replyLanguage] . '.';
+    if ($isAjax) {
+        json_response(['ok' => true, 'message' => $msg, 'reply_language' => $replyLanguage]);
+    }
+    flash('success', $msg);
+    redirect_to('index.php?page=settings');
+}
+
 if ($page === 'settings-timezone-auto' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();

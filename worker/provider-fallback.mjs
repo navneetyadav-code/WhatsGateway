@@ -11,8 +11,8 @@ import { resolveLocale, t } from './i18n.mjs';
 export const PROVIDER_FAILURE_FALLBACK_TEXT =
   'Sorry, I could not process that right now. Please try again in a minute.';
 
-export function getProviderFailureFallbackText(userText = '') {
-  return t(resolveLocale(userText), 'fallback.provider');
+export function getProviderFailureFallbackText(userText = '', replyLanguage = null) {
+  return t(resolveLocale(userText, undefined, replyLanguage), 'fallback.provider');
 }
 
 export async function recordFailedAiRequest(db, { userId, conversationId, sessionUuid = null, userText = '', errorMessage = '' } = {}) {

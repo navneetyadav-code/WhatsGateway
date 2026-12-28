@@ -76,3 +76,11 @@ if (!empty($newlyGeneratedBackupCodes)) {
 }
 
 $crmEnabled = CrmSettings::isEnabled($pdo, $userId);
+I18n::ensureReplyLanguageColumn($pdo);
+$replyLanguage = I18n::DEFAULT_REPLY_LANGUAGE;
+try {
+    $rlStmt = $pdo->prepare('SELECT reply_language FROM ai_agent_settings WHERE user_id = ? LIMIT 1');
+    $rlStmt->execute([$userId]);
+    $replyLanguage = I18n::normalizeReplyLanguage((string) ($rlStmt->fetchColumn() ?: 'auto'));
+} catch (Throwable) {
+}

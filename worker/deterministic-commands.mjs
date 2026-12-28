@@ -66,6 +66,7 @@ export async function runDeterministicCommands({
     isAdminCaller,
     pendingAction,
     consolidatedText,
+    replyLanguage: aiSettings?.reply_language ?? null,
   });
   if (openDigestEmailReply.handled && openDigestEmailReply.replyText) {
     return { handled: true, replyText: openDigestEmailReply.replyText, source: 'digest_open' };

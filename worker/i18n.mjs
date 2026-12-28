@@ -10,6 +10,14 @@
 
 export const SUPPORTED_LOCALES = ['en', 'hinglish', 'hi'];
 export const DEFAULT_LOCALE = 'en';
+/** Per-user AI reply language setting (ai_agent_settings.reply_language). */
+export const REPLY_LANGUAGE_OPTIONS = ['auto', ...SUPPORTED_LOCALES];
+export const DEFAULT_REPLY_LANGUAGE = 'auto';
+
+export function normalizeReplyLanguage(value) {
+  const v = String(value || '').trim().toLowerCase();
+  return REPLY_LANGUAGE_OPTIONS.includes(v) ? v : DEFAULT_REPLY_LANGUAGE;
+}
 
 export function detectUserLanguage(text) {
   const raw = String(text || '').trim();
@@ -20,11 +28,26 @@ export function detectUserLanguage(text) {
   return DEFAULT_LOCALE;
 }
 
-/** Env override wins (WG_LOCALE=en|hinglish|hi); 'auto'/unset detects. */
-export function resolveLocale(text = '', configured = process.env.WG_LOCALE) {
+/**
+ * Resolve the one locale for a reply. Precedence:
+ * per-user setting (en|hinglish|hi) > WG_LOCALE env > detect from text.
+ * 'auto'/unset at either level falls through to detection.
+ */
+export function resolveLocale(text = '', configured = process.env.WG_LOCALE, userSetting = null) {
+  const user = normalizeReplyLanguage(userSetting);
+  if (SUPPORTED_LOCALES.includes(user)) return user;
   const forced = String(configured || '').trim().toLowerCase();
   if (SUPPORTED_LOCALES.includes(forced)) return forced;
   return detectUserLanguage(text);
+}
+
+/** Prompt rule enforcing the user's reply-language setting (dynamic, not hardcoded per user). */
+export function replyLanguageDirective(userSetting, text = '') {
+  const setting = normalizeReplyLanguage(userSetting);
+  if (setting === 'auto') {
+    return 'Reply language: match the language of the user\'s last message (English, Hinglish, or Hindi). Use exactly one language for the whole reply; never mix or switch mid-reply.';
+  }
+  return `Reply language: always reply in ${localeLabel(setting)}, regardless of the language the user writes in. Use exactly one language for the whole reply; never mix or switch mid-reply. (Resolved locale: ${resolveLocale(text, null, setting)}.)`;
 }
 
 export function localeLabel(locale) {

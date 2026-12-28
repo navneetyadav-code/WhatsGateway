@@ -52,3 +52,22 @@ test('php lang catalogs have identical keys', () => {
   assert.deepEqual(keys('hi.php'), keys('en.php'));
   assert.ok(keys('en.php').length >= 40);
 });
+
+test('per-user reply language setting wins over env and detection', async () => {
+  const { normalizeReplyLanguage, replyLanguageDirective, REPLY_LANGUAGE_OPTIONS } = await import('../worker/i18n.mjs');
+  assert.deepEqual(REPLY_LANGUAGE_OPTIONS, ['auto', 'en', 'hinglish', 'hi']);
+  assert.equal(normalizeReplyLanguage('EN'), 'en');
+  assert.equal(normalizeReplyLanguage('bogus'), 'auto');
+  assert.equal(normalizeReplyLanguage(null), 'auto');
+  // User asks in Hinglish, setting English always -> English.
+  assert.equal(resolveLocale('aaj ke mails dikhao', 'hinglish', 'en'), 'en');
+  assert.equal(resolveLocale('show my emails', 'en', 'hinglish'), 'hinglish');
+  assert.equal(resolveLocale('show my emails', null, 'hi'), 'hi');
+  // Auto falls through to env, then detection.
+  assert.equal(resolveLocale('aaj ke mails dikhao', null, 'auto'), 'hinglish');
+  assert.equal(resolveLocale('aaj ke mails dikhao', 'en', 'auto'), 'en');
+  assert.match(replyLanguageDirective('en', 'aaj ke mails dikhao'), /always reply in English/);
+  assert.match(replyLanguageDirective('auto'), /match the language/);
+  assert.match(getProviderFailureFallbackText('aaj ka weather batao', 'en'), /try again/i);
+  assert.match(fakeDraftFallback('send it please', 'hinglish'), /kuch bhi bheja/i);
+});
