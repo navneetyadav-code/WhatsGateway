@@ -19,7 +19,7 @@ return [
     'nav.inbox' => 'इनबॉक्स',
     'nav.deals' => 'डील्स',
     'nav.tasks' => 'कार्य',
-    'nav.campaigns' => 'अभियान',
+    'nav.crm_campaigns' => 'अभियान',
     'nav.reports' => 'रिपोर्ट',
     'nav.team' => 'टीम',
     'nav.administration' => 'प्रशासन',

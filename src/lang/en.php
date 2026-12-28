@@ -19,7 +19,7 @@ return [
     'nav.inbox' => 'Inbox',
     'nav.deals' => 'Deals',
     'nav.tasks' => 'Tasks',
-    'nav.campaigns' => 'Campaigns',
+    'nav.crm_campaigns' => 'Campaigns',
     'nav.reports' => 'Reports',
     'nav.team' => 'Team',
     'nav.administration' => 'Administration',

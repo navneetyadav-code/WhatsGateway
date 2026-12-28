@@ -104,7 +104,7 @@ $crmCategoryItems = [
 ];
 $crmCategoryItems[] = ['label' => t('nav.deals'), 'page' => 'crm-deals', 'pages' => ['crm-deals'], 'icon' => 'store'];
 $crmCategoryItems[] = ['label' => t('nav.tasks'), 'page' => 'crm-tasks', 'pages' => ['crm-tasks'], 'icon' => 'activity'];
-$crmCategoryItems[] = ['label' => t('nav.campaigns'), 'page' => 'crm-campaigns', 'pages' => ['crm-campaigns'], 'icon' => 'mail'];
+$crmCategoryItems[] = ['label' => t('nav.crm_campaigns'), 'page' => 'crm-campaigns', 'pages' => ['crm-campaigns'], 'icon' => 'mail'];
 $crmCategoryItems[] = ['label' => t('nav.reports'), 'page' => 'crm-reports', 'pages' => ['crm-reports'], 'icon' => 'audit'];
 if ($crmCanViewTeamNav) {
     $crmCategoryItems[] = [

@@ -533,8 +533,8 @@ test('personal sidebar labels: Groups, Assistant, Memory & Instructions; support
     assert.ok(!sidebar.includes(`'label' => '${gone}'`), `sidebar must not contain ${gone}`);
     assert.ok(!sidebar.includes(`'title' => '${gone}'`), `sidebar must not contain group ${gone}`);
   }
-  assert.ok(sidebar.includes("'label' => t('nav.campaigns')"), 'CRM Campaigns label present (Phase 3)');
-  assert.ok(en.includes("'nav.campaigns' => 'Campaigns'"));
+  assert.ok(sidebar.includes("'label' => t('nav.crm_campaigns')"), 'CRM Campaigns label present (Phase 3)');
+  assert.ok(en.includes("'nav.crm_campaigns' => 'Campaigns'"));
   assert.ok(sidebar.includes("'page' => 'crm-campaigns'"), 'CRM Campaigns page, not support campaigns');
   assert.ok(!sidebar.includes("'page' => 'campaigns'"), 'support campaigns page stays removed');
   for (const label of ['Overview','Connect WhatsApp','New Message','API Keys','Contacts','Message Queue','Webhooks','AI & Email','Connectors','Custom Tools','Tools Store','Settings','Audit Logs','Bot Activity']) {
