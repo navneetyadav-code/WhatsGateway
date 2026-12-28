@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS `ai_agent_settings` (
   `agent_mode` enum('support','personal') NOT NULL DEFAULT 'personal',
   `is_always_on` tinyint(1) NOT NULL DEFAULT 1,
   `owner_name` varchar(100) NOT NULL DEFAULT 'Boss',
+  `reply_language` varchar(16) NOT NULL DEFAULT 'auto',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_ai_agent_user` (`user_id`),
   CONSTRAINT `fk_ai_agent_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
