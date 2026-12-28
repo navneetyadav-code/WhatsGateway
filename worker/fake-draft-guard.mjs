@@ -14,6 +14,8 @@
  * fallback instead of letting the fake claim reach the user.
  */
 
+import { resolveLocale, t } from './i18n.mjs';
+
 const CLAIM_PATTERNS = [
   // Mimicry of the deterministic system draft/queued/sent formats.
   { reason: 'system_draft_format', re: /📱\s*\*?\s*WhatsApp Draft/i },
@@ -76,5 +78,9 @@ export function fakeDraftVerdict(text, ctx = {}) {
 export const FAKE_DRAFT_CORRECTION =
   '[SYSTEM CHECK] Your last reply claimed a draft is staged, asked for confirmation, or claimed a message was sent — but NO tool was executed this turn, so nothing is staged or sent. Never claim an action you did not perform. If the user asked you to message, email, remind, or otherwise act, call the appropriate tool NOW with the details from the conversation. Otherwise reply honestly in the user\'s language without claiming any draft, confirmation, or sent message.';
 
+export function fakeDraftFallback(userText = '') {
+  return t(resolveLocale(userText), 'fallback.fake_draft');
+}
+
 export const FAKE_DRAFT_FALLBACK =
-  'Sorry, woh action main sahi se stage nahi kar paya — kuch bhi bheja ya save nahi hua hai. Ek baar phir se bolo, main theek se karta hoon.';
+  'Sorry, I could not stage that action properly — nothing was sent or saved. Please say it once more and I will do it correctly.';

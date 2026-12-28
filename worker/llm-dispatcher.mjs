@@ -8,7 +8,7 @@
 import { ChatMemoryEngine } from './chat-memory.mjs';
 import { UniversalToolsRegistry } from './tools-engine.mjs';
 import { logBotActivity } from './activity-log.mjs';
-import { fakeDraftVerdict, FAKE_DRAFT_CORRECTION, FAKE_DRAFT_FALLBACK } from './fake-draft-guard.mjs';
+import { fakeDraftVerdict, FAKE_DRAFT_CORRECTION, fakeDraftFallback } from './fake-draft-guard.mjs';
 import { scrubSecrets, validateToolAcl } from './ai-security.mjs';
 import { truncateToolOutput, userAiBudget } from './prompt-guard.mjs';
 import { assertSafeWebhookUrl } from './ssrf-validator.mjs';
@@ -489,7 +489,7 @@ async function callGemini(apiKey, model, systemPrompt, userMessage, temperature 
       }
       if (verdict.action !== 'pass') {
         structuredConsole.warn(`[LLM Dispatcher] Fake-draft guard (${verdict.claim.reason}): replacing unbacked claim with honest fallback.`);
-        return directPrefix || FAKE_DRAFT_FALLBACK;
+        return directPrefix || fakeDraftFallback(userMessage);
       }
       const cleanText = scrubSecrets(text);
       const isTruncated = String(candidate.finishReason || '').toUpperCase() === 'MAX_TOKENS';
@@ -710,7 +710,7 @@ async function callOpenAiCompatible({
       }
       if (verdict.action !== 'pass') {
         structuredConsole.warn(`[LLM Dispatcher] Fake-draft guard (${verdict.claim.reason}): replacing unbacked claim with honest fallback.`);
-        return directPrefix || FAKE_DRAFT_FALLBACK;
+        return directPrefix || fakeDraftFallback(userMessage);
       }
       const cleanText = scrubSecrets(text);
       const isTruncated = String(data.choices?.[0]?.finish_reason || '').toLowerCase() === 'length';

@@ -24,25 +24,25 @@ $isActive = static function (array $pages) use ($currentPage): bool {
 
 $workspaceDirectItems = [
     [
-        'label' => 'Overview',
+        'label' => t('nav.overview'),
         'page' => 'dashboard',
         'pages' => ['dashboard'],
         'icon' => 'dashboard',
     ],
     [
-        'label' => 'Connect WhatsApp',
+        'label' => t('nav.connect_whatsapp'),
         'page' => 'device',
         'pages' => ['device'],
         'icon' => 'phone',
     ],
     [
-        'label' => 'New Message',
+        'label' => t('nav.new_message'),
         'page' => 'message',
         'pages' => ['message'],
         'icon' => 'edit',
     ],
     [
-        'label' => 'API Keys',
+        'label' => t('nav.api_keys'),
         'page' => 'api-keys',
         'pages' => ['api-keys'],
         'icon' => 'key',
@@ -50,30 +50,30 @@ $workspaceDirectItems = [
 ];
 
 $whatsappCategory = [
-    'title' => 'WhatsApp',
+    'title' => t('nav.whatsapp'),
     'type' => 'group',
     'icon' => 'whatsapp',
     'items' => [
         [
-            'label' => 'WhatsApp Groups',
+            'label' => t('nav.whatsapp_groups'),
             'page' => 'groups',
             'pages' => ['groups'],
             'icon' => 'user-group',
         ],
         [
-            'label' => 'Contacts',
+            'label' => t('nav.contacts'),
             'page' => 'contacts',
             'pages' => ['contacts'],
             'icon' => 'users',
         ],
         [
-            'label' => 'Message Queue',
+            'label' => t('nav.message_queue'),
             'page' => 'queue',
             'pages' => ['queue'],
             'icon' => 'queue',
         ],
         [
-            'label' => 'Webhooks',
+            'label' => t('nav.webhooks'),
             'page' => 'webhooks',
             'pages' => ['webhooks'],
             'icon' => 'webhook',
@@ -96,49 +96,49 @@ $crmHasTeamAccess = ($crmSidebarCtx !== null);
 $crmCanViewTeamNav = $crmHasTeamAccess && class_exists('CrmPermissions') && CrmPermissions::canViewTeam((string) ($crmSidebarCtx['role'] ?? ''));
 $crmCategoryItems = [
     [
-        'label' => 'Inbox',
+        'label' => t('nav.inbox'),
         'page' => 'crm',
         'pages' => ['crm'],
         'icon' => 'mail',
     ],
 ];
-$crmCategoryItems[] = ['label' => 'Deals', 'page' => 'crm-deals', 'pages' => ['crm-deals'], 'icon' => 'store'];
-$crmCategoryItems[] = ['label' => 'Tasks', 'page' => 'crm-tasks', 'pages' => ['crm-tasks'], 'icon' => 'activity'];
-$crmCategoryItems[] = ['label' => 'Campaigns', 'page' => 'crm-campaigns', 'pages' => ['crm-campaigns'], 'icon' => 'mail'];
-$crmCategoryItems[] = ['label' => 'Reports', 'page' => 'crm-reports', 'pages' => ['crm-reports'], 'icon' => 'audit'];
+$crmCategoryItems[] = ['label' => t('nav.deals'), 'page' => 'crm-deals', 'pages' => ['crm-deals'], 'icon' => 'store'];
+$crmCategoryItems[] = ['label' => t('nav.tasks'), 'page' => 'crm-tasks', 'pages' => ['crm-tasks'], 'icon' => 'activity'];
+$crmCategoryItems[] = ['label' => t('nav.campaigns'), 'page' => 'crm-campaigns', 'pages' => ['crm-campaigns'], 'icon' => 'mail'];
+$crmCategoryItems[] = ['label' => t('nav.reports'), 'page' => 'crm-reports', 'pages' => ['crm-reports'], 'icon' => 'audit'];
 if ($crmCanViewTeamNav) {
     $crmCategoryItems[] = [
-        'label' => 'Team',
+        'label' => t('nav.team'),
         'page' => 'crm-team',
         'pages' => ['crm-team'],
         'icon' => 'user-group',
     ];
 }
 $crmCategory = [
-    'title' => 'CRM',
+    'title' => t('nav.crm'),
     'type' => 'group',
     'icon' => 'users',
     'items' => $crmCategoryItems,
 ];
 
 $adminCategory = [
-    'title' => 'Administration',
+    'title' => t('nav.administration'),
     'type' => 'direct',
     'items' => [
         [
-            'label' => 'Settings',
+            'label' => t('nav.settings'),
             'page' => 'settings',
             'pages' => ['settings', 'security'],
             'icon' => 'settings',
         ],
         [
-            'label' => 'Audit Logs',
+            'label' => t('nav.audit_logs'),
             'page' => 'audit',
             'pages' => ['audit'],
             'icon' => 'audit',
         ],
         [
-            'label' => 'Bot Activity',
+            'label' => t('nav.bot_activity'),
             'page' => 'bot-activity',
             'pages' => ['bot-activity'],
             'icon' => 'activity',
@@ -148,51 +148,51 @@ $adminCategory = [
 
 if ($isPersonalMode) {
     $personalWhatsappCategory = $whatsappCategory;
-    $personalWhatsappCategory['items'][0]['label'] = 'Groups';
+    $personalWhatsappCategory['items'][0]['label'] = t('nav.groups');
     $navigation = [
         'workspace' => [
-            'title' => 'Workspace',
+            'title' => t('nav.workspace'),
             'type' => 'direct',
             'items' => $workspaceDirectItems,
         ],
         'whatsapp' => $personalWhatsappCategory,
         'personal_assistant' => [
-            'title' => 'Personal Assistant',
+            'title' => t('nav.personal_assistant'),
             'type' => 'group',
             'icon' => 'bot',
             'items' => [
                 [
-                    'label' => 'Assistant',
+                    'label' => t('nav.assistant'),
                     'page' => 'personal-assistant',
                     'pages' => ['chatbot', 'ai-agent', 'personal-assistant'],
                     'icon' => 'bot',
                 ],
                 [
-                    'label' => 'AI & Email',
+                    'label' => t('nav.ai_email'),
                     'page' => 'ai-credentials',
                     'pages' => ['ai-credentials', 'ai-keys'],
                     'icon' => 'mail',
                 ],
                 [
-                    'label' => 'Connectors',
+                    'label' => t('nav.connectors'),
                     'page' => 'connectors',
                     'pages' => ['connectors'],
                     'icon' => 'plug',
                 ],
                 [
-                    'label' => 'Custom Tools',
+                    'label' => t('nav.custom_tools'),
                     'page' => 'tools',
                     'pages' => ['tools'],
                     'icon' => 'tools',
                 ],
                 [
-                    'label' => 'Tools Store',
+                    'label' => t('nav.tools_store'),
                     'page' => 'app-store',
                     'pages' => ['app-store', 'presets'],
                     'icon' => 'store',
                 ],
                 [
-                    'label' => 'Memory & Instructions',
+                    'label' => t('nav.memory_instructions'),
                     'page' => 'memory',
                     'pages' => ['memory', 'training'],
                     'icon' => 'memory',
@@ -207,7 +207,7 @@ if ($isPersonalMode) {
 } elseif (($ctx['isCrmMode'] ?? false) && $crmEnabled) {
     // CRM mode: CRM + REST API core, Personal Assistant hidden/off.
     $navigation = [
-        'workspace' => ['title' => 'Workspace', 'type' => 'direct', 'items' => $workspaceDirectItems],
+        'workspace' => ['title' => t('nav.workspace'), 'type' => 'direct', 'items' => $workspaceDirectItems],
         'whatsapp' => $whatsappCategory,
         'crm' => $crmCategory,
         'administration' => $adminCategory,
@@ -216,7 +216,7 @@ if ($isPersonalMode) {
     // API & Webhooks Only (plus CRM section if invited as a team member)
     $navigation = [
         'workspace' => [
-            'title' => 'Workspace',
+            'title' => t('nav.workspace'),
             'type' => 'direct',
             'items' => $workspaceDirectItems,
         ],
@@ -416,11 +416,11 @@ $renderItem = static function (array $item, string $type = 'normal') use ($isAct
     h-screen h-[100dvh] max-h-[100dvh] min-h-0 overflow-hidden
     fixed inset-y-0 left-0 -translate-x-full
     md:relative md:translate-x-0 select-none transition-transform duration-200"
-    aria-label="Application sidebar"
+    aria-label="<?= e(t('nav.aria.sidebar')) ?>"
 >
     <!-- Header -->
     <div class="sidebar-header h-[68px] flex items-center justify-between px-4 sm:px-5 shrink-0 border-b border-slate-200/70 relative">
-        <a href="<?= $pageUrl('dashboard') ?>" class="sidebar-brand flex items-center gap-3 text-slate-900 group min-w-0" title="WhatsGateway Dashboard">
+        <a href="<?= $pageUrl('dashboard') ?>" class="sidebar-brand flex items-center gap-3 text-slate-900 group min-w-0" title="<?= e(t('nav.brand_title')) ?>">
             <span class="relative flex h-9 w-9 items-center justify-center rounded-xl bg-white border border-slate-200 shadow-sm shrink-0">
                 <img src="<?= e(base_url('assets/logo-bubble-click.svg')) ?>" alt="WhatsGateway" width="28" height="28" class="h-7 w-7 rounded-lg object-contain">
             </span>
@@ -430,12 +430,12 @@ $renderItem = static function (array $item, string $type = 'normal') use ($isAct
         </a>
 
         <div class="flex items-center gap-1 shrink-0">
-            <button id="collapseSidebar" type="button" class="hidden md:flex items-center justify-center w-7 h-7 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-200/60 transition-colors cursor-pointer" aria-label="Toggle sidebar collapse" title="Collapse sidebar (Ctrl+B)">
+            <button id="collapseSidebar" type="button" class="hidden md:flex items-center justify-center w-7 h-7 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-200/60 transition-colors cursor-pointer" aria-label="<?= e(t('nav.aria.toggle_collapse')) ?>" title="<?= e(t('nav.collapse_sidebar')) ?>">
                 <svg class="sidebar-chevron w-4 h-4 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M11 19l-7-7 7-7m8 14l-7-7 7-7"/>
                 </svg>
             </button>
-            <button id="closeSidebar" type="button" class="md:hidden text-slate-500 hover:text-slate-900 p-2 -mr-1 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer" aria-label="Close navigation">
+            <button id="closeSidebar" type="button" class="md:hidden text-slate-500 hover:text-slate-900 p-2 -mr-1 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer" aria-label="<?= e(t('nav.aria.close_navigation')) ?>">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
                 </svg>
@@ -444,7 +444,7 @@ $renderItem = static function (array $item, string $type = 'normal') use ($isAct
     </div>
 
     <!-- Navigation List (Smoothly scrollable, categorized, accordion groups, zero count cards) -->
-    <nav id="sidebarNav" class="sidebar-scroll flex-1 min-h-0 overflow-y-auto py-5 px-3 font-medium text-body-sm space-y-5" aria-label="Primary navigation">
+    <nav id="sidebarNav" class="sidebar-scroll flex-1 min-h-0 overflow-y-auto py-5 px-3 font-medium text-body-sm space-y-5" aria-label="<?= e(t('nav.aria.primary_navigation')) ?>">
         <?php foreach ($navigation as $categoryKey => $category): ?>
             <?php
                 $items = $category['items'];
@@ -515,25 +515,25 @@ $renderItem = static function (array $item, string $type = 'normal') use ($isAct
 
     <!-- User Profile Footer -->
     <div class="sidebar-footer p-3 border-t border-slate-200/70 bg-[#F8FAFC] shrink-0">
-        <div class="sidebar-user-card flex items-center gap-3 px-3 py-2.5 rounded-xl bg-white border border-slate-200/80 shadow-subtle transition-colors" data-user-chrome="sidebar" data-tooltip="<?= e($userForSidebar['name'] ?? 'Admin') ?>">
+        <div class="sidebar-user-card flex items-center gap-3 px-3 py-2.5 rounded-xl bg-white border border-slate-200/80 shadow-subtle transition-colors" data-user-chrome="sidebar" data-tooltip="<?= e($userForSidebar['name'] ?? t('nav.default_admin')) ?>">
             <?php if (!empty($avatar)): ?>
-            <img src="<?= e($avatar) ?>" alt="" data-user-avatar class="w-8 h-8 rounded-lg object-cover shrink-0" title="<?= e($userForSidebar['name'] ?? 'Admin') ?>">
+            <img src="<?= e($avatar) ?>" alt="" data-user-avatar class="w-8 h-8 rounded-lg object-cover shrink-0" title="<?= e($userForSidebar['name'] ?? t('nav.default_admin')) ?>">
             <?php else: ?>
-            <div data-user-avatar class="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center text-meta font-bold font-mono shrink-0" title="<?= e($userForSidebar['name'] ?? 'Admin') ?>">
+            <div data-user-avatar class="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center text-meta font-bold font-mono shrink-0" title="<?= e($userForSidebar['name'] ?? t('nav.default_admin')) ?>">
                 <?= e($initials) ?>
             </div>
             <?php endif; ?>
             <div class="sidebar-user-meta flex-1 truncate min-w-0">
                 <p data-user-name class="text-xs font-semibold text-slate-900 truncate leading-tight">
-                    <?= e($userForSidebar['name'] ?? 'Admin') ?>
+                    <?= e($userForSidebar['name'] ?? t('nav.default_admin')) ?>
                 </p>
                 <p class="text-meta text-slate-500 truncate font-mono mt-0.5">
                     <?= e(WorkspaceMode::label($ctx['workspaceMode'] ?? 'api_only')) ?>
                 </p>
             </div>
-            <form method="post" action="<?= e(base_url('index.php?page=logout')) ?>" title="Sign out" class="sidebar-user-logout shrink-0">
+            <form method="post" action="<?= e(base_url('index.php?page=logout')) ?>" title="<?= e(t('nav.sign_out')) ?>" class="sidebar-user-logout shrink-0">
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                <button type="submit" class="text-slate-500 hover:text-rose-600 p-1.5 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer" aria-label="Sign out">
+                <button type="submit" class="text-slate-500 hover:text-rose-600 p-1.5 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer" aria-label="<?= e(t('nav.sign_out')) ?>">
                     <?= $renderIcon('logout', 'w-4 h-4') ?>
                 </button>
             </form>

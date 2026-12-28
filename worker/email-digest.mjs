@@ -1,5 +1,5 @@
 import { decodeHtmlEntities, getValidGoogleAccessToken, gmailReadMessage, hasActiveGoogleGmailConnector } from './google-connector.mjs';
-import { detectUserLanguage, tDigest } from './digest-i18n.mjs';
+import { detectUserLanguage, resolveLocale, tDigest } from './digest-i18n.mjs';
 import { fenceUntrustedData, sanitizeUntrustedText, UNTRUSTED_DATA_RULE } from './prompt-guard.mjs';
 import { dispatchLlmCascade } from './llm-dispatcher.mjs';
 import { BOT_SUPERIOR_PRIORITY } from './queue-priority.mjs';
@@ -487,7 +487,7 @@ export function buildShortSummaryMessage({
   // Global digest numbers (same numbering buildFormattedDigest persists to
   // ai_email_digest_items) so a bullet can be opened directly by its number,
   // e.g. "2 wala mail padho", without first asking for a category list.
-  const { numberedItems } = buildFormattedDigest({ items, totalFetched, promoSpamCount, nowMs });
+  const { numberedItems } = buildFormattedDigest({ items, totalFetched, promoSpamCount, nowMs, lang });
   const numberById = new Map(numberedItems.map((n) => [String(n.id), n.number]));
 
   // Collapse duplicate-looking bullets: same sender + identical summary text
@@ -569,6 +569,7 @@ export function buildFormattedDigest({
   maxPerGroup = DIGEST_MAX_PER_GROUP,
   maxCharsPerMsg = 1400,
   nowMs = Date.now(),
+  lang = 'en',
 } = {}) {
   const deduped = groupDuplicateDigestItems(items);
   const groups = {
@@ -597,8 +598,8 @@ export function buildFormattedDigest({
   });
 
   const header =
-    `📬 *Aaj ke Mails — ${istDate}*\n` +
-    `Total scanned: ${totalFetched} | Summarized: ${items.length} | Newsletters/Promo: ${promoSpamCount}` +
+    `${tDigest(lang, 'header', { date: istDate })}\n` +
+    tDigest(lang, 'header_stats', { totalFetched, summarized: items.length, promo: promoSpamCount }) +
     (failedCount > 0 ? ` | Failed: ${failedCount}` : '');
 
   const numberedItems = [];
@@ -639,7 +640,7 @@ export function buildFormattedDigest({
       }
       const lastHiddenNum = nextNum - 1;
       const rangeStr = firstHiddenNum === lastHiddenNum ? `#${firstHiddenNum}` : `#${firstHiddenNum}–#${lastHiddenNum}`;
-      sectionItems.push(`_+${hidden.length} more (${rangeStr} — reply "aur dikhao" or "<number> wala mail padho")_`);
+      sectionItems.push(tDigest(lang, 'more', { count: hidden.length, range: rangeStr, example: firstHiddenNum }));
     }
     blocks.push(`${title} (${list.length})\n${sectionItems[0]}`);
     for (let i = 1; i < sectionItems.length; i += 1) {
@@ -647,9 +648,9 @@ export function buildFormattedDigest({
     }
   };
 
-  addSection('🔴 *Important / Action Needed*', groups.important_action);
-  addSection('🟢 *Personal*', groups.personal);
-  addSection('🔵 *Updates*', groups.updates);
+  addSection(tDigest(lang, 'section_important'), groups.important_action);
+  addSection(tDigest(lang, 'section_personal'), groups.personal);
+  addSection(tDigest(lang, 'section_updates'), groups.updates);
 
   const totalSpam = promoSpamCount || groups.spam_promo.length;
   for (const it of groups.spam_promo) {
@@ -662,13 +663,13 @@ export function buildFormattedDigest({
     });
   }
   if (totalSpam > 0) {
-    blocks.push(`📰 *Newsletters & Promo*: ${totalSpam} skipped`);
+    blocks.push(tDigest(lang, 'newsletters_skipped', { count: totalSpam }));
   }
   if (items.length === 0 && promoSpamCount > 0) {
-    blocks.push('No important or personal emails needed a summary today.');
+    blocks.push(tDigest(lang, 'none_needed'));
   }
   if (numberedItems.length > 0) {
-    blocks.push('💡 _Kisi mail ko pura padhne ke liye bolein: *"1 wala mail pura padho"* ya *"GitHub wala mail padho"*._');
+    blocks.push(tDigest(lang, 'read_hint'));
   }
 
   const messages = [];
@@ -687,7 +688,7 @@ export function buildFormattedDigest({
 
   if (messages.length > 1) {
     for (let i = 1; i < messages.length; i += 1) {
-      messages[i] = `📬 *Aaj ke Mails (Part ${i + 1}/${messages.length})*\n\n${messages[i]}`;
+      messages[i] = `${tDigest(lang, 'part', { part: i + 1, total: messages.length })}\n\n${messages[i]}`;
     }
   }
 
@@ -1028,6 +1029,7 @@ export async function runDailyEmailDigest(db, userId, {
         totalFetched: cached.totalFetched,
         promoSpamCount: cached.promoSpamCount,
         nowMs,
+        lang: resolvedLang,
       });
       await saveDigestNumberedItems(db, userId, numberedItems);
       const shortMsg = buildShortSummaryMessage({
@@ -1096,6 +1098,7 @@ export async function runDailyEmailDigest(db, userId, {
       promoSpamCount,
       failedCount,
       nowMs,
+      lang: resolvedLang,
     });
     await saveDigestNumberedItems(db, userId, numberedItems);
     await saveDigestCache(db, userId, dateKey, query, {
@@ -1160,6 +1163,7 @@ export async function runDailyEmailDigest(db, userId, {
         promoSpamCount,
         failedCount,
         nowMs,
+        lang: resolvedLang,
       });
 
       await persistDigestSnapshot(db, userId, dateKey, query, {
@@ -1343,9 +1347,7 @@ export async function handleDigestStatusCommand({
  * open a different mail).
  */
 function openByNumberHint(lang, firstNumber) {
-  return lang === 'en'
-    ? `💡 _To read one, quote its exact number: "${firstNumber} wala mail padho"_`
-    : `💡 _Kisi mail ko padhne ke liye usi number se bolein: "${firstNumber} wala mail padho"_`;
+  return tDigest(lang, 'open_hint', { number: firstNumber });
 }
 
 export async function getDigestFollowupReply({
@@ -1383,6 +1385,7 @@ export async function getDigestFollowupReply({
     totalFetched: cached.totalFetched,
     promoSpamCount: cached.promoSpamCount,
     nowMs,
+    lang,
   });
   await saveDigestNumberedItems(db, userId, numberedItems);
 
@@ -1557,9 +1560,10 @@ export async function checkStaleDigestJobs(db, {
       };
       if (!origin.recipientJid && !origin.recipientPhone) continue;
 
-      const msg =
-        `⚠️ Email summary job 10 min se update nahi hua (${Number(job.processed_emails || 0)}/${Number(job.total_emails || 0)} mails) — *atka lag raha hai*. ` +
-        'Kripya thodi der me status check karein ya dubara summary maangein.';
+      const msg = tDigest(resolveLocale(''), 'stale_alert', {
+        processed: Number(job.processed_emails || 0),
+        total: Number(job.total_emails || 0),
+      });
       await deliverDigestMessage(db, job.user_id, origin, msg, { sendReplyFn, triggerQueue });
       alerted += 1;
     } catch {
@@ -1617,6 +1621,7 @@ export async function openDigestEmailReply({
   itemNumber = null,
   keyword = null,
   showMore = false,
+  lang = 'en',
   fetchImpl = fetch,
   nowMs = Date.now(),
 } = {}) {
@@ -1636,26 +1641,26 @@ export async function openDigestEmailReply({
   }
 
   if (items.length === 0) {
-    return '📭 Abhi koi recent mail summary saved nahi hai. Pehle *"aaj ke mails ka summary do"* bolein.';
+    return tDigest(lang, 'no_cache');
   }
 
   // Flaw 29: Reject stale numbered mapping (>12h old) so an old number never opens a mismatched mail silently
   const firstCreatedMs = items[0]?.created_at ? parseMysqlUtcMs(items[0].created_at) : NaN;
   if (Number.isFinite(firstCreatedMs) && (nowMs - firstCreatedMs) > 12 * 60 * 60 * 1000) {
-    return '⏳ Purani mail summary expire ho chuki hai. Naya summary lene ke liye *"aaj ke mails ka summary do"* bolein.';
+    return tDigest(lang, 'expired');
   }
 
   if (showMore) {
     const lines = items.slice(0, 30).map((m) => `${m.item_number}. *${m.sender}* — ${m.subject}`);
-    const extra = items.length > 30 ? `\n_+${items.length - 30} more (say "<number> wala mail padho" for any number 1–${items.length})_` : '';
-    return `📋 *All Summary Mails (${items.length})*\n${lines.join('\n')}${extra}\n\nKisi bhi mail ko padhne ke liye bolein: *"${items[0].item_number} wala mail pura padho"*`;
+    const extra = items.length > 30 ? `\n${tDigest(lang, 'all_more', { count: items.length - 30, example: 31, total: items.length })}` : '';
+    return `${tDigest(lang, 'all_mails', { count: items.length })}\n${lines.join('\n')}${extra}\n\n${tDigest(lang, 'all_hint', { number: items[0].item_number })}`;
   }
 
   let target = null;
   if (itemNumber !== null && itemNumber !== undefined) {
     target = items.find((it) => Number(it.item_number) === Number(itemNumber)) || null;
     if (!target) {
-      return `⚠️ Last summary me mail #${itemNumber} nahi hai (1 se ${items.length} tak available hain).`;
+      return tDigest(lang, 'number_missing', { number: itemNumber, count: items.length });
     }
   } else if (keyword) {
     const q = String(keyword).toLowerCase();
@@ -1663,15 +1668,15 @@ export async function openDigestEmailReply({
       (it) => String(it.sender || '').toLowerCase().includes(q) || String(it.subject || '').toLowerCase().includes(q)
     );
     if (matches.length === 0) {
-      return `🔍 Last summary me *"${keyword}"* se matching koi mail nahi mila.`;
+      return tDigest(lang, 'keyword_missing', { keyword });
     }
     if (matches.length > 1) {
       const listLines = matches.map((m) => `${m.item_number}. *${m.sender}* — ${m.subject}`);
-      return `🔎 *"${keyword}"* se ${matches.length} mails mile. Kaunsa number padhna hai?\n${listLines.join('\n')}\n\nReply karein: *"${matches[0].item_number} wala mail padho"*`;
+      return tDigest(lang, 'keyword_many', { keyword, count: matches.length, list: listLines.join('\n'), number: matches[0].item_number });
     }
     target = matches[0];
   } else {
-    return `📋 Last summary me ${items.length} mails hain. Kaunsa number ya sender padhna hai?`;
+    return tDigest(lang, 'which', { count: items.length });
   }
 
   const readRes = await gmailReadMessage(db, userId, {
@@ -1723,6 +1728,7 @@ export async function handleOpenDigestEmailCommand({
     itemNumber: cmd.number,
     keyword: cmd.keyword,
     showMore: Boolean(cmd.showMore),
+    lang: resolveLocale(consolidatedText),
     fetchImpl,
     nowMs,
   });

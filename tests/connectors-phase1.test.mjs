@@ -731,7 +731,7 @@ test('Connectors Phase 1 Digest Status: deterministic Hinglish status query (non
   const alert1 = await checkStaleDigestJobs(db, { nowMs });
   assert.equal(alert1.alerted, 1);
   assert.equal(db.state.queuedMessages.length, 1);
-  assert.match(db.state.queuedMessages[0].body, /atka lag raha hai/i);
+  assert.match(db.state.queuedMessages[0].body, /appears stuck/i);
 
   // Second check must NOT alert again
   const alert2 = await checkStaleDigestJobs(db, { nowMs });
@@ -788,7 +788,7 @@ test('Connectors Phase 1 Digest Format & Open: entity decode, duplicate grouping
   });
 
   const joined = messages.join('\n');
-  assert.match(joined, /Aaj ke Mails/);
+  assert.match(joined, /Today's Emails/);
   assert.match(joined, /Important \/ Action Needed/);
   assert.match(joined, /Personal/);
   assert.match(joined, /Updates/);

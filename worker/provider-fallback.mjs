@@ -6,20 +6,13 @@
  * silence, without spamming if repeated failures occur within the cooldown.
  */
 
-import { detectUserLanguage } from './digest-i18n.mjs';
+import { resolveLocale, t } from './i18n.mjs';
 
 export const PROVIDER_FAILURE_FALLBACK_TEXT =
   'Sorry, I could not process that right now. Please try again in a minute.';
 
 export function getProviderFailureFallbackText(userText = '') {
-  const lang = detectUserLanguage(userText);
-  if (lang === 'hi') {
-    return 'माफ़ कीजिए, अभी यह अनुरोध पूरा नहीं हो सका। कृपया थोड़ी देर में फिर से कोशिश करें।';
-  }
-  if (lang === 'hinglish') {
-    return 'Sorry, abhi AI service respond nahi kar pa rahi hai. Thodi der me dubara try karein.';
-  }
-  return PROVIDER_FAILURE_FALLBACK_TEXT;
+  return t(resolveLocale(userText), 'fallback.provider');
 }
 
 export async function recordFailedAiRequest(db, { userId, conversationId, sessionUuid = null, userText = '', errorMessage = '' } = {}) {

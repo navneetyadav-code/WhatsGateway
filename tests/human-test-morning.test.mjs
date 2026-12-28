@@ -519,19 +519,25 @@ test('php and worker share one prompt template source and new users are seeded',
 
 test('personal sidebar labels: Groups, Assistant, Memory & Instructions; support removed', () => {
   const sidebar = readFileSync(new URL('../src/pages/components/sidebar.php', import.meta.url), 'utf8');
-  assert.ok(sidebar.includes("$personalWhatsappCategory['items'][0]['label'] = 'Groups';"));
-  assert.ok(sidebar.includes("'label' => 'Assistant',"));
-  assert.ok(sidebar.includes("'label' => 'Memory & Instructions',"));
+  const en = readFileSync(new URL('../src/lang/en.php', import.meta.url), 'utf8');
+  assert.ok(sidebar.includes("$personalWhatsappCategory['items'][0]['label'] = t('nav.groups');"));
+  assert.ok(en.includes("'nav.groups' => 'Groups'"));
+  assert.ok(sidebar.includes("'label' => t('nav.assistant'),"));
+  assert.ok(en.includes("'nav.assistant' => 'Assistant'"));
+  assert.ok(sidebar.includes("'label' => t('nav.memory_instructions'),"));
+  assert.ok(en.includes("'nav.memory_instructions' => 'Memory & Instructions'"));
   // api/shared labels remain; Customer Support group is removed (Phase 3)
-  assert.ok(sidebar.includes("'label' => 'WhatsApp Groups',"));
+  assert.ok(sidebar.includes("'label' => t('nav.whatsapp_groups'),"));
+  assert.ok(en.includes("'nav.whatsapp_groups' => 'WhatsApp Groups'"));
   for (const gone of ['Customer Support','Live Chat','Knowledge Base','Escalations','Customer Feedback','Memory & Training']) {
     assert.ok(!sidebar.includes(`'label' => '${gone}'`), `sidebar must not contain ${gone}`);
     assert.ok(!sidebar.includes(`'title' => '${gone}'`), `sidebar must not contain group ${gone}`);
   }
-  assert.ok(sidebar.includes("'label' => 'Campaigns'"), 'CRM Campaigns label present (Phase 3)');
+  assert.ok(sidebar.includes("'label' => t('nav.campaigns')"), 'CRM Campaigns label present (Phase 3)');
+  assert.ok(en.includes("'nav.campaigns' => 'Campaigns'"));
   assert.ok(sidebar.includes("'page' => 'crm-campaigns'"), 'CRM Campaigns page, not support campaigns');
   assert.ok(!sidebar.includes("'page' => 'campaigns'"), 'support campaigns page stays removed');
   for (const label of ['Overview','Connect WhatsApp','New Message','API Keys','Contacts','Message Queue','Webhooks','AI & Email','Connectors','Custom Tools','Tools Store','Settings','Audit Logs','Bot Activity']) {
-    assert.ok(sidebar.includes(`'label' => '${label}'`), label);
+    assert.ok(en.includes(`=> '${label}'`), label);
   }
 });
