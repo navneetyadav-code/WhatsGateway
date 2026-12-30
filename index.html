@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>Venue Management</title>
+
+<!--
+  Developed by Pankaj Bhatt (Codex Clone)
+  WhatsApp: https://wa.me/917984060798 (For Custom Projects)
+  YouTube: https://www.youtube.com/@codexclone (Subscribe for more!)
+  -->
+
+  <!-- look before paint (no flash): palette vars + style + shape + sidebar + dark mode. signed in: this device's last pick -> site default; signed out: owner's look -> site default -->
+  <script>window.__APP_THEME_RAW__ = '<?!= defaultThemeVars ?>'; window.__APP_LOOK__ = '<?!= defaultLook ?>'; window.__APP_CFG__ = '<?!= appCfg ?>'; window.__APP_LOGIN__ = '<?!= loginLook ?>';</script>
+  <script>
+    (function () {
+      var root = document.documentElement, site = {}, mine = null, s = null;
+      try { site = window.__APP_LOOK__ = JSON.parse(window.__APP_LOOK__ || '{}'); } catch (e) { window.__APP_LOOK__ = {}; }   // printed as a string so the file stays valid JS
+      try { window.__APP_LOGIN__ = JSON.parse(window.__APP_LOGIN__ || 'null'); } catch (e) { window.__APP_LOGIN__ = null; }
+      try { s = JSON.parse(localStorage.getItem('userSession') || 'null'); } catch (e) {}
+      if (s && s.token && Date.now() - s.loginTime < 3600000) { try { mine = JSON.parse(localStorage.getItem('app_look') || 'null'); } catch (e) {} }   // 1 h = SESSION_MS
+      else mine = window.__APP_LOGIN__;
+      var vars = (mine && mine.vars) || (function () { try { return JSON.parse(window.__APP_THEME_RAW__ || 'null'); } catch (e) { return null; } })() || {};
+      Object.keys(vars).forEach(function (k) { if (k.indexOf('--') === 0) root.style.setProperty(k, vars[k]); });
+      root.setAttribute('data-ui', (mine && mine.style) || site.style || 'soft');
+      root.setAttribute('data-shape', (mine && mine.shape) || site.shape || 'squared');
+      root.setAttribute('data-sb', (mine && mine.sidebar) || site.sidebar || 'light');
+      try { if (localStorage.getItem('appThemeMode') === 'dark') root.classList.add('dark-mode'); } catch (e) {}
+    })();
+  </script>
+
+  <!-- CDN Dependencies (2 origins; Babel + jsPDF load on demand from JavaScript.html) -->
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tabulator-tables@6.3.1/dist/css/tabulator.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/tabulator-tables@6.3.1/dist/js/tabulator.min.js"></script>
+  <script crossorigin src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"></script>
+  <script crossorigin src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+
+  <?!= include('CSS'); ?>
+</head>
+<body>
+  <div id="root"></div>
+
+  <?!= include('JavaScript'); ?>
+</body>
+</html>
