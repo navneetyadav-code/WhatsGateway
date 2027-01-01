@@ -357,7 +357,7 @@ export function createInboundHandlers(deps) {
             continue;
           }
 
-          const resolvedSenderPhone = await resolveJidToPhone(userId, msg.key.remoteJid, session);
+          const resolvedSenderPhone = await resolveJidToPhone(userId, msg.key.remoteJid, session, { preserveInternational: true });
           const identity = assistantRecipientIdentity(remoteJid, resolvedSenderPhone, msg.key.remoteJidAlt);
           const senderPhone = identity.direct && identity.phone ? identity.phone : resolvedSenderPhone;
           const norm = normalizeInboundMessage(userId, msg, session, senderPhone);

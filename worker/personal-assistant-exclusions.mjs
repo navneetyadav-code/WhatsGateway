@@ -18,8 +18,11 @@ export function assistantRecipientIdentity(remoteJid, resolvedPhone, alternateJi
     if (alternate) return { direct: true, phone: alternate[1] };
     return { direct: true, phone: PHONE.test(resolved) && resolved !== lid[1] ? resolved : null };
   }
+  // A PN JID already contains the international number. A generic resolver
+  // may prepend a local country code to a valid 10-digit international PN.
   const pn = PN_JID.exec(jid);
-  return { direct: true, phone: PHONE.test(resolved) ? resolved : (pn?.[1] || (PHONE.test(jid) ? jid : null)) };
+  if (pn) return { direct: true, phone: pn[1] };
+  return { direct: true, phone: PHONE.test(resolved) ? resolved : (PHONE.test(jid) ? jid : null) };
 }
 
 /**
@@ -37,7 +40,8 @@ export async function isPersonalAssistantExcluded(db, userId, remoteJid, resolve
       JOIN users u ON u.id = e.user_id
       LEFT JOIN ai_agent_settings s ON s.user_id = e.user_id
       WHERE e.user_id = ?
-        AND COALESCE(s.agent_mode, u.workspace_mode) = 'personal'
+        AND u.workspace_mode = 'personal'
+        AND COALESCE(s.agent_mode, 'personal') = 'personal'
         AND (e.phone = ? OR ? IS NULL)
       LIMIT 1`,
     [userId, phone, phone]

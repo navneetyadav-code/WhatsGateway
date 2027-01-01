@@ -138,7 +138,10 @@ export function createBaileysHelpers({ db, logger, sessionDir, defaultCountryCod
     }
   }
 
-  async function resolveJidToPhone(userId, jid, session = null) {
+  // Assistant callers opt into preserving the canonical international PN from
+  // WhatsApp JIDs and LID mappings, while bare local numbers and legacy
+  // callers retain their existing default-country normalization.
+  async function resolveJidToPhone(userId, jid, session = null, { preserveInternational = false } = {}) {
     if (!jid) return '';
     const rawJid = String(jid).trim();
 
@@ -152,7 +155,7 @@ export function createBaileysHelpers({ db, logger, sessionDir, defaultCountryCod
 
     if (rawJid.endsWith('@s.whatsapp.net')) {
       let digits = rawJid.split('@')[0].split(':')[0].replace(/\D/g, '');
-      if (digits.length === 10 && defaultCountryCode) {
+      if (digits.length === 10 && defaultCountryCode && !preserveInternational) {
         digits = `${defaultCountryCode}${digits}`;
       }
       return digits;
@@ -200,7 +203,7 @@ export function createBaileysHelpers({ db, logger, sessionDir, defaultCountryCod
 
       if (resolvedPn) {
         let digits = String(resolvedPn).split('@')[0].split(':')[0].replace(/\D/g, '');
-        if (digits.length === 10 && defaultCountryCode) {
+        if (digits.length === 10 && defaultCountryCode && !preserveInternational) {
           digits = `${defaultCountryCode}${digits}`;
         }
         return digits;
@@ -219,7 +222,7 @@ export function createBaileysHelpers({ db, logger, sessionDir, defaultCountryCod
           const resolved = JSON.parse(raw.trim());
           if (resolved) {
             let pn = String(resolved).split('@')[0].split(':')[0].replace(/\D/g, '');
-            if (pn.length === 10 && defaultCountryCode) {
+            if (pn.length === 10 && defaultCountryCode && !preserveInternational) {
               pn = `${defaultCountryCode}${pn}`;
             }
             return pn;

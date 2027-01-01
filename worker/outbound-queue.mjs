@@ -360,8 +360,20 @@ export function createOutboundQueue(deps) {
       return;
     }
 
-    const targetRecipient = await resolveJidToPhone(message.user_id, message.recipient, session);
-    const recipient = normalizeRecipient(targetRecipient || message.recipient);
+    const assistantReply = isAssistantReply(message, payload);
+    const targetRecipient = await resolveJidToPhone(
+      message.user_id, message.recipient, session, { preserveInternational: assistantReply }
+    );
+    const assistantPhone = assistantReply
+      ? (assistantRecipientIdentity(message.recipient, targetRecipient).phone
+        || assistantRecipientIdentity(message.recipient, message.normalized_recipient).phone)
+      : null;
+    // Keep an authoritative international number qualified as a PN JID, so
+    // normalizeRecipient cannot prepend the default country code a second time.
+    const recipientInput = assistantPhone
+      ? `${assistantPhone}@s.whatsapp.net`
+      : (targetRecipient || message.recipient);
+    const recipient = normalizeRecipient(recipientInput);
     if (!recipient.jid) {
       await markMessageFailed(message, 'Invalid recipient. Use an international number or a 10-digit Indian mobile number.', recipient.normalizedTo);
       return;
@@ -380,8 +392,7 @@ export function createOutboundQueue(deps) {
       return;
     }
 
-    const assistantPhone = assistantRecipientIdentity(message.recipient, targetRecipient).phone || message.normalized_recipient;
-    const isExcludedAssistantReply = () => isAssistantReply(message, payload) &&
+    const isExcludedAssistantReply = () => assistantReply &&
       isPersonalAssistantExcluded(db, message.user_id, message.recipient, assistantPhone);
     if (await isExcludedAssistantReply()) {
       await markMessageFailed(message, 'Personal assistant exclusion: automated reply blocked.', recipient.normalizedTo);
