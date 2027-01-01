@@ -126,6 +126,8 @@ foreach ($scanDirs as $dir) {
             phase4_assert(
                 (str_ends_with($path, 'worker/inbound-context.mjs')
                     && str_contains($src, 'payload.campaign_id'))
+                    || (str_ends_with($path, 'worker/personal-assistant-exclusions.mjs')
+                        && str_contains($src, 'payload?.campaign_id'))
                     || $isCrmCampaignFile,
                 "{$path} must not reference campaign_id outside the payload guard / CRM campaigns"
             );
