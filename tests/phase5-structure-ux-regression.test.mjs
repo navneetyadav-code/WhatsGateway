@@ -146,6 +146,7 @@ test('Flaw 43, 45, 46, 48, 49: localized fallback + request store, ai_pending_ac
     'login_attempts',
     'message_logs',
     'password_resets',
+    'personal_assistant_exclusions',
     'whatsapp_sessions',
     'whatsapp_auth_keys',
     'api_request_logs',

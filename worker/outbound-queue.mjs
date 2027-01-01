@@ -1,4 +1,5 @@
 import { buildMetaContent } from './meta-content.mjs';
+import { assistantRecipientIdentity, isAssistantReply, isPersonalAssistantExcluded } from './personal-assistant-exclusions.mjs';
 import { existsSync, statSync } from 'fs';
 import { shouldSkipQueuePacing } from './inbound-context.mjs';
 import { isMissingSleepingColumnError } from './server-utils.mjs';
@@ -218,6 +219,7 @@ export function createOutboundQueue(deps) {
     const isPermanent = errString.includes('not registered') ||
       errString.includes('Invalid recipient') ||
       errString.includes('opted out') ||
+      errString.includes('Personal assistant exclusion') ||
       errString.includes('missing from storage');
     const finalFail = isPermanent || attempts >= maxAttempts;
     const nextStatus = finalFail ? 'failed' : 'queued';
@@ -378,6 +380,14 @@ export function createOutboundQueue(deps) {
       return;
     }
 
+    const assistantPhone = assistantRecipientIdentity(message.recipient, targetRecipient).phone || message.normalized_recipient;
+    const isExcludedAssistantReply = () => isAssistantReply(message, payload) &&
+      isPersonalAssistantExcluded(db, message.user_id, message.recipient, assistantPhone);
+    if (await isExcludedAssistantReply()) {
+      await markMessageFailed(message, 'Personal assistant exclusion: automated reply blocked.', recipient.normalizedTo);
+      return;
+    }
+
     const skipPacing = await shouldSkipQueuePacing(db, message, payload, recipient.normalizedTo);
     if (!skipPacing) {
       await new Promise((resolve) => setTimeout(resolve, sendDelayMs));
@@ -511,6 +521,10 @@ export function createOutboundQueue(deps) {
             };
           }
         } catch (_) {}
+      }
+      if (await isExcludedAssistantReply()) {
+        await markMessageFailed(message, 'Personal assistant exclusion: automated reply blocked.', recipient.normalizedTo);
+        return;
       }
       result = await session.sock.sendMessage(recipient.jid, outgoingMessage, sendOptions);
       if (result?.key?.id && result?.message) {

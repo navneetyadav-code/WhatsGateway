@@ -7,6 +7,7 @@ import {
   detectJailbreakOrInjection
 } from './ai-agent.mjs';
 import { globalDebouncer, resolveDebounceOptions } from './chat-debouncer.mjs';
+import { assistantRecipientIdentity, isPersonalAssistantExcluded } from './personal-assistant-exclusions.mjs';
 import { loadInboundAiContext, lookupCallerRole, unwrapEphemeralContent } from './inbound-context.mjs';
 import { inboundConfigCache, inboundCallerRoleCache } from './inbound-config-cache.mjs';
 import { globalGreetingCache } from './chat-greeting-cache.mjs';
@@ -245,6 +246,7 @@ export function createInboundHandlers(deps) {
   async function queueBotReply(userId, remoteJid, senderPhone, body, convId, sessionUuid, senderName = 'AI Assistant', options = {}) {
     const textBody = String(body || '').trim();
     if (!textBody) return null;
+    if (await isPersonalAssistantExcluded(db, userId, remoteJid, senderPhone)) return null;
     logBotActivity({ userId, conversationId: convId || null, eventType: 'bot_reply', actor: 'bot', summary: textBody.slice(0, 200) });
 
     const [chatInsert] = await db.execute(
@@ -355,7 +357,9 @@ export function createInboundHandlers(deps) {
             continue;
           }
 
-          const senderPhone = await resolveJidToPhone(userId, msg.key.remoteJid, session);
+          const resolvedSenderPhone = await resolveJidToPhone(userId, msg.key.remoteJid, session);
+          const identity = assistantRecipientIdentity(remoteJid, resolvedSenderPhone, msg.key.remoteJidAlt);
+          const senderPhone = identity.direct && identity.phone ? identity.phone : resolvedSenderPhone;
           const norm = normalizeInboundMessage(userId, msg, session, senderPhone);
           const senderName = norm.senderName || msg.pushName || null;
           const messagePreview = norm.body || (norm.messageType !== 'text' ? `[${norm.messageType}]` : '');
@@ -505,6 +509,17 @@ export function createInboundHandlers(deps) {
             ? process.env.ADMIN_WHITELIST_PHONES.split(',').map(s => s.trim()).filter(Boolean)
             : [];
 
+          // Preserve global STOP/START consent processing, but never send an automated
+          // acknowledgement or enter the assistant pipeline for an excluded direct chat.
+          let assistantExcluded;
+          try {
+            assistantExcluded = await isPersonalAssistantExcluded(db, userId, remoteJid, senderPhone, msg.key.remoteJidAlt);
+          } catch (policyError) {
+            assistantExcluded = true;
+            logger.warn({ userId, err: policyError.message }, 'Assistant exclusion lookup failed; silencing automated replies');
+          }
+          if (assistantExcluded) globalDebouncer.cancel(userId, remoteJid, msg.key.participant || '');
+
           const optResult = await handleInboundOptAndSelfHeal({
             db,
             logger,
@@ -515,6 +530,7 @@ export function createInboundHandlers(deps) {
             rawText,
             envAdminPhones: envAdminPhonesList,
             sendConfirmation: async (replyText, { allowSuppressed } = {}) => {
+              if (assistantExcluded) return;
               try {
                 await queueBotReply(
                   userId,
@@ -537,6 +553,8 @@ export function createInboundHandlers(deps) {
             }
             continue;
           }
+
+          if (assistantExcluded) continue;
 
           // Settings + provider keys + owner phone are re-read on every
           // inbound message; serve the bundle from the short-TTL cache
@@ -813,6 +831,7 @@ export function createInboundHandlers(deps) {
                       }, async ({ consolidatedText }) => {
                         const isPersonalMode = aiSettings.agent_mode === 'personal';
                         try {
+                          if (await isPersonalAssistantExcluded(db, userId, remoteJid, senderPhone, msg.key.remoteJidAlt)) return;
                           const [freshConv] = await db.execute(
                             'SELECT id, session_uuid, status, bot_paused FROM chat_conversations WHERE id = ? LIMIT 1',
                             [conv.id]
@@ -928,6 +947,7 @@ export function createInboundHandlers(deps) {
                               userText: consolidatedText
                             };
 
+                            if (await isPersonalAssistantExcluded(db, userId, remoteJid, senderPhone, msg.key.remoteJidAlt)) return;
                             const pendingClarification = await handlePendingClarificationOrHelp({
                               db,
                               userId,
@@ -1049,6 +1069,9 @@ export function createInboundHandlers(deps) {
                                   ownerNotifyPhones: adminPhones,
                                   userText: consolidatedText,
                                   notifyOwnerCallback: async (targetPhone, text) => {
+                                    if (await isPersonalAssistantExcluded(db, userId, remoteJid, senderPhone, msg.key.remoteJidAlt)) {
+                                      throw new Error('Personal assistant exclusion: owner notification blocked.');
+                                    }
                                     const jid = String(targetPhone).includes('@') ? String(targetPhone) : `${String(targetPhone).replace(/[^\d]/g, '')}@s.whatsapp.net`;
                                     await sock.sendMessage(jid, { text });
                                   },
@@ -1076,6 +1099,7 @@ export function createInboundHandlers(deps) {
                                   hasPendingAction: !!pendingAction
                                 };
 
+                                if (await isPersonalAssistantExcluded(db, userId, remoteJid, senderPhone, msg.key.remoteJidAlt)) return;
                                 replyText = await generateAiReply(aiSettings, systemPrompt, userMessage, historyTurns, toolsContext);
                               }
                             }

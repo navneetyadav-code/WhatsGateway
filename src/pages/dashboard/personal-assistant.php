@@ -87,6 +87,7 @@ $currentProvider = (string) ($aiSettings['provider_priority'] ?? 'gemini');
                 <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.7 6.3a4 4 0 0 0-5.6 5.6l-6.5 6.5a2 2 0 0 0 2.8 2.8l6.5-6.5a4 4 0 0 0 5.6-5.6l-3 3-3-3z"/></svg>
                 <span>Tools (<?= $toolsCount ?>)</span>
             </a>
+            <a href="#paExclusionsHeading" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg">Excluded numbers</a>
             <button type="button" id="paSaveBtn" onclick="document.getElementById('personalAgentForm').requestSubmit()" class="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-subtle transition duration-150 active:scale-[0.98] cursor-pointer touch-manipulation">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
                 <span>Save</span>
@@ -323,6 +324,44 @@ $currentProvider = (string) ($aiSettings['provider_priority'] ?? 'gemini');
             </div>
         </div>
     </form>
+
+    <section class="pa-card bg-white rounded-xl border border-slate-200/80 shadow-card p-4 sm:p-5 space-y-4" aria-labelledby="paExclusionsHeading">
+        <div>
+            <h2 id="paExclusionsHeading" class="text-body-sm font-bold text-slate-900">Excluded Numbers</h2>
+            <p class="text-xs text-slate-500 mt-1">The personal assistant will not process or automatically reply to these direct chats. Messages still appear in your inbox; manual messages and messaging consent are unchanged. Only the account owner can remove an exclusion here.</p>
+        </div>
+        <?php if (!($assistantExclusionsAvailable ?? false)): ?>
+            <p role="alert" class="text-xs text-amber-800">Exclusions are unavailable. Check the database migration and try again.</p>
+        <?php else: ?>
+            <form method="post" action="<?= e(base_url('index.php?page=personal-assistant-exclusion')) ?>" class="flex flex-col sm:flex-row gap-2 sm:items-end">
+                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                <input type="hidden" name="exclusion_action" value="add">
+                <div class="flex-1">
+                    <label for="paExclusionPhone" class="block text-meta font-semibold text-slate-700 mb-1">WhatsApp number (including country code)</label>
+                    <input type="tel" id="paExclusionPhone" name="phone" required maxlength="64" autocomplete="off" placeholder="+91 98765 43210"
+                           class="w-full text-xs font-mono rounded-lg border border-slate-200 bg-white p-2.5 focus:outline-none focus:ring-2 focus:ring-emerald-500/20">
+                </div>
+                <button type="submit" class="px-4 py-2.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg">Exclude number</button>
+            </form>
+            <?php if (empty($assistantExclusions)): ?>
+                <p class="text-xs text-slate-500 py-2">No excluded numbers.</p>
+            <?php else: ?>
+                <ul class="divide-y divide-slate-100 border border-slate-200 rounded-lg max-h-80 overflow-y-auto">
+                    <?php foreach ($assistantExclusions as $excludedPhone): ?>
+                        <li class="flex items-center justify-between gap-3 px-3 py-2.5">
+                            <span class="text-xs font-mono text-slate-800">+<?= e($excludedPhone) ?></span>
+                            <form method="post" action="<?= e(base_url('index.php?page=personal-assistant-exclusion')) ?>">
+                                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                                <input type="hidden" name="exclusion_action" value="remove">
+                                <input type="hidden" name="phone" value="<?= e($excludedPhone) ?>">
+                                <button type="submit" aria-label="Allow assistant replies to +<?= e($excludedPhone) ?>" class="text-xs font-semibold text-emerald-700 hover:bg-emerald-50 rounded-md px-2 py-1.5">Allow replies</button>
+                            </form>
+                        </li>
+                    <?php endforeach; ?>
+                </ul>
+            <?php endif; ?>
+        <?php endif; ?>
+    </section>
 </div>
 
 <script>

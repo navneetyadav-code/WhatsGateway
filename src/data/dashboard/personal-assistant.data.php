@@ -47,3 +47,13 @@ try {
 } catch (\Throwable $e) {
     $activeToolsList = [];
 }
+
+require_once __DIR__ . '/../../lib/PersonalAssistantExclusions.php';
+$assistantExclusions = [];
+$assistantExclusionsAvailable = true;
+try {
+    $assistantExclusions = (new PersonalAssistantExclusions($pdo))->listForUser($userId);
+} catch (Throwable $e) {
+    $assistantExclusionsAvailable = false;
+    error_log('[Personal Assistant Exclusions] Failed to load exclusions: ' . get_class($e));
+}

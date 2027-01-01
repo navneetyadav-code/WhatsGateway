@@ -853,6 +853,34 @@ if ($page === 'contact-delete' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect_to('index.php?page=contacts');
 }
 
+if ($page === 'personal-assistant-exclusion' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $user = require_auth();
+    verify_csrf();
+    require_once dirname(__DIR__) . '/src/lib/PersonalAssistantExclusions.php';
+
+    $phone = PersonalAssistantExclusions::normalizePhone($_POST['phone'] ?? null);
+    $action = $_POST['exclusion_action'] ?? '';
+    if ($phone === null || !in_array($action, ['add', 'remove'], true)) {
+        flash('error', 'Enter a valid WhatsApp number with its country code.');
+        redirect_to('index.php?page=personal-assistant');
+    }
+
+    try {
+        $exclusions = new PersonalAssistantExclusions(Database::pdo());
+        if ($action === 'add') {
+            $exclusions->add((int) $user['id'], $phone);
+            flash('success', 'Number excluded from personal-assistant replies.');
+        } else {
+            $exclusions->remove((int) $user['id'], $phone);
+            flash('success', 'Number removed from personal-assistant exclusions.');
+        }
+    } catch (Throwable $e) {
+        error_log('[Personal Assistant Exclusions] Failed to update exclusions: ' . get_class($e));
+        flash('error', 'Could not update assistant exclusions. Please try again.');
+    }
+    redirect_to('index.php?page=personal-assistant');
+}
+
 if ($page === 'ai-agent-save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = require_auth();
     verify_csrf();
